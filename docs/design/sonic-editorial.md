@@ -587,3 +587,94 @@ n'en fusionne rien : il montre ce que la production montrerait. La correction
 — lire `ALBUM_ARTIST`, et dire « Artistes variés » quand un album en a
 plusieurs sans artiste d'album — est un changement du dépôt MediaStore, hors
 de son périmètre.
+
+## Troisième version (28/11) — la finition
+
+La seconde version a reçu 9/10, et **Sonic Editorial devient l'identité de
+WaveFlow Android**. La troisième ne refait rien : elle finit. Elle touche ce que
+l'essai a jugé le moins abouti — Now Playing (8,5), la file (6,5), les paroles —,
+la cohérence des états de lecture sur l'accueil, la pochette absente, la
+tablette, puis un audit des écrans que personne n'a encore regardés. Ce
+paragraphe et les suivants disent ce que la passe **prévoit** de toucher ; ils
+sont relus et corrigés à la fin pour dire ce qu'elle a fait.
+
+### Ce que le code permet, vérifié avant de promettre
+
+- **La file se réordonne** : le contrôleur sait déplacer un élément
+  (`moveQueueItem`, donc `MediaController.moveMediaItem`) et en retirer un.
+  Le glisser-déposer n'invente aucune fonction.
+- **L'ordre réel de lecture est lisible sans toucher Media3** : le `Timeline`
+  que la session transmet à ses contrôleurs porte l'ordre aléatoire
+  (`shuffledWindowIndices`). La production ne l'expose pas — `PlayerUiState`
+  donne la file dans l'ordre où elle a été posée. Le prototype ouvre donc son
+  propre `MediaController`, en lecture seule, sur la session existante, et en
+  tire l'ordre de lecture (`getNextWindowIndex`). Rien ne change dans le service
+  ni dans le contrôleur de production.
+- **Pas de mot à mot.** `Lrc.kt` retire les horodatages de mots du LRC enrichi,
+  et un `SYLT` horodaté par syllabes est ramené à des lignes : le modèle
+  (`SyncedLine`) ne connaît que le début de chaque ligne. Aucun `.lrc` de la
+  musique de test n'est d'ailleurs enrichi. Simuler le chant à l'intérieur d'une
+  ligne serait inventer un minutage : la ligne active est mise en avant, pas
+  ses mots.
+- **Pas d'import de paroles.** Une piste de l'appareil ne lit que ses tags puis
+  le `.lrc` voisin, sans réseau (décision du 25/11), et aucun écran ne permet
+  d'en choisir un. L'état sans paroles dit donc où les poser, sans bouton :
+  ajouter une action d'import est une décision de produit, remontée.
+- **Pas de favoris, pas de format audio.** Le client n'a pas de favoris, et
+  aucun champ de `PlayingTrack` ne dit le format ou le débit : Now Playing n'en
+  affiche pas.
+
+### Les écrans touchés
+
+1. **Now Playing** — le « pont » perd sa surface arrondie : la lumière de la
+   pochette descend jusqu'aux commandes, sans bord ni carte. La marque « En
+   lecture », le sillage qui ondule et la typographie ne bougent pas.
+2. **La file** — une feuille propre au prototype remplace `QueueScreen` :
+   « Déjà joués » (repliés), « En cours », « À suivre », dans l'ordre réel de
+   lecture. Une poignée de glisser-déposer hors aléatoire ; des actions
+   d'accessibilité (monter, descendre, retirer) ; un menu par ligne (lire
+   maintenant, retirer).
+3. **Sonic Lyrics** — un écran de paroles propre au prototype : la ligne
+   active forte, les autres en opacités décroissantes, un défilement qui suit
+   la ligne, l'ambiance de la pochette en fond, un appui sur une ligne pour s'y
+   rendre. Les paroles simples défilent librement. L'attente, l'absence et
+   l'erreur ont chacune leur état.
+4. **L'accueil** — chaque composant lit l'état de lecture qui fait foi : la
+   carte de lecture n'a plus de disque quand le dock en porte un, la
+   suggestion qui joue dit « En écoute » et non « Jamais écouté », et une
+   suggestion déjà écoutée ne se dit plus « jamais écoutée ». États revus :
+   reprise, en lecture, en pause, terminé, sans historique, sans musique.
+5. **La pochette absente** — une pochette de secours dessinée : une teinte
+   tirée d'un identifiant stable, une onde statique, la marque WaveFlow en
+   filigrane, en clair et en sombre. Sans réseau ni shader.
+6. **La tablette** — le panneau de lecture se masque (et se rouvre) ; les
+   paroles et la file s'ouvrent depuis lui ; Now Playing en plein écran
+   utilise sa largeur pour montrer les paroles à côté des commandes.
+
+### L'audit de cohérence
+
+Il **ne refait pas** ces écrans ; il les aligne. S'il fallait les refaire, ce
+serait dit avant.
+
+- **Recherche** — l'onglet n'était qu'un « à venir ». Il prend le modèle de
+  recherche de production (`SearchViewModel`, `SearchResults`) et les rangées
+  de Pocket : champ, puis titres, albums, artistes.
+- **Réglages** — l'écran de production sous les jetons de Pocket (déjà fait en
+  V2) : relu en grande police.
+- **Playlist et artiste** — la grammaire de la page album : relues, pochettes
+  de secours comprises.
+- **Navigation du serveur** — absente du prototype, qui ne lit que l'appareil :
+  noté, rien à aligner.
+- **Menus contextuels** — un seul style (celui des rangées), des libellés
+  verbaux.
+- **Permission** — l'écran de production (`AudioPermissionGate`) : relu.
+- **États vides et d'erreur** — une seule forme (`EmptyState`) partout.
+- **Textes** — l'interface est en français en dur : pas d'infrastructure de
+  traduction. Les pluriels (zéro et un au singulier) passent par une seule
+  fonction ; les titres longs sont relus en police doublée.
+
+### Ce qui se mesure
+
+Les performances ne s'affirment pas : elles se mesurent (`dumpsys gfxinfo`
+pour les images lentes en défilement et pendant la lecture, `dumpsys meminfo`
+pour la mémoire), et ce qui n'a pas été mesuré est dit tel quel.
