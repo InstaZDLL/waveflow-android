@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,12 +48,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -66,6 +71,7 @@ import app.waveflow.playback.RepeatMode
 import app.waveflow.ui.components.WaveFlowSymbol
 import app.waveflow.ui.components.WaveMark
 import app.waveflow.ui.player.PlayerUiState
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * Sonic Queue — la file de Pocket (`docs/design/sonic-editorial.md`, troisième
@@ -102,6 +108,8 @@ fun PocketQueue(
     val cles = remember(state.queue) { queueKeys(state.queue) }
     val glissement = remember(sections.upcoming, state.queue) { QueueDrag(sections.upcoming, cles) }
     val aVenir = glissement.order
+
+    ScrollAtEdges(glissement, liste)
 
     // La fin de la liste remonte au-dessus de la barre du système.
     LazyColumn(state = liste, contentPadding = WindowInsets.navigationBars.asPaddingValues(), modifier = modifier) {
@@ -252,6 +260,43 @@ private class QueueDrag(private val upcoming: List<Int>, private val keys: List<
         }
     }
 
+    /**
+     * Fait défiler [liste], une image après l'autre, tant que [rang] est en
+     * main près d'un bord et que la liste peut encore aller de ce côté. Ce que
+     * la liste a défilé est rendu au décalage : la ligne reste sous le doigt,
+     * et les lignes qui défilent passent sous elle comme si on la glissait.
+     */
+    suspend fun scrollAtEdge(liste: LazyListState, rang: Int, bord: Float, vitesseMax: Float) {
+        while (held == rang) {
+            withFrameNanos { }
+            val v = edgeSpeed(liste, rang, bord, vitesseMax)
+            if (v == 0f) return
+            val fait = liste.scrollBy(v)
+            if (fait == 0f) return
+            drag(rang, fait, liste)
+        }
+    }
+
+    /**
+     * La vitesse du défilement, en pixels par image : nulle loin des bords,
+     * jusqu'à [vitesseMax] quand la ligne en main touche un bord (à moins de
+     * [bord] pixels), d'autant plus forte qu'elle en est près. Négative vers le
+     * haut.
+     */
+    fun edgeSpeed(liste: LazyListState, rang: Int, bord: Float, vitesseMax: Float): Float {
+        val info = liste.layoutInfo
+        val moi = info.visibleItemsInfo.firstOrNull { it.key == "suite-" + keys[rang] } ?: return 0f
+        val haut = moi.offset + offset
+        val bas = haut + moi.size
+        val debut = info.viewportStartOffset.toFloat()
+        val fin = (info.viewportEndOffset - info.afterContentPadding).toFloat()
+        return when {
+            bas > fin - bord -> vitesseMax * ((bas - fin + bord) / bord).coerceAtMost(1f)
+            haut < debut + bord -> -vitesseMax * ((debut + bord - haut) / bord).coerceAtMost(1f)
+            else -> 0f
+        }
+    }
+
     /** Lâchée à une autre place : le déplacement à envoyer au lecteur. */
     fun end(rang: Int, onMove: (Int, Int) -> Unit) {
         val depart = upcoming.indexOf(rang)
@@ -265,6 +310,22 @@ private class QueueDrag(private val upcoming: List<Int>, private val keys: List<
         order = upcoming
         held = null
         offset = 0f
+    }
+}
+
+/**
+ * Tenue près d'un bord, la ligne en main fait défiler la liste : la file se
+ * réordonne au-delà de ce qu'on voit, en un seul geste. Loin des bords, aucune
+ * image n'est demandée.
+ */
+@Composable
+private fun ScrollAtEdges(glissement: QueueDrag, liste: LazyListState) {
+    val densite = LocalDensity.current
+    val bord = with(densite) { QUEUE_EDGE_ZONE.toPx() }
+    val vitesse = with(densite) { QUEUE_EDGE_SPEED.toPx() }
+    LaunchedEffect(glissement, liste, bord, vitesse) {
+        snapshotFlow { glissement.held?.takeIf { glissement.edgeSpeed(liste, it, bord, vitesse) != 0f } }
+            .collectLatest { rang -> if (rang != null) glissement.scrollAtEdge(liste, rang, bord, vitesse) }
     }
 }
 
@@ -320,6 +381,18 @@ internal fun queueKeys(queue: List<PlayingTrack>): List<String> {
         vus[piste.mediaId] = n + 1
         "${piste.mediaId}#$n"
     }
+}
+
+/**
+ * L'occurrence qui joue : la clé ([queueKeys]) du morceau à sa place dans la
+ * file, son identifiant s'il n'y est pas. Un même titre deux fois de suite dans
+ * la file a deux occurrences : un glissement du sillage commencé sur l'une ne
+ * finit pas dans l'autre. Un tic de position ne la change pas.
+ */
+@Composable
+internal fun rememberPlayingOccurrence(state: PlayerUiState, track: PlayingTrack): String {
+    val cles = remember(state.queue) { queueKeys(state.queue) }
+    return cles.getOrNull(state.queueIndex) ?: track.mediaId
 }
 
 /** Plus rien à suivre : la fin de la file, ou son recommencement. */
@@ -555,3 +628,9 @@ private fun QueueRow(
 
 private const val PLAYED_ALPHA = 0.55f
 private const val CURRENT_SCRIM = 0.45f
+
+/** La bande, près d'un bord de la file, où la ligne en main la fait défiler. */
+private val QUEUE_EDGE_ZONE = 64.dp
+
+/** Le défilement le plus rapide, par image, la ligne tout contre le bord. */
+private val QUEUE_EDGE_SPEED = 12.dp

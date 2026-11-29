@@ -3,17 +3,25 @@ package app.waveflow.prototype
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.TrackSource
 import app.waveflow.ui.player.LyricsUiState
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,5 +97,38 @@ class PocketPanelTest {
         // … Alpha, le premier de la liste, l'est, et un appui le lance à sa vraie place.
         compose.onNodeWithText("Alpha").performClick()
         assertEquals(0, joue)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h480dp-xhdpi", fontScale = 2f)
+    fun `dans un panneau bas les commandes defilent sans ecraser les paroles`() {
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketPlaybackPanel(
+                        state = PlayerUiState(track = file[1], queue = file, queueIndex = 1, durationMs = 200_000L),
+                        lyrics = LyricsUiState(shown = true, mediaId = null),
+                        actions = PocketNowPlayingTest.ACTIONS,
+                        onExpand = {},
+                        onHide = {},
+                        onOpenQueue = {},
+                        modifier = Modifier.width(PANEL_WIDTH),
+                    )
+                }
+            }
+        }
+
+        val paroles = compose.onNode(
+            SemanticsMatcher("les paroles") { noeud ->
+                noeud.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any {
+                    it.label ==
+                        "Revenir à la pochette"
+                }
+            },
+        ).getUnclippedBoundsInRoot()
+        assertTrue("$paroles", paroles.bottom - paroles.top >= PANEL_LYRICS_MIN)
+        // Ce qui ne tient plus au-dessus des paroles s'atteint en défilant.
+        val repetition = compose.onNodeWithContentDescription("Répétition").performScrollTo().getUnclippedBoundsInRoot()
+        assertTrue("$repetition", repetition.bottom - repetition.top > 0.dp)
     }
 }

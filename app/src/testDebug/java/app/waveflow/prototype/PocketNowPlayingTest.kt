@@ -1,16 +1,24 @@
 package app.waveflow.prototype
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.TrackSource
 import app.waveflow.ui.player.LyricsUiState
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.theme.WaveFlowTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -91,7 +99,77 @@ class PocketNowPlayingTest {
         compose.onAllNodesWithContentDescription("Minuterie de veille active").assertCountEquals(1)
     }
 
+    @Test
+    @Config(qualifiers = "w560dp-h320dp-xhdpi")
+    fun `dans un volet etroit les cinq commandes restent atteignables`() {
+        var repetitions = 0
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketNowPlaying(
+                        state = ETAT,
+                        lyrics = LyricsUiState(),
+                        actions = ACTIONS.copy(onCycleRepeat = { repetitions++ }),
+                    )
+                }
+            }
+        }
+
+        for (commande in COMMANDES) {
+            val noeud = compose.onNodeWithContentDescription(commande).performScrollTo()
+            val bornes = noeud.getUnclippedBoundsInRoot()
+            assertTrue("$commande : $bornes", bornes.right - bornes.left >= 40.dp)
+        }
+        compose.onNodeWithContentDescription("Répétition").performScrollTo().performClick()
+        assertEquals(1, repetitions)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `un glissement ne passe pas au second passage du meme titre, mais survit a un tic`() {
+        val sauts = mutableListOf<Long>()
+        // Le même titre deux fois de suite dans la file.
+        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketNowPlaying(
+                        state = etat,
+                        lyrics = LyricsUiState(),
+                        actions = ACTIONS.copy(onSeek = {
+                            sauts +=
+                                it
+                        }),
+                    )
+                }
+            }
+        }
+        val sillage = compose.onNodeWithContentDescription("Position dans le morceau")
+
+        // Un tic de position pendant le geste : il aboutit.
+        sillage.performTouchInput {
+            down(Offset(width * 0.2f, height / 2f))
+            moveTo(Offset(width * 0.5f, height / 2f))
+        }
+        etat = etat.copy(positionMs = 30_500L)
+        compose.waitForIdle()
+        sillage.performTouchInput { up() }
+        assertEquals("$sauts", 1, sauts.size)
+
+        // Le second passage commence pendant le geste : il s'annule.
+        sillage.performTouchInput {
+            down(Offset(width * 0.2f, height / 2f))
+            moveTo(Offset(width * 0.5f, height / 2f))
+        }
+        etat = etat.copy(queueIndex = 1, positionMs = 0L)
+        compose.waitForIdle()
+        sillage.performTouchInput { up() }
+        assertEquals("$sauts", 1, sauts.size)
+    }
+
     companion object {
+        val COMMANDES = listOf("Lecture aléatoire", "Morceau précédent", "Lecture", "Morceau suivant", "Répétition")
+
         val PISTE = PlayingTrack(
             mediaId = "local:1",
             title = "Un titre assez long pour tenir sur deux lignes au moins",

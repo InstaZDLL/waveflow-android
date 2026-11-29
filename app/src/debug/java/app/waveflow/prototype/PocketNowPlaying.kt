@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -630,7 +631,7 @@ private fun Details(
             Sillage(
                 positionMs = state.positionMs,
                 durationMs = state.durationMs,
-                trackKey = track.mediaId,
+                trackKey = rememberPlayingOccurrence(state, track),
                 playing = state.isPlaying,
                 onSeek = actions.onSeek,
                 loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
@@ -680,17 +681,34 @@ internal fun Modifier.deckWash(glow: Color): Modifier = drawWithCache {
     onDrawBehind { drawRect(lavis) }
 }
 
+/**
+ * Les cinq commandes de lecture. Elles s'écartent sur la largeur du volet
+ * (plafonnée à [TRANSPORT_MAX]) ; un volet plus étroit qu'elles — les deux
+ * volets d'un téléphone bas en paysage — les fait défiler plutôt que de
+ * réduire à rien les dernières.
+ */
 @Composable
 internal fun Transport(state: PlayerUiState, actions: NowPlayingActions) {
+    BoxWithConstraints(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+        // La largeur du volet devient un minimum, après le défilement : la
+        // rangée s'écarte jusqu'à elle, et la dépasse si ses commandes l'exigent.
+        TransportRow(
+            state,
+            actions,
+            Modifier
+                .horizontalScroll(rememberScrollState())
+                .widthIn(min = minOf(maxWidth, TRANSPORT_MAX)),
+        )
+    }
+}
+
+@Composable
+private fun TransportRow(state: PlayerUiState, actions: NowPlayingActions, modifier: Modifier) {
     val colors = Pocket.colors
     Row(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
-        // Plafonnée avant d'être étirée : dans l'autre ordre, la largeur
-        // pleine fixe le minimum et le plafond n'y peut plus rien.
-        modifier = Modifier
-            .widthIn(max = TRANSPORT_MAX)
-            .fillMaxWidth(),
+        modifier = modifier,
     ) {
         ToggleIcon(
             icon = Icons.Rounded.Shuffle,

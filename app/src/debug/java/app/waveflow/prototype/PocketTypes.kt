@@ -163,6 +163,21 @@ data class RowAction(val label: String, val onClick: () -> Unit)
  */
 fun List<String>.pushedOnce(route: String): List<String> = if (lastOrNull() == route) this else this + route
 
+/**
+ * La clé d'état de la page à la place [index] de la pile. Une par occurrence :
+ * une page rouverte au sommet ([pushedOnce]) alors qu'elle est déjà plus bas
+ * garde deux états, et dépiler l'une n'efface pas l'autre.
+ */
+fun pageStateKey(index: Int, route: String): String = "$index|$route"
+
+/** La clé d'état de ce qui est à l'écran : la page du sommet, sinon l'onglet [onglet]. */
+fun List<String>.shownStateKey(onglet: PocketTab): String =
+    lastOrNull()?.let { pageStateKey(lastIndex, it) } ?: onglet.name
+
+/** Les clés d'état des pages que dépiler la pile jusqu'à [jusqua] pages retire. */
+fun List<String>.poppedStateKeys(jusqua: Int): List<String> =
+    withIndex().drop(jusqua).map { (place, route) -> pageStateKey(place, route) }
+
 /** La recherche telle que la production la tient (`SearchViewModel`) : la requête et ses résultats. */
 data class PocketSearchState(
     val query: String = "",

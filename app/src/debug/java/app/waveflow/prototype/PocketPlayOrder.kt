@@ -111,13 +111,24 @@ fun playOrderOf(timeline: Timeline, shuffle: Boolean): List<Int> {
 data class QueueSections(val played: List<Int>, val current: Int, val upcoming: List<Int>)
 
 /**
+ * [order] s'il décrit la file de [state] : chacun de ses rangs une fois, et
+ * rien d'autre. Nul s'il est inconnu, ou s'il ne la décrit plus (elle vient de
+ * changer et le contrôleur du prototype n'a pas encore relu).
+ */
+fun validPlayOrder(state: PlayerUiState, order: List<Int>?): List<Int>? {
+    val taille = state.queue.size
+    return order?.takeIf { ordre ->
+        ordre.size == taille && ordre.toSet().size == taille && ordre.all { it in 0 until taille }
+    }
+}
+
+/**
  * Les sections de la file de [state], dans l'ordre de lecture [order]. Un ordre
- * inconnu, ou qui ne décrit plus la file (elle vient de changer et le
- * contrôleur du prototype n'a pas encore relu), cède à l'ordre de la file.
+ * que [validPlayOrder] refuse cède à l'ordre de la file.
  */
 fun queueSections(state: PlayerUiState, order: List<Int>?): QueueSections {
     val taille = state.queue.size
-    val ordre = order?.takeIf { it.size == taille && it.toSet().size == taille } ?: List(taille) { it }
+    val ordre = validPlayOrder(state, order) ?: List(taille) { it }
     val ici = ordre.indexOf(state.queueIndex)
     if (ici < 0) return QueueSections(played = emptyList(), current = -1, upcoming = ordre)
     return QueueSections(

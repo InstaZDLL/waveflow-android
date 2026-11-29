@@ -107,7 +107,7 @@ fun PocketApp(
     // Une page qu'on quitte par Retour oublie son état (son défilement) :
     // rouverte plus tard, elle repart en tête. Les onglets gardent le leur.
     fun depiler(jusqua: Int) {
-        pile.drop(jusqua).forEach(etats::removeState)
+        pile.poppedStateKeys(jusqua).forEach(etats::removeState)
         pile = pile.take(jusqua)
     }
 
@@ -168,7 +168,7 @@ fun PocketApp(
                     // Chaque destination garde son état — son défilement — quand une
                     // page passe par-dessus : revenir d'un album ne remonte pas
                     // l'accueil en tête.
-                    etats.SaveableStateProvider(route ?: onglet.name) {
+                    etats.SaveableStateProvider(pile.shownStateKey(onglet)) {
                         Destination(
                             page = page,
                             onglet = onglet,

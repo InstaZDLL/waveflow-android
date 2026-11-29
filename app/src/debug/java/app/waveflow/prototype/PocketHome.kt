@@ -338,9 +338,12 @@ internal fun listeningState(player: PlayerUiState, order: List<Int>?): String = 
 /**
  * La file est-elle allée au bout : le morceau courant joué jusqu'à sa fin, rien
  * après lui dans l'ordre de lecture, et aucune répétition qui la relancerait.
+ * En aléatoire, sans tirage valide, l'ordre de la file ne dit pas ce qui
+ * reste : on ne conclut pas à la fin.
  */
 internal fun playbackFinished(player: PlayerUiState, order: List<Int>?): Boolean =
     !player.isPlaying &&
+        (!player.shuffleEnabled || validPlayOrder(player, order) != null) &&
         player.durationMs > 0L &&
         player.positionMs >= player.durationMs - END_MARGIN_MS &&
         nextUp(player, queueSections(player, order)) == null &&

@@ -68,6 +68,16 @@ class PocketV2Test {
     }
 
     @Test
+    fun `depiler une page rouverte n'efface pas l'etat de sa premiere occurrence`() {
+        val pile = listOf("album:1", "artiste:2", "album:1")
+
+        // Retour depuis le second album : seul son état s'en va…
+        assertEquals(listOf(pageStateKey(2, "album:1")), pile.poppedStateKeys(2))
+        // … et le premier, toujours dans la pile, garde le sien.
+        assertFalse(pageStateKey(0, "album:1") in pile.poppedStateKeys(1))
+    }
+
+    @Test
     fun `sur un telephone le pont reste au pied de l'ecran`() {
         // Hauteur 2 000, pochette 800, écart 50, bloc 700 : le bloc touche le bas.
         val (haut, bloc) = coverAndDetailsTop(2_000, 800, 50, 700, margin = 20, floating = false)

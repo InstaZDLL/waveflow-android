@@ -135,13 +135,27 @@ alpha : les 1.4.0-alpha et 1.6.0-alpha publiées restent hors du dépôt.
   et à son `windowSizeClass`. Les seuils de 600 et 840 dp sont ceux de
   Material, ceux que lit le prototype : la composition ne change pas.
 - La bascule maison entre dock et rail passe par `NavigationSuiteScaffoldLayout`
-  (`navigation-suite`), qui place la navigation selon un `NavigationSuiteType`
-  calculé par `NavigationSuiteScaffoldDefaults.navigationSuiteType(adaptiveInfo)`.
-  On garde la variante *Layout* et non `NavigationSuiteScaffold` : le dock de
-  Sonic n'est pas une barre Material (il porte le mini-lecteur), et la variante
-  *Layout* prend la navigation en paramètre. Le dock et le rail restent les
-  composants de Sonic ; seule la décision de les placer passe à la
-  bibliothèque.
+  (`navigation-suite`), qui place la navigation selon le `NavigationSuiteType`
+  qu'on lui donne. On garde la variante *Layout* et non
+  `NavigationSuiteScaffold` : le dock de Sonic n'est pas une barre Material (il
+  porte le mini-lecteur), et la variante *Layout* prend la navigation en
+  paramètre. Le dock et le rail restent les composants de Sonic ; la
+  bibliothèque les place.
+- **Le type de navigation suit la largeur seule**, par une règle à nous, pure
+  et testée : le rail dès 600 dp de large, la barre (le dock) en dessous,
+  quelle que soit la hauteur et quelle que soit la posture. C'est la règle du
+  prototype. On ne prend pas `NavigationSuiteScaffoldDefaults.navigationSuiteType(adaptiveInfo)` :
+  pour une fenêtre large mais basse (un téléphone en paysage, 915 × 411 dp),
+  ou en posture « sur table », elle rend une barre du bas. Le dock prendrait
+  alors en hauteur ce qui manque le plus, et la composition de Sonic
+  changerait. Les cas :
+
+  | Fenêtre | Navigation | Panneau de lecture |
+  |---|---|---|
+  | Moins de 600 dp de large | le dock (mini-lecteur et onglets) | non |
+  | 600 dp et plus, hauteur compacte (téléphone en paysage) | le rail, le mini-lecteur seul au pied | non (moins de 560 dp de haut) |
+  | Large et haute (tablette) | le rail | oui, masquable |
+  | Pliable déplié, ou posture « sur table » | selon la largeur, comme ci-dessus | selon la largeur et la hauteur, hors de la charnière |
 - Le panneau de lecture de la fenêtre étendue reste un panneau à nous, posé à
   côté du contenu. Il n'est pas une destination de navigation : on le montre ou
   on le cache, on n'y navigue pas. Le confier à `SupportingPaneScaffold` lui
@@ -344,8 +358,12 @@ Il ne touche aucun écran.
   - `TabNavigationTest` et `MiniPlayer*Test`, adaptés ;
   - captures sur téléphone, sur tablette en portrait et en paysage, avec la
     police doublée ;
-  - l'AVD pliable, plié et déplié, la pile conservée ;
+  - la règle du type de navigation, en test pur, sur les quatre cas de 2.4 ;
+  - les captures de chaque cas : un téléphone en paysage (rail, pas de
+    panneau), une tablette, l'AVD pliable plié, déplié et posé « sur table »,
+    la pile conservée ;
   - rotation et « ne pas conserver les activités » ;
+  - la vraie mort du processus, scénario à part (voir 4) ;
   - démarrage à froid et redessin pendant la lecture, au macrobenchmark, avant
     et après.
 
@@ -458,7 +476,8 @@ Les performances se **mesurent**, avant et après chaque lot qui touche un
 | Android Auto | Desktop Head Unit : parcours, lecture, recherche vocale | après les lots 1 et 3 (rien n'y change) |
 | TalkBack, police doublée | parcours manuel de chaque écran remplacé, plus les tests sémantiques Compose | chaque lot |
 | Navigation par gestes et à trois boutons | captures des fins de liste et du dock dans les deux modes | lots 2, 3 |
-| Rotation, mort du processus | rotation et « ne pas conserver les activités » | lots 2, 3 |
+| Recréation de l'activité | rotation, et « ne pas conserver les activités » | lots 2, 3 |
+| Vraie mort du processus | une page ouverte (un album, la file), l'application mise en arrière-plan, puis `adb shell am kill app.waveflow`, qui tue le processus sans retirer la tâche. On relève le PID avant et après (`pidof app.waveflow`), on rouvre depuis Récents, et l'on vérifie que le PID a changé et que la pile, l'onglet et la page sont restaurés. C'est un scénario distinct de la recréation : là, le processus survit | lots 2, 3, 5 |
 | Lecture en arrière-plan, notification | écran éteint, application quittée | lots 2, 3 |
 
 Les chiffres du macrobenchmark s'inscrivent dans

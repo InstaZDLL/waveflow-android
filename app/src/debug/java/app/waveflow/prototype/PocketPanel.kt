@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material3.Icon
@@ -118,24 +121,38 @@ fun PocketPlaybackPanel(
             .padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
     ) {
         val cote = panelCoverSide(maxWidth, maxHeight)
+        val enTete = (maxHeight - PANEL_LYRICS_MIN).coerceAtLeast(0.dp)
         if (lyrics.shown) {
             // Les paroles prennent la place de la pochette et de la suite ; ce
             // qui joue se range sur une ligne.
             Column(Modifier.fillMaxSize()) {
-                PanelHeader(state, track, ordre, onHide)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClickLabel = "Ouvrir le lecteur", onClick = onExpand)
-                        .padding(vertical = 8.dp),
+                // Ce qui joue et les commandes s'arrêtent avant [PANEL_LYRICS_MIN]
+                // du pied : dans une fenêtre basse, ou à police agrandie, ils
+                // défilent plutôt que d'écraser les paroles.
+                Column(
+                    Modifier
+                        .heightIn(max = enTete)
+                        .verticalScroll(rememberScrollState()),
                 ) {
-                    PocketCover(track.artworkUri, seed = track.album ?: track.title, modifier = Modifier.size(56.dp))
-                    Spacer(Modifier.width(12.dp))
-                    TrackTitles(track, compact = true)
+                    PanelHeader(state, track, ordre, onHide)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClickLabel = "Ouvrir le lecteur", onClick = onExpand)
+                            .padding(vertical = 8.dp),
+                    ) {
+                        PocketCover(
+                            track.artworkUri,
+                            seed = track.album ?: track.title,
+                            modifier = Modifier.size(56.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        TrackTitles(track, compact = true)
+                    }
+                    PlaybackControls(state, track, actions)
+                    PanelTabs(lyricsShown = true, onToggleLyrics = actions.onToggleLyrics)
                 }
-                PlaybackControls(state, track, actions)
-                PanelTabs(lyricsShown = true, onToggleLyrics = actions.onToggleLyrics)
                 PocketLyrics(
                     state = lyrics,
                     trackKey = track.mediaId,
@@ -273,7 +290,7 @@ private fun PlaybackControls(state: PlayerUiState, track: PlayingTrack, actions:
     Sillage(
         positionMs = state.positionMs,
         durationMs = state.durationMs,
-        trackKey = track.mediaId,
+        trackKey = rememberPlayingOccurrence(state, track),
         playing = state.isPlaying,
         onSeek = actions.onSeek,
         loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
@@ -314,6 +331,9 @@ fun panelCoverSide(width: Dp, height: Dp): Dp =
 
 /** La largeur du panneau de lecture. */
 val PANEL_WIDTH = 360.dp
+
+/** La hauteur que les paroles gardent toujours dans le panneau : les commandes défilent au-dessus. */
+internal val PANEL_LYRICS_MIN = 160.dp
 
 private const val PANEL_GLOW_END = 0.35f
 

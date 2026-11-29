@@ -1,9 +1,12 @@
 package app.waveflow.prototype
 
 import android.net.Uri
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Timeline
@@ -100,6 +104,39 @@ class PocketV3Test {
     }
 
     @Test
+    fun `en aleatoire sans tirage valide la fin ne se conclut pas`() {
+        // Le dernier de la file, joué jusqu'au bout, en aléatoire.
+        val bout = PlayerUiState(
+            track = file[2],
+            queue = file.take(3),
+            queueIndex = 2,
+            shuffleEnabled = true,
+            positionMs = 200_000L,
+            durationMs = 200_000L,
+        )
+
+        // Sans tirage, ou avec un tirage qui ne décrit plus la file : en pause.
+        assertEquals("EN PAUSE", playbackLabel(bout, null))
+        assertEquals("EN PAUSE", playbackLabel(bout, listOf(2, 0)))
+        // Le tirage dit qu'il reste deux morceaux après lui : en pause aussi.
+        assertEquals("EN PAUSE", playbackLabel(bout, listOf(2, 0, 1)))
+        // Le tirage le met en dernier : terminé.
+        assertEquals("TERMINÉ", playbackLabel(bout, listOf(0, 1, 2)))
+        // Dans l'ordre de la file, la fin se conclut sans tirage.
+        assertEquals("TERMINÉ", playbackLabel(bout.copy(shuffleEnabled = false), null))
+    }
+
+    @Test
+    fun `un tirage qui sort de la file cede a l'ordre de la file`() {
+        val etat = PlayerUiState(track = file[0], queue = file.take(2), queueIndex = 0)
+
+        assertEquals(null, validPlayOrder(etat, listOf(0, 5)))
+        assertEquals(QueueSections(emptyList(), 0, listOf(1)), queueSections(etat, listOf(0, 5)))
+        // Un tirage valide passe tel quel.
+        assertEquals(QueueSections(listOf(1), 0, emptyList()), queueSections(etat, listOf(1, 0)))
+    }
+
+    @Test
     fun `le temps restant n'est jamais moins zero`() {
         assertEquals("−1:07", remainingTimeLabel(durationMs = 127_000L, positionMs = 60_000L))
         assertEquals("0:00", remainingTimeLabel(durationMs = 200_000L, positionMs = 199_400L))
@@ -116,6 +153,56 @@ class PocketV3Test {
     }
 
     // --- La file ------------------------------------------------------------
+
+    @Test
+    fun `tenue au bord de la liste la ligne glissee la fait defiler, et part en un seul deplacement`() {
+        val longue = List(30) { i ->
+            PlayingTrack(
+                mediaId = "l$i",
+                title = "T%02d".format(i),
+                artist = "Artiste",
+                album = "Album",
+                artworkUri = null,
+                localSongId = i.toLong(),
+                source = TrackSource.Local,
+            )
+        }
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketQueue(
+                        state = PlayerUiState(track = longue[0], queue = longue, queueIndex = 0),
+                        order = null,
+                        actions = PocketNowPlayingTest.ACTIONS.copy(onMoveQueueItem = { de, vers ->
+                            deplacements +=
+                                de to vers
+                        }),
+                        modifier = Modifier.height(QUEUE_TEST_HEIGHT),
+                    )
+                }
+            }
+        }
+
+        val ligne = compose.onNodeWithText("T02")
+        val bas = QUEUE_TEST_HEIGHT.value * compose.density.density
+        ligne.performTouchInput {
+            down(Offset(width - 24.dp.toPx(), height / 2f))
+            // Jusqu'au pied de la liste, par petits pas, comme un doigt.
+            val pas = (bas - visibleSize.height) / 40f
+            repeat(40) { moveBy(Offset(0f, pas)) }
+        }
+        // Le doigt reste au bord : la liste défile d'elle-même, jusqu'au bout.
+        compose.mainClock.advanceTimeBy(6_000L)
+        ligne.performTouchInput { up() }
+        compose.waitForIdle()
+
+        assertEquals("$deplacements", 1, deplacements.size)
+        val (de, vers) = deplacements.single()
+        assertEquals(2, de)
+        // Bien au-delà des quelques lignes visibles au départ.
+        assertTrue("$vers", vers >= 12)
+    }
 
     @Test
     fun `une ligne de file garde sa cle quand elle change de place`() {
@@ -408,3 +495,5 @@ class PocketV3Test {
         )
     }
 }
+
+private val QUEUE_TEST_HEIGHT = 400.dp
