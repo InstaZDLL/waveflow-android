@@ -1,7 +1,17 @@
 # Intégrer Sonic Editorial en production
 
-**Statut : plan, à valider avant le premier lot.** Rien n'est intégré tant que
-l'utilisateur n'a pas validé le découpage ci-dessous.
+**Statut : découpage validé le 29/11.** Aucun lot n'est commencé ; chacun
+attend d'être lancé.
+
+Les quatre décisions de l'utilisateur (29/11) :
+
+1. **Le prototype entre d'abord sur `main`**, par une PR à lui (lot P), avant
+   tout lot d'intégration : les lots se comparent à lui, et il est retiré au
+   lot 9 (2.5).
+2. **`material3-adaptive` est ajouté**, au lot 2 (2.4).
+3. **Un module macrobenchmark est ajouté**, dans un lot à part (lot M), avant
+   le lot 0 : il mesure la production actuelle avant tout changement.
+4. **La palette Sonic s'applique à toute l'application dès le lot 0** (2.2).
 
 Sonic Editorial V3 est la direction artistique définitive de WaveFlow Android
 (29/11, 9,3/10) ; le design est figé (`docs/design/sonic-editorial.md`). Le
@@ -61,7 +71,7 @@ Media3 (`PlaybackService`, le transcodage, le cache, la reprise après coupure),
 cache, `LibraryStore`, Room, la suggestion du jour. Aucun lot n'y touche, sauf
 le lot 1 qui ajoute un champ à l'état du lecteur.
 
-## 2. Les points d'architecture à trancher
+## 2. Les points d'architecture
 
 ### 2.1 L'ordre réel de lecture
 
@@ -74,7 +84,7 @@ lecture (`timeline.getFirstWindowIndex` / `getNextWindowIndex` avec
 Le second contrôleur, `LocalPlayOrder` et le repli « ordre périmé » de
 `queueSections` disparaissent.
 
-*Recommandation* : faire ainsi, au lot 1, seul, avec ses tests de contrôleur en
+*Retenu* : faire ainsi, au lot 1, seul, avec ses tests de contrôleur en
 aléatoire et en répétition. Coût : un parcours de timeline à chaque
 `refreshQueue`, déjà payé pour la file.
 
@@ -90,49 +100,196 @@ n'a pas : `canvas`, `raised`, `ink2`, `ink3`, `atmosphere`) ; les formes de
 occurrences dans 12 fichiers. Il reste le temps que les écrans qui le lisent
 soient remplacés, puis disparaît au dernier lot.
 
-*Recommandation* : au lot 0, la palette Sonic s'applique à toute
-l'application, y compris aux écrans pas encore remplacés — ils changent de
-couleurs, pas de mise en page. Aucun écran ne casse ; certains, pendant
-quelques lots, ont les couleurs de Sonic sur l'ancienne composition.
+*Décidé* : au lot 0, la palette Sonic s'applique à toute l'application, y
+compris aux écrans pas encore remplacés — ils changent de couleurs, pas de
+mise en page. Aucun écran ne casse ; certains, pendant quelques lots, ont les
+couleurs de Sonic sur l'ancienne composition.
 
 ### 2.3 La navigation, le rail et le panneau
 
 La production a `NavHost`, ses `Routes` et ses piles par onglet
 (`OpenTab`, testées par `TabNavigationTest`) ; le prototype a sa pile maison.
 
-*Recommandation* : **garder `NavHost`** et ses routes — il restaure la pile
+*Retenu* : **garder `NavHost`** et ses routes — il restaure la pile
 après la mort du processus, il porte les pages du serveur et les tests
 existants. On remplace la **coquille** autour de lui : la barre du bas par le
 dock (mini-lecteur et navigation d'un seul tenant), le rail et le panneau de
 lecture selon la classe de fenêtre, Now Playing par-dessus comme aujourd'hui.
 L'onglet Serveur de la bibliothèque reste, comme cinquième pastille.
 
-### 2.4 `material3-adaptive`, ou pas
+### 2.4 `material3-adaptive`
 
-Le prototype calcule sa classe de fenêtre sur `LocalWindowInfo.containerSize`
-avec les seuils de Material (600 et 840 dp), sans dépendance ; `window-core`
-n'est sur le chemin de classes qu'à l'exécution.
+*Décidé* : **ajouté, au lot 2**, celui de la coquille.
 
-*Recommandation* : **ne pas ajouter `material3-adaptive`** pour
-l'intégration : trois seuils et un rail maison suffisent, et l'ajouter
-changerait la navigation (`NavigationSuiteScaffold`) en plus du design. À
-reconsidérer pour les pliables (charnière, postures). **Décision de
-l'utilisateur.**
+**Les versions.** Le BOM Compose 2026.11.01 du dépôt fixe déjà les deux
+familles, en version stable : `androidx.compose.material3:material3-adaptive-navigation-suite`
+en **1.5.0** (comme `material3`) et `androidx.compose.material3.adaptive:adaptive`
+(avec `adaptive-layout` et `adaptive-navigation`) en **1.3.0**. Le catalogue
+les déclare donc sans version, comme les autres bibliothèques du BOM. Aucune
+alpha : les 1.4.0-alpha et 1.6.0-alpha publiées restent hors du dépôt.
+
+**Ce qu'il remplace.**
+
+- `WindowClass.kt` du prototype (seuils de 600 et 840 dp lus sur
+  `LocalWindowInfo.containerSize`) cède la place à `currentWindowAdaptiveInfoV2()`
+  et à son `windowSizeClass`. Les seuils de 600 et 840 dp sont ceux de
+  Material, ceux que lit le prototype : la composition ne change pas.
+- La bascule maison entre dock et rail passe par `NavigationSuiteScaffoldLayout`
+  (`navigation-suite`), qui place la navigation selon un `NavigationSuiteType`
+  calculé par `NavigationSuiteScaffoldDefaults.navigationSuiteType(adaptiveInfo)`.
+  On garde la variante *Layout* et non `NavigationSuiteScaffold` : le dock de
+  Sonic n'est pas une barre Material (il porte le mini-lecteur), et la variante
+  *Layout* prend la navigation en paramètre. Le dock et le rail restent les
+  composants de Sonic ; seule la décision de les placer passe à la
+  bibliothèque.
+- Le panneau de lecture de la fenêtre étendue reste un panneau à nous, posé à
+  côté du contenu. Il n'est pas une destination de navigation : on le montre ou
+  on le cache, on n'y navigue pas. Le confier à `SupportingPaneScaffold` lui
+  donnerait un navigateur et un Retour à lui, en concurrence avec ceux de
+  `NavHost`. La règle qui l'affiche (`playbackPanel` : fenêtre étendue, assez
+  haute, un morceau, pas masqué) se lit sur `windowSizeClass`.
+
+**Avec `NavHost` et les piles par onglet.** `NavigationSuiteScaffoldLayout`
+n'a ni pile ni état de navigation : il enveloppe le `NavHost`, passé en
+contenu. L'onglet sélectionné se lit, comme aujourd'hui, sur la destination
+courante du `NavBackStackEntry`. Un toucher d'onglet passe par `OpenTab`
+(`saveState`, `restoreState`), inchangé, et `TabNavigationTest` le couvre
+toujours. Changer de classe de fenêtre (rotation, déplier) change la
+navigation affichée, pas la pile.
+
+**Ce qu'il apporte aux pliables.** `WindowAdaptiveInfo.windowPosture` donne
+la posture (`isTabletop`) et les charnières (`hingeList`, avec leurs bornes et
+si elles séparent l'écran). Au lot 2, l'usage est minimal et mesurable :
+
+- une charnière verticale qui sépare l'écran place le panneau de lecture de
+  l'autre côté, plutôt qu'à cheval sur elle ;
+- la classe de fenêtre suit le pliage et le dépliage sans recréer la pile.
+
+La posture « sur table » est lue, mais rien n'en dépend : une composition qui
+lui soit propre (pochette au-dessus du pli, commandes en dessous) serait un
+nouveau concept visuel, hors du design figé. De même, le glisser d'un écran à
+l'autre n'est pas prévu. Vérification sur l'AVD pliable d'Android Studio :
+pas d'appareil pliable réel.
+
+**Coût.** `adaptive` tire `androidx.window:window`, qui lit la posture par
+`WindowInfoTracker` ; c'est ce qui donne les charnières, et c'est le seul
+ajout au chemin de classes. Le lot 2 mesure le démarrage avant et après
+(lot M).
 
 ### 2.5 Le devenir de `src/debug` et de `PocketActivity`
 
-Le prototype reste dans `src/debug` pendant toute l'intégration : il sert de
-référence visuelle, et chaque lot compare la production à lui sur
-l'émulateur. Il n'est jamais importé par `src/main`. Ses tests rejoignent
+Le prototype entre sur `main` par le lot P, puis reste dans `src/debug`
+pendant toute l'intégration : il sert de référence visuelle, et chaque lot
+compare la production à lui sur l'émulateur. Il n'est jamais importé par
+`src/main`, et une build de release n'en contient rien (vérifié au lot P,
+voir plus bas). Ses tests rejoignent
 `src/test` à mesure que leur écran y arrive. Au dernier lot, une fois la
 production à parité, on supprime le dossier `prototype/`, `PocketActivity`,
-son manifeste, son icône de lanceur et `src/testDebug/…/prototype/`.
+son manifeste, son libellé (`pocket_name`) et `src/testDebug/…/prototype/`.
 
 ## 3. Le découpage en lots
 
 Chaque lot est **une PR**, livrable seule : la production marche à la fin de
 chaque lot, et l'ancien écran n'est retiré que dans le lot qui le remplace,
-une fois le nouveau vérifié.
+une fois le nouveau vérifié. Deux lots précèdent l'intégration : le
+prototype sur `main` (P), puis la mesure de départ (M).
+
+### Lot P — Le prototype sur `main`
+
+- **Périmètre** : la branche `feat/prototype-sonic-editorial` telle quelle,
+  c'est-à-dire :
+  - `app/src/debug/` : 23 fichiers Kotlin, le manifeste de `PocketActivity`
+    et la chaîne `pocket_name` ;
+  - `app/src/testDebug/` : 12 classes de test ;
+  - les deux notes de design : `docs/design/sonic-editorial.md` et ce plan.
+- **Retire** : rien.
+- **Contrôles** :
+  - aucune classe de `src/main` ni de `src/test` n'importe
+    `app.waveflow.prototype` (relu le 29/11 : aucune) ;
+  - une build de release n'en contient rien. Relu le 29/11 sur
+    `assembleRelease`, avec la build debug comme témoin :
+
+    | | Release | Debug (témoin) |
+    |---|---|---|
+    | Références à `app/waveflow/prototype` dans les dex | 0 | 111 |
+    | `PocketActivity` dans le manifeste fusionné | absente | présente |
+    | `pocket_name` dans les ressources | absente | présente |
+- **Risques** :
+  - **Detekt ne lit pas `src/debug` ni `src/testDebug`**, ni en local ni en CI :
+    ses sources par défaut sont `main` et `test`. Les passes faites sur le
+    prototype étaient ponctuelles (0 remarque sur `src/debug` le 29/11). Le
+    lot P peut ajouter ces deux dossiers aux sources de Detekt, en étendant à
+    `**/testDebug/**` les exclusions que `detekt.yml` réserve aux tests
+    (`FunctionNaming`, `MagicNumber`, `TooManyFunctions`). Sinon, le prototype
+    entre sur `main` sans contrôle.
+  - **Les tests du prototype tournent en CI**, dans `testDebugUnitTest` (87 sur
+    1004) : c'est le coût du lot en temps de CI.
+- **Vérifications** : `checks.sh`, `assembleRelease` et les contrôles
+  ci-dessus.
+
+### Lot M — La mesure de départ : un module macrobenchmark
+
+Le lot M mesure **la production actuelle, avant tout changement** : sans ce
+point de départ, aucun « avant/après » des lots suivants ne veut rien dire.
+Il ne touche aucun écran.
+
+- **Périmètre** :
+  - un module `:benchmark` (plugin `com.android.test`,
+    `targetProjectPath = ":app"`), avec `androidx.benchmark:benchmark-macro-junit4`
+    **1.5.0** (stable) et UiAutomator pour piloter l'application ;
+  - côté `:app`, un type de build `benchmark` : `initWith(release)`, signé avec
+    la clé de debug, `profileable`, et `matchingFallbacks += "release"`. Il ne
+    contient donc pas le prototype (`src/debug`) : on mesure ce que les
+    utilisateurs reçoivent. La release a `optimization.enable = false` ; le
+    lot M n'y touche pas, il mesure la configuration telle qu'elle est.
+- **Ce qu'il mesure** (chaque scénario en `CompilationMode.Partial()`, dix
+  itérations, médiane et P90) :
+
+  | Scénario | Métrique | Pourquoi |
+  |---|---|---|
+  | Démarrage à froid (`StartupMode.COLD`) jusqu'à l'accueil | `StartupTimingMetric` (`timeToInitialDisplayMs`, `timeToFullDisplayMs` si `reportFullyDrawn` est posé) | lots 0, 2 (`material3-adaptive`), 4 |
+  | Défilement de la liste des titres, puis de la grille des albums | `FrameTimingMetric` (`frameDurationCpuMs`, `frameOverrunMs`) | lots 5, 6 |
+  | Défilement de la file (après « Au hasard » sur toute la bibliothèque) | `FrameTimingMetric` | lots 3, 6 |
+  | Redessin pendant la lecture : 10 s sur le mini-lecteur, puis 10 s sur Now Playing, sans toucher l'écran | `FrameTimingMetric` (le nombre d'images compte autant que leur durée) | lots 2, 3 |
+- **Sur quel appareil** : l'AVD Pixel_8 du slot, seul en marche et sans build
+  Gradle en même temps.
+  - Macrobenchmark refuse un émulateur par défaut. On le lui permet avec
+    l'argument d'instrumentation `androidx.benchmark.suppressErrors=EMULATOR`,
+    et chaque résultat garde cette mention.
+  - **Les chiffres d'un émulateur ne valent qu'entre eux** : même AVD, même
+    machine, même charge. Ils dépendent de l'hôte (processeur partagé, GPU
+    émulé). On compare des médianes avant/après dans une même séance, jamais
+    un chiffre absolu, ni des séances différentes. `frameDurationCpuMs` y est
+    plus stable que `frameOverrunMs`.
+  - Un appareil réel, s'il y en a un un jour, donne les chiffres qui priment.
+    La Fedora sert aux tests JVM, pas aux mesures.
+  - **Les fichiers** : un jeu fixe de morceaux poussés sur l'AVD par un script
+    du module (le même à chaque mesure), avec la permission audio accordée par
+    `pm grant`. La « grande bibliothèque » de quelques milliers de fichiers
+    attend le lot 5.
+- **Comment il tourne** : à la main, hors de `checks.sh`, par
+  `./gradlew :benchmark:connectedBenchmarkAndroidTest` sur l'AVD démarré. Les
+  résultats JSON (`benchmark/build/outputs/connected_android_test_additional_output/`)
+  se recopient dans un tableau, `docs/design/mesures-sonic-editorial.md` : une
+  ligne par lot et par scénario, avec la date, l'appareil et le commit. Le
+  lot M y écrit la première ligne, le point de départ.
+- **Effet sur `checks.sh` et la CI** :
+  - le module n'a que le type de build `benchmark` (la variante `debug` est
+    désactivée par `androidComponents.beforeVariants`). `assembleDebug`,
+    `lintDebug` et `testDebugUnitTest` ne le touchent donc pas ;
+  - ktlint et Detekt, appliqués à tous les modules par le `build.gradle.kts`
+    racine, lisent ses quelques fichiers ;
+  - la CI (`build-and-test.yml`, sans émulateur) ne lance aucun benchmark. Son
+    seul coût est la configuration du module et ce contrôle de style ;
+  - `:app` gagne un type de build : ses tâches `…Benchmark` ne sont lancées ni
+    par `checks.sh` ni par la CI.
+- **Hors du lot** : un profil de référence (Baseline Profile). Il changerait ce
+  qu'on mesure ; il fera l'objet d'une décision à part, une fois l'intégration
+  faite.
+- **Vérifications** : chaque scénario passe trois fois de suite sur l'AVD avec
+  des médianes du même ordre (sinon le scénario est instable et se corrige
+  avant d'être un point de départ), et `checks.sh` reste vert sans
+  avertissement nouveau.
 
 ### Lot 0 — Les fondations : thème et composants partagés
 
@@ -164,17 +321,33 @@ une fois le nouveau vérifié.
 
 ### Lot 2 — La coquille : dock, rail, panneau
 
-- **Périmètre** : la barre du bas devient le dock ; le rail en fenêtre moyenne
-  et étendue ; le panneau de lecture masquable ; `WindowClass` ; la page
-  s'arrête au-dessus du dock.
-- **Fichiers** : `MainActivity.kt` (autour du `NavHost`),
-  `ui/navigation/WaveFlowNavigation.kt`, `ui/player/MiniPlayer*.kt`.
-- **Retire** : la barre de navigation Fluid/Liquid, `MiniPlayerHost`.
-- **Risques** : insets (gestes et trois boutons), Retour, restauration après
-  la mort du processus, Snackbar au-dessus du dock.
-- **Vérifications** : `TabNavigationTest`, `MiniPlayer*Test` adaptés ; captures
-  téléphone, tablette en portrait et en paysage, police doublée ; rotation et
-  « ne pas conserver les activités ».
+- **Périmètre** :
+  - la barre du bas devient le dock ;
+  - le rail en fenêtre moyenne et étendue ;
+  - le panneau de lecture masquable ;
+  - la page s'arrête au-dessus du dock ;
+  - **`material3-adaptive` entre ici** (2.4) : `currentWindowAdaptiveInfoV2()`
+    pour la classe de fenêtre et la posture, `NavigationSuiteScaffoldLayout`
+    autour du `NavHost`, et le panneau placé hors de la charnière.
+- **Fichiers** : `gradle/libs.versions.toml`, `app/build.gradle.kts` (les deux
+  dépendances, sans version : le BOM la fixe), `MainActivity.kt` (autour du
+  `NavHost`), `ui/navigation/WaveFlowNavigation.kt`, `ui/player/MiniPlayer*.kt`.
+- **Retire** : la barre de navigation Fluid/Liquid, `MiniPlayerHost`. La
+  `WindowClass` maison n'entre jamais en production.
+- **Risques** :
+  - les encarts, en navigation par gestes et à trois boutons ;
+  - Retour ;
+  - la restauration après la mort du processus ;
+  - la Snackbar au-dessus du dock ;
+  - le coût de `window` au démarrage, mesuré par le lot M.
+- **Vérifications** :
+  - `TabNavigationTest` et `MiniPlayer*Test`, adaptés ;
+  - captures sur téléphone, sur tablette en portrait et en paysage, avec la
+    police doublée ;
+  - l'AVD pliable, plié et déplié, la pile conservée ;
+  - rotation et « ne pas conserver les activités » ;
+  - démarrage à froid et redessin pendant la lecture, au macrobenchmark, avant
+    et après.
 
 ### Lot 3 — Lecture : Now Playing, sillage, file, paroles
 
@@ -187,8 +360,11 @@ une fois le nouveau vérifié.
 - **Risques** : le glisser-déposer contre `moveMediaItem` ; le signal des
   paroles à l'écran (deux écrans de paroles sur tablette) ; la sobriété (pas de
   redessin à chaque image).
-- **Vérifications** : mesure `gfxinfo` avant/après (2 images par seconde
-  attendues en lecture) ; TalkBack sur la file ; paroles synchronisées réelles.
+- **Vérifications** :
+  - redessin pendant la lecture et défilement de la file, au macrobenchmark,
+    avant et après (environ 2 images par seconde attendues en lecture) ;
+  - TalkBack sur la file ;
+  - des paroles synchronisées réelles.
 
 ### Lot 4 — L'accueil
 
@@ -249,7 +425,11 @@ une fois le nouveau vérifié.
 
 ### Ce qui peut avancer en parallèle
 
-- **Le lot 0 d'abord**, seul : tous les autres en dépendent.
+- **Le lot P d'abord** : le prototype sur `main`, la référence de tous les
+  autres.
+- **Puis le lot M** : la mesure de départ, sur la production encore
+  intacte. Elle doit être faite avant que le lot 0 change quoi que ce soit.
+- **Puis le lot 0**, seul : tous les lots d'intégration en dépendent.
 - Ensuite, **sur des fichiers disjoints**, en même temps :
   - le lot 1 (`playback/`, `PlayerUiState`) ;
   - le lot 4 (`ui/home/`) ;
@@ -268,9 +448,9 @@ Les performances se **mesurent**, avant et après chaque lot qui touche un
 
 | Quoi | Comment | Quand |
 |---|---|---|
-| Démarrage | `adb shell am start -W` à froid, dix fois, médiane de `TotalTime` | lots 0, 2, 4 |
-| Défilement | `dumpsys gfxinfo` (images, centiles) pendant un défilement scripté de la bibliothèque et de la file | lots 3, 5, 6 |
-| Redessin pendant la lecture | `dumpsys gfxinfo` sur 10 s, mini-lecteur puis Now Playing (2 images/s attendues) | lots 2, 3 |
+| Démarrage | macrobenchmark (lot M) : démarrage à froid, dix itérations, médiane et P90 | point de départ au lot M ; lots 0, 2, 4 |
+| Défilement | macrobenchmark : `FrameTimingMetric` sur la bibliothèque et la file | point de départ au lot M ; lots 3, 5, 6 |
+| Redessin pendant la lecture | macrobenchmark : 10 s sur le mini-lecteur, puis sur Now Playing (environ 2 images par seconde attendues après le lot 3) ; `dumpsys gfxinfo` pour un contrôle rapide en cours de lot | point de départ au lot M ; lots 2, 3 |
 | Mémoire | `dumpsys meminfo` (PSS) après défilement d'une grande bibliothèque | lot 5 |
 | Recompositions | l'inspecteur de mise en page d'Android Studio, à la main ; pas de dépendance ajoutée | lots 3, 5 |
 | Grande bibliothèque locale | quelques milliers de fichiers générés sur l'émulateur, tags distincts | lot 5 |
@@ -281,8 +461,9 @@ Les performances se **mesurent**, avant et après chaque lot qui touche un
 | Rotation, mort du processus | rotation et « ne pas conserver les activités » | lots 2, 3 |
 | Lecture en arrière-plan, notification | écran éteint, application quittée | lots 2, 3 |
 
-Un macrobenchmark mesurerait démarrage et défilement plus finement, mais il
-demande un module et une dépendance : **à décider avant de l'ajouter**.
+Les chiffres du macrobenchmark s'inscrivent dans
+`docs/design/mesures-sonic-editorial.md`, créé au lot M. Sur l'émulateur, ils
+ne se comparent qu'au sein d'une même séance (voir le lot M).
 
 ## 5. Ce qui reste hors de l'intégration
 
