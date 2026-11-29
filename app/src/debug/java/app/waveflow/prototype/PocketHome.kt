@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
@@ -65,16 +66,15 @@ import app.waveflow.model.Library
 import app.waveflow.model.Song
 import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.PlayingTrack
+import app.waveflow.playback.RepeatMode
 import app.waveflow.suggestion.SorteDeSuggestion
 import app.waveflow.ui.albumCountLabel
-import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.WaveMark
 import app.waveflow.ui.home.HomeUiState
 import app.waveflow.ui.home.SuggestionBand
 import app.waveflow.ui.home.greetingFor
 import app.waveflow.ui.home.nextGreetingChange
 import app.waveflow.ui.player.PlayerUiState
-import app.waveflow.ui.player.rememberGlidingProgress
 import app.waveflow.ui.trackCountLabel
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -193,17 +193,13 @@ private fun LazyListScope.homeContent(
     }
     state.suggestion?.let { bande ->
         item(key = "suggestion") {
+            // Déjà dans le lecteur : la suggestion le dit, et laisse ses commandes
+            // au dock — pas un troisième bouton de pause pour le même morceau.
+            val chargee = player.track?.localSongId == bande.song.id
             Suggestion(
                 band = bande,
-                playing = player.isPlaying && player.track?.localSongId == bande.song.id,
-                // Déjà dans le lecteur, en lecture ou en pause : le disque met en
-                // pause ou reprend, sans relancer la bibliothèque depuis le début
-                // du morceau.
-                onPlay = if (player.track?.localSongId == bande.song.id) {
-                    actions.onTogglePlayPause
-                } else {
-                    { actions.onPlay(library.songs, bande.song) }
-                },
+                line = suggestionLine(bande, player, state.recentlyPlayed.mapTo(HashSet()) { it.id }),
+                onPlay = if (chargee) null else ({ actions.onPlay(library.songs, bande.song) }),
                 onAnother = actions.onAnotherSuggestion,
                 modifier = Modifier.padding(horizontal = gouttiere),
             )
@@ -257,16 +253,18 @@ private fun ListeningModule(
     val reprise = state.resume
     when {
         enCours != null -> ListeningCard(
-            kicker = "EN ÉCOUTE",
+            kicker = listeningKicker(player, LocalPlayOrder.current),
             title = enCours.title,
             subtitle = listOfNotNull(enCours.artist.orUnknownArtist(), enCours.album).joinToString(" · "),
             artworkUri = enCours.artworkUri,
+            seed = enCours.album ?: enCours.title,
             playing = player.isPlaying,
             buffering = player.isBuffering,
-            onPlay = actions.onTogglePlayPause,
+            // Le dock porte déjà lecture et pause : la carte ouvre le lecteur.
+            onPlay = null,
             onOpen = actions.onExpandPlayer,
             openLabel = "Ouvrir le lecteur",
-            progress = { NowProgress(player, enCours) },
+            progress = { NowProgress(player) },
             modifier = modifier,
         )
         reprise != null -> ListeningCard(
@@ -274,6 +272,7 @@ private fun ListeningModule(
             title = reprise.title,
             subtitle = listOfNotNull(reprise.displayArtist, state.resumeAlbum?.title).joinToString(" · "),
             artworkUri = reprise.artworkUri,
+            seed = state.resumeAlbum?.title ?: reprise.title,
             playing = false,
             buffering = false,
             onPlay = {
@@ -293,8 +292,8 @@ private fun ListeningModule(
 
 /** La progression du morceau qui joue, au pied de sa carte : le bord du dock, rapporté ici. */
 @Composable
-private fun NowProgress(player: PlayerUiState, track: PlayingTrack) {
-    val avance by rememberGlidingProgress(player.positionMs, player.durationMs, track.mediaId, player.isPlaying)
+private fun NowProgress(player: PlayerUiState) {
+    val avance = playbackProgress(player.positionMs, player.durationMs)
     CompactSillage(progress = { avance }, modifier = Modifier.fillMaxWidth().height(6.dp))
 }
 
@@ -311,6 +310,42 @@ fun recentAlbums(songs: List<Song>, library: Library, limit: Int = RECENT_ALBUMS
         .toList()
 
 private const val RECENT_ALBUMS = 10
+
+/**
+ * Ce que la carte du morceau chargé dit de lui : en écoute (ou en train de se
+ * charger), en pause, ou l'écoute terminée — le dernier morceau de la file
+ * joué jusqu'au bout, rien à suivre.
+ */
+internal fun listeningKicker(player: PlayerUiState, order: List<Int>?): String = when {
+    player.isPlaying || player.isBuffering -> "EN ÉCOUTE"
+    playbackFinished(player, order) -> "ÉCOUTE TERMINÉE"
+    else -> "EN PAUSE"
+}
+
+/**
+ * La file est-elle allée au bout : le morceau courant joué jusqu'à sa fin, rien
+ * après lui dans l'ordre de lecture, et aucune répétition qui la relancerait.
+ */
+internal fun playbackFinished(player: PlayerUiState, order: List<Int>?): Boolean =
+    !player.isPlaying &&
+        player.durationMs > 0L &&
+        player.positionMs >= player.durationMs - END_MARGIN_MS &&
+        nextUp(player, queueSections(player, order)) == null &&
+        player.repeatMode == RepeatMode.Off
+
+/**
+ * La ligne de la suggestion du jour, tirée de l'état qui fait foi : le morceau
+ * déjà dans le lecteur se dit « En écoute » ou « En pause », et un morceau
+ * qu'on vient d'écouter ne se dit plus « Jamais écouté » — la raison retenue au
+ * tirage (S9) date d'avant. Sinon, sa sorte et sa raison courte.
+ *
+ * @param recentIds les morceaux de l'historique récent.
+ */
+internal fun suggestionLine(band: SuggestionBand, player: PlayerUiState, recentIds: Set<Long>): String? = when {
+    player.track?.localSongId == band.song.id -> if (player.isPlaying) "En écoute" else "En pause"
+    band.kind == SorteDeSuggestion.JamaisEcoutee && band.song.id in recentIds -> "Écouté récemment"
+    else -> listOfNotNull(band.kindLabel, shortReason(band)).joinToString(" · ").ifEmpty { null }
+}
 
 /**
  * La raison d'une suggestion, en une ligne courte. « Jamais écouté » n'a pas
@@ -330,6 +365,9 @@ internal fun shortReason(band: SuggestionBand, zone: ZoneId = ZoneId.systemDefau
 
 private val SHORT_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
 private const val NBSP = '\u00A0'
+
+/** À moins d'une seconde de la fin, un morceau à l'arrêt est fini. */
+private const val END_MARGIN_MS = 1_000L
 
 /**
  * Le salut, en Playfair italique — la seule ligne éditoriale de
@@ -386,9 +424,10 @@ private fun ListeningCard(
     title: String,
     subtitle: String,
     artworkUri: Uri?,
+    seed: String,
     playing: Boolean,
     buffering: Boolean,
-    onPlay: () -> Unit,
+    onPlay: (() -> Unit)?,
     onOpen: (() -> Unit)?,
     openLabel: String,
     progress: (@Composable () -> Unit)?,
@@ -423,7 +462,7 @@ private fun ListeningCard(
                 } else {
                     RESUME_COVER
                 }
-                Artwork(artworkUri, shape = PocketShapes.tile, modifier = Modifier.size(cote))
+                PocketCover(artworkUri, seed = seed, shape = PocketShapes.tile, modifier = Modifier.size(cote))
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(kicker, style = MaterialTheme.typography.labelSmall, color = colors.ink3)
@@ -444,7 +483,11 @@ private fun ListeningCard(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                PlayButton(playing = playing, buffering = buffering, onClick = onPlay, size = 48.dp)
+                if (onPlay != null) {
+                    PlayButton(playing = playing, buffering = buffering, onClick = onPlay, size = 48.dp)
+                } else {
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.ink3)
+                }
             }
             progress?.invoke()
         }
@@ -493,7 +536,7 @@ private fun Shelves(
             ),
             Shelf(
                 LibraryCategory.Artistes,
-                "${library.artists.size} ${if (library.artists.size > 1) "artistes" else "artiste"}",
+                countOf(library.artists.size, "artiste", "artistes"),
                 emptyList(),
                 library.artists.take(SHELF_PREVIEW).map { it.name to it.artworkUri },
             ),
@@ -504,7 +547,7 @@ private fun Shelves(
                     it.artworkUri
                 }.distinct(),
             ),
-            Shelf(LibraryCategory.Playlists, playlistCount?.let { "$it ${if (it > 1) "playlists" else "playlist"}" }),
+            Shelf(LibraryCategory.Playlists, playlistCount?.let { countOf(it, "playlist", "playlists") }),
         )
     }
     LazyRow(
@@ -575,8 +618,9 @@ private fun ShelfPreview(shelf: Shelf) {
     }
     Box(Modifier.width(SHELF_THUMB + SHELF_OVERLAP * (nombre - 1)).height(SHELF_THUMB)) {
         shelf.covers.forEachIndexed { i, uri ->
-            Artwork(
+            PocketCover(
                 uri,
+                seed = "${shelf.category.name}-$i",
                 shape = PocketShapes.thumbnail,
                 modifier = Modifier
                     .offset(x = SHELF_OVERLAP * i)
@@ -603,8 +647,8 @@ private fun ShelfPreview(shelf: Shelf) {
 @Composable
 private fun Suggestion(
     band: SuggestionBand,
-    playing: Boolean,
-    onPlay: () -> Unit,
+    line: String?,
+    onPlay: (() -> Unit)?,
     onAnother: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -623,8 +667,9 @@ private fun Suggestion(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Artwork(
+            PocketCover(
                 band.song.artworkUri,
+                seed = band.song.album ?: band.song.title,
                 shape = PocketShapes.tile,
                 modifier = Modifier
                     .size(SUGGESTION_COVER)
@@ -633,14 +678,16 @@ private fun Suggestion(
             )
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    listOfNotNull(band.kindLabel, shortReason(band)).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.ink2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
+                line?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.ink2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
                 Text(
                     band.song.title,
                     style = MaterialTheme.typography.titleLarge,
@@ -655,8 +702,10 @@ private fun Suggestion(
                     maxLines = 1,
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            PlayButton(playing = playing, buffering = false, onClick = onPlay, size = 44.dp)
+            if (onPlay != null) {
+                Spacer(Modifier.width(8.dp))
+                PlayButton(playing = false, buffering = false, onClick = onPlay, size = 44.dp)
+            }
         }
     }
 }

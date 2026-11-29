@@ -52,7 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Song
-import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.theme.WaveFlowTheme
 import app.waveflow.ui.trackCountLabel
@@ -282,8 +281,9 @@ private fun Cover(kind: CollectionKind, title: String, artworkUri: Uri?, glow: C
         // Un artiste est un disque, partout.
         ArtistPortrait(name = title, artworkUri = artworkUri, size = side, modifier = modifier)
     } else {
-        Artwork(
+        PocketCover(
             artworkUri = artworkUri,
+            seed = title,
             shape = PocketShapes.cover,
             modifier = modifier.shadow(24.dp, PocketShapes.cover, ambientColor = glow, spotColor = glow),
         )

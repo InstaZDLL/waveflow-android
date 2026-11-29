@@ -126,8 +126,8 @@ fun List<Song>.sortedFor(order: SortOrder): List<Song> = when (order) {
 }
 
 /**
- * La pile de pages avec [route] au sommet. Déjà ouverte (« Voir l'album »
- * depuis cet album), rien n'est empilé : Retour dépilerait sinon une entrée
- * invisible.
+ * « 3 morceaux », « 1 morceau », « 0 morceau » : le compte et son nom, au
+ * pluriel français — à partir de deux. Une seule règle pour tout le prototype,
+ * qui n'a pas d'infrastructure de traduction (l'interface est en français).
  */
-fun List<String>.pushedOnce(route: String): List<String> = if (lastOrNull() == route) this else this + route
+fun countOf(count: Int, singular: String, plural: String): String = "$count ${if (count > 1) plural else singular}"

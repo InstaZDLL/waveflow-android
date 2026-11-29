@@ -50,7 +50,7 @@ class PocketV2Test {
     @Test
     fun `dans une fenetre basse la pochette du panneau cede la hauteur aux commandes`() {
         // Tablette en paysage : toute la largeur du panneau.
-        assertEquals(312f, panelCoverSide(312.dp, 720.dp).value, 0.01f)
+        assertEquals(312f, panelCoverSide(312.dp, 760.dp).value, 0.01f)
         // Fenêtre étendue basse : la pochette rétrécit.
         assertEquals(108f, panelCoverSide(312.dp, 488.dp).value, 0.01f)
         // Jamais moins qu'une vignette lisible.
@@ -85,19 +85,48 @@ class PocketV2Test {
     }
 
     @Test
-    fun `la file ne dit ce qui suit que sans aleatoire ni repetition`() {
-        assertTrue(followsQueueOrder(PlayerUiState()))
-        assertFalse(followsQueueOrder(PlayerUiState(shuffleEnabled = true)))
-        assertFalse(followsQueueOrder(PlayerUiState(repeatMode = RepeatMode.One)))
-        assertFalse(followsQueueOrder(PlayerUiState(repeatMode = RepeatMode.All)))
+    fun `la file se decoupe dans l'ordre reel de lecture`() {
+        val pistes = (1..5).map { piste("p$it", album = "A") }
+        // Aléatoire : le lecteur a tiré 3, 0, 4, 1, 2 ; on joue le rang 4.
+        val etat = PlayerUiState(track = pistes[4], queue = pistes, queueIndex = 4, shuffleEnabled = true)
+        val sections = queueSections(etat, listOf(3, 0, 4, 1, 2))
+
+        assertEquals(listOf(3, 0), sections.played)
+        assertEquals(4, sections.current)
+        assertEquals(listOf(1, 2), sections.upcoming)
     }
 
     @Test
-    fun `en aleatoire la place dans la file n'est pas annoncee`() {
+    fun `un ordre qui ne decrit plus la file cede a l'ordre de la file`() {
+        val pistes = (1..3).map { piste("p$it", album = "A") }
+        val etat = PlayerUiState(track = pistes[1], queue = pistes, queueIndex = 1)
+
+        // La file vient de grandir ; le contrôleur du prototype n'a pas relu.
+        assertEquals(QueueSections(listOf(0), 1, listOf(2)), queueSections(etat, listOf(1, 0)))
+        assertEquals(QueueSections(listOf(0), 1, listOf(2)), queueSections(etat, null))
+    }
+
+    @Test
+    fun `la suite nommee suit la repetition`() {
+        val pistes = (1..3).map { piste("p$it", album = "A") }
+        val dernier = PlayerUiState(track = pistes[2], queue = pistes, queueIndex = 2)
+
+        assertEquals(null, nextUp(dernier, queueSections(dernier, null)))
+        val boucle = dernier.copy(repeatMode = RepeatMode.All)
+        assertEquals(0, nextUp(boucle, queueSections(boucle, null)))
+        val milieu = dernier.copy(queueIndex = 1, repeatMode = RepeatMode.One)
+        assertEquals(null, nextUp(milieu, queueSections(milieu, null)))
+    }
+
+    @Test
+    fun `en aleatoire la place annoncee est celle de la lecture`() {
         val pistes = (1..7).map { piste("p$it", album = "Doughnut") }
         val etat = PlayerUiState(track = pistes[5], queue = pistes, queueIndex = 5, shuffleEnabled = true)
 
+        // Sans l'ordre tiré : la place dans la liste ne dirait rien, l'album.
         assertEquals("Doughnut", playbackContext(etat, pistes[5]))
+        // Avec lui : le rang 5 est le deuxième joué.
+        assertEquals("Piste 2 sur 7", playbackContext(etat, pistes[5], listOf(2, 5, 0, 1, 3, 4, 6)))
     }
 
     @Test

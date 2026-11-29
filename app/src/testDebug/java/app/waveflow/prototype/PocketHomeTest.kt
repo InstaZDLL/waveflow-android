@@ -3,10 +3,9 @@ package app.waveflow.prototype
 import android.net.Uri
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import app.waveflow.model.Library
 import app.waveflow.model.Song
 import app.waveflow.playback.PlayingTrack
@@ -103,14 +102,14 @@ class PocketHomeTest {
         source = TrackSource.Local,
     )
 
-    private fun afficherEnLecture(playbackShown: Boolean) {
+    private fun afficherEnLecture(playbackShown: Boolean, playing: Boolean = false) {
         compose.setContent {
             WaveFlowTheme {
                 PocketTheme(dark = true) {
                     PocketHome(
                         state = HomeUiState(isLoading = false, songCount = 1, albumCount = 1),
                         library = bibliotheque,
-                        player = PlayerUiState(track = piste),
+                        player = PlayerUiState(track = piste, isPlaying = playing),
                         actions = actions,
                         playbackShown = playbackShown,
                     )
@@ -121,7 +120,7 @@ class PocketHomeTest {
 
     @Test
     fun `l'accueil dit ce qui joue`() {
-        afficherEnLecture(playbackShown = false)
+        afficherEnLecture(playbackShown = false, playing = true)
 
         compose.onNodeWithText("EN ÉCOUTE").assertExists()
     }
@@ -136,8 +135,7 @@ class PocketHomeTest {
     }
 
     @Test
-    fun `le disque de la suggestion deja chargee met en pause ou reprend, sans relancer`() {
-        var bascules = 0
+    fun `la suggestion deja chargee le dit, sans troisieme bouton de pause`() {
         var relances = 0
         val bande = SuggestionBand(morceau, SorteDeSuggestion.JamaisEcoutee, "Jamais écouté", null)
         compose.setContent {
@@ -146,18 +144,19 @@ class PocketHomeTest {
                     PocketHome(
                         state = HomeUiState(isLoading = false, songCount = 1, albumCount = 1, suggestion = bande),
                         library = bibliotheque,
-                        player = PlayerUiState(track = piste),
-                        actions = actions.copy(onTogglePlayPause = { bascules++ }, onPlay = { _, _ -> relances++ }),
-                        // Sans la carte « En écoute » : le seul disque est celui de la suggestion.
-                        playbackShown = true,
+                        player = PlayerUiState(track = piste, isPlaying = true),
+                        actions = actions.copy(onPlay = { _, _ -> relances++ }),
                     )
                 }
             }
         }
 
-        compose.onNodeWithContentDescription("Lecture").performClick()
-
-        assertEquals(1, bascules)
+        // La suggestion dit l'état réel, pas « Jamais écouté »…
+        compose.onNodeWithText("En écoute").assertExists()
+        compose.onAllNodesWithText("Jamais écouté", substring = true).assertCountEquals(0)
+        // … et ni elle ni la carte n'ajoutent un disque : le dock le porte.
+        compose.onAllNodesWithContentDescription("Pause").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Lecture").assertCountEquals(0)
         assertEquals(0, relances)
     }
 

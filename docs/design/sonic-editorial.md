@@ -270,16 +270,15 @@ se tait.
    **feuille** (geste natif, glisser pour fermer), au lieu de remplacer la
    pochette.
 
-**Le pont** (seconde version). Le sillage, les commandes et le dock sont
-portés par une seule surface levée (`raised`), arrondie en haut (28 dp), dont
-le bord haut prend la lumière de la pochette et l'éteint avant les commandes —
-la barre du lecteur du bureau, « une surface, un dégradé venu de la lumière en
-haut ». Sur un téléphone, il touche le bas de l'écran et s'écarte lui-même de
-la barre du système ; la pochette se centre dans ce qu'il laisse. Dans une
-colonne bornée (tablette en portrait) ou en deux volets, il **flotte** :
-arrondi de tous côtés (24 dp), à 16 dp au-dessus de la barre du système, et
-en portrait la pochette, le titre et le pont se centrent ensemble — sans le
-grand vide qui séparait la pochette de son titre.
+**Le pont.** Le sillage, les commandes et la rangée des paroles et de la
+suite. La seconde version les portait sur une surface levée et arrondie, que
+l'essai a jugée « feuille ouverte en permanence » ; la troisième l'a retirée :
+les commandes se posent sur l'écran même, et la lumière de la pochette les
+rejoint par un **lavis** continu (un dégradé vertical faible, sans bord). Sur
+un téléphone, le pont s'appuie au bas de l'écran et la pochette se centre dans
+ce qu'il laisse. Dans une colonne bornée (tablette en portrait) ou en deux
+volets, il flotte à 16 dp au-dessus de la barre du système, et en portrait la
+pochette, le titre et le pont se centrent ensemble.
 
 **Adaptation à la hauteur.** La pochette n'a pas de taille : elle reçoit ce que
 le reste lui laisse, plafonné à la largeur (et à 520 dp sur une tablette). Sous
@@ -595,8 +594,8 @@ WaveFlow Android**. La troisième ne refait rien : elle finit. Elle touche ce qu
 l'essai a jugé le moins abouti — Now Playing (8,5), la file (6,5), les paroles —,
 la cohérence des états de lecture sur l'accueil, la pochette absente, la
 tablette, puis un audit des écrans que personne n'a encore regardés. Ce
-paragraphe et les suivants disent ce que la passe **prévoit** de toucher ; ils
-sont relus et corrigés à la fin pour dire ce qu'elle a fait.
+paragraphe et les suivants ont d'abord dit ce que la passe prévoyait de
+toucher (premier commit de la passe) ; ils disent maintenant ce qu'elle a fait.
 
 ### Ce que le code permet, vérifié avant de promettre
 
@@ -645,8 +644,9 @@ sont relus et corrigés à la fin pour dire ce qu'elle a fait.
    suggestion déjà écoutée ne se dit plus « jamais écoutée ». États revus :
    reprise, en lecture, en pause, terminé, sans historique, sans musique.
 5. **La pochette absente** — une pochette de secours dessinée : une teinte
-   tirée d'un identifiant stable, une onde statique, la marque WaveFlow en
-   filigrane, en clair et en sombre. Sans réseau ni shader.
+   tirée d'un identifiant stable (le nom de l'album), un léger dégradé, et
+   l'onde de WaveFlow, statique, comme seule marque ; en clair et en sombre.
+   Sans réseau ni shader.
 6. **La tablette** — le panneau de lecture se masque (et se rouvre) ; les
    paroles et la file s'ouvrent depuis lui ; Now Playing en plein écran
    utilise sa largeur pour montrer les paroles à côté des commandes.
@@ -678,3 +678,83 @@ serait dit avant.
 Les performances ne s'affirment pas : elles se mesurent (`dumpsys gfxinfo`
 pour les images lentes en défilement et pendant la lecture, `dumpsys meminfo`
 pour la mémoire), et ce qui n'a pas été mesuré est dit tel quel.
+
+### Ce qui a été fait
+
+Tout ce que la liste ci-dessus annonçait, avec ces précisions :
+
+- **La file** suit l'ordre réel : en aléatoire, « À suivre » est l'ordre
+  tiré, et la pastille « Ensuite · … » de Now Playing, le panneau de la
+  tablette et « Piste n sur N » le suivent aussi — vérifié sur l'émulateur :
+  le morceau que l'aléatoire place en dernier n'a rien « à suivre », et
+  « Suivant » n'y lance rien. Le glisser-déposer, hors aléatoire, envoie un seul
+  déplacement au lâcher ; vérifié à l'écran. En aléatoire, l'ordre est tiré :
+  pas de poignée, ni « Monter » ni « Descendre ».
+- **L'accueil** : la carte du morceau chargé dit « En écoute », « En pause » ou
+  « Écoute terminée » et n'a plus de disque — le dock le porte ; la suggestion
+  qui joue se dit « En écoute » et perd son disque ; une suggestion déjà
+  écoutée se dit « Écouté récemment ». Un seul bouton de pause par morceau.
+- **La recherche** a son propre champ (celui de production, transparent, ne se
+  voyait pas sur la page) ; elle lâche le focus quand le lecteur monte, sinon
+  le clavier revenait par-dessus lui.
+- **L'audit** a trouvé et corrigé : l'écran de permission illisible (son texte
+  prenait l'encre noire par défaut, hors d'une surface Pocket) ; le message de
+  la bibliothèque vide décalé d'une gouttière, et son menu de tri affiché sans
+  rien à trier ; une ligne de paroles chantée qui débordait du bord une fois
+  agrandie. Les pluriels passent par une seule fonction (`countOf`).
+  Playlist et artiste reprennent la page album, pochettes de secours comprises ;
+  les réglages sont relus en grande police ; la navigation du serveur n'existe
+  pas dans le prototype.
+
+### La signature, sobre — et ce que mesure l'émulateur
+
+Le sillage ondulait sur l'horloge d'images, la progression glissait entre deux
+tics de position, le W de « En lecture » respirait, et les paroles
+extrapolaient leur position à chaque image : pendant toute une écoute,
+l'application redessinait à 60 images par seconde — même quand seul le
+mini-lecteur était à l'écran. Désormais : la tête du sillage avance aux tics
+de position (deux par seconde), l'onde est un tracé fixe qui la suit, le W est
+au repos, et les paroles attendent le début de la ligne suivante.
+
+Mesures sur l'émulateur Pixel 8 (rendu logiciel), 10 s chacune, un seul passage
+— `dumpsys gfxinfo` pour les images, `/proc/<pid>/stat` pour le processeur, en
+part d'un cœur. Le processus porte aussi le décodage (service de lecture).
+
+| Situation | Images en 10 s, avant → après | Processeur, avant → après |
+|---|---|---|
+| Mini-lecteur à l'écran, en lecture | 617 → 46 | ≈ 88 % → 37 % |
+| Now Playing, en lecture | 624 → 37 | 99 % → 36 % |
+| Paroles synchronisées, en lecture | 621 → 72 | 102 % → 38 % |
+| Animations supprimées, Now Playing | 46 → 46 | 28 % → 35 % |
+| Animations supprimées, paroles | 52 → 49 | 34 % → 40 % |
+| Lecture en arrière-plan | 0 → 0 | 19 % → 24 % |
+| Paroles, en pause (avant seulement) | 0 | 0 % |
+
+Ce qui reste, environ quatre à cinq images par seconde, tient aux tics de
+position (le sillage et l'heure). Avec les animations supprimées, rien ne
+tournait déjà ; l'écart de processeur n'y est pas attribuable sur un seul
+passage. Le taux d'images lentes que donne l'émulateur, en rendu logiciel, ne
+dit rien d'un téléphone : il n'est pas repris ici.
+
+**Pas mesuré** : le défilement d'une grande bibliothèque (l'émulateur en a
+24 titres), la mémoire, les recompositions une à une (pas de traceur sur
+l'émulateur), un vrai téléphone.
+
+### Limites qui restent
+
+- **Pas de mot à mot** dans les paroles : `Lrc.kt` retire les horodatages de
+  mots ; le porter demanderait de changer le modèle de production.
+- **Pas d'import de paroles** : aucune fonction ne le permet aujourd'hui ;
+  c'est une décision de produit.
+- **Pas de favoris, ni de format audio** dans Now Playing : ni l'un ni l'autre
+  n'existe dans le client.
+- **L'ordre de lecture tient à un second contrôleur** propre au prototype ; à
+  l'intégration, `PlayerUiState` devrait le porter lui-même.
+- **En aléatoire, la file ne se réorganise pas** (ExoPlayer replace l'élément
+  dans la liste, pas dans l'ordre tiré).
+- **Le glisser-déposer ne fait pas défiler** la feuille quand on approche de
+  son bord : une longue file se réorganise en plusieurs gestes.
+- **Le panneau masqué** est gardé à la rotation (état sauvegardé), pas au-delà
+  de la vie du processus ; la rotation elle-même n'a pas été rejouée.
+- **Android Auto et les commandes du système** : non touchés par le
+  prototype, non revérifiés.

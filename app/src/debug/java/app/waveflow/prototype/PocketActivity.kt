@@ -11,7 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -26,12 +28,18 @@ import app.waveflow.BuildConfig
 import app.waveflow.MainActivity
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.LibraryStore
+import app.waveflow.model.Library
 import app.waveflow.model.ThemeChoice
+import app.waveflow.ui.home.HomeUiState
 import app.waveflow.ui.home.HomeViewModel
 import app.waveflow.ui.permission.AudioPermissionGate
 import app.waveflow.ui.permission.hasAudioPermission
+import app.waveflow.ui.player.LyricsUiState
+import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.PlayerViewModel
+import app.waveflow.ui.playlists.PlaylistsUiState
 import app.waveflow.ui.playlists.PlaylistsViewModel
+import app.waveflow.ui.search.SearchViewModel
 import app.waveflow.ui.server.ServerViewModel
 import app.waveflow.ui.settings.SettingsScreen
 import app.waveflow.ui.settings.SettingsViewModel
@@ -63,6 +71,13 @@ class PocketActivity : ComponentActivity() {
     // Les réglages de production : le thème, le son, le serveur.
     private val settingsViewModel: SettingsViewModel by viewModels { SettingsViewModel.Factory }
     private val serverViewModel: ServerViewModel by viewModels { ServerViewModel.Factory }
+
+    // La recherche de production, sous la grammaire de Pocket.
+    private val searchViewModel: SearchViewModel by viewModels { SearchViewModel.Factory }
+
+    // L'ordre réel de lecture, lu par un contrôleur propre au prototype tant
+    // que l'écran est au premier plan (`PlayOrderWatcher`).
+    private val ordreDeLecture by lazy { PlayOrderWatcher(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,7 +111,11 @@ class PocketActivity : ComponentActivity() {
             }
             WaveFlowTheme(theme = preferences.theme) {
                 PocketTheme(dark = sombre) {
-                    AudioPermissionGate { PocketContent(libraryStore) }
+                    // Sur une surface de Pocket : la garde de production pose son
+                    // texte sans fond, qui prenait sinon l'encre noire par défaut.
+                    Surface(color = Pocket.colors.canvas, contentColor = Pocket.colors.ink) {
+                        AudioPermissionGate { PocketContent(libraryStore) }
+                    }
                 }
             }
         }
@@ -138,13 +157,7 @@ class PocketActivity : ComponentActivity() {
         val lyrics by vm.lyrics.collectAsStateWithLifecycle()
         val home by homeViewModel.state.collectAsStateWithLifecycle()
         val playlists by playlistsViewModel.state.collectAsStateWithLifecycle()
-        // Gardé par un ViewModel, et non par l'état sauvegardé :
-        // il survit à une rotation, pas à la mort du processus.
-        // Restauré « déployé » sans file (le service meurt avec
-        // le processus), le lecteur se serait redéployé seul au
-        // premier morceau lancé.
-        val coquille: PocketShellViewModel = viewModel()
-        val expanded by coquille.expanded.collectAsStateWithLifecycle()
+        val ordre by ordreDeLecture.order.collectAsStateWithLifecycle()
         // Une panne de lecture, un repli de qualité, une playlist
         // qui n'a pas pu s'écrire : dits une fois, tant que
         // l'écran est visible.
@@ -158,6 +171,32 @@ class PocketActivity : ComponentActivity() {
                 merge(vm.errors, playlistsViewModel.errors).collect { messages.showSnackbar(it) }
             }
         }
+        CompositionLocalProvider(LocalPlayOrder provides ordre) {
+            Coquille(library, home, playlists, player, lyrics, actions, messages)
+        }
+    }
+
+    /** La coquille, nourrie des flux de [PocketContent]. */
+    @Composable
+    @Suppress("LongParameterList")
+    private fun Coquille(
+        library: Library,
+        home: HomeUiState,
+        playlists: PlaylistsUiState,
+        player: PlayerUiState,
+        lyrics: LyricsUiState,
+        actions: NowPlayingActions,
+        messages: SnackbarHostState,
+    ) {
+        val vm = playerViewModel
+        // Gardé par un ViewModel, et non par l'état sauvegardé : il survit à une
+        // rotation, pas à la mort du processus. Restauré « déployé » sans file
+        // (le service meurt avec le processus), le lecteur se serait redéployé
+        // seul au premier morceau lancé.
+        val coquille: PocketShellViewModel = viewModel()
+        val expanded by coquille.expanded.collectAsStateWithLifecycle()
+        val requete by searchViewModel.query.collectAsStateWithLifecycle()
+        val trouves by searchViewModel.results.collectAsStateWithLifecycle()
         PocketApp(
             library = library,
             home = home,
@@ -176,6 +215,7 @@ class PocketActivity : ComponentActivity() {
             expanded = expanded,
             onExpandedChange = { coquille.expanded.value = it },
             settingsPage = { Reglages() },
+            search = PocketSearchState(requete, trouves, searchViewModel::onQueryChange),
         )
     }
 
@@ -197,6 +237,16 @@ class PocketActivity : ComponentActivity() {
             onSonChange = settingsViewModel::regler,
             onOpenServer = { startActivity(Intent(this, MainActivity::class.java)) },
         )
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ordreDeLecture.start()
+    }
+
+    override fun onStop() {
+        ordreDeLecture.stop()
+        super.onStop()
     }
 
     override fun onResume() {

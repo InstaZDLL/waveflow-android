@@ -43,11 +43,14 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Library
 import app.waveflow.model.Song
+import app.waveflow.ui.components.WaveFlowSheet
 import app.waveflow.ui.home.HomeUiState
 import app.waveflow.ui.player.LyricsUiState
 import app.waveflow.ui.player.PlayerUiState
@@ -84,10 +87,15 @@ fun PocketApp(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     settingsPage: @Composable () -> Unit = {},
+    search: PocketSearchState = PocketSearchState(),
 ) {
     val (largeurFenetre, hauteurFenetre) = rememberWindowSize()
     val fenetre = windowClassOf(largeurFenetre)
-    val panneau = showsPlaybackPanel(largeurFenetre, hauteurFenetre) && player.track != null
+    // Le panneau se masque ; le choix survit à une rotation.
+    var panneauMasque by rememberSaveable { mutableStateOf(false) }
+    var fileOuverte by rememberSaveable { mutableStateOf(false) }
+    val (panneauPossible, panneau) =
+        playbackPanel(largeurFenetre, hauteurFenetre, hasTrack = player.track != null, hidden = panneauMasque)
     var onglet by rememberSaveable { mutableStateOf(PocketTab.Accueil) }
     var categorie by rememberSaveable { mutableStateOf(LibraryCategory.Albums) }
     var pile by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -121,6 +129,7 @@ fun PocketApp(
     // Le lecteur déployé n'est visible qu'avec un morceau : Retour, la Snackbar
     // et l'animation suivent ce qui est à l'écran, pas l'intention.
     val lecteurVisible = expanded && player.track != null
+    ReleaseFocusWhen(lecteurVisible)
     CollapseWhenQueueEmpties(hasTrack = player.track != null, onCollapse = { onExpandedChange(false) })
     BackHandlers(
         playerShown = lecteurVisible,
@@ -140,6 +149,7 @@ fun PocketApp(
                     selected = onglet,
                     onSelect = ::choisir,
                     onSettings = { ouvrir(Page.Reglages) },
+                    onShowPanel = if (panneauPossible && panneauMasque) ({ panneauMasque = false }) else null,
                     modifier = Modifier.background(colors.raised),
                 )
             }
@@ -172,6 +182,7 @@ fun PocketApp(
                             showSettings = fenetre == WindowClass.Compact,
                             playbackShown = panneau,
                             settingsPage = settingsPage,
+                            search = search,
                             onExpandPlayer = { onExpandedChange(true) },
                         )
                     }
@@ -190,8 +201,13 @@ fun PocketApp(
             if (panneau) {
                 PocketPlaybackPanel(
                     state = player,
+                    lyrics = lyrics,
                     actions = actions,
                     onExpand = { onExpandedChange(true) },
+                    onHide = { panneauMasque = true },
+                    onOpenQueue = { fileOuverte = true },
+                    // Le lecteur plein écran, par-dessus, signale ses propres paroles.
+                    lyricsOnScreen = !lecteurVisible,
                     modifier = Modifier.width(PANEL_WIDTH),
                 )
             }
@@ -216,6 +232,8 @@ fun PocketApp(
                     .padding(bottom = 16.dp),
             )
         }
+
+        QueueSheet(open = fileOuverte, player = player, actions = actions, onClose = { fileOuverte = false })
 
         aAjouter?.let { library.songsById[it] }?.let { song ->
             AddToPlaylistSheet(
@@ -257,7 +275,15 @@ private fun Destination(
     playbackShown: Boolean,
     settingsPage: @Composable () -> Unit,
     onExpandPlayer: () -> Unit,
+    search: PocketSearchState,
 ) {
+    val bibliotheque = LibraryActions(
+        onPlay = verbs.onPlay,
+        onOpenAlbum = { onOpen(Page.Album(it)) },
+        onOpenArtist = { onOpen(Page.Artiste(it)) },
+        onOpenPlaylist = { onOpen(Page.Playlist(it)) },
+        rowMenu = menu,
+    )
     when {
         page == Page.Reglages -> SettingsPage(onBack = onBack, content = settingsPage)
         page != null -> PageDeCollection(page, library, playlists, player, verbs, menu, onBack = onBack)
@@ -284,15 +310,44 @@ private fun Destination(
             player = player,
             category = categorie,
             onCategory = onCategory,
-            actions = LibraryActions(
-                onPlay = verbs.onPlay,
-                onOpenAlbum = { onOpen(Page.Album(it)) },
-                onOpenArtist = { onOpen(Page.Artiste(it)) },
-                onOpenPlaylist = { onOpen(Page.Playlist(it)) },
-                rowMenu = menu,
-            ),
+            actions = bibliotheque,
         )
-        else -> AVenir(onglet)
+        else -> PocketSearch(search = search, player = player, actions = bibliotheque)
+    }
+}
+
+/**
+ * Le panneau de lecture : possible dans cette fenêtre (étendue, assez haute,
+ * un morceau chargé), et affiché s'il n'est pas masqué.
+ */
+internal fun playbackPanel(width: Dp, height: Dp, hasTrack: Boolean, hidden: Boolean): Pair<Boolean, Boolean> {
+    val possible = showsPlaybackPanel(width, height) && hasTrack
+    return possible to (possible && !hidden)
+}
+
+/**
+ * Le lecteur qui monte prend la place de la page : un champ de la page (la
+ * recherche) lâche le focus, sinon le clavier revient par-dessus lui.
+ */
+@Composable
+private fun ReleaseFocusWhen(playerShown: Boolean) {
+    val focus = LocalFocusManager.current
+    LaunchedEffect(playerShown) { if (playerShown) focus.clearFocus() }
+}
+
+/** La file entière, ouverte depuis le panneau de lecture d'une fenêtre étendue. */
+@Composable
+private fun QueueSheet(open: Boolean, player: PlayerUiState, actions: NowPlayingActions, onClose: () -> Unit) {
+    if (!open || player.track == null) return
+    WaveFlowSheet(onDismissRequest = onClose) {
+        PocketQueue(
+            state = player,
+            order = LocalPlayOrder.current,
+            actions = actions,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(QUEUE_SHEET_FRACTION),
+        )
     }
 }
 
@@ -483,21 +538,4 @@ internal fun PageDeCollection(
     }
 }
 
-@Composable
-private fun AVenir(onglet: PocketTab) {
-    Column(
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-    ) {
-        Text(onglet.label, style = MaterialTheme.typography.titleLarge, color = Pocket.colors.ink)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "La recherche n'est pas l'un des quatre écrans du prototype : elle reste celle de l'application.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Pocket.colors.ink2,
-        )
-    }
-}
+private const val QUEUE_SHEET_FRACTION = 0.85f

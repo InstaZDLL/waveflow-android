@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +87,7 @@ fun PocketRail(
     onSelect: (PocketTab) -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onShowPanel: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(
         modifier = modifier
@@ -121,7 +123,19 @@ fun PocketRail(
                     Spacer(Modifier.height(4.dp))
                 }
             }
-            SettingsButton(onSettings)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Le panneau de lecture masqué se rouvre d'ici, à côté des réglages.
+                onShowPanel?.let { rouvrir ->
+                    IconButton(onClick = rouvrir) {
+                        Icon(
+                            Icons.Rounded.KeyboardDoubleArrowLeft,
+                            contentDescription = "Afficher le panneau de lecture",
+                            tint = Pocket.colors.ink2,
+                        )
+                    }
+                }
+                SettingsButton(onSettings)
+            }
         }
     }
 }

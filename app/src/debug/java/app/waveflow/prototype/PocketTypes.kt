@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.waveflow.model.SearchResults
 import app.waveflow.model.Song
 
 /*
@@ -154,3 +155,17 @@ enum class PocketTab(val label: String, val icon: ImageVector, val iconSelected:
 
 /** Une action du menu d'une ligne : seulement ce que l'application sait faire. */
 data class RowAction(val label: String, val onClick: () -> Unit)
+
+/**
+ * La pile de pages avec [route] au sommet. Déjà ouverte (« Voir l'album »
+ * depuis cet album), rien n'est empilé : Retour dépilerait sinon une entrée
+ * invisible.
+ */
+fun List<String>.pushedOnce(route: String): List<String> = if (lastOrNull() == route) this else this + route
+
+/** La recherche telle que la production la tient (`SearchViewModel`) : la requête et ses résultats. */
+data class PocketSearchState(
+    val query: String = "",
+    val results: SearchResults = SearchResults(),
+    val onQueryChange: (String) -> Unit = {},
+)

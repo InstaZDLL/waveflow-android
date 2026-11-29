@@ -30,9 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.orUnknownArtist
-import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.player.PlayerUiState
-import app.waveflow.ui.player.rememberGlidingProgress
 import kotlin.math.abs
 
 /**
@@ -62,7 +60,9 @@ fun PocketMiniPlayer(
 ) {
     val track = state.track ?: return
     val colors = Pocket.colors
-    val avance by rememberGlidingProgress(state.positionMs, state.durationMs, track.mediaId, state.isPlaying)
+    // Aux tics de position, sans glisser : le mini-lecteur reste à l'écran
+    // pendant toute la navigation, et ne doit pas redessiner à chaque image.
+    val avance = playbackProgress(state.positionMs, state.durationMs)
     val ouvrir by rememberUpdatedState(onExpand)
     val suivant by rememberUpdatedState(onSkipNext)
     val precedent by rememberUpdatedState(onSkipPrevious)
@@ -108,8 +108,9 @@ fun PocketMiniPlayer(
                 .heightIn(min = 64.dp)
                 .padding(start = 12.dp, end = 4.dp),
         ) {
-            Artwork(
+            PocketCover(
                 artworkUri = track.artworkUri,
+                seed = track.album ?: track.title,
                 shape = PocketShapes.thumbnail,
                 modifier = Modifier.size(44.dp),
             )

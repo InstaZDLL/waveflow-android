@@ -1,6 +1,7 @@
 package app.waveflow.prototype
 
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.TrackSource
+import app.waveflow.ui.player.LyricsUiState
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
@@ -41,16 +43,21 @@ class PocketPanelTest {
         )
     }
 
-    private fun afficher(state: PlayerUiState, onPlayQueueItem: (Int) -> Unit = {}) {
+    private fun afficher(state: PlayerUiState, ordre: List<Int>? = null, onPlayQueueItem: (Int) -> Unit = {}) {
         compose.setContent {
             WaveFlowTheme {
                 PocketTheme(dark = true) {
-                    PocketPlaybackPanel(
-                        state = state,
-                        actions = PocketNowPlayingTest.ACTIONS.copy(onPlayQueueItem = onPlayQueueItem),
-                        onExpand = {},
-                        modifier = Modifier.width(PANEL_WIDTH),
-                    )
+                    CompositionLocalProvider(LocalPlayOrder provides ordre) {
+                        PocketPlaybackPanel(
+                            state = state,
+                            lyrics = LyricsUiState(),
+                            actions = PocketNowPlayingTest.ACTIONS.copy(onPlayQueueItem = onPlayQueueItem),
+                            onExpand = {},
+                            onHide = {},
+                            onOpenQueue = {},
+                            modifier = Modifier.width(PANEL_WIDTH),
+                        )
+                    }
                 }
             }
         }
@@ -67,17 +74,19 @@ class PocketPanelTest {
     }
 
     @Test
-    fun `en aleatoire le panneau montre toute la file, sans pretendre a une suite`() {
+    fun `en aleatoire le panneau montre la suite que le lecteur a tiree`() {
         var joue = -1
+        // Le lecteur a tiré Charlie, Bravo, Alpha : après Bravo, Alpha.
         afficher(
             PlayerUiState(track = file[1], queue = file, queueIndex = 1, shuffleEnabled = true),
+            ordre = listOf(2, 1, 0),
             onPlayQueueItem = { joue = it },
         )
 
-        compose.onNodeWithText("LA FILE").assertExists()
-        compose.onAllNodesWithText("À SUIVRE").assertCountEquals(0)
-        // Le morceau d'avant dans la liste peut encore jouer : il est là, et
-        // un appui le lance à sa vraie place.
+        compose.onNodeWithText("À SUIVRE").assertExists()
+        // Charlie, déjà joué dans cet ordre, n'est plus à suivre…
+        compose.onAllNodesWithText("Charlie").assertCountEquals(0)
+        // … Alpha, le premier de la liste, l'est, et un appui le lance à sa vraie place.
         compose.onNodeWithText("Alpha").performClick()
         assertEquals(0, joue)
     }

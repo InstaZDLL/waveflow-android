@@ -1,0 +1,496 @@
+package app.waveflow.prototype
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.waveflow.model.orUnknownArtist
+import app.waveflow.playback.PlayingTrack
+import app.waveflow.playback.RepeatMode
+import app.waveflow.ui.components.WaveFlowSymbol
+import app.waveflow.ui.components.WaveMark
+import app.waveflow.ui.player.PlayerUiState
+
+/**
+ * Sonic Queue — la file de Pocket (`docs/design/sonic-editorial.md`, troisième
+ * version).
+ *
+ * Trois parties, dans l'**ordre réel de lecture** ([queueSections]) : ce qui est
+ * déjà passé (replié par défaut, il ne fait que retenir), ce qui joue, ce qui
+ * vient. En aléatoire, « À suivre » est l'ordre que le lecteur a tiré, pas
+ * celui de la liste.
+ *
+ * Hors aléatoire, chaque morceau à venir porte une **poignée** : on le glisse à
+ * sa place, et la file ne bouge qu'au lâcher — un seul déplacement envoyé au
+ * lecteur. En aléatoire, l'ordre est tiré : il ne se réorganise pas, et les
+ * poignées n'y sont pas. Pour le lecteur d'écran, « Monter », « Descendre » et
+ * « Retirer de la file » sont des actions de la ligne ; un appui long ouvre le
+ * même menu (lire maintenant, retirer) pour tout le monde.
+ */
+@Composable
+fun PocketQueue(
+    state: PlayerUiState,
+    order: List<Int>?,
+    actions: NowPlayingActions,
+    modifier: Modifier = Modifier,
+) {
+    val sections = queueSections(state, order)
+    val reordonnable = !state.shuffleEnabled
+    var passesOuverts by rememberSaveable { mutableStateOf(false) }
+    val liste = rememberLazyListState()
+
+    // Le glissement en cours ; il se recale sur la file à chaque changement
+    // de celle-ci.
+    val glissement = remember(sections.upcoming, state.queue) { QueueDrag(sections.upcoming) }
+    val aVenir = glissement.order
+
+    // La fin de la liste remonte au-dessus de la barre du système.
+    LazyColumn(state = liste, contentPadding = WindowInsets.navigationBars.asPaddingValues(), modifier = modifier) {
+        item(key = "titre") { QueueHeader(state, sections) }
+
+        if (sections.played.isNotEmpty()) {
+            item(key = "passes") {
+                PlayedToggle(
+                    count = sections.played.size,
+                    open = passesOuverts,
+                    onToggle = { passesOuverts = !passesOuverts },
+                )
+            }
+            if (passesOuverts) {
+                items(sections.played, key = { "passe-$it" }) { rang ->
+                    QueueRow(
+                        track = state.queue[rang],
+                        played = true,
+                        onPlay = { actions.onPlayQueueItem(rang) },
+                        onRemove = { actions.onRemoveQueueItem(rang) },
+                    )
+                }
+            }
+        }
+
+        if (sections.current >= 0) {
+            item(key = "en-cours") {
+                SectionLabel("EN COURS", accent = true)
+                CurrentRow(track = state.queue[sections.current], playing = state.isPlaying)
+                HorizontalDivider(
+                    color = Pocket.colors.hairline,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        item(key = "a-suivre") {
+            SectionLabel(
+                text = "À SUIVRE",
+                supporting = upcomingNote(state, aVenir.size),
+            )
+        }
+        items(aVenir, key = { "suite-$it" }) { rang ->
+            val position = aVenir.indexOf(rang)
+            val enMain = glissement.held == rang
+            QueueRow(
+                track = state.queue[rang],
+                played = false,
+                onPlay = { actions.onPlayQueueItem(rang) },
+                onRemove = { actions.onRemoveQueueItem(rang) },
+                onMoveUp = if (reordonnable && position > 0) ({ actions.onMoveQueueItem(rang, rang - 1) }) else null,
+                onMoveDown = if (reordonnable && position < aVenir.lastIndex) {
+                    { actions.onMoveQueueItem(rang, rang + 1) }
+                } else {
+                    null
+                },
+                handle = Modifier.dragHandle(rang, glissement, liste, actions.onMoveQueueItem).takeIf { reordonnable },
+                modifier = Modifier
+                    .zIndex(if (enMain) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = if (enMain) glissement.offset else 0f
+                        shadowElevation = if (enMain) 8.dp.toPx() else 0f
+                    }
+                    // Seule la ligne en main se lève ; les autres restent sur la feuille.
+                    .background(if (enMain) Pocket.colors.raised else Color.Transparent),
+            )
+        }
+        if (aVenir.isEmpty()) item(key = "fin") { QueueEnd(state) }
+        item(key = "pied") { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/**
+ * Ce que « À suivre » doit préciser : le compte, et ce que l'aléatoire ou la
+ * répétition changent à l'ordre.
+ */
+internal fun upcomingNote(state: PlayerUiState, count: Int): String {
+    val compte = countOf(count, "morceau", "morceaux")
+    return when {
+        state.repeatMode == RepeatMode.One -> "$compte · ce titre se répète"
+        state.shuffleEnabled -> "$compte · ordre aléatoire"
+        state.repeatMode == RepeatMode.All -> "$compte · puis la file reprend"
+        else -> compte
+    }
+}
+
+/**
+ * Le glissement d'une ligne à suivre : l'ordre affiché ([order]), la ligne en
+ * main ([held]) et son décalage sous le doigt ([offset]). La file ne bouge
+ * qu'au lâcher, d'un seul déplacement.
+ */
+@Stable
+private class QueueDrag(private val upcoming: List<Int>) {
+    var order by mutableStateOf(upcoming)
+        private set
+    var held by mutableStateOf<Int?>(null)
+        private set
+    var offset by mutableFloatStateOf(0f)
+        private set
+
+    fun start(rang: Int) {
+        held = rang
+        offset = 0f
+    }
+
+    fun drag(rang: Int, dy: Float, liste: LazyListState) {
+        offset += dy
+        swapTarget(liste, rang, offset, order)?.let { (place, rendu) ->
+            order = order.moved(rang, place)
+            offset += rendu
+        }
+    }
+
+    /** Lâchée à une autre place : le déplacement à envoyer au lecteur. */
+    fun end(rang: Int, onMove: (Int, Int) -> Unit) {
+        val depart = upcoming.indexOf(rang)
+        val arrivee = order.indexOf(rang)
+        if (depart >= 0 && arrivee >= 0 && depart != arrivee) onMove(rang, upcoming[arrivee])
+        held = null
+        offset = 0f
+    }
+
+    fun cancel() {
+        order = upcoming
+        held = null
+        offset = 0f
+    }
+}
+
+/** La poignée d'une ligne à suivre : elle la prend, la glisse, la lâche. */
+private fun Modifier.dragHandle(
+    rang: Int,
+    glissement: QueueDrag,
+    liste: LazyListState,
+    onMove: (Int, Int) -> Unit,
+): Modifier = pointerInput(rang, glissement) {
+    detectDragGestures(
+        onDragStart = { glissement.start(rang) },
+        onDrag = { change, delta ->
+            change.consume()
+            glissement.drag(rang, delta.y, liste)
+        },
+        onDragEnd = { glissement.end(rang, onMove) },
+        onDragCancel = { glissement.cancel() },
+    )
+}
+
+/**
+ * La ligne sous laquelle passe le centre de la ligne glissée, et ce qu'il faut
+ * rendre au décalage pour qu'elle reste sous le doigt une fois la place
+ * échangée ; nul tant que le centre reste sur sa propre ligne.
+ */
+private fun swapTarget(liste: LazyListState, rang: Int, decalage: Float, aVenir: List<Int>): Pair<Int, Float>? {
+    val visibles = liste.layoutInfo.visibleItemsInfo
+    val moi = visibles.firstOrNull { it.key == "suite-$rang" } ?: return null
+    val centre = moi.offset + decalage + moi.size / 2f
+    val cible = visibles.firstOrNull { info ->
+        info.key != moi.key &&
+            (info.key as? String)?.removePrefix("suite-")?.toIntOrNull() in aVenir &&
+            centre > info.offset && centre < info.offset + info.size
+    }
+    return cible?.let {
+        val autre = (it.key as String).removePrefix("suite-").toInt()
+        aVenir.indexOf(autre) to (moi.offset - it.offset).toFloat()
+    }
+}
+
+/** Plus rien à suivre : la fin de la file, ou son recommencement. */
+@Composable
+private fun QueueEnd(state: PlayerUiState) {
+    Text(
+        if (state.repeatMode == RepeatMode.All) "La file reprend ensuite au début." else "Fin de la file.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = Pocket.colors.ink2,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+    )
+}
+
+/** [element] déplacé à la position [to] de la liste. */
+internal fun <T> List<T>.moved(element: T, to: Int): List<T> {
+    val reste = this - element
+    return reste.toMutableList().apply { add(to.coerceIn(0, reste.size), element) }
+}
+
+@Composable
+private fun QueueHeader(state: PlayerUiState, sections: QueueSections) {
+    val colors = Pocket.colors
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) {
+        Text(
+            "File d'attente",
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.ink,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(6.dp))
+        WaveMark(color = colors.accent, modifier = Modifier.size(28.dp, 7.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(
+            countOf(state.queue.size, "morceau", "morceaux") +
+                if (sections.played.isNotEmpty()) " · ${countOf(sections.played.size, "joué", "joués")}" else "",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink2,
+        )
+    }
+}
+
+@Composable
+private fun PlayedToggle(count: Int, open: Boolean, onToggle: () -> Unit) {
+    val colors = Pocket.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClickLabel = if (open) "Replier" else "Déplier", onClick = onToggle)
+            .semantics { stateDescription = if (open) "Déplié" else "Replié" }
+            .padding(horizontal = 20.dp),
+    ) {
+        Text(
+            "DÉJÀ JOUÉS · $count",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.ink3,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        Icon(
+            if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            contentDescription = null,
+            tint = colors.ink3,
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, accent: Boolean = false, supporting: String? = null) {
+    val colors = Pocket.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (accent) colors.accent else colors.ink3,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (supporting != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(supporting, style = MaterialTheme.typography.labelSmall, color = colors.ink3)
+        }
+    }
+}
+
+/** Ce qui joue : la pochette sous l'onde de WaveFlow, le titre à l'accent. */
+@Composable
+private fun CurrentRow(track: PlayingTrack, playing: Boolean) {
+    val colors = Pocket.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ROW_HEIGHT)
+            .semantics { stateDescription = if (playing) "En lecture" else "En pause" }
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+    ) {
+        Box(Modifier.size(ROW_THUMB).clip(PocketShapes.thumbnail), contentAlignment = Alignment.Center) {
+            PocketCover(track.artworkUri, seed = track.album ?: track.title, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(colors.canvas.copy(alpha = CURRENT_SCRIM)))
+            WaveFlowSymbol(playing = false, color = colors.accent, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                track.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                track.artist.orUnknownArtist(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Une ligne de la file : un appui la joue, un appui long ouvre son menu, la
+ * poignée (hors aléatoire) la déplace. Les déplacements et le retrait sont
+ * aussi des actions de la ligne pour le lecteur d'écran.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QueueRow(
+    track: PlayingTrack,
+    played: Boolean,
+    onPlay: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    handle: Modifier? = null,
+) {
+    val colors = Pocket.colors
+    var menu by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = ROW_HEIGHT)
+                .combinedClickable(
+                    onClickLabel = "Lire maintenant",
+                    onLongClickLabel = "Options",
+                    onClick = onPlay,
+                    onLongClick = { menu = true },
+                )
+                .semantics {
+                    customActions = buildList {
+                        onMoveUp?.let {
+                            add(
+                                CustomAccessibilityAction("Monter") {
+                                    it()
+                                    true
+                                },
+                            )
+                        }
+                        onMoveDown?.let {
+                            add(
+                                CustomAccessibilityAction("Descendre") {
+                                    it()
+                                    true
+                                },
+                            )
+                        }
+                        add(
+                            CustomAccessibilityAction("Retirer de la file") {
+                                onRemove()
+                                true
+                            },
+                        )
+                    }
+                }
+                .padding(start = 20.dp, end = if (handle != null) 4.dp else 20.dp, top = 6.dp, bottom = 6.dp)
+                .graphicsLayer { alpha = if (played) PLAYED_ALPHA else 1f },
+        ) {
+            PocketCover(
+                track.artworkUri,
+                seed = track.album ?: track.title,
+                modifier = Modifier.size(ROW_THUMB),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    track.artist.orUnknownArtist(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (handle != null) {
+                // La poignée : une cible de 48 dp, sans libellé pour le lecteur
+                // d'écran, qui a les actions « Monter » et « Descendre ».
+                Box(Modifier.size(48.dp).then(handle), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.DragHandle, contentDescription = null, tint = colors.ink3)
+                }
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Lire maintenant") },
+                onClick = {
+                    menu = false
+                    onPlay()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Retirer de la file") },
+                onClick = {
+                    menu = false
+                    onRemove()
+                },
+            )
+        }
+    }
+}
+
+private const val PLAYED_ALPHA = 0.55f
+private const val CURRENT_SCRIM = 0.45f

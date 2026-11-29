@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import app.waveflow.ui.formatDuration
 import app.waveflow.ui.player.LoopMarks
 import app.waveflow.ui.player.keyboardSeekTarget
-import app.waveflow.ui.player.rememberGlidingProgress
 import app.waveflow.ui.theme.WaveFlowTheme
 import kotlin.math.PI
 import kotlin.math.sin
@@ -67,8 +66,11 @@ import kotlin.math.sin
  * - En pause, le sillage se pose : son amplitude retombe, la ligne redevient
  *   droite. Il n'ondule pas non plus quand les animations sont supprimées.
  * - Sous le doigt (ou au clavier), la tête grossit, le halo s'élargit.
- * - L'ondulation et le glissement de la tête sont lus **au dessin** : ils ne
- *   recomposent rien.
+ * - L'onde est un **tracé fixe** qui suit la tête : elle ne tourne pas sur
+ *   l'horloge d'images, et la tête avance aux tics de position (deux par
+ *   seconde) sans glisser entre eux. Une écoute ne redessine donc le sillage
+ *   que deux fois par seconde — la version précédente, qui ondulait et
+ *   glissait, en redessinait soixante (mesuré, `docs/design/sonic-editorial.md`).
  *
  * Les gestes reprennent ceux du lecteur de production (`PlayerSeekBar`), avec
  * la même leçon : chaque `pointerInput` a le morceau dans ses clés, sinon un
@@ -91,7 +93,10 @@ fun Sillage(
 ) {
     val hasDuration = durationMs > 0L
     var scrub by remember(trackKey, hasDuration) { mutableStateOf<Float?>(null) }
-    val glisse by rememberGlidingProgress(positionMs, durationMs, trackKey, playing)
+    // L'avancement suit les tics de position (deux par seconde) sans glisser
+    // entre eux : un glissement redessinait la ligne à chaque image, pendant
+    // toute l'écoute, pour un déplacement d'un dp à peine.
+    val glisse = playbackProgress(positionMs, durationMs)
     val affichee = scrub?.let { (it * durationMs).toLong() } ?: positionMs
 
     val duree by rememberUpdatedState(durationMs)
@@ -105,7 +110,6 @@ fun Sillage(
     val reduced = WaveFlowTheme.motion.reduced
     val coule = playing && !reduced
     val amplitude by animateFloatAsState(if (coule) 1f else 0f, WaveFlowTheme.motion.tone(), label = "sillage")
-    val phase = rememberWakePhase(coule)
     val tete by animateFloatAsState(if (vif) 1f else 0f, WaveFlowTheme.motion.tone(), label = "tete")
 
     val colors = Pocket.colors
@@ -143,7 +147,7 @@ fun Sillage(
                 .sillageSemantics(positionMs, affichee, durationMs) { chercher(it) },
         ) {
             drawSillage(
-                frame = SillageFrame(scrub ?: glisse, amplitude, phase.floatValue, tete),
+                frame = SillageFrame(scrub ?: glisse, amplitude, WAKE_STILL_PHASE, tete),
                 look = SillageLook(colors.accent, colors.ink.copy(alpha = TRACK_ALPHA), compact = false),
                 loop = loop,
             )
@@ -199,21 +203,11 @@ fun CompactSillage(progress: () -> Float, modifier: Modifier = Modifier) {
 }
 
 /**
- * La phase de l'ondulation, sur l'horloge d'images, seulement tant qu'elle
- * coule : arrêtée, elle ne coûte aucune image.
+ * L'avancement à dessiner : la position sur la durée, bornée — zéro tant que
+ * la durée est inconnue. Il change aux tics de position, pas à chaque image.
  */
-@Composable
-private fun rememberWakePhase(flowing: Boolean): androidx.compose.runtime.MutableFloatState {
-    val phase = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(flowing) {
-        if (!flowing) return@LaunchedEffect
-        val depart = withFrameMillis { it } - (phase.floatValue * WAKE_PERIOD_MS).toLong()
-        while (true) {
-            withFrameMillis { t -> phase.floatValue = ((t - depart) % WAKE_PERIOD_MS.toLong()) / WAKE_PERIOD_MS }
-        }
-    }
-    return phase
-}
+fun playbackProgress(positionMs: Long, durationMs: Long): Float =
+    if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 
 /**
  * Dessine la ligne, la partie jouée, le sillage et la tête.
@@ -335,7 +329,12 @@ private const val WAKE_LENGTH = 44f
 private const val WAKE_AMPLITUDE = 3.5f
 private const val WAKE_CYCLES = 2f
 private const val WAKE_SEGMENTS = 32
-private const val WAKE_PERIOD_MS = 1_400f
+
+/**
+ * Le tracé de l'onde, fixe : elle ne tourne plus, elle suit la tête. La phase
+ * choisie fait naître l'onde de la ligne droite et la ramène à la tête.
+ */
+private const val WAKE_STILL_PHASE = 0f
 private const val HEAD = 6f
 private const val HEAD_SCRUB = 9f
 private const val HALO = 13f

@@ -50,7 +50,6 @@ import app.waveflow.model.Artist
 import app.waveflow.model.Library
 import app.waveflow.model.Song
 import app.waveflow.ui.albumCountLabel
-import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.playlists.PlaylistsUiState
 import app.waveflow.ui.trackCountLabel
@@ -187,12 +186,12 @@ private fun Library.sorted(category: LibraryCategory, order: SortOrder): SortedL
 /** Le compte de la catégorie ouverte, pour la rangée du tri. */
 private fun countLabel(category: LibraryCategory, library: Library, playlists: PlaylistsUiState): String? = when {
     category == LibraryCategory.Playlists -> playlists.playlists.size.takeUnless { playlists.isLoading }?.let {
-        "$it ${if (it > 1) "playlists" else "playlist"}"
+        countOf(it, "playlist", "playlists")
     }
     library.isLoading || library.isEmpty -> null
     category == LibraryCategory.Albums -> albumCountLabel(library.albums.size)
     category == LibraryCategory.Artistes ->
-        "${library.artists.size} ${if (library.artists.size > 1) "artistes" else "artiste"}"
+        countOf(library.artists.size, "artiste", "artistes")
     else -> trackCountLabel(library.songs.size)
 }
 
@@ -217,7 +216,8 @@ private fun SortRow(
             color = Pocket.colors.ink3,
             modifier = Modifier.weight(1f),
         )
-        if (orders.size > 1) {
+        // Rien à trier tant que la catégorie n'a pas de compte (vide, en cours de lecture).
+        if (orders.size > 1 && count != null) {
             Box {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -265,7 +265,8 @@ private fun SortRow(
 }
 
 private fun LazyGridScope.message(title: String, detail: String) {
-    item(key = "message", span = { GridItemSpan(maxLineSpan) }) { EmptyState(title, detail) }
+    // La grille porte déjà la gouttière : le message n'en ajoute pas une seconde.
+    item(key = "message", span = { GridItemSpan(maxLineSpan) }) { EmptyState(title, detail, horizontalPadding = 0.dp) }
 }
 
 private fun LazyGridScope.albums(albums: List<Album>, actions: LibraryActions) {
@@ -285,31 +286,7 @@ private fun LazyGridScope.albums(albums: List<Album>, actions: LibraryActions) {
 
 private fun LazyGridScope.artists(artists: List<Artist>, gouttiere: Dp, actions: LibraryActions) {
     items(artists, key = { "artiste-${it.id}" }) { artiste ->
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = ROW_HEIGHT)
-                .clickable(onClickLabel = "Ouvrir l'artiste") { actions.onOpenArtist(artiste.id) }
-                .padding(horizontal = gouttiere, vertical = 6.dp),
-        ) {
-            ArtistPortrait(name = artiste.name, artworkUri = artiste.artworkUri, size = 44.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    artiste.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Pocket.colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${albumCountLabel(artiste.albumCount)} · ${trackCountLabel(artiste.trackCount)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Pocket.colors.ink2,
-                )
-            }
-        }
+        ArtistRow(artiste, onClick = { actions.onOpenArtist(artiste.id) }, horizontalPadding = gouttiere)
     }
 }
 
@@ -352,7 +329,12 @@ private fun LazyGridScope.playlists(state: PlaylistsUiState, gouttiere: Dp, acti
                 .clickable(onClickLabel = "Ouvrir la playlist") { actions.onOpenPlaylist(playlist.id) }
                 .padding(horizontal = gouttiere, vertical = 6.dp),
         ) {
-            Artwork(titres.firstOrNull()?.artworkUri, shape = PocketShapes.thumbnail, modifier = Modifier.size(44.dp))
+            PocketCover(
+                titres.firstOrNull()?.artworkUri,
+                seed = playlist.name,
+                shape = PocketShapes.thumbnail,
+                modifier = Modifier.size(44.dp),
+            )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(

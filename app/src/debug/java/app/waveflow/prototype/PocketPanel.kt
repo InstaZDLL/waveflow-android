@@ -23,10 +23,17 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,44 +49,58 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.orUnknownArtist
-import app.waveflow.ui.components.Artwork
+import app.waveflow.playback.PlayingTrack
+import app.waveflow.playback.RepeatMode
 import app.waveflow.ui.components.WaveFlowSymbol
+import app.waveflow.ui.player.LyricsUiState
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.loopMarks
 
 /**
  * Le panneau de lecture des fenêtres étendues : à droite de la page, ce qui
  * joue — sa pochette sur sa lumière, son titre, le sillage, les commandes —,
- * et **la suite de la file**, que le téléphone range dans une feuille. Il
- * remplace le dock : une tablette en paysage a la place de montrer la lecture
- * sans la cacher derrière un geste.
+ * puis, au choix, **la suite de la file** ou **les paroles**. Il remplace le
+ * dock : une tablette en paysage a la place de montrer la lecture sans la
+ * cacher derrière un geste.
  *
- * Un appui sur la pochette ouvre le lecteur plein écran (paroles, vitesse,
- * minuterie, boucle A-B) ; un appui sur un morceau de la suite le joue.
+ * Il se masque ([onHide]) : la page prend alors toute la largeur, et le rail
+ * le rouvre. Un appui sur la pochette ouvre le lecteur plein écran (vitesse,
+ * minuterie, boucle A-B) ; « Tout voir » ouvre la file entière, où l'on
+ * réorganise.
+ *
+ * @param lyricsOnScreen les paroles du panneau sont visibles — faux quand le
+ *   lecteur plein écran le recouvre, qui signale les siennes.
  */
 @Composable
 fun PocketPlaybackPanel(
     state: PlayerUiState,
+    lyrics: LyricsUiState,
     actions: NowPlayingActions,
     onExpand: () -> Unit,
+    onHide: () -> Unit,
+    onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
+    lyricsOnScreen: Boolean = true,
 ) {
     val track = state.track ?: return
     val colors = Pocket.colors
     val nappe = rememberAtmosphere(track.artworkUri)
-    // Dans l'ordre de la file, la suite ; en aléatoire ou en répétition, la
-    // file ne dit pas ce qui jouera ensuite : toute la file, le morceau courant
-    // marqué.
-    val ordre = followsQueueOrder(state)
-    val depart = if (ordre) state.queueIndex + 1 else 0
-    val suite = state.queue.drop(depart.coerceAtLeast(0))
+    val ordre = LocalPlayOrder.current
+
+    // Les paroles ne se cherchent que tant qu'elles sont à l'écran (P6).
+    if (lyrics.shown && lyricsOnScreen) {
+        val signaler by rememberUpdatedState(actions.onLyricsOnScreen)
+        DisposableEffect(Unit) {
+            signaler(true)
+            onDispose { signaler(false) }
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxHeight()
             .background(colors.raised)
-            // La lumière de la pochette descend du haut du panneau, comme au
-            // bord haut du pont du lecteur.
+            // La lumière de la pochette descend du haut du panneau.
             .drawBehind {
                 drawRect(
                     Brush.verticalGradient(
@@ -94,91 +115,191 @@ fun PocketPlaybackPanel(
                     .union(WindowInsets.displayCutout)
                     .only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
             )
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
     ) {
         val cote = panelCoverSide(maxWidth, maxHeight)
-        // Une seule liste qui défile : à police agrandie, ou dans une fenêtre
-        // basse, ce qui joue ne repousse jamais la suite hors d'atteinte.
-        LazyColumn(Modifier.fillMaxSize()) {
-            item(key = "lecture") {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        WaveFlowSymbol(playing = state.isPlaying, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("EN LECTURE", style = MaterialTheme.typography.labelSmall, color = colors.ink3)
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            playbackContext(state, track),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.ink3,
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Artwork(
-                        artworkUri = track.artworkUri,
-                        shape = PocketShapes.cover,
-                        modifier = Modifier
-                            .size(cote)
-                            .shadow(20.dp, PocketShapes.cover, ambientColor = nappe, spotColor = nappe)
-                            .clip(PocketShapes.cover)
-                            .clickable(role = Role.Button, onClickLabel = "Ouvrir le lecteur", onClick = onExpand)
-                            .semantics { contentDescription = "Pochette" },
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        track.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = colors.ink,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        listOfNotNull(track.artist.orUnknownArtist(), track.album).joinToString(" · "),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.ink2,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Sillage(
-                        positionMs = state.positionMs,
-                        durationMs = state.durationMs,
-                        trackKey = track.mediaId,
-                        playing = state.isPlaying,
-                        onSeek = actions.onSeek,
-                        loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
-                    )
-                    Transport(state, actions)
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        if (ordre) "À SUIVRE" else "LA FILE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.ink3,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    if (ordre && suite.isEmpty()) {
-                        Text(
-                            "Fin de la file.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.ink2,
-                            modifier = Modifier.padding(vertical = 8.dp),
-                        )
-                    }
+        if (lyrics.shown) {
+            // Les paroles prennent la place de la pochette et de la suite ; ce
+            // qui joue se range sur une ligne.
+            Column(Modifier.fillMaxSize()) {
+                PanelHeader(state, track, ordre, onHide)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClickLabel = "Ouvrir le lecteur", onClick = onExpand)
+                        .padding(vertical = 8.dp),
+                ) {
+                    PocketCover(track.artworkUri, seed = track.album ?: track.title, modifier = Modifier.size(56.dp))
+                    Spacer(Modifier.width(12.dp))
+                    TrackTitles(track, compact = true)
                 }
-            }
-            itemsIndexed(suite, key = { i, piste -> "${piste.mediaId}-$i" }) { i, piste ->
-                TrackRow(
-                    title = piste.title,
-                    subtitle = piste.artist.orUnknownArtist(),
-                    durationMs = 0L,
-                    current = depart + i == state.queueIndex,
-                    artworkUri = piste.artworkUri,
-                    onClick = { actions.onPlayQueueItem(depart + i) },
-                    horizontalPadding = 0.dp,
-                    showDuration = false,
+                PlaybackControls(state, track, actions)
+                PanelTabs(lyricsShown = true, onToggleLyrics = actions.onToggleLyrics)
+                PocketLyrics(
+                    state = lyrics,
+                    trackKey = track.mediaId,
+                    source = track.source,
+                    positionMs = state.positionMs,
+                    playing = state.isPlaying,
+                    playbackSpeed = state.playbackSpeed,
+                    onSeek = actions.onSeek,
+                    onHide = actions.onToggleLyrics,
+                    onRetry = actions.onRetryLyrics,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
                 )
             }
+        } else {
+            val suite = queueSections(state, ordre).upcoming
+            // Une seule liste qui défile : à police agrandie, ou dans une
+            // fenêtre basse, ce qui joue ne repousse jamais la suite hors
+            // d'atteinte.
+            LazyColumn(Modifier.fillMaxSize()) {
+                item(key = "lecture") {
+                    Column {
+                        PanelHeader(state, track, ordre, onHide)
+                        Spacer(Modifier.height(8.dp))
+                        PocketCover(
+                            artworkUri = track.artworkUri,
+                            seed = track.album ?: track.title,
+                            shape = PocketShapes.cover,
+                            modifier = Modifier
+                                // Plus étroite que le panneau dans une fenêtre basse : centrée.
+                                .align(Alignment.CenterHorizontally)
+                                .size(cote)
+                                .shadow(20.dp, PocketShapes.cover, ambientColor = nappe, spotColor = nappe)
+                                .clip(PocketShapes.cover)
+                                .clickable(role = Role.Button, onClickLabel = "Ouvrir le lecteur", onClick = onExpand)
+                                .semantics { contentDescription = "Pochette" },
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        TrackTitles(track, compact = false)
+                        PlaybackControls(state, track, actions)
+                        PanelTabs(lyricsShown = false, onToggleLyrics = actions.onToggleLyrics)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "À SUIVRE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.ink3,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { heading() },
+                            )
+                            PocketPill(text = "Tout voir", onClick = onOpenQueue, compact = true)
+                        }
+                        if (suite.isEmpty()) {
+                            Text(
+                                if (state.repeatMode ==
+                                    RepeatMode.All
+                                ) {
+                                    "La file reprend ensuite au début."
+                                } else {
+                                    "Fin de la file."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.ink2,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+                items(suite, key = { rang -> "suite-$rang" }) { rang ->
+                    val piste = state.queue[rang]
+                    TrackRow(
+                        title = piste.title,
+                        subtitle = piste.artist.orUnknownArtist(),
+                        durationMs = 0L,
+                        current = false,
+                        artworkUri = piste.artworkUri,
+                        coverSeed = piste.album ?: piste.title,
+                        onClick = { actions.onPlayQueueItem(rang) },
+                        horizontalPadding = 0.dp,
+                        showDuration = false,
+                    )
+                }
+            }
         }
+    }
+}
+
+/** « EN LECTURE », la place dans la lecture, et de quoi masquer le panneau. */
+@Composable
+private fun PanelHeader(state: PlayerUiState, track: PlayingTrack, ordre: List<Int>?, onHide: () -> Unit) {
+    val colors = Pocket.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        WaveFlowSymbol(playing = false, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("EN LECTURE", style = MaterialTheme.typography.labelSmall, color = colors.ink3)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            playbackContext(state, track, ordre),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.ink3,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onHide) {
+            Icon(Icons.Rounded.KeyboardDoubleArrowRight, contentDescription = "Masquer le panneau", tint = colors.ink2)
+        }
+    }
+}
+
+@Composable
+private fun TrackTitles(track: PlayingTrack, compact: Boolean) {
+    val colors = Pocket.colors
+    Column {
+        Text(
+            track.title,
+            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+            color = colors.ink,
+            maxLines = if (compact) 1 else 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            listOfNotNull(track.artist.orUnknownArtist(), track.album).joinToString(" · "),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PlaybackControls(state: PlayerUiState, track: PlayingTrack, actions: NowPlayingActions) {
+    Sillage(
+        positionMs = state.positionMs,
+        durationMs = state.durationMs,
+        trackKey = track.mediaId,
+        playing = state.isPlaying,
+        onSeek = actions.onSeek,
+        loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
+    )
+    Transport(state, actions)
+}
+
+/** La suite ou les paroles : deux pastilles, l'ouverte à l'accent. */
+@Composable
+private fun PanelTabs(lyricsShown: Boolean, onToggleLyrics: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
+    ) {
+        PocketPill(
+            text = "À suivre",
+            selected = !lyricsShown,
+            compact = true,
+            onClick = { if (lyricsShown) onToggleLyrics() },
+        )
+        PocketPill(
+            text = "Paroles",
+            selected = lyricsShown,
+            compact = true,
+            onClick = { if (!lyricsShown) onToggleLyrics() },
+        )
     }
 }
 
@@ -196,6 +317,6 @@ val PANEL_WIDTH = 360.dp
 
 private const val PANEL_GLOW_END = 0.35f
 
-/** Ce que le panneau garde sous la pochette : titre sur deux lignes, sillage, commandes, début de la suite. */
+/** Ce que le panneau garde sous la pochette : titre sur deux lignes, sillage, commandes, onglets, début de la suite. */
 private val PANEL_RESERVED = 380.dp
 private val PANEL_COVER_MIN = 96.dp

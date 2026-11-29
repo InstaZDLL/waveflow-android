@@ -48,10 +48,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.waveflow.ui.components.Artwork
+import app.waveflow.model.Artist
+import app.waveflow.ui.albumCountLabel
 import app.waveflow.ui.components.WaveMark
 import app.waveflow.ui.formatDuration
 import app.waveflow.ui.theme.oklchToColor
+import app.waveflow.ui.trackCountLabel
 import coil.compose.AsyncImage
 
 /*
@@ -100,8 +102,9 @@ fun AlbumTile(
             .clip(PocketShapes.tile)
             .clickable(role = Role.Button, onClickLabel = "Ouvrir", onClick = onClick),
     ) {
-        Artwork(
+        PocketCover(
             artworkUri = artworkUri,
+            seed = title,
             shape = PocketShapes.tile,
             modifier = Modifier
                 .fillMaxWidth()
@@ -148,7 +151,7 @@ fun <T> TileCarousel(
  * pochette lisible, serré pour qu'une grande collection se parcoure.
  */
 val ROW_HEIGHT = 56.dp
-private val ROW_THUMB = 44.dp
+internal val ROW_THUMB = 44.dp
 
 /** L'écart entre deux tuiles. */
 val TILE_SPACING = 12.dp
@@ -178,6 +181,7 @@ fun TrackRow(
     menu: List<RowAction> = emptyList(),
     horizontalPadding: Dp = 20.dp,
     showDuration: Boolean = true,
+    coverSeed: String? = null,
 ) {
     val colors = Pocket.colors
     Row(
@@ -190,7 +194,12 @@ fun TrackRow(
             .padding(start = horizontalPadding, end = if (menu.isEmpty()) horizontalPadding else 4.dp),
     ) {
         if (showArtwork) {
-            Artwork(artworkUri = artworkUri, shape = PocketShapes.thumbnail, modifier = Modifier.size(ROW_THUMB))
+            PocketCover(
+                artworkUri = artworkUri,
+                seed = coverSeed ?: title,
+                shape = PocketShapes.thumbnail,
+                modifier = Modifier.size(ROW_THUMB),
+            )
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
@@ -340,12 +349,18 @@ fun <T> CategorySelector(
  * blanche, jamais un contenu inventé.
  */
 @Composable
-fun EmptyState(title: String, detail: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+fun EmptyState(
+    title: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+    horizontalPadding: Dp = 20.dp,
+) {
     Column(
         horizontalAlignment = Alignment.Start,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 24.dp)
+            .padding(horizontal = horizontalPadding, vertical = 24.dp)
             .semantics(mergeDescendants = true) {},
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = Pocket.colors.ink)
@@ -385,6 +400,36 @@ fun PrimaryPill(
             Icon(icon, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(text, style = MaterialTheme.typography.labelLarge, color = colors.onAccent, maxLines = 1)
+        }
+    }
+}
+
+/** Une ligne d'artiste : son disque, son nom, ses albums et ses titres. */
+@Composable
+fun ArtistRow(artist: Artist, onClick: () -> Unit, horizontalPadding: Dp) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ROW_HEIGHT)
+            .clickable(onClickLabel = "Ouvrir l'artiste", onClick = onClick)
+            .padding(horizontal = horizontalPadding, vertical = 6.dp),
+    ) {
+        ArtistPortrait(name = artist.name, artworkUri = artist.artworkUri, size = 44.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                artist.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = Pocket.colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${albumCountLabel(artist.albumCount)} · ${trackCountLabel(artist.trackCount)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = Pocket.colors.ink2,
+            )
         }
     }
 }
