@@ -756,8 +756,9 @@ private fun Dock(state: PlayerUiState, lyricsShown: Boolean, onToggleLyrics: () 
             onClick = onToggleLyrics,
             description = if (lyricsShown) "Masquer les paroles" else "Afficher les paroles",
         )
-        val suite = state.upNextCount
-        val prochain = nextUp(state, queueSections(state, LocalPlayOrder.current))?.let(state.queue::getOrNull)
+        val sections = queueSections(state, LocalPlayOrder.current)
+        val suite = sections.upcoming.size
+        val prochain = nextUp(state, sections)?.let(state.queue::getOrNull)
         PocketPill(
             text = prochain?.let { "Ensuite · ${it.title}" } ?: "File",
             icon = Icons.AutoMirrored.Rounded.QueueMusic,

@@ -92,7 +92,10 @@ fun PocketQueue(
 
     // Le glissement en cours ; il se recale sur la file à chaque changement
     // de celle-ci.
-    val glissement = remember(sections.upcoming, state.queue) { QueueDrag(sections.upcoming) }
+    // Une ligne est un morceau, pas une place : après « Monter », le lecteur
+    // d'écran suit le morceau déplacé au lieu de rester sur la place.
+    val cles = remember(state.queue) { queueKeys(state.queue) }
+    val glissement = remember(sections.upcoming, state.queue) { QueueDrag(sections.upcoming, cles) }
     val aVenir = glissement.order
 
     // La fin de la liste remonte au-dessus de la barre du système.
@@ -136,7 +139,7 @@ fun PocketQueue(
                 supporting = upcomingNote(state, aVenir.size),
             )
         }
-        items(aVenir, key = { "suite-$it" }) { rang ->
+        items(aVenir, key = { "suite-" + cles[it] }) { rang ->
             val position = aVenir.indexOf(rang)
             val enMain = glissement.held == rang
             QueueRow(
@@ -186,7 +189,7 @@ internal fun upcomingNote(state: PlayerUiState, count: Int): String {
  * qu'au lâcher, d'un seul déplacement.
  */
 @Stable
-private class QueueDrag(private val upcoming: List<Int>) {
+private class QueueDrag(private val upcoming: List<Int>, private val keys: List<String>) {
     var order by mutableStateOf(upcoming)
         private set
     var held by mutableStateOf<Int?>(null)
@@ -201,7 +204,7 @@ private class QueueDrag(private val upcoming: List<Int>) {
 
     fun drag(rang: Int, dy: Float, liste: LazyListState) {
         offset += dy
-        swapTarget(liste, rang, offset, order)?.let { (place, rendu) ->
+        swapTarget(liste, rang, offset, order, keys)?.let { (place, rendu) ->
             order = order.moved(rang, place)
             offset += rendu
         }
@@ -246,18 +249,34 @@ private fun Modifier.dragHandle(
  * rendre au décalage pour qu'elle reste sous le doigt une fois la place
  * échangée ; nul tant que le centre reste sur sa propre ligne.
  */
-private fun swapTarget(liste: LazyListState, rang: Int, decalage: Float, aVenir: List<Int>): Pair<Int, Float>? {
+private fun swapTarget(
+    liste: LazyListState,
+    rang: Int,
+    decalage: Float,
+    aVenir: List<Int>,
+    keys: List<String>,
+): Pair<Int, Float>? {
+    val rangs = aVenir.associateBy { "suite-" + keys[it] }
     val visibles = liste.layoutInfo.visibleItemsInfo
-    val moi = visibles.firstOrNull { it.key == "suite-$rang" } ?: return null
+    val moi = visibles.firstOrNull { rangs[it.key] == rang } ?: return null
     val centre = moi.offset + decalage + moi.size / 2f
     val cible = visibles.firstOrNull { info ->
-        info.key != moi.key &&
-            (info.key as? String)?.removePrefix("suite-")?.toIntOrNull() in aVenir &&
-            centre > info.offset && centre < info.offset + info.size
+        info.key != moi.key && info.key in rangs && centre > info.offset && centre < info.offset + info.size
     }
-    return cible?.let {
-        val autre = (it.key as String).removePrefix("suite-").toInt()
-        aVenir.indexOf(autre) to (moi.offset - it.offset).toFloat()
+    return cible?.let { aVenir.indexOf(rangs.getValue(it.key as String)) to (moi.offset - it.offset).toFloat() }
+}
+
+/**
+ * La clé de chaque morceau de la file : son identifiant, et son rang parmi les
+ * morceaux de même identifiant (une file peut tenir deux fois le même titre).
+ * Elle ne dépend pas de la place : un morceau déplacé garde la sienne.
+ */
+internal fun queueKeys(queue: List<PlayingTrack>): List<String> {
+    val vus = HashMap<String, Int>()
+    return queue.map { piste ->
+        val n = vus.getOrDefault(piste.mediaId, 0)
+        vus[piste.mediaId] = n + 1
+        "${piste.mediaId}#$n"
     }
 }
 

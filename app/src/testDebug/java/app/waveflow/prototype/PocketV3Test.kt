@@ -71,7 +71,50 @@ class PocketV3Test {
         assertEquals(false to false, playbackPanel(800.dp, 1280.dp, hasTrack = true, hidden = false))
     }
 
+    @Test
+    fun `le lecteur qui se retire tard ne cache pas les paroles du panneau`() {
+        val signaux = mutableListOf<Boolean>()
+        val vues = LyricsVisibility { signaux += it }
+
+        vues.set(LyricsVisibility.LECTEUR, true)
+        // Le lecteur se referme : le panneau se montre avant que le lecteur,
+        // à la fin de son animation, ne se retire.
+        vues.set(LyricsVisibility.PANNEAU, true)
+        vues.set(LyricsVisibility.LECTEUR, false)
+        assertEquals(listOf(true), signaux)
+
+        vues.set(LyricsVisibility.PANNEAU, false)
+        assertEquals(listOf(true, false), signaux)
+    }
+
     // --- La file ------------------------------------------------------------
+
+    @Test
+    fun `une ligne de file garde sa cle quand elle change de place`() {
+        val a = file[0]
+        val b = file[1]
+        assertEquals(listOf("m0#0", "m1#0", "m0#1"), queueKeys(listOf(a, b, a)))
+        // Déplacé, chaque morceau garde la sienne ; seules les occurrences d'un même
+        // morceau se renumérotent dans leur ordre.
+        assertEquals(listOf("m1#0", "m0#0"), queueKeys(listOf(b, a)))
+    }
+
+    @Test
+    fun `la suggestion chargee dit le meme etat que la carte`() {
+        val bande = SuggestionBand(morceau(7L), SorteDeSuggestion.JamaisEcoutee, "Jamais écouté", null)
+        val piste = file[0].copy(localSongId = 7L)
+        val base = PlayerUiState(track = piste, queue = listOf(piste), queueIndex = 0, durationMs = 200_000L)
+        for (etat in listOf(
+            base.copy(isBuffering = true),
+            base.copy(positionMs = 200_000L),
+            base.copy(positionMs = 5_000L),
+        )) {
+            assertEquals(
+                listeningKicker(etat, null),
+                suggestionLine(bande, etat, emptySet())?.uppercase(java.util.Locale.FRENCH),
+            )
+        }
+    }
 
     @Test
     fun `une ligne glissee prend sa nouvelle place`() {
@@ -140,7 +183,7 @@ class PocketV3Test {
     }
 
     @Test
-    fun `les paroles attendent le debut de la ligne suivante, pas l'image suivante`() {
+    fun `le debut de la ligne suivante est celui que les paroles attendent`() {
         val lignes = listOf(SyncedLine(0L, "a"), SyncedLine(10_000L, "b"), SyncedLine(20_000L, "c"))
 
         assertEquals(10_000L, nextLineStartMs(lignes, 4_000L))
@@ -150,7 +193,7 @@ class PocketV3Test {
     }
 
     @Test
-    fun `le sillage avance aux tics de position, borne`() {
+    fun `l'avancement du sillage est la position sur la duree, bornee`() {
         assertEquals(0.5f, playbackProgress(50_000L, 100_000L), 0f)
         assertEquals(1f, playbackProgress(120_000L, 100_000L), 0f)
         assertEquals(0f, playbackProgress(5_000L, 0L), 0f)

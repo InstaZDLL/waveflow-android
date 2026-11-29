@@ -72,6 +72,9 @@ class PlayOrderWatcher(private val context: Context) {
         controller = null
         future?.let { MediaController.releaseFuture(it) }
         future = null
+        // L'ordre lu avant l'arrêt pourrait décrire une autre file au retour :
+        // jusqu'à la relecture, les sections suivent l'ordre de la file.
+        _order.value = null
     }
 
     private fun relire(player: Player) {

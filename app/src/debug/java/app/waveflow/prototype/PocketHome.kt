@@ -198,7 +198,14 @@ private fun LazyListScope.homeContent(
             val chargee = player.track?.localSongId == bande.song.id
             Suggestion(
                 band = bande,
-                line = suggestionLine(bande, player, state.recentlyPlayed.mapTo(HashSet()) { it.id }),
+                line = suggestionLine(
+                    bande,
+                    player,
+                    state.recentlyPlayed.mapTo(HashSet()) {
+                        it.id
+                    },
+                    LocalPlayOrder.current,
+                ),
                 onPlay = if (chargee) null else ({ actions.onPlay(library.songs, bande.song) }),
                 onAnother = actions.onAnotherSuggestion,
                 modifier = Modifier.padding(horizontal = gouttiere),
@@ -316,10 +323,14 @@ private const val RECENT_ALBUMS = 10
  * charger), en pause, ou l'écoute terminée — le dernier morceau de la file
  * joué jusqu'au bout, rien à suivre.
  */
-internal fun listeningKicker(player: PlayerUiState, order: List<Int>?): String = when {
-    player.isPlaying || player.isBuffering -> "EN ÉCOUTE"
-    playbackFinished(player, order) -> "ÉCOUTE TERMINÉE"
-    else -> "EN PAUSE"
+internal fun listeningKicker(player: PlayerUiState, order: List<Int>?): String =
+    listeningState(player, order).uppercase(Locale.FRENCH)
+
+/** L'état du morceau chargé, en toutes lettres : la carte et la suggestion disent le même. */
+internal fun listeningState(player: PlayerUiState, order: List<Int>?): String = when {
+    player.isPlaying || player.isBuffering -> "En écoute"
+    playbackFinished(player, order) -> "Écoute terminée"
+    else -> "En pause"
 }
 
 /**
@@ -341,8 +352,13 @@ internal fun playbackFinished(player: PlayerUiState, order: List<Int>?): Boolean
  *
  * @param recentIds les morceaux de l'historique récent.
  */
-internal fun suggestionLine(band: SuggestionBand, player: PlayerUiState, recentIds: Set<Long>): String? = when {
-    player.track?.localSongId == band.song.id -> if (player.isPlaying) "En écoute" else "En pause"
+internal fun suggestionLine(
+    band: SuggestionBand,
+    player: PlayerUiState,
+    recentIds: Set<Long>,
+    order: List<Int>? = null,
+): String? = when {
+    player.track?.localSongId == band.song.id -> listeningState(player, order)
     band.kind == SorteDeSuggestion.JamaisEcoutee && band.song.id in recentIds -> "Écouté récemment"
     else -> listOfNotNull(band.kindLabel, shortReason(band)).joinToString(" · ").ifEmpty { null }
 }

@@ -730,10 +730,13 @@ part d'un cœur. Le processus porte aussi le décodage (service de lecture).
 | Lecture en arrière-plan | 0 → 0 | 19 % → 24 % |
 | Paroles, en pause (avant seulement) | 0 | 0 % |
 
-Ce qui reste, environ quatre à cinq images par seconde, tient aux tics de
-position (le sillage et l'heure). Avec les animations supprimées, rien ne
-tournait déjà ; l'écart de processeur n'y est pas attribuable sur un seul
-passage. Le taux d'images lentes que donne l'émulateur, en rendu logiciel, ne
+Il reste environ quatre à cinq images par seconde. Les tics de position en
+expliquent deux (le sillage et l'heure se redessinent dans la même image) ; le
+reste n'est **pas attribué**. Avec les animations supprimées, rien ne tournait
+déjà ; les écarts de processeur là, et en arrière-plan (19 % → 24 %, où rien
+ne se dessine), ne sont pas attribuables sur un seul passage. Aucun test ne
+prouve qu'il n'y a plus de redessin à chaque image : ce sont ces mesures qui le
+montrent. Le taux d'images lentes que donne l'émulateur, en rendu logiciel, ne
 dit rien d'un téléphone : il n'est pas repris ici.
 
 **Pas mesuré** : le défilement d'une grande bibliothèque (l'émulateur en a
@@ -754,7 +757,7 @@ l'émulateur), un vrai téléphone.
   dans la liste, pas dans l'ordre tiré).
 - **Le glisser-déposer ne fait pas défiler** la feuille quand on approche de
   son bord : une longue file se réorganise en plusieurs gestes.
-- **Le panneau masqué** est gardé à la rotation (état sauvegardé), pas au-delà
-  de la vie du processus ; la rotation elle-même n'a pas été rejouée.
+- **Le panneau masqué** est un état sauvegardé : il survit à une rotation comme
+  à la mort du processus ; la rotation elle-même n'a pas été rejouée.
 - **Android Auto et les commandes du système** : non touchés par le
   prototype, non revérifiés.

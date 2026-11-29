@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -130,7 +131,14 @@ fun PocketApp(
     // et l'animation suivent ce qui est à l'écran, pas l'intention.
     val lecteurVisible = expanded && player.track != null
     ReleaseFocusWhen(lecteurVisible)
-    CollapseWhenQueueEmpties(hasTrack = player.track != null, onCollapse = { onExpandedChange(false) })
+    CollapseWhenQueueEmpties(
+        hasTrack = player.track != null,
+        onCollapse = { onExpandedChange(false) },
+    )
+    // Le lecteur plein écran et le panneau montrent chacun leurs paroles : le
+    // flux n'en connaît qu'un booléen, que chacun tient pour sa part.
+    val signalParoles by rememberUpdatedState(actions.onLyricsOnScreen)
+    val parolesVues = remember { LyricsVisibility { signalParoles(it) } }
     BackHandlers(
         playerShown = lecteurVisible,
         pageOpen = pile.isNotEmpty(),
@@ -202,7 +210,7 @@ fun PocketApp(
                 PocketPlaybackPanel(
                     state = player,
                     lyrics = lyrics,
-                    actions = actions,
+                    actions = actions.copy(onLyricsOnScreen = { parolesVues.set(LyricsVisibility.PANNEAU, it) }),
                     onExpand = { onExpandedChange(true) },
                     onHide = { panneauMasque = true },
                     onOpenQueue = { fileOuverte = true },
@@ -218,7 +226,11 @@ fun PocketApp(
             enter = slideInVertically { it },
             exit = slideOutVertically { it },
         ) {
-            PocketNowPlaying(state = player, lyrics = lyrics, actions = actions)
+            PocketNowPlaying(
+                state = player,
+                lyrics = lyrics,
+                actions = actions.copy(onLyricsOnScreen = { parolesVues.set(LyricsVisibility.LECTEUR, it) }),
+            )
         }
 
         // Le lecteur déployé recouvre la page : la Snackbar passe au-dessus de
@@ -317,6 +329,30 @@ private fun Destination(
 }
 
 /**
+ * Qui montre les paroles : le lecteur plein écran, le panneau de la tablette.
+ * Le flux des paroles ne garde qu'un booléen « à l'écran » ; sans ce compte, le
+ * lecteur qui se referme — il ne se retire qu'à la fin de son animation —
+ * disait « hors de l'écran » après que le panneau avait dit « à l'écran », et
+ * le panneau restait sans paroles. [signal] reçoit l'état d'ensemble, à chaque
+ * changement seulement.
+ */
+internal class LyricsVisibility(private val signal: (Boolean) -> Unit) {
+    private val visibles = mutableSetOf<String>()
+
+    fun set(owner: String, visible: Boolean) {
+        val avant = visibles.isNotEmpty()
+        if (visible) visibles += owner else visibles -= owner
+        val apres = visibles.isNotEmpty()
+        if (avant != apres) signal(apres)
+    }
+
+    companion object {
+        const val LECTEUR = "lecteur"
+        const val PANNEAU = "panneau"
+    }
+}
+
+/**
  * Le panneau de lecture : possible dans cette fenêtre (étendue, assez haute,
  * un morceau chargé), et affiché s'il n'est pas masqué.
  */
@@ -338,7 +374,13 @@ private fun ReleaseFocusWhen(playerShown: Boolean) {
 /** La file entière, ouverte depuis le panneau de lecture d'une fenêtre étendue. */
 @Composable
 private fun QueueSheet(open: Boolean, player: PlayerUiState, actions: NowPlayingActions, onClose: () -> Unit) {
-    if (!open || player.track == null) return
+    if (!open) return
+    if (player.track == null) {
+        // Rien à montrer (file vidée, processus relancé sans lecture) : la
+        // demande retombe, au lieu de rouvrir la feuille au morceau suivant.
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
     WaveFlowSheet(onDismissRequest = onClose) {
         PocketQueue(
             state = player,
