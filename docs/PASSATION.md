@@ -4,14 +4,17 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-11-27**, fin de la vague 4, sur `main` = `0eab965`.
+Dernière mise à jour : **2026-11-29**, prototype Sonic Editorial fusionné, sur
+`main` = `c1c98cc`.
 
 ## État du dépôt
 
-- `main` = `0eab965`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
-  #104, #105, #106) ; aucune PR ouverte. **Les six lots de la refonte v2 sont
-  livrés.**
-- **917 tests verts** sur `main`, CI verte (workflow `Build & test`, ~4 min).
+- `main` = `c1c98cc`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+  #104, #105, #106), **puis le prototype Sonic Editorial (#110)** ; aucune PR
+  ouverte. **Les six lots de la refonte v2 sont livrés.** Le chantier suivant est
+  l'intégration de Sonic Editorial en production (voir plus bas).
+- **1022 tests verts** sur `main` (917 dans `src/test`, 105 du prototype dans
+  `src/testDebug`), CI verte (workflow `Build & test`, ~4 min).
 - **Zéro avertissement de compilation**, la propriété du dépôt, tenue depuis
   #94. **Un avertissement ne se voit pas sur un build tiède** :
   `checks.sh avertissements` de la skill `wa-worker` recompile Kotlin, avec un
@@ -83,10 +86,19 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les MR et les PR.
    « Nouvelle playlist » (#96, #97, #98) · la première écoute non notée (#99).~~
    **Faite le 27/11** — voir « Ce que la vague 4 a livré ».
 
-**Ouvertes, hors vague** (suites de la vague 4, le 27/11) : mesurer l'écoute sur
-la position du lecteur, la cause restante de #99 (**#102**) ; la suggestion du
-jour pour une bibliothèque du serveur (**#103**). Une vague 5 ne se trace qu'à la
-demande de l'utilisateur.
+**Ouvertes, hors vague** :
+- suites de la vague 4, le 27/11 : mesurer l'écoute sur la position du lecteur,
+  la cause restante de #99 (**#102**) ; la suggestion du jour pour une
+  bibliothèque du serveur (**#103**) ;
+- défauts de production relevés pendant le design, le 28/11 : `ALBUM_ARTIST`
+  non lu, si bien qu'un album prend l'artiste de son premier morceau
+  (**#107**) ; « <unknown> » dans la file (**#108**) ; les icônes des barres
+  système qui ignorent le thème choisi (**#109**) ;
+- Android Auto en grille de pochettes pour les albums et les artistes
+  (**#111**, le 29/11).
+
+Les lots de Sonic Editorial passent avant. Une vague se trace à la demande de
+l'utilisateur.
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
 
@@ -136,6 +148,74 @@ Six lots, dans cet ordre :
 
 Le fondu enchaîné **est hors plan** : Media3 ne le fournit pas, il faudrait deux
 lecteurs ou une chaîne audio maison.
+
+## Le chantier en cours : Sonic Editorial (depuis le 27/11)
+
+Pour l'utilisateur, l'app mobile « n'avait aucune âme » : c'était le bureau
+recopié sur le téléphone. D'où une direction propre à Android, **Sonic
+Editorial**. Le bureau, c'est *Fluid Editorial* (composition et immersion) ;
+Android, c'est *Sonic Editorial* (toucher et musicalité) : une même identité,
+deux expressions.
+
+- Le prototype a connu trois itérations, chacune essayée sur l'émulateur : V1
+  (8/10), V2 (9/10), V3 (9,3/10). **Le 29/11, l'utilisateur a validé la V3
+  comme direction définitive. Le design est figé** : pas de V4 et aucun nouveau
+  concept visuel.
+- **Le prototype est sur `main` (#110), en variante debug seulement** :
+  - `app/src/debug/java/app/waveflow/prototype/`, avec `PocketActivity` et sa
+    propre icône « WaveFlow Pocket » ;
+  - ses tests dans `app/src/testDebug/` ;
+  - il pilote les vrais ViewModels, `LibraryStore` et `MediaController`.
+
+  Aucune classe de `src/main` ne l'importe, et la release n'en contient rien,
+  ce que vérifie `assembleRelease`. Il sert de référence visuelle à chaque lot
+  et part au lot 9.
+- **Les sources de vérité :**
+  - `docs/design/sonic-editorial.md` : la direction, les jetons et les
+    composants ;
+  - `docs/design/integration-sonic-editorial.md` : l'audit, l'architecture
+    (2.1 à 2.6) et les lots.
+- **Ordre des lots :**
+  1. le lot M, une mesure de départ par un module macrobenchmark ;
+  2. L0, le thème et les composants partagés ;
+  3. en parallèle, L1 (l'ordre réel de lecture), L2 (dock, rail et panneau,
+     avec `material3-adaptive`), L4 (accueil), L5 (bibliothèque et recherche)
+     et L8 (réglages) ;
+  4. L3 (lecture) après L1, L6 (playlists) et L7 (serveur) après L5 ;
+  5. L9, le nettoyage et le retrait du prototype.
+
+  NavHost reste.
+- **Décisions de l'utilisateur, le 29/11 :**
+  - ajouter `material3-adaptive` ;
+  - ajouter un module macrobenchmark ;
+  - la palette Sonic s'applique à toute l'app dès L0.
+- **Licence** : le dépôt reste sous GPL-3. Les fonctions optionnelles de la
+  version officielle vivent hors du dépôt : section 2.6 du plan, avec une
+  interface `PlusFeatures` et deux variantes, `foss` et `play`. Aucun lot ne les
+  construit. **Aucune contribution extérieure ne s'accepte sans CLA.**
+  L'utilisateur est aujourd'hui le seul auteur, et le montage en dépend.
+
+**Les pièges payés pendant le prototype :**
+- **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
+  code qu'on y met.
+- **Une animation sans fin empêche uiautomator d'atteindre l'idle** : le
+  signe, c'est qu'uiautomator n'arrive jamais à lire l'écran. La progression
+  ondulée se redessinait à 60 images par seconde. Elle n'avance plus qu'aux
+  mises à jour de position : 624 images avant, 37 après, sur 10 s de
+  `dumpsys gfxinfo`.
+- **Material 3 1.5 déprécie `rememberModalBottomSheetState`** : sa
+  remplaçante prend `enabledValues` au lieu de `skipPartiallyExpanded`.
+- **`Lrc.kt` ne garde que les lignes** : pas de surlignage mot à mot sans
+  étendre le parseur.
+- **Deux émulateurs à la fois saturent le PC.**
+- **`cr-revue.sh --attendre` peut répondre « AUCUNE REMARQUE » avant que
+  CodeRabbit ait relu** : CodeRabbit retire son approbation au push et relit
+  ensuite. Sans la ligne « approuvée par : CodeRabbit17 », il faut attendre
+  l'approbation par l'API `approvals`.
+- **La revue CodeRabbit de GitHub trouve encore après celle de GitLab.**
+  Sur #110 : quinze remarques, alors que la MR avait été approuvée au bout de
+  quatre passes sur GitLab. Quatorze étaient justes. Son contrôle de description demande aussi le gabarit du dépôt
+  (Summary, How I tested, Screenshots, Checklist, Linked issues).
 
 ## Ce que la vague 4 a livré (27/11)
 
