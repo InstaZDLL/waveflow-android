@@ -210,6 +210,7 @@ class PocketActivity : ComponentActivity() {
                 onAnotherSuggestion = homeViewModel::anotherSuggestion,
                 onAddToPlaylist = playlistsViewModel::addSong,
                 onCreatePlaylistWith = playlistsViewModel::createWith,
+                onRetryLibrary = (application as WaveFlowApp).container.libraryStore::retry,
             ),
             messages = messages,
             expanded = expanded,

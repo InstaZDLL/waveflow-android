@@ -4,11 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -165,6 +167,72 @@ class PocketNowPlayingTest {
         compose.waitForIdle()
         sillage.performTouchInput { up() }
         assertEquals("$sauts", 1, sauts.size)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `un balayage de la pochette ne saute pas le second passage du meme titre`() {
+        var suivants = 0
+        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketNowPlaying(
+                        state = etat,
+                        lyrics = LyricsUiState(),
+                        actions = ACTIONS.copy(onSkipNext = {
+                            suivants++
+                        }),
+                    )
+                }
+            }
+        }
+        val pochette = compose.onNodeWithContentDescription("Pochette")
+
+        // Un tic pendant le balayage : il aboutit.
+        balayerAGauche(pochette) { etat = etat.copy(positionMs = 30_500L) }
+        assertEquals(1, suivants)
+        // Le second passage arrive sous le doigt : le balayage s'annule.
+        balayerAGauche(pochette) { etat = etat.copy(queueIndex = 1, positionMs = 0L) }
+        assertEquals(1, suivants)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `un balayage du mini-lecteur ne saute pas le second passage du meme titre`() {
+        var suivants = 0
+        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketMiniPlayer(
+                        state = etat,
+                        onExpand = {},
+                        onTogglePlayPause = {},
+                        onSkipNext = { suivants++ },
+                        onSkipPrevious = {},
+                    )
+                }
+            }
+        }
+        val mini = compose.onNodeWithText(PISTE.title)
+
+        balayerAGauche(mini) { etat = etat.copy(positionMs = 30_500L) }
+        assertEquals(1, suivants)
+        balayerAGauche(mini) { etat = etat.copy(queueIndex = 1, positionMs = 0L) }
+        assertEquals(1, suivants)
+    }
+
+    /** Un balayage vers la gauche, avec [pendant] entre le départ et le lâcher. */
+    private fun balayerAGauche(noeud: SemanticsNodeInteraction, pendant: () -> Unit) {
+        noeud.performTouchInput {
+            down(Offset(width * 0.9f, height / 2f))
+            repeat(10) { moveBy(Offset(-width * 0.08f, 0f)) }
+        }
+        pendant()
+        compose.waitForIdle()
+        noeud.performTouchInput { up() }
+        compose.waitForIdle()
     }
 
     companion object {

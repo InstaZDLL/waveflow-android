@@ -198,7 +198,7 @@ fun PocketNowPlaying(
                 }
                 val cover: @Composable (Modifier) -> Unit = { m ->
                     CoverStage(
-                        trackKey = track.mediaId,
+                        trackKey = rememberPlayingOccurrence(state, track),
                         artworkUri = track.artworkUri,
                         seed = track.album ?: track.title,
                         playing = state.isPlaying,
@@ -502,8 +502,9 @@ private fun CoverStage(
             }
             .shadow(elevation = 28.dp, shape = PocketShapes.cover, ambientColor = glow, spotColor = glow)
             .clip(PocketShapes.cover)
-            // Relancé à chaque morceau : un balayage commencé sur la fin d'un
-            // morceau ne saute pas le suivant, arrivé sous le doigt.
+            // Relancé à chaque occurrence de la file : un balayage commencé sur
+            // la fin d'un morceau ne saute pas le suivant, arrivé sous le doigt,
+            // même quand c'est le même titre.
             .pointerInput(trackKey) {
                 // Le geste compte sa propre course : commencé pendant le retour
                 // du précédent, il ne reprend pas ce qui en restait.

@@ -27,6 +27,8 @@ data class PocketVerbs(
     val onAnotherSuggestion: () -> Unit,
     val onAddToPlaylist: (playlistId: Long, song: Song) -> Unit,
     val onCreatePlaylistWith: (name: String, song: Song) -> Unit,
+    /** Relire la bibliothèque après un échec (`LibraryStore.retry`). */
+    val onRetryLibrary: () -> Unit = {},
 )
 
 /** Une page empilée au-dessus d'un onglet, codée en chaîne pour l'état sauvegardé. */
@@ -99,6 +101,8 @@ data class HomeActions(
     val onAnotherSuggestion: () -> Unit,
     val onExpandPlayer: () -> Unit = {},
     val onSettings: (() -> Unit)? = null,
+    /** Relire la bibliothèque, quand elle n'a pas pu être lue ; nul sans relance possible. */
+    val onRetry: (() -> Unit)? = null,
 )
 
 /** Les catégories de la bibliothèque, dans l'ordre du sélecteur. */
@@ -129,6 +133,8 @@ data class LibraryActions(
     val onOpenArtist: (Long) -> Unit,
     val onOpenPlaylist: (Long) -> Unit,
     val rowMenu: (Song) -> List<RowAction>,
+    /** Relire la bibliothèque, quand elle n'a pas pu être lue ; nul sans relance possible. */
+    val onRetry: (() -> Unit)? = null,
 )
 
 /** Ce qu'est la page : elle se dessine un peu autrement pour chacun. */
@@ -144,6 +150,8 @@ data class CollectionActions(
     val onPlay: (queue: List<Song>, song: Song) -> Unit,
     val onShuffle: (List<Song>) -> Unit,
     val rowMenu: (Song) -> List<RowAction>,
+    /** Relire la source de la page, quand elle n'a pas pu être lue ; nul sans relance possible. */
+    val onRetry: (() -> Unit)? = null,
 )
 
 /** Les trois destinations, gardées de l'application actuelle. */

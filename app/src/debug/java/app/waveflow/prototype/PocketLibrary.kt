@@ -161,7 +161,7 @@ private fun LazyGridScope.category(
     val erreur = library.errorMessage
     when {
         library.isLoading -> message("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")
-        erreur != null -> message("La bibliothèque n'a pas pu être lue.", erreur)
+        erreur != null -> message("La bibliothèque n'a pas pu être lue.", erreur, retryAction(actions.onRetry))
         library.isEmpty -> message(
             "Aucun morceau sur l'appareil.",
             "Copiez de la musique dans le dossier Musique du téléphone : WaveFlow la trouvera.",
@@ -264,9 +264,11 @@ private fun SortRow(
     }
 }
 
-private fun LazyGridScope.message(title: String, detail: String) {
+private fun LazyGridScope.message(title: String, detail: String, action: (@Composable () -> Unit)? = null) {
     // La grille porte déjà la gouttière : le message n'en ajoute pas une seconde.
-    item(key = "message", span = { GridItemSpan(maxLineSpan) }) { EmptyState(title, detail, horizontalPadding = 0.dp) }
+    item(key = "message", span = { GridItemSpan(maxLineSpan) }) {
+        EmptyState(title, detail, horizontalPadding = 0.dp, action = action)
+    }
 }
 
 private fun LazyGridScope.albums(albums: List<Album>, actions: LibraryActions) {

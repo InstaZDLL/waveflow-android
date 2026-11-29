@@ -66,12 +66,14 @@ fun PocketMiniPlayer(
     val ouvrir by rememberUpdatedState(onExpand)
     val suivant by rememberUpdatedState(onSkipNext)
     val precedent by rememberUpdatedState(onSkipPrevious)
+    val occurrence = rememberPlayingOccurrence(state, track)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            // Relancé à chaque morceau, comme le balayage de la pochette.
-            .pointerInput(track.mediaId) {
+            // Relancé à chaque occurrence de la file, comme le balayage de la
+            // pochette : un même titre deux fois de suite compte pour deux.
+            .pointerInput(occurrence) {
                 var total = Offset.Zero
                 val seuil = MINI_SWIPE.toPx()
                 detectDragGestures(

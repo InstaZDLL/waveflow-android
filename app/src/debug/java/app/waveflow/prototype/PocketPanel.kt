@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.PlayingTrack
-import app.waveflow.playback.RepeatMode
 import app.waveflow.ui.components.WaveFlowSymbol
 import app.waveflow.ui.player.LyricsUiState
 import app.waveflow.ui.player.PlayerUiState
@@ -208,13 +207,7 @@ fun PocketPlaybackPanel(
                         }
                         if (suite.isEmpty()) {
                             Text(
-                                if (state.repeatMode ==
-                                    RepeatMode.All
-                                ) {
-                                    "La file reprend ensuite au début."
-                                } else {
-                                    "Fin de la file."
-                                },
+                                queueEndNote(state.repeatMode),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.ink2,
                                 modifier = Modifier.padding(vertical = 8.dp),

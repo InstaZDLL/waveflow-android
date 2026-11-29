@@ -169,7 +169,13 @@ fun PocketCollection(
                 }
             }
             if (error != null && songs.isEmpty()) {
-                item(key = "erreur") { EmptyState("Cette page n'a pas pu être lue.", error.orEmpty()) }
+                item(key = "erreur") {
+                    EmptyState(
+                        "Cette page n'a pas pu être lue.",
+                        error.orEmpty(),
+                        action = retryAction(actions.onRetry),
+                    )
+                }
             } else if (loading && songs.isEmpty()) {
                 item(key = "attente") {
                     EmptyState("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")

@@ -295,6 +295,7 @@ private fun Destination(
         onOpenArtist = { onOpen(Page.Artiste(it)) },
         onOpenPlaylist = { onOpen(Page.Playlist(it)) },
         rowMenu = menu,
+        onRetry = verbs.onRetryLibrary,
     )
     when {
         page == Page.Reglages -> SettingsPage(onBack = onBack, content = settingsPage)
@@ -314,6 +315,7 @@ private fun Destination(
                 onAnotherSuggestion = verbs.onAnotherSuggestion,
                 onExpandPlayer = onExpandPlayer,
                 onSettings = if (showSettings) ({ onOpen(Page.Reglages) }) else null,
+                onRetry = verbs.onRetryLibrary,
             ),
         )
         onglet == PocketTab.Bibliotheque -> PocketLibrary(
@@ -497,6 +499,15 @@ private fun CollapseWhenQueueEmpties(hasTrack: Boolean, onCollapse: () -> Unit) 
 internal fun collectionTitleFallback(missing: String, loading: Boolean, error: String?): String =
     if (loading || error != null) "" else missing
 
+/**
+ * La relance d'une page de collection en échec. Elle relit la bibliothèque :
+ * elle vaut pour un album, un artiste, et pour une playlist que seule la
+ * bibliothèque empêche de lire. Les playlists elles-mêmes n'ont pas de relance
+ * en production : rien n'est promis quand c'est leur base qui a échoué.
+ */
+internal fun collectionRetry(page: Page, playlists: PlaylistsUiState, onRetryLibrary: () -> Unit): (() -> Unit)? =
+    onRetryLibrary.takeIf { page !is Page.Playlist || playlists.errorMessage == null }
+
 @Composable
 internal fun PageDeCollection(
     page: Page,
@@ -507,7 +518,13 @@ internal fun PageDeCollection(
     menu: (Song) -> List<RowAction>,
     onBack: () -> Unit,
 ) {
-    val actions = CollectionActions(onBack = onBack, onPlay = verbs.onPlay, onShuffle = verbs.onShuffle, rowMenu = menu)
+    val actions = CollectionActions(
+        onBack = onBack,
+        onPlay = verbs.onPlay,
+        onShuffle = verbs.onShuffle,
+        rowMenu = menu,
+        onRetry = collectionRetry(page, playlists, verbs.onRetryLibrary),
+    )
     when (page) {
         // Les réglages ont leur propre page (voir Destination).
         Page.Reglages -> Unit

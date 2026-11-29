@@ -179,7 +179,8 @@ class PocketHomeTest {
             WaveFlowTheme {
                 PocketTheme(dark = true) {
                     PocketHome(
-                        state = avecReprise,
+                        // Comme en production : la reprise n'est pas dans recentlyPlayed.
+                        state = avecReprise.copy(recentlyPlayed = emptyList()),
                         library = bibliotheque,
                         player = PlayerUiState(track = piste),
                         actions = actions,
@@ -194,10 +195,27 @@ class PocketHomeTest {
 
     @Test
     fun `la reprise a l'ecran garde son album hors des ecoutes`() {
-        afficher(avecReprise, bibliotheque)
+        // Un autre titre du même album, écouté avant : l'album serait dans la rangée.
+        afficher(
+            avecReprise.copy(recentlyPlayed = listOf(autre)),
+            Library(isLoading = false, songs = listOf(morceau, autre)),
+        )
 
         compose.onNodeWithText("REPRENDRE").assertExists()
         compose.onAllNodesWithText("Écoutés récemment").assertCountEquals(0)
+    }
+
+    private val autre = morceau.copy(id = 3L, title = "Autre titre")
+
+    @Test
+    fun `une suggestion qui est la derniere ecoute ne se dit pas jamais ecoutee`() {
+        // Le tirage date d'avant l'écoute ; après un redémarrage, seule la
+        // reprise garde la trace de cette écoute.
+        val bande = SuggestionBand(morceau, SorteDeSuggestion.JamaisEcoutee, "Jamais écouté", null)
+        afficher(avecReprise.copy(recentlyPlayed = emptyList(), suggestion = bande), bibliotheque)
+
+        compose.onNodeWithText("Écouté récemment").assertExists()
+        compose.onAllNodesWithText("Jamais écouté", substring = true).assertCountEquals(0)
     }
 
     private val avecReprise

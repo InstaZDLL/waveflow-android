@@ -141,10 +141,20 @@ fun queueSections(state: PlayerUiState, order: List<Int>?): QueueSections {
 /**
  * Le rang qui jouera après le morceau courant, ou nul : en répétition d'un
  * titre, c'est lui-même, et la file n'a pas de « suivant » à nommer ; en
- * répétition de la file, après le dernier vient le premier.
+ * répétition de la file, après le dernier vient le premier — et dans une file
+ * d'un seul morceau, ce morceau lui-même.
  */
 fun nextUp(state: PlayerUiState, sections: QueueSections): Int? = when (state.repeatMode) {
     RepeatMode.One -> null
-    RepeatMode.All -> sections.upcoming.firstOrNull() ?: sections.played.firstOrNull()
+    RepeatMode.All -> sections.upcoming.firstOrNull()
+        ?: sections.played.firstOrNull()
+        ?: sections.current.takeIf { it in state.queue.indices }
     RepeatMode.Off -> sections.upcoming.firstOrNull()
+}
+
+/** Ce qui vient quand plus rien n'est à suivre : le titre qui se répète, la file qui reprend, ou la fin. */
+fun queueEndNote(repeatMode: RepeatMode): String = when (repeatMode) {
+    RepeatMode.One -> "Ce titre se répète ensuite."
+    RepeatMode.All -> "La file reprend ensuite au début."
+    RepeatMode.Off -> "Fin de la file."
 }

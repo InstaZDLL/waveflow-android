@@ -148,7 +148,11 @@ fun PocketHome(
                     EmptyState("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")
                 }
                 library.errorMessage != null -> item(key = "erreur") {
-                    EmptyState(title = "La bibliothèque n'a pas pu être lue.", detail = library.errorMessage.orEmpty())
+                    EmptyState(
+                        title = "La bibliothèque n'a pas pu être lue.",
+                        detail = library.errorMessage.orEmpty(),
+                        action = retryAction(actions.onRetry),
+                    )
                 }
                 library.isEmpty -> item(key = "vide") {
                     EmptyState(
@@ -200,14 +204,7 @@ private fun LazyListScope.homeContent(
             val chargee = player.track?.localSongId == bande.song.id
             Suggestion(
                 band = bande,
-                line = suggestionLine(
-                    bande,
-                    player,
-                    state.recentlyPlayed.mapTo(HashSet()) {
-                        it.id
-                    },
-                    LocalPlayOrder.current,
-                ),
+                line = suggestionLine(bande, player, listenedIds(state), LocalPlayOrder.current),
                 onPlay = if (chargee) null else ({ actions.onPlay(library.songs, bande.song) }),
                 onAnother = actions.onAnotherSuggestion,
                 modifier = Modifier.padding(horizontal = gouttiere),
@@ -229,7 +226,7 @@ private fun LazyListScope.homeContent(
     // revient pas dans la rangée. Un morceau chargé ou le panneau la cachent :
     // l'album y reprend sa place.
     val repriseAffichee = player.track == null && !mise.playbackShown
-    val ecoutes = recentAlbums(state.recentlyPlayed, library)
+    val ecoutes = recentAlbums(listenedSongs(state), library)
         .filterNot { repriseAffichee && it.id == state.resumeAlbum?.id }
     if (ecoutes.isNotEmpty()) {
         item(key = "ecoutes") {
@@ -319,6 +316,17 @@ fun recentAlbums(songs: List<Song>, library: Library, limit: Int = RECENT_ALBUMS
         .toList()
 
 private const val RECENT_ALBUMS = 10
+
+/**
+ * Les dernières écoutes, la plus récente d'abord. `HomeViewModel` retire la
+ * reprise de `recentlyPlayed` (elle a sa carte) : elle est remise en tête ici,
+ * sans quoi la dernière écoute manquerait à tout ce qui se demande « écouté
+ * récemment ? ».
+ */
+internal fun listenedSongs(state: HomeUiState): List<Song> = listOfNotNull(state.resume) + state.recentlyPlayed
+
+/** Les identifiants de [listenedSongs]. */
+internal fun listenedIds(state: HomeUiState): Set<Long> = listenedSongs(state).mapTo(HashSet()) { it.id }
 
 /**
  * Ce que la carte du morceau chargé dit de lui : en écoute (ou en train de se

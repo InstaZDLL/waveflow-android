@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import app.waveflow.playback.PlayingTrack
+import app.waveflow.playback.RepeatMode
 import app.waveflow.playback.TrackSource
 import app.waveflow.ui.player.LyricsUiState
 import app.waveflow.ui.player.PlayerUiState
@@ -97,6 +98,14 @@ class PocketPanelTest {
         // … Alpha, le premier de la liste, l'est, et un appui le lance à sa vraie place.
         compose.onNodeWithText("Alpha").performClick()
         assertEquals(0, joue)
+    }
+
+    @Test
+    fun `au bout de la file en repetition d'un titre le panneau ne dit pas sa fin`() {
+        afficher(PlayerUiState(track = file[2], queue = file, queueIndex = 2, repeatMode = RepeatMode.One))
+
+        compose.onNodeWithText("Ce titre se répète ensuite.").assertExists()
+        compose.onAllNodesWithText("Fin de la file.").assertCountEquals(0)
     }
 
     @Test

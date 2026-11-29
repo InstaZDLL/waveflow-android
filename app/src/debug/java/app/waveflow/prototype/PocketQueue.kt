@@ -240,6 +240,9 @@ internal fun upcomingNote(state: PlayerUiState, count: Int): String {
  */
 @Stable
 private class QueueDrag(private val upcoming: List<Int>, private val keys: List<String>) {
+    /** Le rang de chaque ligne à suivre, par sa clé : une fois par glissement, pas à chaque mouvement. */
+    private val rangs = upcoming.associateBy { "suite-" + keys[it] }
+
     var order by mutableStateOf(upcoming)
         private set
     var held by mutableStateOf<Int?>(null)
@@ -254,7 +257,7 @@ private class QueueDrag(private val upcoming: List<Int>, private val keys: List<
 
     fun drag(rang: Int, dy: Float, liste: LazyListState) {
         offset += dy
-        swapTarget(liste, rang, offset, order, keys)?.let { (place, rendu) ->
+        swapTarget(liste, rang, offset, order, rangs)?.let { (place, rendu) ->
             order = order.moved(rang, place)
             offset += rendu
         }
@@ -269,6 +272,9 @@ private class QueueDrag(private val upcoming: List<Int>, private val keys: List<
     suspend fun scrollAtEdge(liste: LazyListState, rang: Int, bord: Float, vitesseMax: Float) {
         while (held == rang) {
             withFrameNanos { }
+            // Lâchée pendant l'attente de l'image : plus rien à défiler, et
+            // l'ordre envoyé au lecteur ne doit plus bouger.
+            if (held != rang) return
             val v = edgeSpeed(liste, rang, bord, vitesseMax)
             if (v == 0f) return
             val fait = liste.scrollBy(v)
@@ -357,9 +363,8 @@ private fun swapTarget(
     rang: Int,
     decalage: Float,
     aVenir: List<Int>,
-    keys: List<String>,
+    rangs: Map<String, Int>,
 ): Pair<Int, Float>? {
-    val rangs = aVenir.associateBy { "suite-" + keys[it] }
     val visibles = liste.layoutInfo.visibleItemsInfo
     val moi = visibles.firstOrNull { rangs[it.key] == rang } ?: return null
     val centre = moi.offset + decalage + moi.size / 2f
@@ -399,7 +404,7 @@ internal fun rememberPlayingOccurrence(state: PlayerUiState, track: PlayingTrack
 @Composable
 private fun QueueEnd(state: PlayerUiState) {
     Text(
-        if (state.repeatMode == RepeatMode.All) "La file reprend ensuite au début." else "Fin de la file.",
+        queueEndNote(state.repeatMode),
         style = MaterialTheme.typography.bodyMedium,
         color = Pocket.colors.ink2,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),

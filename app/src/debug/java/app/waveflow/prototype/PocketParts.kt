@@ -373,6 +373,10 @@ fun EmptyState(
     }
 }
 
+/** « Réessayer », l'action d'un [EmptyState] d'échec ; rien sans [onRetry]. */
+internal fun retryAction(onRetry: (() -> Unit)?): (@Composable () -> Unit)? =
+    onRetry?.let { relancer -> { PocketPill(text = "Réessayer", onClick = relancer) } }
+
 /**
  * L'action principale d'une page : une pilule pleine d'accent. Les
  * secondaires sont des [PocketPill] tonales.

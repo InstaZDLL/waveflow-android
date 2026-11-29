@@ -137,6 +137,49 @@ class PocketV3Test {
     }
 
     @Test
+    fun `la fin de la file dit ce qui vient selon la repetition`() {
+        assertEquals("Fin de la file.", queueEndNote(RepeatMode.Off))
+        assertEquals("La file reprend ensuite au début.", queueEndNote(RepeatMode.All))
+        assertEquals("Ce titre se répète ensuite.", queueEndNote(RepeatMode.One))
+    }
+
+    @Test
+    fun `au bout de la file en repetition d'un titre la file ne dit pas sa fin`() {
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketQueue(
+                        state = PlayerUiState(
+                            track = file[0],
+                            queue = file.take(1),
+                            queueIndex = 0,
+                            repeatMode = RepeatMode.One,
+                        ),
+                        order = null,
+                        actions = PocketNowPlayingTest.ACTIONS,
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Ce titre se répète ensuite.").assertExists()
+        compose.onAllNodesWithText("Fin de la file.").assertCountEquals(0)
+    }
+
+    @Test
+    fun `un titre seul en repetition de la file est son propre suivant`() {
+        val seul = PlayerUiState(track = file[0], queue = file.take(1), queueIndex = 0)
+
+        assertEquals(0, nextUp(seul.copy(repeatMode = RepeatMode.All), queueSections(seul, null)))
+        // La répétition d'un titre ne nomme toujours pas de suivant, ni la file sans répétition.
+        assertEquals(null, nextUp(seul.copy(repeatMode = RepeatMode.One), queueSections(seul, null)))
+        assertEquals(null, nextUp(seul, queueSections(seul, null)))
+        // Une file vide n'a rien à suivre.
+        val vide = PlayerUiState(repeatMode = RepeatMode.All)
+        assertEquals(null, nextUp(vide, queueSections(vide, null)))
+    }
+
+    @Test
     fun `le temps restant n'est jamais moins zero`() {
         assertEquals("−1:07", remainingTimeLabel(durationMs = 127_000L, positionMs = 60_000L))
         assertEquals("0:00", remainingTimeLabel(durationMs = 200_000L, positionMs = 199_400L))
