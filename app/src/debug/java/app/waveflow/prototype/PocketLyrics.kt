@@ -173,6 +173,7 @@ internal fun missingLyricsDetail(source: TrackSource): String = when (source) {
 internal fun lyricLineAlpha(index: Int, sung: Int, browsing: Boolean): Float = when {
     index == sung -> 1f
     browsing -> BROWSING_ALPHA
+    index == sung - 1 -> PAST_NEIGHBOR_ALPHA
     index < sung -> PAST_ALPHA
     else -> NEXT_ALPHAS[(index - sung).coerceIn(1, NEXT_ALPHAS.lastIndex)]
 }
@@ -465,8 +466,11 @@ private fun Modifier.fondu(): Modifier = this
     }
 
 /** Les lignes à venir, par distance : voisine, deux plus loin, au-delà. */
-private val NEXT_ALPHAS = floatArrayOf(1f, 0.62f, 0.46f, 0.34f)
-private const val PAST_ALPHA = 0.28f
+private val NEXT_ALPHAS = floatArrayOf(1f, 0.74f, 0.54f, 0.38f)
+
+/** La ligne tout juste chantée, encore lisible ; les plus anciennes, effacées. */
+private const val PAST_NEIGHBOR_ALPHA = 0.5f
+private const val PAST_ALPHA = 0.3f
 private const val BROWSING_ALPHA = 0.7f
 private const val SUNG_SCALE = 1.05f
 private const val MAX_FADE = 0.5f

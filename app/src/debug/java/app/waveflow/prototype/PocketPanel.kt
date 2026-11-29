@@ -231,7 +231,7 @@ private fun PanelHeader(state: PlayerUiState, track: PlayingTrack, ordre: List<I
     Row(verticalAlignment = Alignment.CenterVertically) {
         WaveFlowSymbol(playing = false, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
-        Text("EN LECTURE", style = MaterialTheme.typography.labelSmall, color = colors.ink3)
+        Text(playbackLabel(state, ordre), style = MaterialTheme.typography.labelSmall, color = colors.ink3)
         Spacer(Modifier.width(8.dp))
         Text(
             playbackContext(state, track, ordre),

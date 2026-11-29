@@ -429,14 +429,12 @@ private fun TopBar(state: PlayerUiState, track: PlayingTrack, onCollapse: () -> 
             modifier = Modifier.weight(1f),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Le W de la marque, qui respire pendant la lecture et retombe en
-                // pause : le symbole du produit, à sa seule place dans l'écran.
-                // Le W au repos : sa respiration redessinait l'en-tête trente
-                // fois par seconde pendant toute l'écoute.
+                // Le W de la marque, au repos : sa respiration redessinait
+                // l'en-tête trente fois par seconde pendant toute l'écoute.
                 WaveFlowSymbol(playing = false, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "EN LECTURE",
+                    text = playbackLabel(state, LocalPlayOrder.current),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.ink3,
                     maxLines = 1,
@@ -835,16 +833,7 @@ private fun Feuilles(
             )
             Spacer(Modifier.height(24.dp))
         }
-        Feuille.File -> WaveFlowSheet(onDismissRequest = fermer) {
-            PocketQueue(
-                state = state,
-                order = LocalPlayOrder.current,
-                actions = actions,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(QUEUE_SHEET_HEIGHT),
-            )
-        }
+        Feuille.File -> PocketQueueSheet(state, LocalPlayOrder.current, actions, onDismiss = fermer)
         Feuille.Vitesse -> PlaybackSpeedSheet(
             speed = state.playbackSpeed,
             onPick = { vitesse ->
@@ -866,6 +855,17 @@ private fun Feuilles(
             onDismiss = fermer,
         )
     }
+}
+
+/**
+ * L'état de la lecture, au-dessus du contexte : « EN LECTURE » quand le
+ * morceau joue (ou se charge), « TERMINÉ » quand la file est allée au bout,
+ * « EN PAUSE » sinon — jamais « en lecture » sur un lecteur arrêté.
+ */
+internal fun playbackLabel(state: PlayerUiState, order: List<Int>?): String = when {
+    state.isPlaying || state.isBuffering -> "EN LECTURE"
+    playbackFinished(state, order) -> "TERMINÉ"
+    else -> "EN PAUSE"
 }
 
 /**
@@ -921,7 +921,6 @@ private val TRANSPORT_MAX = 420.dp
 
 /** La colonne du titre et des commandes, au plus : une tablette ne l'étire pas. */
 private val DETAILS_MAX = 560.dp
-private const val QUEUE_SHEET_HEIGHT = 0.85f
 
 /** Trois volets (pochette, paroles, commandes) à partir de cette largeur. */
 private val THREE_PANES_MIN_WIDTH = 1000.dp

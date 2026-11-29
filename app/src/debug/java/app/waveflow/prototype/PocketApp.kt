@@ -381,16 +381,7 @@ private fun QueueSheet(open: Boolean, player: PlayerUiState, actions: NowPlaying
         LaunchedEffect(Unit) { onClose() }
         return
     }
-    WaveFlowSheet(onDismissRequest = onClose) {
-        PocketQueue(
-            state = player,
-            order = LocalPlayOrder.current,
-            actions = actions,
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(QUEUE_SHEET_FRACTION),
-        )
-    }
+    PocketQueueSheet(player, LocalPlayOrder.current, actions, onDismiss = onClose)
 }
 
 /**
@@ -579,5 +570,3 @@ internal fun PageDeCollection(
         }
     }
 }
-
-private const val QUEUE_SHEET_FRACTION = 0.85f

@@ -191,7 +191,9 @@ private fun LazyListScope.homeContent(
     item(key = "etageres") {
         Shelves(library, state, mise.playlistCount, gouttiere, actions.onOpenCategory)
     }
-    state.suggestion?.let { bande ->
+    // La suggestion déjà chargée s'efface tant que la carte montre ce morceau :
+    // il n'occupe pas deux places. À côté du panneau, sans carte, elle reste.
+    state.suggestion?.takeUnless { suggestionShownByCard(it, player, mise.playbackShown) }?.let { bande ->
         item(key = "suggestion") {
             // Déjà dans le lecteur : la suggestion le dit, et laisse ses commandes
             // au dock — pas un troisième bouton de pause pour le même morceau.
@@ -343,6 +345,13 @@ internal fun playbackFinished(player: PlayerUiState, order: List<Int>?): Boolean
         player.positionMs >= player.durationMs - END_MARGIN_MS &&
         nextUp(player, queueSections(player, order)) == null &&
         player.repeatMode == RepeatMode.Off
+
+/**
+ * La carte de lecture montre-t-elle déjà le morceau de la suggestion — chargé
+ * dans le lecteur, sans panneau qui prenne la place de la carte ?
+ */
+internal fun suggestionShownByCard(band: SuggestionBand, player: PlayerUiState, playbackShown: Boolean): Boolean =
+    !playbackShown && player.track?.localSongId == band.song.id
 
 /**
  * La ligne de la suggestion du jour, tirée de l'état qui fait foi : le morceau

@@ -87,6 +87,34 @@ class PocketV3Test {
         assertEquals(listOf(true, false), signaux)
     }
 
+    // --- Les corrections finales -----------------------------------------------
+
+    @Test
+    fun `le libelle du lecteur dit l'etat reel`() {
+        val piste = file[0]
+        val seul = PlayerUiState(track = piste, queue = listOf(piste), queueIndex = 0, durationMs = 200_000L)
+
+        assertEquals("EN LECTURE", playbackLabel(seul.copy(isPlaying = true), null))
+        assertEquals("EN PAUSE", playbackLabel(seul.copy(positionMs = 30_000L), null))
+        assertEquals("TERMINÉ", playbackLabel(seul.copy(positionMs = 200_000L), null))
+    }
+
+    @Test
+    fun `le temps restant n'est jamais moins zero`() {
+        assertEquals("−1:07", remainingTimeLabel(durationMs = 127_000L, positionMs = 60_000L))
+        assertEquals("0:00", remainingTimeLabel(durationMs = 200_000L, positionMs = 199_400L))
+        assertEquals("0:00", remainingTimeLabel(durationMs = 200_000L, positionMs = 200_000L))
+    }
+
+    @Test
+    fun `la ligne tout juste chantee reste plus lisible que les anciennes`() {
+        val voisine = lyricLineAlpha(index = 3, sung = 4, browsing = false)
+        val ancienne = lyricLineAlpha(index = 1, sung = 4, browsing = false)
+        assertTrue(voisine > ancienne)
+        // La suivante reste la plus lisible après la chantée.
+        assertTrue(lyricLineAlpha(index = 5, sung = 4, browsing = false) > voisine)
+    }
+
     // --- La file ------------------------------------------------------------
 
     @Test

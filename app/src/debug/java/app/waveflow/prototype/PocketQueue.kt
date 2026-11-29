@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,10 +30,14 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -168,6 +173,43 @@ fun PocketQueue(
         item(key = "pied") { Spacer(Modifier.height(24.dp)) }
     }
 }
+
+/**
+ * La feuille de la file, **ouverte déployée**. Une feuille à mi-hauteur laissait
+ * le pied de la liste hors de l'écran, sous la barre du système : faire défiler
+ * la liste n'y menait pas, il fallait d'abord tirer la feuille. La couleur est
+ * celle des feuilles de l'application (`WaveFlowSheet`).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PocketQueueSheet(
+    state: PlayerUiState,
+    order: List<Int>?,
+    actions: NowPlayingActions,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            // Sans mi-hauteur : la feuille s'ouvre déployée, le pied de la file au-dessus de la barre système.
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        PocketQueue(
+            state = state,
+            order = order,
+            actions = actions,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(QUEUE_SHEET_SHARE),
+        )
+    }
+}
+
+/** La hauteur de la feuille de la file, en part de la fenêtre. */
+private const val QUEUE_SHEET_SHARE = 0.85f
 
 /**
  * Ce que « À suivre » doit préciser : le compte, et ce que l'aléatoire ou la

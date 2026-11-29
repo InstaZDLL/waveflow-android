@@ -135,8 +135,28 @@ class PocketHomeTest {
     }
 
     @Test
-    fun `la suggestion deja chargee le dit, sans troisieme bouton de pause`() {
-        var relances = 0
+    fun `le morceau en cours n'occupe pas a la fois la carte et la suggestion`() {
+        afficherSuggestionChargee(playbackShown = false)
+
+        // La carte montre le morceau ; la suggestion, le même, s'efface…
+        compose.onNodeWithText("EN ÉCOUTE").assertExists()
+        compose.onAllNodesWithText("SUGGESTION DU JOUR").assertCountEquals(0)
+        // … et la carte n'ajoute pas de disque : le dock le porte.
+        compose.onAllNodesWithContentDescription("Pause").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a cote du panneau la suggestion chargee reste, et dit l'etat reel`() {
+        afficherSuggestionChargee(playbackShown = true)
+
+        compose.onNodeWithText("SUGGESTION DU JOUR").assertExists()
+        compose.onNodeWithText("En écoute").assertExists()
+        compose.onAllNodesWithText("Jamais écouté", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Pause").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Lecture").assertCountEquals(0)
+    }
+
+    private fun afficherSuggestionChargee(playbackShown: Boolean) {
         val bande = SuggestionBand(morceau, SorteDeSuggestion.JamaisEcoutee, "Jamais écouté", null)
         compose.setContent {
             WaveFlowTheme {
@@ -145,19 +165,12 @@ class PocketHomeTest {
                         state = HomeUiState(isLoading = false, songCount = 1, albumCount = 1, suggestion = bande),
                         library = bibliotheque,
                         player = PlayerUiState(track = piste, isPlaying = true),
-                        actions = actions.copy(onPlay = { _, _ -> relances++ }),
+                        actions = actions,
+                        playbackShown = playbackShown,
                     )
                 }
             }
         }
-
-        // La suggestion dit l'état réel, pas « Jamais écouté »…
-        compose.onNodeWithText("En écoute").assertExists()
-        compose.onAllNodesWithText("Jamais écouté", substring = true).assertCountEquals(0)
-        // … et ni elle ni la carte n'ajoutent un disque : le dock le porte.
-        compose.onAllNodesWithContentDescription("Pause").assertCountEquals(0)
-        compose.onAllNodesWithContentDescription("Lecture").assertCountEquals(0)
-        assertEquals(0, relances)
     }
 
     @Test

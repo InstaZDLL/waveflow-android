@@ -178,7 +178,7 @@ fun Sillage(
             Text(
                 // Le temps restant, en négatif : ce qu'on se demande en
                 // écoutant, plus que la durée qu'on lit une fois.
-                text = if (hasDuration) "−" + formatDuration((durationMs - affichee).coerceAtLeast(0L)) else "--:--",
+                text = if (hasDuration) remainingTimeLabel(durationMs, affichee) else "--:--",
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.ink3,
             )
@@ -201,6 +201,17 @@ fun CompactSillage(progress: () -> Float, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/**
+ * Le temps restant, en négatif — « −1:07 » —, sauf dans la dernière seconde :
+ * « −0:00 » n'est pas un temps qu'on lit, la fin s'écrit « 0:00 ».
+ */
+internal fun remainingTimeLabel(durationMs: Long, positionMs: Long): String {
+    val reste = (durationMs - positionMs).coerceAtLeast(0L)
+    return if (reste < LAST_SECOND_MS) formatDuration(0L) else "−" + formatDuration(reste)
+}
+
+private const val LAST_SECOND_MS = 1_000L
 
 /**
  * L'avancement à dessiner : la position sur la durée, bornée — zéro tant que
