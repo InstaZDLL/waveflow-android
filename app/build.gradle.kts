@@ -39,6 +39,18 @@ android {
                 enable = false
             }
         }
+        // Ce que mesure le module `:benchmark` : la release telle qu'elle est,
+        // sans le prototype de `src/debug` — on chronomètre ce que les
+        // utilisateurs reçoivent. Seules changent la signature, par la clé de
+        // debug pour s'installer sans clé de publication, et `profileable`,
+        // qui laisse le shell tracer l'application sans la rendre débogable.
+        // Ni `checks.sh` ni la CI ne lancent ses tâches.
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            isProfileable = true
+            matchingFallbacks += "release"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# Prépare l'émulateur pour les mesures du module :benchmark : le même jeu de
+# morceaux à chaque séance, dans le MediaStore, prêt à lister.
+#
+#   benchmark/scripts/preparer-avd.sh <dossier de musique>
+#   WAVEFLOW_BENCH_MUSIQUE=<dossier de musique> benchmark/scripts/preparer-avd.sh
+#
+# Aucun morceau n'est versionné : le script prend, dans le dossier donné, les
+# 60 premiers fichiers .mp3 par ordre d'octets de leur nom (`LC_ALL=C sort`),
+# sans descendre dans les sous-dossiers. Tant que le dossier ne change pas, le
+# jeu est le même ; l'empreinte imprimée à la fin (noms et tailles) le prouve,
+# et se recopie avec les mesures.
+#
+# Les fichiers prennent sur l'appareil un nom neutre, bench-001.mp3 et
+# suivants : l'application affiche les tags, pas le nom du fichier, et le shell
+# de l'appareil n'a ainsi aucun nom accentué ni apostrophe à citer.
+#
+# L'appareil : celui de ANDROID_SERIAL, sinon le seul que voit adb. Lancer le
+# script après chaque démarrage de l'émulateur : un émulateur démarré en
+# lecture seule (-read-only) oublie tout à l'arrêt.
+set -euo pipefail
+
+# Git Bash réécrirait /storage/... en chemin Windows dans les arguments d'adb.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+
+NOMBRE=60
+CIBLE=/storage/emulated/0/Music/waveflow-benchmark
+PAQUET=app.waveflow
+
+source_dir="${1:-${WAVEFLOW_BENCH_MUSIQUE:-}}"
+if [ -z "$source_dir" ] || [ ! -d "$source_dir" ]; then
+  echo "usage : $0 <dossier de musique>   (ou WAVEFLOW_BENCH_MUSIQUE=<dossier>)" >&2
+  echo "dossier introuvable : '${source_dir}'" >&2
+  exit 2
+fi
+
+# adb : celui du PATH, sinon celui du SDK que désigne local.properties.
+racine="$(cd "$(dirname "$0")/../.." && pwd)"
+if command -v adb >/dev/null 2>&1; then
+  adb=adb
+else
+  sdk="$(sed -n 's/^sdk\.dir=//p' "$racine/local.properties" 2>/dev/null | sed 's/\\:/:/; s/\\\\/\//g')"
+  [ -n "$sdk" ] || { echo "adb introuvable : ni dans le PATH, ni de sdk.dir dans local.properties" >&2; exit 2; }
+  if command -v cygpath >/dev/null 2>&1; then sdk="$(cygpath -u "$sdk")"; fi
+  adb="$sdk/platform-tools/adb"
+fi
+a() { "$adb" "$@"; }
+
+# 1. Le jeu de morceaux, toujours le même.
+mapfile -t morceaux < <(find "$source_dir" -maxdepth 1 -type f -name '*.mp3' -print | LC_ALL=C sort | head -n "$NOMBRE")
+if [ "${#morceaux[@]}" -ne "$NOMBRE" ]; then
+  echo "il faut $NOMBRE fichiers .mp3 dans $source_dir ; il y en a ${#morceaux[@]}" >&2
+  exit 1
+fi
+empreinte="$(for f in "${morceaux[@]}"; do printf '%s\t%s\n' "$(basename "$f")" "$(stat -c %s "$f")"; done |
+  sha256sum | cut -c1-16)"
+
+# 2. L'appareil démarré, puis son stockage partagé, qui ne se monte qu'après le
+#    démarrage : on réessaie jusqu'à ce qu'on puisse y écrire ET que le
+#    MediaStore réponde sur ce volume. Le premier vient avant le second : un
+#    fichier poussé entre les deux a été retrouvé tronqué (160 Kio sur 8 Mio),
+#    et son scan échouait sur « Can't find volume ».
+# Le serveur adb lui-même rate parfois son premier démarrage (« could not
+# read ok from ADB Server ») : quelques essais avant d'abandonner.
+for _ in 1 2 3 4 5; do
+  "$adb" start-server >/dev/null 2>&1 && break
+  sleep 3
+done
+a wait-for-device
+for _ in $(seq 1 100); do
+  [ "$(a shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+  sleep 3
+done
+pret=0
+for _ in $(seq 1 60); do
+  if a shell "mkdir -p $CIBLE && touch $CIBLE/.pret && rm $CIBLE/.pret" >/dev/null 2>&1 &&
+    a shell "content query --uri content://media/external/audio/media --projection _id --where '_id = -1'" 2>&1 |
+    grep -q '^No result found'; then
+    pret=1
+    break
+  fi
+  sleep 2
+done
+[ "$pret" = 1 ] || { echo "le stockage ou le MediaStore de l'appareil reste indisponible : $CIBLE" >&2; exit 1; }
+
+# 3. Pousser ce qui manque ou a changé, puis scanner fichier par fichier : un
+#    scan de volume laisse is_music et la durée vides, et la bibliothèque, qui
+#    filtre sur is_music, resterait vide. Le `touch` force le scanner à relire
+#    les tags : il saute un fichier inchangé depuis son dernier passage, même
+#    quand ce passage avait échoué.
+pousses=0
+for i in "${!morceaux[@]}"; do
+  local_file="${morceaux[$i]}"
+  distant="$CIBLE/$(printf 'bench-%03d.mp3' $((i + 1)))"
+  taille_locale="$(stat -c %s "$local_file")"
+  taille_distante="$(a shell "stat -c %s $distant 2>/dev/null" | tr -d '\r' || true)"
+  if [ "$taille_locale" != "$taille_distante" ]; then
+    a push "$local_file" "$distant" >/dev/null 2>&1
+    pousses=$((pousses + 1))
+    taille_distante="$(a shell "stat -c %s $distant" | tr -d '\r')"
+    if [ "$taille_locale" != "$taille_distante" ]; then
+      echo "$distant fait $taille_distante octets sur l'appareil, $taille_locale attendus" >&2
+      exit 1
+    fi
+  fi
+  a shell "touch $distant"
+  resultat="$(a shell "content call --uri content://media --method scan_file --arg $distant" | tr -d '\r')"
+  case "$resultat" in
+    *STREAM=null*) echo "le scan de $distant n'a rien rendu : $resultat" >&2; exit 1 ;;
+  esac
+done
+
+# 4. Ce que le MediaStore tient pour de la musique.
+compter() {
+  a shell "content query --uri content://media/external/audio/media --projection _id --where \"$1\"" |
+    tr -d '\r' | grep -c '^Row:' || true
+}
+jeu="$(compter "_data LIKE '$CIBLE/%' AND is_music != 0 AND duration > 0")"
+tous="$(compter "is_music != 0")"
+if [ "$jeu" -ne "$NOMBRE" ]; then
+  echo "le MediaStore ne tient que $jeu morceaux du jeu sur $NOMBRE" >&2
+  exit 1
+fi
+
+# 5. La permission audio, si l'application est déjà là. Les scénarios
+#    l'accordent de nouveau : Gradle désinstalle l'application après chaque
+#    passe, ce qui la retire.
+if a shell pm path "$PAQUET" >/dev/null 2>&1; then
+  a shell pm grant "$PAQUET" android.permission.READ_MEDIA_AUDIO
+  permission="accordée à $PAQUET"
+else
+  permission="$PAQUET pas encore installé : les scénarios l'accorderont"
+fi
+
+# 6. Couper le réseau de l'appareil. L'application mesurée ne lit que la
+#    bibliothèque de l'appareil ; les services Google de l'image, eux, se
+#    réveillent au fil de la séance pour leurs mises à jour, remplissent la
+#    mémoire de 4 Go de l'AVD et la font swapper : une série mesurée ainsi
+#    sortait trois fois plus lente que la précédente. Pour le rétablir :
+#    adb shell svc wifi enable && adb shell svc data enable
+a shell svc wifi disable
+a shell svc data disable
+
+# 7. Laisser l'appareil se calmer. Juste après le démarrage et les scans, la
+#    charge reste haute plusieurs minutes ; une série lancée dessus a vu
+#    SystemUI ne plus répondre, et sa boîte de dialogue couvrir l'écran de
+#    tous les scénarios. On attend une charge sur une minute sous 1,5.
+calme=0
+for _ in $(seq 1 60); do
+  charge="$(a shell cat /proc/loadavg | tr -d '\r' | cut -d' ' -f1)"
+  if awk -v c="$charge" 'BEGIN { exit !(c < 1.5) }'; then
+    calme=1
+    break
+  fi
+  sleep 10
+done
+
+echo "jeu de morceaux : $NOMBRE fichiers ($pousses poussés), empreinte $empreinte"
+echo "musique dans le MediaStore : $tous morceaux, dont $jeu du jeu"
+echo "permission audio : $permission"
+if [ "$calme" = 1 ]; then
+  echo "appareil calme : charge $charge sur une minute"
+else
+  echo "ATTENTION : la charge de l'appareil reste à $charge après 10 min ; mesurer maintenant fausserait les chiffres" >&2
+  exit 1
+fi
