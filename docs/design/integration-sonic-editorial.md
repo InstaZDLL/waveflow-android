@@ -153,15 +153,26 @@ alpha : les 1.4.0-alpha et 1.6.0-alpha publiées restent hors du dépôt.
   | Fenêtre | Navigation | Panneau de lecture |
   |---|---|---|
   | Moins de 600 dp de large | le dock (mini-lecteur et onglets) | non |
-  | 600 dp et plus, hauteur compacte (téléphone en paysage) | le rail, le mini-lecteur seul au pied | non (moins de 560 dp de haut) |
-  | Large et haute (tablette) | le rail | oui, masquable |
-  | Pliable déplié, ou posture « sur table » | selon la largeur, comme ci-dessus | selon la largeur et la hauteur, hors de la charnière |
+  | De 600 à 839 dp de large, toute hauteur | le rail, le mini-lecteur seul au pied | non (largeur moyenne) |
+  | 840 dp et plus, moins de 560 dp de haut (un téléphone en paysage, 915 × 411 dp) | le rail, le mini-lecteur seul au pied | non (trop basse) |
+  | 840 dp et plus, 560 dp de haut ou plus (une tablette) | le rail | oui, masquable |
+  | Pliable déplié, ou posture « sur table » | selon la largeur, comme ci-dessus | même règle, hors de la charnière |
 - Le panneau de lecture de la fenêtre étendue reste un panneau à nous, posé à
   côté du contenu. Il n'est pas une destination de navigation : on le montre ou
   on le cache, on n'y navigue pas. Le confier à `SupportingPaneScaffold` lui
   donnerait un navigateur et un Retour à lui, en concurrence avec ceux de
-  `NavHost`. La règle qui l'affiche (`playbackPanel` : fenêtre étendue, assez
-  haute, un morceau, pas masqué) se lit sur `windowSizeClass`.
+  `NavHost`. La règle qui l'affiche (`playbackPanel`, appuyée sur
+  `showsPlaybackPanel`) tient en quatre conditions : la largeur étendue de
+  Material (840 dp et plus), une hauteur de fenêtre d'au moins 560 dp, un
+  morceau chargé, et le panneau pas masqué.
+- **Les 560 dp ne sont pas une classe de hauteur de Material**, dont les
+  seuils sont 480 et 900 dp. C'est un seuil à nous : la hauteur qu'il faut au
+  panneau pour une pochette, un titre et des commandes. Le prototype le compare
+  directement à la hauteur de la fenêtre en dp (`LocalWindowInfo.containerSize`).
+  Au lot 2, la largeur étendue se lit sur `windowSizeClass`. La hauteur, elle,
+  se lit sur la taille réelle de la fenêtre, et non sur sa classe : une classe
+  ne donne que la borne basse de sa tranche (480 dp pour toute fenêtre entre
+  480 et 899 dp), d'où l'on ne peut pas tirer un seuil à 560.
 
 **Avec `NavHost` et les piles par onglet.** `NavigationSuiteScaffoldLayout`
 n'a ni pile ni état de navigation : il enveloppe le `NavHost`, passé en
