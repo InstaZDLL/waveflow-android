@@ -1,0 +1,281 @@
+package app.waveflow.prototype
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import app.waveflow.playback.PlayingTrack
+import app.waveflow.playback.TrackSource
+import app.waveflow.ui.player.LyricsUiState
+import app.waveflow.ui.player.PlayerUiState
+import app.waveflow.ui.theme.WaveFlowTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Now Playing de Pocket : la pochette s'adapte à la hauteur qui reste, et les
+ * pastilles d'état ne paraissent que quand un réglage s'écarte de l'ordinaire.
+ *
+ * Le lecteur est en pause : la pochette y recule à 92 %, d'où des tailles
+ * mesurées avec cette marge.
+ */
+@RunWith(RobolectricTestRunner::class)
+class PocketNowPlayingTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun afficher(state: PlayerUiState = ETAT) {
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketNowPlaying(state = state, lyrics = LyricsUiState(), actions = ACTIONS)
+                }
+            }
+        }
+    }
+
+    private fun largeurPochette() =
+        compose.onNodeWithContentDescription("Pochette").getUnclippedBoundsInRoot().let { it.right - it.left }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `sur un Pixel 8 la pochette prend la largeur`() {
+        afficher()
+
+        // 411 dp moins deux gouttières de 24 : 363, à 92 % en pause.
+        assertTrue("${largeurPochette()}", largeurPochette() > 320.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 2f)
+    fun `sur un petit telephone a police doublee la pochette reste en grand`() {
+        afficher()
+
+        // Android grossit les grands textes moins que les petits : le titre
+        // ne double pas, et il reste plus de 200 dp à la pochette.
+        assertTrue("${largeurPochette()}", largeurPochette() > COMPACT_COVER)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h480dp-xhdpi", fontScale = 2f)
+    fun `sur un ecran bas a police doublee la pochette passe en vignette`() {
+        afficher()
+
+        assertTrue("${largeurPochette()}", largeurPochette() <= COMPACT_COVER)
+        // Les commandes restent : la disposition compacte ne les sacrifie pas.
+        compose.onAllNodesWithContentDescription("Lecture").assertCountEquals(1)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `a vitesse normale aucune pastille d'etat`() {
+        afficher()
+
+        compose.onAllNodesWithContentDescription("Vitesse de lecture", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Minuterie de veille active").assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `une vitesse et une minuterie actives se disent entre les durees`() {
+        afficher(ETAT.copy(playbackSpeed = 1.5f, sleepTimerActive = true))
+
+        compose.onAllNodesWithContentDescription("Vitesse de lecture", substring = true).assertCountEquals(1)
+        compose.onAllNodesWithContentDescription("Minuterie de veille active").assertCountEquals(1)
+    }
+
+    @Test
+    @Config(qualifiers = "w560dp-h320dp-xhdpi")
+    fun `dans un volet etroit les cinq commandes restent atteignables`() {
+        var repetitions = 0
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketNowPlaying(
+                        state = ETAT,
+                        lyrics = LyricsUiState(),
+                        actions = ACTIONS.copy(onCycleRepeat = { repetitions++ }),
+                    )
+                }
+            }
+        }
+
+        for (commande in COMMANDES) {
+            val noeud = compose.onNodeWithContentDescription(commande).performScrollTo()
+            val bornes = noeud.getUnclippedBoundsInRoot()
+            assertTrue("$commande : $bornes", bornes.right - bornes.left >= 40.dp)
+        }
+        compose.onNodeWithContentDescription("Répétition").performScrollTo().performClick()
+        assertEquals(1, repetitions)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `un glissement ne passe pas au second passage du meme titre, mais survit a un tic`() {
+        val sauts = mutableListOf<Long>()
+        // Le même titre deux fois de suite dans la file.
+        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketNowPlaying(
+                        state = etat,
+                        lyrics = LyricsUiState(),
+                        actions = ACTIONS.copy(onSeek = {
+                            sauts +=
+                                it
+                        }),
+                    )
+                }
+            }
+        }
+        val sillage = compose.onNodeWithContentDescription("Position dans le morceau")
+
+        // Un tic de position pendant le geste : il aboutit.
+        sillage.performTouchInput {
+            down(Offset(width * 0.2f, height / 2f))
+            moveTo(Offset(width * 0.5f, height / 2f))
+        }
+        etat = etat.copy(positionMs = 30_500L)
+        compose.waitForIdle()
+        sillage.performTouchInput { up() }
+        assertEquals("$sauts", 1, sauts.size)
+
+        // Le second passage commence pendant le geste : il s'annule.
+        sillage.performTouchInput {
+            down(Offset(width * 0.2f, height / 2f))
+            moveTo(Offset(width * 0.5f, height / 2f))
+        }
+        etat = etat.copy(queueIndex = 1, positionMs = 0L)
+        compose.waitForIdle()
+        sillage.performTouchInput { up() }
+        assertEquals("$sauts", 1, sauts.size)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `un balayage de la pochette ne saute pas le second passage du meme titre`() {
+        var suivants = 0
+        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketNowPlaying(
+                        state = etat,
+                        lyrics = LyricsUiState(),
+                        actions = ACTIONS.copy(onSkipNext = {
+                            suivants++
+                        }),
+                    )
+                }
+            }
+        }
+        val pochette = compose.onNodeWithContentDescription("Pochette")
+
+        // Un tic pendant le balayage : il aboutit.
+        balayerAGauche(pochette) { etat = etat.copy(positionMs = 30_500L) }
+        assertEquals(1, suivants)
+        // Le second passage arrive sous le doigt : le balayage s'annule.
+        balayerAGauche(pochette) { etat = etat.copy(queueIndex = 1, positionMs = 0L) }
+        assertEquals(1, suivants)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `un balayage du mini-lecteur ne saute pas le second passage du meme titre`() {
+        var suivants = 0
+        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme {
+                PocketTheme(dark = true) {
+                    PocketMiniPlayer(
+                        state = etat,
+                        onExpand = {},
+                        onTogglePlayPause = {},
+                        onSkipNext = { suivants++ },
+                        onSkipPrevious = {},
+                    )
+                }
+            }
+        }
+        val mini = compose.onNodeWithText(PISTE.title)
+
+        balayerAGauche(mini) { etat = etat.copy(positionMs = 30_500L) }
+        assertEquals(1, suivants)
+        balayerAGauche(mini) { etat = etat.copy(queueIndex = 1, positionMs = 0L) }
+        assertEquals(1, suivants)
+    }
+
+    /** Un balayage vers la gauche, avec [pendant] entre le départ et le lâcher. */
+    private fun balayerAGauche(noeud: SemanticsNodeInteraction, pendant: () -> Unit) {
+        noeud.performTouchInput {
+            down(Offset(width * 0.9f, height / 2f))
+            repeat(10) { moveBy(Offset(-width * 0.08f, 0f)) }
+        }
+        pendant()
+        compose.waitForIdle()
+        noeud.performTouchInput { up() }
+        compose.waitForIdle()
+    }
+
+    companion object {
+        val COMMANDES = listOf("Lecture aléatoire", "Morceau précédent", "Lecture", "Morceau suivant", "Répétition")
+
+        val PISTE = PlayingTrack(
+            mediaId = "local:1",
+            title = "Un titre assez long pour tenir sur deux lignes au moins",
+            artist = "Artiste",
+            album = "Album",
+            artworkUri = null,
+            localSongId = 1L,
+            source = TrackSource.Local,
+        )
+
+        val ETAT = PlayerUiState(
+            track = PISTE,
+            isPlaying = false,
+            positionMs = 30_000L,
+            durationMs = 200_000L,
+            queue = listOf(PISTE),
+            queueIndex = 0,
+        )
+
+        val ACTIONS = NowPlayingActions(
+            onCollapse = {},
+            onTogglePlayPause = {},
+            onSkipNext = {},
+            onSkipPrevious = {},
+            onSeek = {},
+            onToggleShuffle = {},
+            onCycleRepeat = {},
+            onPlayQueueItem = {},
+            onMoveQueueItem = { _, _ -> },
+            onRemoveQueueItem = {},
+            onStartSleepTimer = {},
+            onCancelSleepTimer = {},
+            onSleepTimerRemainingMs = { null },
+            onSetPlaybackSpeed = {},
+            onMarkAbLoop = {},
+            onToggleLyrics = {},
+            onRetryLyrics = {},
+            onLyricsOnScreen = {},
+        )
+    }
+}

@@ -1,0 +1,115 @@
+package app.waveflow.prototype
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import kotlin.math.PI
+import kotlin.math.sin
+
+/**
+ * Une pochette de Pocket : l'image quand elle existe et se charge, sinon une
+ * **pochette de secours** dessinée — jamais la grande note de musique
+ * générique.
+ *
+ * La pochette de secours tient en trois choses : une teinte tirée de [seed]
+ * (un identifiant stable — l'album, l'artiste, le morceau — : la même à chaque
+ * fois, et deux albums sans pochette ne se confondent pas), un léger dégradé
+ * de cette teinte, et **l'onde de WaveFlow**, statique, en filigrane. Elle se
+ * dessine sur un canevas, préparée une fois par taille : ni réseau, ni image
+ * générée, ni shader, ni animation.
+ */
+@Composable
+fun PocketCover(
+    artworkUri: Uri?,
+    seed: String,
+    modifier: Modifier = Modifier,
+    shape: Shape = PocketShapes.thumbnail,
+) {
+    // L'image couvre la pochette de secours une fois chargée ; tant qu'elle ne
+    // l'est pas — absente, en route, illisible —, la pochette de secours reste.
+    var chargee by remember(artworkUri) { mutableStateOf(false) }
+    Box(modifier.clip(shape)) {
+        if (!chargee) FallbackCover(seed, Modifier.fillMaxSize())
+        if (artworkUri != null) {
+            AsyncImage(
+                model = artworkUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onSuccess = { chargee = true },
+                onError = { chargee = false },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** La pochette de secours seule : la teinte de [seed] et l'onde. */
+@Composable
+fun FallbackCover(seed: String, modifier: Modifier = Modifier) {
+    val dark = Pocket.colors.dark
+    val teinte = remember(seed, dark) { artistTint(seed, dark) }
+    val onde = if (dark) Color.White.copy(alpha = WAVE_ALPHA_DARK) else Color.Black.copy(alpha = WAVE_ALPHA_LIGHT)
+    val fond = remember(teinte, dark) {
+        Brush.verticalGradient(
+            0f to lerp(teinte, if (dark) Color.White else Color.Black, GRADIENT_LIFT),
+            1f to teinte,
+        )
+    }
+    Box(
+        modifier.drawWithCache {
+            val chemin = fallbackWavePath(size.width, size.height)
+            val trait = Stroke(width = size.minDimension * WAVE_STROKE, cap = StrokeCap.Round)
+            onDrawBehind {
+                drawRect(fond)
+                drawPath(chemin, onde, style = trait)
+            }
+        },
+    )
+}
+
+/**
+ * L'onde de la pochette de secours : une période et demie, aux deux tiers de
+ * la hauteur, qui s'arrête avant les bords — le motif de WaveFlow, pas une
+ * bande de décor.
+ */
+internal fun fallbackWavePath(width: Float, height: Float): Path {
+    val gauche = width * WAVE_MARGIN
+    val droite = width * (1f - WAVE_MARGIN)
+    val milieu = height * WAVE_CENTER
+    val amplitude = minOf(width, height) * WAVE_AMPLITUDE
+    return Path().apply {
+        val pas = (droite - gauche) / WAVE_STEPS
+        for (i in 0..WAVE_STEPS) {
+            val x = gauche + pas * i
+            val y = milieu - amplitude * sin(i.toFloat() / WAVE_STEPS * WAVE_PERIODS * 2f * PI.toFloat())
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+    }
+}
+
+private const val WAVE_MARGIN = 0.22f
+private const val WAVE_CENTER = 0.5f
+private const val WAVE_AMPLITUDE = 0.07f
+private const val WAVE_PERIODS = 1.5f
+private const val WAVE_STEPS = 48
+private const val WAVE_STROKE = 0.045f
+private const val WAVE_ALPHA_DARK = 0.55f
+private const val WAVE_ALPHA_LIGHT = 0.28f
+private const val GRADIENT_LIFT = 0.08f

@@ -1,0 +1,524 @@
+# Intégrer Sonic Editorial en production
+
+**Statut : découpage validé le 29/11.** Aucun lot n'est commencé ; chacun
+attend d'être lancé.
+
+Les quatre décisions de l'utilisateur (29/11) :
+
+1. **Le prototype entre d'abord sur `main`**, par une PR à lui (lot P), avant
+   tout lot d'intégration : les lots se comparent à lui, et il est retiré au
+   lot 9 (2.5).
+2. **`material3-adaptive` est ajouté**, au lot 2 (2.4).
+3. **Un module macrobenchmark est ajouté**, dans un lot à part (lot M), avant
+   le lot 0 : il mesure la production actuelle avant tout changement.
+4. **La palette Sonic s'applique à toute l'application dès le lot 0** (2.2).
+
+Sonic Editorial V3 est la direction artistique définitive de WaveFlow Android
+(29/11, 9,3/10) ; le design est figé (`docs/design/sonic-editorial.md`). Le
+prototype vit dans `src/debug` (`app/src/debug/java/app/waveflow/prototype/`,
+`PocketActivity`), la production dans `src/main`. L'intégration ne refait
+pas le design : elle porte le prototype dans l'architecture existante, écran
+par écran, **sans jamais remplacer une logique de production par une
+logique de prototype** — les ViewModels, Media3, le MediaStore, le serveur et
+Android Auto restent ceux qui marchent.
+
+## 1. L'audit
+
+Le prototype emprunte déjà toute sa logique à la production. Ce qu'il apporte,
+c'est de l'interface ; ce qu'il n'a pas, ce sont des écrans qu'il n'a jamais eu
+à montrer.
+
+### Ce que le prototype réutilise déjà de la production
+
+- **Les ViewModels** : `PlayerViewModel` (son `MediaController`, sa minuterie,
+  sa boucle A-B, ses paroles), `HomeViewModel` (reprise, suggestion du jour),
+  `PlaylistsViewModel`, `SearchViewModel`, `SettingsViewModel`,
+  `ServerViewModel`, et le `LibraryStore` d'`AppContainer`.
+- **Les feuilles à logique** : `PlaybackSpeedSheet`, `SleepTimerSheet`,
+  `AddToPlaylistSheet` ; l'écran `SettingsScreen` tout entier (son, qualité,
+  cache, serveur) ; la garde `AudioPermissionGate`.
+- **Les règles** : `loopMarks`, `currentLineIndex`, `extrapolatedPositionMs`,
+  `keyboardSeekTarget`, `greetingFor`, `formatDuration`, les comptes
+  (`trackCountLabel`, `albumCountLabel`), `orUnknownArtist`, `oklch`.
+- **Les marques** : `WaveFlowSymbol`, `WaveMark`, et les polices déjà
+  embarquées (`res/font/dm_sans.ttf`, `playfair_display_italic.ttf`).
+
+### Écran par écran
+
+| Écran | Production (`ui/`) | Prototype (`prototype/`) | Ce que le prototype n'a pas |
+|---|---|---|---|
+| Thème | `theme/` : `Theme.kt` (Fluid sombre, Liquid clair ; `WaveFlowMaterial` : 39 occurrences dans 12 fichiers), `Color.kt`, `Type.kt`, `WaveFlowShapes`, `WaveFlowMotion` | `PocketTheme.kt` (`PocketColors` clair et sombre, `PocketShapes`, Playfair pour le salut), posé **par-dessus** `WaveFlowTheme` | — |
+| Coquille et navigation | `MainActivity` (`NavHost`), `navigation/WaveFlowNavigation.kt` (`Routes`, `TopLevelDestination`, `LibraryTab` avec l'onglet Serveur, barre du bas Fluid/Liquid), `OpenTab.kt`, `player/MiniPlayerHost` | `PocketApp.kt` (pile maison, `SaveableStateHolder`), dock, rail, panneau, `WindowClass.kt` | Les routes serveur, la restauration de pile de `NavHost` |
+| Accueil | `home/HomeScreen.kt`, `SuggestionOfTheDay.kt` | `PocketHome.kt` | — |
+| Bibliothèque | `library/LibraryScreen.kt`, `browse/AlbumsScreen`, `ArtistsScreen`, liste des titres | `PocketLibrary.kt` (sélecteur, tri par catégorie) | **L'onglet Serveur** (le catalogue distant) |
+| Album, artiste | `browse/AlbumDetailScreen`, `ArtistDetailScreen`, `DetailHeader` | `PocketCollection.kt` | — |
+| Playlists | `playlists/PlaylistsScreen` (créer), `PlaylistDetailScreen` (réordonner, retirer), `PlaylistMenu` (renommer, supprimer), `PlaylistNameDialog` | Liste et page en lecture seule | **Créer, renommer, supprimer, réordonner, retirer** |
+| Now Playing | `player/NowPlayingScreen`, `PlayerSeekBar`, `PlayerProgress`, `ArtworkAccent`, `CoverColors` | `PocketNowPlaying.kt`, `Sillage.kt`, `Atmosphere.kt`, `CoverFit.kt` | — |
+| File | `player/QueueScreen` | `PocketQueue.kt`, `PocketPlayOrder.kt` (second `MediaController`) | L'ordre réel exposé par la production (voir 2.1) |
+| Paroles | `player/LyricsPane` | `PocketLyrics.kt` | — (mot à mot impossible : `Lrc.kt` ne garde que les lignes) |
+| Mini-lecteur | `player/MiniPlayer`, `MiniPlayerHost` | `PocketMiniPlayer.kt`, le dock | — |
+| Recherche | `search/SearchScreen`, `SearchField` | `PocketSearch.kt` | **« Chercher sur le serveur »** (`onSearchOnServer`) |
+| Serveur | `server/ServerScreen` (connexion, compte), `server/catalog/` (catalogue, pages distantes, pagination : 939 lignes) | Renvoie à `MainActivity` | **Tout** : connexion, compte, catalogue, pages album et artiste distants |
+| Réglages | `settings/SettingsScreen`, `SonSection`, `quality/StreamQualitySection`, `cache/CacheSection` | Réutilisé tel quel, sous une page Pocket | Sous-catégories (priorité basse, notées pour plus tard) |
+| Permission | `permission/AudioPermissionGate` | Réutilisée, posée sur une surface Pocket | — |
+| Composants | `components/` : `Artwork`, `MediaRow`, `SongRow`, `Tiles`, `PageParts`, `LibraryStateContainer`, `WaveFlowSheet` | `PocketParts.kt`, `PocketControls.kt`, `PocketCover.kt` (pochette de secours) | — |
+
+### Hors de l'interface : rien ne change
+
+Media3 (`PlaybackService`, le transcodage, le cache, la reprise après coupure),
+**Android Auto** (`BrowseTree`, `BrowseCallback`), **la recherche vocale**
+(`VoiceSearch`, `PLAY_FROM_SEARCH`), les notifications, la qualité de flux, le
+cache, `LibraryStore`, Room, la suggestion du jour. Aucun lot n'y touche, sauf
+le lot 1 qui ajoute un champ à l'état du lecteur.
+
+## 2. Les points d'architecture
+
+### 2.1 L'ordre réel de lecture
+
+Le prototype lit l'ordre aléatoire par un second `MediaController`
+(`PlayOrderWatcher`), faute de mieux sans toucher la production. En
+production, **un seul contrôleur** : `Media3PlaybackController.syncFrom`
+relit déjà la file à chaque changement de timeline ; il y ajoute l'ordre de
+lecture (`timeline.getFirstWindowIndex` / `getNextWindowIndex` avec
+`shuffleModeEnabled`), et `PlayerUiState` le porte (`playOrder: List<Int>`).
+Le second contrôleur, `LocalPlayOrder` et le repli « ordre périmé » de
+`queueSections` disparaissent.
+
+*Retenu* : faire ainsi, au lot 1, seul, avec ses tests de contrôleur en
+aléatoire et en répétition. Coût : un parcours de timeline à chaque
+`refreshQueue`, déjà payé pour la file.
+
+### 2.2 Les jetons de thème
+
+Sonic Editorial remplace Fluid Editorial (sombre) et Liquid Aurora Glass
+(clair). Les jetons de `PocketColors` deviennent ceux de `ui/theme` (le
+`colorScheme` des deux apparences, plus les jetons sémantiques que Material
+n'a pas : `canvas`, `raised`, `ink2`, `ink3`, `atmosphere`) ; les formes de
+`PocketShapes` rejoignent `WaveFlowShapes`. `WaveFlowTheme` garde son API.
+
+`WaveFlowMaterial` (Fluid/Liquid : du flou, du verre et des lumières) a 39
+occurrences dans 12 fichiers. Il reste le temps que les écrans qui le lisent
+soient remplacés, puis disparaît au dernier lot.
+
+*Décidé* : au lot 0, la palette Sonic s'applique à toute l'application, y
+compris aux écrans pas encore remplacés — ils changent de couleurs, pas de
+mise en page. Aucun écran ne casse ; certains, pendant quelques lots, ont les
+couleurs de Sonic sur l'ancienne composition.
+
+### 2.3 La navigation, le rail et le panneau
+
+La production a `NavHost`, ses `Routes` et ses piles par onglet
+(`OpenTab`, testées par `TabNavigationTest`) ; le prototype a sa pile maison.
+
+*Retenu* : **garder `NavHost`** et ses routes — il restaure la pile
+après la mort du processus, il porte les pages du serveur et les tests
+existants. On remplace la **coquille** autour de lui : la barre du bas par le
+dock (mini-lecteur et navigation d'un seul tenant), le rail et le panneau de
+lecture selon la classe de fenêtre, Now Playing par-dessus comme aujourd'hui.
+L'onglet Serveur de la bibliothèque reste, comme cinquième pastille.
+
+### 2.4 `material3-adaptive`
+
+*Décidé* : **ajouté, au lot 2**, celui de la coquille.
+
+**Les versions.** Le BOM Compose 2026.11.01 du dépôt fixe déjà les deux
+familles, en version stable : `androidx.compose.material3:material3-adaptive-navigation-suite`
+en **1.5.0** (comme `material3`) et `androidx.compose.material3.adaptive:adaptive`
+(avec `adaptive-layout` et `adaptive-navigation`) en **1.3.0**. Le catalogue
+les déclare donc sans version, comme les autres bibliothèques du BOM. Aucune
+alpha : les 1.4.0-alpha et 1.6.0-alpha publiées restent hors du dépôt.
+
+**Ce qu'il remplace.**
+
+- `WindowClass.kt` du prototype (seuils de 600 et 840 dp lus sur
+  `LocalWindowInfo.containerSize`) cède la place à `currentWindowAdaptiveInfoV2()`
+  et à son `windowSizeClass`. Les seuils de 600 et 840 dp sont ceux de
+  Material, ceux que lit le prototype : la composition ne change pas.
+- La bascule maison entre dock et rail passe par `NavigationSuiteScaffoldLayout`
+  (`navigation-suite`), qui place la navigation selon le `NavigationSuiteType`
+  qu'on lui donne. On garde la variante *Layout* et non
+  `NavigationSuiteScaffold` : le dock de Sonic n'est pas une barre Material (il
+  porte le mini-lecteur), et la variante *Layout* prend la navigation en
+  paramètre. Le dock et le rail restent les composants de Sonic ; la
+  bibliothèque les place.
+- **Le type de navigation suit la largeur seule**, par une règle à nous, pure
+  et testée : le rail dès 600 dp de large, la barre (le dock) en dessous,
+  quelle que soit la hauteur et quelle que soit la posture. C'est la règle du
+  prototype. On ne prend pas `NavigationSuiteScaffoldDefaults.navigationSuiteType(adaptiveInfo)` :
+  pour une fenêtre large mais basse (un téléphone en paysage, 915 × 411 dp),
+  ou en posture « sur table », elle rend une barre du bas. Le dock prendrait
+  alors en hauteur ce qui manque le plus, et la composition de Sonic
+  changerait. Les cas :
+
+  | Fenêtre | Navigation | Panneau de lecture |
+  |---|---|---|
+  | Moins de 600 dp de large | le dock (mini-lecteur et onglets) | non |
+  | De 600 à 839 dp de large, toute hauteur | le rail, le mini-lecteur seul au pied | non (largeur moyenne) |
+  | 840 dp et plus, moins de 560 dp de haut (un téléphone en paysage, 915 × 411 dp) | le rail, le mini-lecteur seul au pied | non (trop basse) |
+  | 840 dp et plus, 560 dp de haut ou plus (une tablette) | le rail | oui, masquable |
+  | Pliable déplié, ou posture « sur table » | selon la largeur, comme ci-dessus | même règle, hors de la charnière |
+- Le panneau de lecture de la fenêtre étendue reste un panneau à nous, posé à
+  côté du contenu. Il n'est pas une destination de navigation : on le montre ou
+  on le cache, on n'y navigue pas. Le confier à `SupportingPaneScaffold` lui
+  donnerait un navigateur et un Retour à lui, en concurrence avec ceux de
+  `NavHost`. La règle qui l'affiche (`playbackPanel`, appuyée sur
+  `showsPlaybackPanel`) tient en quatre conditions : la largeur étendue de
+  Material (840 dp et plus), une hauteur de fenêtre d'au moins 560 dp, un
+  morceau chargé, et le panneau pas masqué.
+- **Les 560 dp ne sont pas une classe de hauteur de Material**, dont les
+  seuils sont 480 et 900 dp. C'est un seuil à nous : la hauteur qu'il faut au
+  panneau pour une pochette, un titre et des commandes. Le prototype le compare
+  directement à la hauteur de la fenêtre en dp (`LocalWindowInfo.containerSize`).
+  Au lot 2, la largeur étendue se lit sur `windowSizeClass`. La hauteur, elle,
+  se lit sur la taille réelle de la fenêtre, et non sur sa classe : une classe
+  ne donne que la borne basse de sa tranche (480 dp pour toute fenêtre entre
+  480 et 899 dp), d'où l'on ne peut pas tirer un seuil à 560.
+
+**Avec `NavHost` et les piles par onglet.** `NavigationSuiteScaffoldLayout`
+n'a ni pile ni état de navigation : il enveloppe le `NavHost`, passé en
+contenu. L'onglet sélectionné se lit, comme aujourd'hui, sur la destination
+courante du `NavBackStackEntry`. Un toucher d'onglet passe par `OpenTab`
+(`saveState`, `restoreState`), inchangé, et `TabNavigationTest` le couvre
+toujours. Changer de classe de fenêtre (rotation, déplier) change la
+navigation affichée, pas la pile.
+
+**Ce qu'il apporte aux pliables.** `WindowAdaptiveInfo.windowPosture` donne
+la posture (`isTabletop`) et les charnières (`hingeList`, avec leurs bornes et
+si elles séparent l'écran). Au lot 2, l'usage est minimal et mesurable :
+
+- une charnière verticale qui sépare l'écran place le panneau de lecture de
+  l'autre côté, plutôt qu'à cheval sur elle ;
+- la classe de fenêtre suit le pliage et le dépliage sans recréer la pile.
+
+La posture « sur table » est lue, mais rien n'en dépend : une composition qui
+lui soit propre (pochette au-dessus du pli, commandes en dessous) serait un
+nouveau concept visuel, hors du design figé. De même, le glisser d'un écran à
+l'autre n'est pas prévu. Vérification sur l'AVD pliable d'Android Studio :
+pas d'appareil pliable réel.
+
+**Coût.** `adaptive` tire `androidx.window:window`, qui lit la posture par
+`WindowInfoTracker` ; c'est ce qui donne les charnières, et c'est le seul
+ajout au chemin de classes. Le lot 2 mesure le démarrage avant et après
+(lot M).
+
+### 2.5 Le devenir de `src/debug` et de `PocketActivity`
+
+Le prototype entre sur `main` par le lot P, puis reste dans `src/debug`
+pendant toute l'intégration : il sert de référence visuelle, et chaque lot
+compare la production à lui sur l'émulateur. Il n'est jamais importé par
+`src/main`, et une build de release n'en contient rien (vérifié au lot P,
+voir plus bas). Ses tests rejoignent
+`src/test` à mesure que leur écran y arrive. Au dernier lot, une fois la
+production à parité, on supprime le dossier `prototype/`, `PocketActivity`,
+son manifeste, son libellé (`pocket_name`) et `src/testDebug/…/prototype/`.
+
+### 2.6 Le point d'attache des fonctions optionnelles
+
+Les fonctions optionnelles de la version officielle vivent dans un module
+distinct, hors de ce dépôt. Aucun lot de l'intégration ne les construit. Il
+faut seulement que la coquille leur laisse une place sans rien supposer
+d'elles :
+
+- `src/main` expose une interface, `PlusFeatures`, qui dit ce qui est
+  disponible. Le cœur ne lit qu'elle, sans jamais importer le module.
+- Deux variantes de produit :
+  - `foss` fournit une implémentation qui ne propose rien, sans aucune
+    dépendance propriétaire ;
+  - `play` branche le module et la facturation.
+- Ce qui existe déjà sur `main` reste dans le cœur, aux mêmes conditions,
+  ReplayGain et l'égaliseur six bandes compris.
+- L'interface et les variantes arrivent avec la première fonction
+  optionnelle, pas avant : les lots M à 9 n'en dépendent pas.
+
+## 3. Le découpage en lots
+
+Chaque lot est **une PR**, livrable seule : la production marche à la fin de
+chaque lot, et l'ancien écran n'est retiré que dans le lot qui le remplace,
+une fois le nouveau vérifié. Deux lots précèdent l'intégration : le
+prototype sur `main` (P), puis la mesure de départ (M).
+
+### Lot P — Le prototype sur `main`
+
+- **Périmètre** : la branche `feat/prototype-sonic-editorial` telle quelle,
+  c'est-à-dire :
+  - `app/src/debug/` : 23 fichiers Kotlin, le manifeste de `PocketActivity`
+    et la chaîne `pocket_name` ;
+  - `app/src/testDebug/` : 12 classes de test ;
+  - les deux notes de design : `docs/design/sonic-editorial.md` et ce plan.
+- **Retire** : rien.
+- **Contrôles** :
+  - aucune classe de `src/main` ni de `src/test` n'importe
+    `app.waveflow.prototype` (relu le 29/11 : aucune) ;
+  - une build de release n'en contient rien. Relu le 29/11 sur
+    `assembleRelease`, avec la build debug comme témoin :
+
+    | | Release | Debug (témoin) |
+    |---|---|---|
+    | Références à `app/waveflow/prototype` dans les dex | 0 | 111 |
+    | `PocketActivity` dans le manifeste fusionné | absente | présente |
+    | `pocket_name` dans les ressources | absente | présente |
+- **Risques** :
+  - **Detekt ne lit pas `src/debug` ni `src/testDebug`**, ni en local ni en CI :
+    ses sources par défaut sont `main` et `test`. Les passes faites sur le
+    prototype étaient ponctuelles (0 remarque sur `src/debug` le 29/11). Le
+    lot P peut ajouter ces deux dossiers aux sources de Detekt, en étendant à
+    `**/testDebug/**` les exclusions que `detekt.yml` réserve aux tests
+    (`FunctionNaming`, `MagicNumber`, `TooManyFunctions`). Sinon, le prototype
+    entre sur `main` sans contrôle.
+  - **Les tests du prototype tournent en CI**, dans `testDebugUnitTest` (87 sur
+    1004) : c'est le coût du lot en temps de CI.
+- **Vérifications** : `checks.sh`, `assembleRelease` et les contrôles
+  ci-dessus.
+
+### Lot M — La mesure de départ : un module macrobenchmark
+
+Le lot M mesure **la production actuelle, avant tout changement** : sans ce
+point de départ, aucun « avant/après » des lots suivants ne veut rien dire.
+Il ne touche aucun écran.
+
+- **Périmètre** :
+  - un module `:benchmark` (plugin `com.android.test`,
+    `targetProjectPath = ":app"`), avec `androidx.benchmark:benchmark-macro-junit4`
+    **1.5.0** (stable) et UiAutomator pour piloter l'application ;
+  - côté `:app`, un type de build `benchmark` : `initWith(release)`, signé avec
+    la clé de debug, `profileable`, et `matchingFallbacks += "release"`. Il ne
+    contient donc pas le prototype (`src/debug`) : on mesure ce que les
+    utilisateurs reçoivent. La release a `optimization.enable = false` ; le
+    lot M n'y touche pas, il mesure la configuration telle qu'elle est.
+- **Ce qu'il mesure** (chaque scénario en `CompilationMode.Partial()`, dix
+  itérations, médiane et P90) :
+
+  | Scénario | Métrique | Pourquoi |
+  |---|---|---|
+  | Démarrage à froid (`StartupMode.COLD`) jusqu'à l'accueil | `StartupTimingMetric` (`timeToInitialDisplayMs`, `timeToFullDisplayMs` si `reportFullyDrawn` est posé) | lots 0, 2 (`material3-adaptive`), 4 |
+  | Défilement de la liste des titres, puis de la grille des albums | `FrameTimingMetric` (`frameDurationCpuMs`, `frameOverrunMs`) | lots 5, 6 |
+  | Défilement de la file (après « Au hasard » sur toute la bibliothèque) | `FrameTimingMetric` | lots 3, 6 |
+  | Redessin pendant la lecture : 10 s sur le mini-lecteur, puis 10 s sur Now Playing, sans toucher l'écran | `FrameTimingMetric` (le nombre d'images compte autant que leur durée) | lots 2, 3 |
+- **Sur quel appareil** : l'AVD Pixel_8 du slot, seul en marche et sans build
+  Gradle en même temps.
+  - Macrobenchmark refuse un émulateur par défaut. On le lui permet avec
+    l'argument d'instrumentation `androidx.benchmark.suppressErrors=EMULATOR`,
+    et chaque résultat garde cette mention.
+  - **Les chiffres d'un émulateur ne valent qu'entre eux** : même AVD, même
+    machine, même charge. Ils dépendent de l'hôte (processeur partagé, GPU
+    émulé). On compare des médianes avant/après dans une même séance, jamais
+    un chiffre absolu, ni des séances différentes. `frameDurationCpuMs` y est
+    plus stable que `frameOverrunMs`.
+  - Un appareil réel, s'il y en a un un jour, donne les chiffres qui priment.
+    La Fedora sert aux tests JVM, pas aux mesures.
+  - **Les fichiers** : un jeu fixe de morceaux poussés sur l'AVD par un script
+    du module (le même à chaque mesure), avec la permission audio accordée par
+    `pm grant`. La « grande bibliothèque » de quelques milliers de fichiers
+    attend le lot 5.
+- **Comment il tourne** : à la main, hors de `checks.sh`, par
+  `./gradlew :benchmark:connectedBenchmarkAndroidTest` sur l'AVD démarré. Les
+  résultats JSON (`benchmark/build/outputs/connected_android_test_additional_output/`)
+  se recopient dans un tableau, `docs/design/mesures-sonic-editorial.md` : une
+  ligne par lot et par scénario, avec la date, l'appareil et le commit. Le
+  lot M y écrit la première ligne, le point de départ.
+- **Effet sur `checks.sh` et la CI** :
+  - le module n'a que le type de build `benchmark` (la variante `debug` est
+    désactivée par `androidComponents.beforeVariants`). `assembleDebug`,
+    `lintDebug` et `testDebugUnitTest` ne le touchent donc pas ;
+  - ktlint et Detekt, appliqués à tous les modules par le `build.gradle.kts`
+    racine, lisent ses quelques fichiers ;
+  - la CI (`build-and-test.yml`, sans émulateur) ne lance aucun benchmark. Son
+    seul coût est la configuration du module et ce contrôle de style ;
+  - `:app` gagne un type de build : ses tâches `…Benchmark` ne sont lancées ni
+    par `checks.sh` ni par la CI.
+- **Hors du lot** : un profil de référence (Baseline Profile). Il changerait ce
+  qu'on mesure ; il fera l'objet d'une décision à part, une fois l'intégration
+  faite.
+- **Vérifications** : chaque scénario passe trois fois de suite sur l'AVD avec
+  des médianes du même ordre (sinon le scénario est instable et se corrige
+  avant d'être un point de départ), et `checks.sh` reste vert sans
+  avertissement nouveau.
+
+### Lot 0 — Les fondations : thème et composants partagés
+
+- **Périmètre** : les jetons Sonic dans `ui/theme` (couleurs, formes, styles de
+  texte du salut) ; la pochette de secours dans `components/Artwork.kt` (une
+  graine stable) ; `TrackRow`, `AlbumTile`, `PocketPill`, `PlayButton`,
+  `EmptyState`, `SectionTitle`, `WaveMark` en composants partagés.
+- **Fichiers** : `ui/theme/*`, `ui/components/*` (nouveaux fichiers à côté des
+  anciens).
+- **Retire** : rien encore (les anciens composants servent les anciens écrans).
+- **Risques** : les anciens écrans prennent la palette Sonic sans leur mise en
+  page ; contrastes à revérifier sur eux.
+- **Vérifications** : `WaveFlowThemeTest` adapté, contrastes AA des jetons,
+  captures des écrans existants en clair et en sombre.
+
+### Lot 1 — L'ordre réel de lecture
+
+- **Périmètre** : `playOrder` dans `PlaybackState` et `PlayerUiState`, calculé
+  par `Media3PlaybackController` (2.1) ; `queueSections`, `nextUp` en
+  production.
+- **Fichiers** : `playback/Media3PlaybackController.kt`,
+  `playback/PlaybackController.kt`, `ui/player/PlayerUiState.kt`,
+  `PlayerViewModel.kt`.
+- **Retire** : rien (l'ancienne `QueueScreen` l'ignore).
+- **Risques** : coût du parcours de timeline ; cohérence pendant un
+  `moveMediaItem` en aléatoire.
+- **Vérifications** : tests du contrôleur sous Robolectric (aléatoire,
+  répéter un, répéter tout, file modifiée), validation par retrait.
+
+### Lot 2 — La coquille : dock, rail, panneau
+
+- **Périmètre** :
+  - la barre du bas devient le dock ;
+  - le rail en fenêtre moyenne et étendue ;
+  - le panneau de lecture masquable ;
+  - la page s'arrête au-dessus du dock ;
+  - **`material3-adaptive` entre ici** (2.4) : `currentWindowAdaptiveInfoV2()`
+    pour la classe de fenêtre et la posture, `NavigationSuiteScaffoldLayout`
+    autour du `NavHost`, et le panneau placé hors de la charnière.
+- **Fichiers** : `gradle/libs.versions.toml`, `app/build.gradle.kts` (les deux
+  dépendances, sans version : le BOM la fixe), `MainActivity.kt` (autour du
+  `NavHost`), `ui/navigation/WaveFlowNavigation.kt`, `ui/player/MiniPlayer*.kt`.
+- **Retire** : la barre de navigation Fluid/Liquid, `MiniPlayerHost`. La
+  `WindowClass` maison n'entre jamais en production.
+- **Risques** :
+  - les encarts, en navigation par gestes et à trois boutons ;
+  - Retour ;
+  - la restauration après la mort du processus ;
+  - la Snackbar au-dessus du dock ;
+  - le coût de `window` au démarrage, mesuré par le lot M.
+- **Vérifications** :
+  - `TabNavigationTest` et `MiniPlayer*Test`, adaptés ;
+  - captures sur téléphone, sur tablette en portrait et en paysage, avec la
+    police doublée ;
+  - la règle du type de navigation, en test pur, sur les quatre cas de 2.4 ;
+  - les captures de chaque cas : un téléphone en paysage (rail, pas de
+    panneau), une tablette, l'AVD pliable plié, déplié et posé « sur table »,
+    la pile conservée ;
+  - rotation et « ne pas conserver les activités » ;
+  - la vraie mort du processus, scénario à part (voir 4) ;
+  - démarrage à froid et redessin pendant la lecture, au macrobenchmark, avant
+    et après.
+
+### Lot 3 — Lecture : Now Playing, sillage, file, paroles
+
+- **Périmètre** : le lecteur intégré (lavis, sillage sobre), la file en trois
+  parties sur l'ordre du lot 1, Sonic Lyrics, le panneau de la tablette.
+- **Fichiers** : `ui/player/*` (`NowPlayingScreen`, `PlayerSeekBar`,
+  `PlayerProgress`, `QueueScreen`, `LyricsPane`, `ArtworkAccent`,
+  `CoverColors`).
+- **Retire** : ces écrans, et les tests qui les décrivent, remplacés.
+- **Risques** : le glisser-déposer contre `moveMediaItem` ; le signal des
+  paroles à l'écran (deux écrans de paroles sur tablette) ; la sobriété (pas de
+  redessin à chaque image).
+- **Vérifications** :
+  - redessin pendant la lecture et défilement de la file, au macrobenchmark,
+    avant et après (environ 2 images par seconde attendues en lecture) ;
+  - TalkBack sur la file ;
+  - des paroles synchronisées réelles.
+
+### Lot 4 — L'accueil
+
+- **Périmètre** : `PocketHome` à la place de `HomeScreen` ; états de lecture
+  cohérents ; suggestion qui ne double pas la carte.
+- **Fichiers** : `ui/home/HomeScreen.kt`, `SuggestionOfTheDay.kt`.
+- **Retire** : l'ancien accueil.
+- **Risques** : faibles — `HomeViewModel` ne change pas.
+- **Vérifications** : `HomeScreenTest` remplacé, états reprise / en lecture / en
+  pause / terminé / sans historique / sans musique.
+
+### Lot 5 — Bibliothèque, album, artiste, recherche
+
+- **Périmètre** : `PocketLibrary` (sélecteur, tri), `PocketCollection`,
+  `PocketSearch` — avec « Chercher sur le serveur » que la production a.
+- **Fichiers** : `ui/library/*`, `ui/browse/*`, `ui/search/*`.
+- **Retire** : `LibraryScreen`, `AlbumsScreen`, `ArtistsScreen`,
+  `AlbumDetailScreen`, `ArtistDetailScreen`, `DetailHeader`, `SearchScreen`.
+- **Risques** : défilement d'une grande bibliothèque (grille, tri mémoïsé) ;
+  l'onglet Serveur, qui reste sur l'ancien écran jusqu'au lot 7.
+- **Vérifications** : grande bibliothèque mesurée (voir 4) ; police doublée.
+
+### Lot 6 — Les playlists
+
+- **Périmètre** : la liste et la page d'une playlist dans la grammaire de
+  Pocket, **avec** ce que la production sait faire et que le prototype n'a pas
+  montré : créer, renommer, supprimer, réordonner (les poignées de la file),
+  retirer (le menu des lignes). Aucun nouveau concept : les composants du lot 0
+  et de la file.
+- **Fichiers** : `ui/playlists/*`.
+- **Retire** : les anciens écrans de playlists.
+- **Vérifications** : `PlaylistDetailScreenTest`, `DragStateTest` adaptés.
+
+### Lot 7 — Le serveur
+
+- **Périmètre** : la connexion, le compte, le catalogue distant et ses pages,
+  la pagination, dans la grammaire de Pocket.
+- **Fichiers** : `ui/server/*`, `ui/server/catalog/*`.
+- **Retire** : les anciens écrans du serveur.
+- **Risques** : pagination, erreurs réseau, grand catalogue. Les identifiants
+  du serveur, c'est l'utilisateur qui les tape.
+- **Vérifications** : avec l'agent serveur, sur un grand catalogue.
+
+### Lot 8 — Les réglages
+
+- **Périmètre** : l'en-tête et la page de Pocket autour de `SettingsScreen` ;
+  sections inchangées. Les sous-catégories restent pour plus tard (priorité
+  basse).
+- **Fichiers** : `ui/settings/SettingsScreen.kt`.
+- **Vérifications** : police doublée, TalkBack.
+
+### Lot 9 — Le nettoyage
+
+- **Périmètre** : retirer `WaveFlowMaterial`, Fluid et Liquid, les composants
+  devenus orphelins, puis le prototype (2.5).
+- **Vérifications** : `checks.sh`, baseline Detekt qui rétrécit, aucune
+  référence restante.
+
+### Ce qui peut avancer en parallèle
+
+- **Le lot P d'abord** : le prototype sur `main`, la référence de tous les
+  autres.
+- **Puis le lot M** : la mesure de départ, sur la production encore
+  intacte. Elle doit être faite avant que le lot 0 change quoi que ce soit.
+- **Puis le lot 0**, seul : tous les lots d'intégration en dépendent.
+- Ensuite, **sur des fichiers disjoints**, en même temps :
+  - le lot 1 (`playback/`, `PlayerUiState`) ;
+  - le lot 4 (`ui/home/`) ;
+  - le lot 5 (`ui/library/`, `ui/browse/`, `ui/search/`) ;
+  - le lot 8 (`ui/settings/`).
+- Le lot 2 touche `MainActivity` et la navigation : seul de son côté, en même
+  temps que les précédents s'ils ne touchent pas `MainActivity`.
+- Le lot 3 après le lot 1 ; les lots 6 et 7 après le lot 5 (ils reprennent la
+  page de collection) — 6 et 7 en parallèle entre eux.
+- Le lot 9 en dernier.
+
+## 4. La stratégie de validation
+
+Les performances se **mesurent**, avant et après chaque lot qui touche un
+écran, et ce qui n'est pas mesuré se dit tel quel.
+
+| Quoi | Comment | Quand |
+|---|---|---|
+| Démarrage | macrobenchmark (lot M) : démarrage à froid, dix itérations, médiane et P90 | point de départ au lot M ; lots 0, 2, 4 |
+| Défilement | macrobenchmark : `FrameTimingMetric` sur la bibliothèque et la file | point de départ au lot M ; lots 3, 5, 6 |
+| Redessin pendant la lecture | macrobenchmark : 10 s sur le mini-lecteur, puis sur Now Playing (environ 2 images par seconde attendues après le lot 3) ; `dumpsys gfxinfo` pour un contrôle rapide en cours de lot | point de départ au lot M ; lots 2, 3 |
+| Mémoire | `dumpsys meminfo` (PSS) après défilement d'une grande bibliothèque | lot 5 |
+| Recompositions | l'inspecteur de mise en page d'Android Studio, à la main ; pas de dépendance ajoutée | lots 3, 5 |
+| Grande bibliothèque locale | quelques milliers de fichiers générés sur l'émulateur, tags distincts | lot 5 |
+| Grand catalogue serveur | avec l'agent serveur ; l'utilisateur tape les identifiants | lot 7 |
+| Android Auto | Desktop Head Unit : parcours, lecture, recherche vocale | après les lots 1 et 3 (rien n'y change) |
+| TalkBack, police doublée | parcours manuel de chaque écran remplacé, plus les tests sémantiques Compose | chaque lot |
+| Navigation par gestes et à trois boutons | captures des fins de liste et du dock dans les deux modes | lots 2, 3 |
+| Recréation de l'activité | rotation, et « ne pas conserver les activités » | lots 2, 3 |
+| Vraie mort du processus | une page ouverte (un album, la file), l'application mise en arrière-plan, puis `adb shell am kill app.waveflow`, qui tue le processus sans retirer la tâche. On relève le PID avant et après (`pidof app.waveflow`), on rouvre depuis Récents, et l'on vérifie que le PID a changé et que la pile, l'onglet et la page sont restaurés. C'est un scénario distinct de la recréation : là, le processus survit | lots 2, 3, 5 |
+| Lecture en arrière-plan, notification | écran éteint, application quittée | lots 2, 3 |
+
+Les chiffres du macrobenchmark s'inscrivent dans
+`docs/design/mesures-sonic-editorial.md`, créé au lot M. Sur l'émulateur, ils
+ne se comparent qu'au sein d'une même séance (voir le lot M).
+
+## 5. Ce qui reste hors de l'intégration
+
+- La recherche qui montre plusieurs fois un titre : ce sont des fichiers
+  distincts dans le MediaStore (la copie de l'image de l'émulateur, puis le
+  FLAC et le MP3 du même morceau), la même cause que #107. `ALBUM_ARTIST` n'y
+  joue aucun rôle. Traité à part, sans fusion.
+- L'import de paroles : non décidé ; les tags et le `.lrc` voisin restent.
+- Les sous-catégories des réglages : plus tard.
+- Les fonctions optionnelles : seul leur point d'attache est décrit (2.6).
