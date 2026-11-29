@@ -11,8 +11,12 @@ puis comment le prototype la montre **sans toucher à l'application de
 production**.
 
 État : **Now Playing et le mini-lecteur** sont prototypés et validés (28/11) ;
-**l'accueil, la bibliothèque et la page d'un album** le sont à leur tour, et
-attendent la revue de l'utilisateur avant toute intégration.
+**l'accueil, la bibliothèque et la page d'un album** le sont à leur tour :
+**prototype validé par l'utilisateur le 29/11**, comme direction définitive.
+L'intégration en production commence : le prototype entre d'abord sur `main`
+(lot P), puis un module de mesure relève la production actuelle (lot M), avant
+le premier lot d'intégration — le plan est
+`docs/design/integration-sonic-editorial.md`.
 
 ## Le diagnostic
 
@@ -469,9 +473,12 @@ ViewModels de la production — `PlayerViewModel` (sa fabrique, donc son
 (la reprise et la suggestion du jour), `PlaylistsViewModel` — et le
 `LibraryStore` d'`AppContainer`.
 Il ne réécrit rien de Media3, du MediaStore, du service ni d'Android Auto. Il
-réemploie les feuilles et volets existants qui portent une logique (`QueueScreen`,
-`LyricsPane`, `SleepTimerSheet`, `PlaybackSpeedSheet`, `AddToPlaylistSheet`)
-en les habillant de ses jetons.
+réemploie les feuilles existantes qui portent une logique (`SleepTimerSheet`,
+`PlaybackSpeedSheet`, `AddToPlaylistSheet`) en les habillant de ses jetons.
+La file et les paroles, elles, sont **propres au prototype** (`PocketQueue`,
+`PocketLyrics`) : `QueueScreen` et `LyricsPane` n'y sont pas réemployés, et
+sont parmi les écrans que l'intégration porte (lot 3) — les paroles en
+gardent les règles (P13 à P15).
 
 **Pour l'ouvrir** : installer l'APK debug, puis l'icône « WaveFlow Pocket », ou
 
@@ -547,8 +554,13 @@ composition, aux seuils de Material : moins de 600 dp, **compacte** ; jusqu'à
   panneau défile d'un bloc, et sa pochette rétrécit dans une fenêtre basse
   plutôt que de pousser les commandes dehors.
   L'accueil y laisse tomber sa carte « En écoute », qui répéterait le
-  panneau. Une fenêtre étendue trop basse (moins de 560 dp : un téléphone en
-  paysage) garde le dock — le panneau n'y tiendrait pas sa pochette.
+  panneau. Une fenêtre étendue trop basse — moins de 560 dp de haut, un seuil
+  à nous et non une classe de hauteur de Material, comme un téléphone en
+  paysage (915 × 411 dp) — n'a pas de panneau : le rail, et le mini-lecteur
+  seul au pied, comme en fenêtre moyenne. La règle qui fait foi est celle de
+  la section 2.4 de `docs/design/integration-sonic-editorial.md` : la
+  navigation suit la largeur seule, le panneau la largeur étendue et ces
+  560 dp de haut.
 
 Now Playing, ouvert, couvre toujours la fenêtre : une colonne bornée à 560 dp
 et centrée en portrait, deux volets en paysage large. Le rail défile dans une
@@ -755,8 +767,12 @@ l'émulateur), un vrai téléphone.
   l'intégration, `PlayerUiState` devrait le porter lui-même.
 - **En aléatoire, la file ne se réorganise pas** (ExoPlayer replace l'élément
   dans la liste, pas dans l'ordre tiré).
-- **Le glisser-déposer ne fait pas défiler** la feuille quand on approche de
-  son bord : une longue file se réorganise en plusieurs gestes.
+- **Le glisser-déposer fait défiler la file près de ses bords** : tenue à
+  moins de 64 dp du haut ou du bas, la ligne en main fait défiler la liste,
+  d'autant plus vite qu'elle est près du bord (jusqu'à 12 dp par image), et
+  rien ne défile loin des bords. Le geste se poursuit au-delà de ce qu'on voit,
+  et un seul déplacement part au lâcher. Éprouvé sous Robolectric (un test
+  qui tient la ligne au bord) ; pas encore vérifié à la main sur l'émulateur.
 - **Le panneau masqué** est un état sauvegardé : il survit à une rotation comme
   à la mort du processus ; la rotation elle-même n'a pas été rejouée.
 - **Android Auto et les commandes du système** : non touchés par le
