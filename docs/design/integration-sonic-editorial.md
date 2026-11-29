@@ -212,6 +212,24 @@ voir plus bas). Ses tests rejoignent
 production à parité, on supprime le dossier `prototype/`, `PocketActivity`,
 son manifeste, son libellé (`pocket_name`) et `src/testDebug/…/prototype/`.
 
+### 2.6 Le point d'attache des fonctions optionnelles
+
+Les fonctions optionnelles de la version officielle vivent dans un module
+distinct, hors de ce dépôt. Aucun lot de l'intégration ne les construit. Il
+faut seulement que la coquille leur laisse une place sans rien supposer
+d'elles :
+
+- `src/main` expose une interface, `PlusFeatures`, qui dit ce qui est
+  disponible. Le cœur ne lit qu'elle, sans jamais importer le module.
+- Deux variantes de produit :
+  - `foss` fournit une implémentation qui ne propose rien, sans aucune
+    dépendance propriétaire ;
+  - `play` branche le module et la facturation.
+- Ce qui existe déjà sur `main` reste dans le cœur, aux mêmes conditions,
+  ReplayGain et l'égaliseur six bandes compris.
+- L'interface et les variantes arrivent avec la première fonction
+  optionnelle, pas avant : les lots M à 9 n'en dépendent pas.
+
 ## 3. Le découpage en lots
 
 Chaque lot est **une PR**, livrable seule : la production marche à la fin de
@@ -503,3 +521,4 @@ ne se comparent qu'au sein d'une même séance (voir le lot M).
   joue aucun rôle. Traité à part, sans fusion.
 - L'import de paroles : non décidé ; les tags et le `.lrc` voisin restent.
 - Les sous-catégories des réglages : plus tard.
+- Les fonctions optionnelles : seul leur point d'attache est décrit (2.6).
