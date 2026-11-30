@@ -4,15 +4,16 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-11-29**, prototype Sonic Editorial fusionné, sur
-`main` = `c1c98cc`.
+Dernière mise à jour : **2026-11-30**, lot M (mesure de départ) fusionné, sur
+`main` = `624f034`.
 
 ## État du dépôt
 
-- `main` = `c1c98cc`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
-  #104, #105, #106), **puis le prototype Sonic Editorial (#110)** ; aucune PR
-  ouverte. **Les six lots de la refonte v2 sont livrés.** Le chantier suivant est
-  l'intégration de Sonic Editorial en production (voir plus bas).
+- `main` = `624f034`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+  #104, #105, #106), **puis le prototype Sonic Editorial (#110) et le lot M
+  (#114)** ; aucune PR ouverte. **Les six lots de la refonte v2 sont livrés.**
+  L'intégration de Sonic Editorial en production est en cours : le prochain lot
+  est L0 (voir plus bas).
 - **1022 tests verts** sur `main` (917 dans `src/test`, 105 du prototype dans
   `src/testDebug`), CI verte (workflow `Build & test`, ~4 min).
 - **Zéro avertissement de compilation**, la propriété du dépôt, tenue depuis
@@ -20,7 +21,7 @@ Dernière mise à jour : **2026-11-29**, prototype Sonic Editorial fusionné, su
   `checks.sh avertissements` de la skill `wa-worker` recompile Kotlin, avec un
   `--rerun` **après chaque tâche** (il ne vaut que pour celle qui le précède).
   Voir aussi le piège `textReport` plus bas.
-- Gradle 9.9.2, AGP 9.5.2, Kotlin 2.4.21, OkHttp 5.5.1, media3 1.11.1,
+- Gradle 9.9.2, AGP 9.5.3, Kotlin 2.4.21, OkHttp 5.5.1, media3 1.11.1,
   Robolectric 4.18.1, Compose BOM 2026.11.01. **`compileSdk` 37.1** (exigé par
   Compose 1.13, #76), `targetSdk` 36.
 - Baseline Detekt : 15 entrées (`longArgOf` parti avec #105). **Elle ne doit
@@ -52,10 +53,15 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les MR et les PR.
   miroir est aligné sur `origin/main`. Une remarque peut encore tomber après
   l'approbation : elle se corrige sur la branche, la PR GitHub restant ouverte.
 - **L'utilisateur ne colle plus la revue** : après chaque push, le coordinateur
-  lance `~/.claude/skills/wa-worker/scripts/cr-revue.sh <MR> --attendre`, qui
-  sort le « Prompt to fix all issues » de la revue du commit de tête (ou
-  « AUCUNE REMARQUE »), et le transmet à l'ouvrier, qui vérifie avant de
-  corriger. Une remarque écartée se défend dans son fil : CodeRabbit le ferme
+  lance `~/.claude/skills/wa-worker/scripts/cr-revue.sh <MR> --attendre` et
+  transmet le résultat à l'ouvrier, qui vérifie avant de corriger.
+  - **Depuis le 30/11, le compte `CodeRabbit17` publie des revues Greptile** :
+    le résumé arrive dans la description de la MR, les remarques en fils sur le
+    code, puis l'approbation.
+  - Le script lit les deux formats. Une ligne d'en-tête donne le format, le
+    commit relu et l'approbation lue dans l'API. Suivent les fils ouverts, ou le
+    « Prompt to fix all issues » de CodeRabbit, ou « AUCUNE REMARQUE ».
+  - Avant d'annoncer une MR prête, toujours lire l'approbation dans l'en-tête. Une remarque écartée se défend dans son fil : CodeRabbit le ferme
   s'il est convaincu, et n'approuve qu'une fois tous ses fils fermés. Pas de
   `@coderabbit17 fix comments` : il appliquerait sans vérifier.
 - **Une MR empilée sur une autre branche que `main` n'est pas relue d'office**
@@ -176,8 +182,9 @@ deux expressions.
   - `docs/design/integration-sonic-editorial.md` : l'audit, l'architecture
     (2.1 à 2.6) et les lots.
 - **Ordre des lots :**
-  1. le lot M, une mesure de départ par un module macrobenchmark ;
-  2. L0, le thème et les composants partagés ;
+  1. ~~le lot M, une mesure de départ par un module macrobenchmark~~ —
+     **fait le 30/11 (#114)**, voir plus bas ;
+  2. L0, le thème et les composants partagés — **le prochain** ;
   3. en parallèle, L1 (l'ordre réel de lecture), L2 (dock, rail et panneau,
      avec `material3-adaptive`), L4 (accueil), L5 (bibliothèque et recherche)
      et L8 (réglages) ;
@@ -194,6 +201,35 @@ deux expressions.
   interface `PlusFeatures` et deux variantes, `foss` et `play`. Aucun lot ne les
   construit. **Aucune contribution extérieure ne s'accepte sans CLA.**
   L'utilisateur est aujourd'hui le seul auteur, et le montage en dépend.
+
+**Le lot M (#114, le 30/11) : la mesure de départ.**
+- **Ce qu'il ajoute** : un module `:benchmark` (macrobenchmark et UiAutomator)
+  et un type de build `benchmark` dans `:app` (la release, signée avec la clé
+  de debug, `profileable`). Il compte quatre scénarios : le démarrage à froid,
+  le défilement des titres et des albums, celui de la file, la lecture sur le
+  mini-lecteur et sur Now Playing.
+- **Ni `checks.sh` ni la CI ne lancent de benchmark.**
+- **La source de vérité, c'est `docs/design/mesures-sonic-editorial.md`** : le
+  protocole, la ligne de départ (code mesuré : `a2c85d7`), les empreintes et la
+  façon de comparer. Les JSON bruts sont sous `docs/design/mesures/lot-m/`.
+- **Chaque lot suivant se mesure avec le même protocole.** Il remplit sa ligne
+  dans ce document.
+- **Une séance de mesure demande environ 2 h 15 sans aucun build sur le PC.**
+  Les `cargo test` des sessions waveflow-server mettent le CPU à 100 % et
+  ralentissent les séries trois à quatre fois. Il faut demander à
+  l'utilisateur de mettre le serveur en pause.
+- **Trois séries par séance.** La première sert de chauffe : à la ligne de
+  départ, elle sortait 7 à 39 % plus rapide, sans cause trouvée. On compare
+  les séries 2 et 3. **Aucun seuil de concordance ni de régression n'est
+  établi** : la doc propose d'alterner les séries `main` et lot, une piste
+  non éprouvée.
+- **`benchmark/scripts/preparer-avd.sh`** pousse le jeu fixe de 60 morceaux et
+  vérifie deux empreintes : celle du jeu (`e6a61e2a537a0495`) et celle de la
+  bibliothèque, tags compris (`e4166f836ef4980f`, 72 morceaux dont 60 du jeu).
+  Il coupe le réseau de l'AVD, et rappelle comment le rétablir s'il échoue.
+  Deux mesures ne se comparent qu'avec les deux mêmes empreintes.
+- **Le pilote de séance n'est pas versionné** : il dépend de `emu.sh`, qui vient
+  de la skill, et d'un relevé PowerShell de l'hôte.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
@@ -216,6 +252,8 @@ deux expressions.
   Sur #110 : quinze remarques, alors que la MR avait été approuvée au bout de
   quatre passes sur GitLab. Quatorze étaient justes. Son contrôle de description demande aussi le gabarit du dépôt
   (Summary, How I tested, Screenshots, Checklist, Linked issues).
+  Sur #114 aussi, deux passes de plus après l'approbation de GitLab : cinq
+  remarques, toutes justes.
 
 ## Ce que la vague 4 a livré (27/11)
 
