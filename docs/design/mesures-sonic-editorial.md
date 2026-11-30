@@ -29,20 +29,26 @@ Ce qu'il faut savoir pour lire les chiffres :
   Le démarrage fait en plus un premier lancement hors mesure, qui crée la
   base et les préférences.
 - **D'une itération à l'autre**, le processus est tué, et seul survit ce que
-  l'application écrit sur le disque. D'après le code, les scénarios n'en
-  écrivent presque rien :
-  - l'historique d'écoute ne note une piste qu'après vingt secondes de
-    lecture, et aucun scénario ne joue aussi longtemps : l'historique reste
-    vide ;
+  l'application écrit sur le disque :
+  - l'historique d'écoute note une piste après vingt secondes de lecture.
+    Le processus n'est tué qu'au début de l'itération suivante, après
+    l'écriture de la trace. Dans les logcats archivés, une itération de
+    `lectureSurNowPlaying` joue de 18 à 23 s, et passe les vingt secondes
+    dans 5 itérations sur 10 en série 2 et 7 sur 10 en série 3 :
+    la première piste entre alors dans l'historique.
+    `lectureSurLeMiniLecteur` reste en dessous, de peu (jusqu'à 18,6 s) ;
   - la file, la position de lecture et l'onglet ouvert ne sont pas
     enregistrés ;
   - la suggestion du jour est tirée au premier accueil et gardée pour la
-    journée.
+    journée ; le tirage ne dépend que du jour.
 
-  La partie mesurée n'en dépend pas. Le démarrage voit dix fois le même
-  accueil : le lancement hors mesure a déjà tiré la suggestion, et
-  l'historique est vide. Les autres scénarios ne traversent l'accueil que
-  pendant leur préparation. C'est vérifié dans le code, pas sur l'appareil.
+  La partie mesurée n'en dépend pas. Seul l'accueil lit l'historique, et les
+  scénarios de lecture ne le traversent que pendant leur préparation.
+  L'écriture à vingt secondes tombe après la fin de la trace, de justesse
+  dans un cas. Le démarrage ne joue rien : son historique reste vide, et la
+  suggestion, tirée par le lancement hors mesure ou par la première
+  itération, est la même aux dix. Ces points sont vérifiés dans le code et
+  dans les logcats, pas par une mesure.
 - **Limite : ce que l'appareil garde, lui, n'est pas remis à zéro**. Cela
   vaut notamment pour les vignettes de pochettes que le MediaStore fabrique
   à la première demande, et pour le cache de fichiers du système. La

@@ -39,17 +39,18 @@ private const val PERMISSION_AUDIO = "android.permission.READ_MEDIA_AUDIO"
  * Appelée une fois par scénario, avant `measureRepeated`, et non à chaque
  * itération : chaque scénario part du même état, sans rien de ce qu'un
  * scénario précédent a joué. D'une itération à l'autre, seul ce que
- * l'application écrit sur le disque survit à l'arrêt du processus. Les
- * scénarios n'en écrivent presque rien :
+ * l'application écrit sur le disque survit à l'arrêt du processus :
  * - l'historique d'écoute, d'où l'accueil tire « reprendre » et les écoutes
- *   récentes, ne note une piste qu'après vingt secondes de lecture
- *   (`PlaybackService.DELAI_ECOUTE_MS`) ; aucun scénario ne joue aussi
- *   longtemps avant que le processus soit tué ;
+ *   récentes, note une piste après vingt secondes de lecture
+ *   (`PlaybackService.DELAI_ECOUTE_MS`). Le processus n'est tué qu'au début
+ *   de l'itération suivante, après la trace : une itération de lecture
+ *   dépasse souvent ces vingt secondes (Now Playing, le plus souvent), et
+ *   la première piste entre alors dans l'historique. Seul l'accueil la
+ *   montre, et il n'est traversé que pendant la préparation, hors mesure ;
  * - la file, la position de lecture et l'onglet ouvert ne sont pas
  *   enregistrés : chaque itération repart d'une file vide ;
  * - la suggestion du jour (`TirageStore`) est tirée au premier accueil et
- *   gardée pour la journée : la première itération la tire, les suivantes
- *   la relisent.
+ *   gardée pour la journée.
  *
  * Gradle désinstalle l'application à la fin de chaque passe, ce qui retire
  * aussi la permission : elle s'accorde donc ici, et non une fois pour toutes
