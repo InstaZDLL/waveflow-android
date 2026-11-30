@@ -191,6 +191,14 @@ fi
 #    mémoire de 4 Go de l'AVD et la font swapper : une série mesurée ainsi
 #    sortait trois fois plus lente que la précédente. Pour le rétablir :
 #    adb shell svc wifi enable && adb shell svc data enable
+#    Le récapitulatif final le rappelle ; si le script échoue avant, ce
+#    rappel part sur stderr. Une préparation réussie laisse le réseau coupé.
+rappeler_le_reseau() {
+  if [ "$?" -ne 0 ]; then
+    echo "le réseau de l'appareil a pu rester coupé ; pour le rétablir : adb shell svc wifi enable && adb shell svc data enable" >&2
+  fi
+}
+trap rappeler_le_reseau EXIT
 a shell svc wifi disable
 a shell svc data disable
 
