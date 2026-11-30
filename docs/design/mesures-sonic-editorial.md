@@ -49,7 +49,8 @@ Ce qu'il faut savoir pour lire les chiffres :
 
 ## Comment mesurer
 
-1. Aucun build Gradle en cours, aucun autre émulateur. Démarrer l'AVD
+1. Aucun build Gradle en cours, aucun autre émulateur, rien qui occupe la
+   carte graphique de l'hôte : l'émulateur y rend ses images. Démarrer l'AVD
    (`Pixel_8`, en lecture seule si possible : `-read-only`).
 2. Préparer la bibliothèque, après **chaque** démarrage de l'émulateur :
 
@@ -63,9 +64,10 @@ Ce qu'il faut savoir pour lire les chiffres :
    fil de la séance, le faisaient swapper), puis attend qu'il soit calme. Il
    imprime deux **empreintes**, à recopier avec les mesures : celle du jeu, et
    celle de toute la musique de l'appareil, que l'application liste en entier
-   (une image d'AVD peut déjà porter des morceaux). Deux séances ne se
-   comparent qu'avec les deux mêmes. Pour que le script s'arrête quand l'une
-   diffère de celles de la ligne de départ :
+   (une image d'AVD peut déjà porter des morceaux). Deux mesures n'ont de
+   sens l'une face à l'autre qu'avec les deux mêmes ; cela ne suffit pas
+   (voir « Comparer »). Pour que le script s'arrête quand l'une diffère de
+   celles de la ligne de départ :
 
    ```bash
    WAVEFLOW_BENCH_JEU_ATTENDU=e6a61e2a537a0495 \
@@ -91,7 +93,8 @@ Ce qu'il faut savoir pour lire les chiffres :
    pas** ; la mesure, ce sont les séries 2 et 3. Elles doivent concorder
    (à la ligne de départ, leurs médianes de durée restent à 15 % l'une de
    l'autre) ; sinon, la séance ne fait pas de point de comparaison et se
-   refait, ou le scénario qui diverge se corrige avant de servir.
+   refait, ou le scénario qui diverge se corrige avant de servir. Pour
+   comparer un lot à `main`, voir « Comparer ».
 
 Les traces Perfetto se rapatrient dans le même dossier. Depuis un worktree au
 chemin long, leur nom dépasse les 260 caractères de Windows et le rapatriement
@@ -102,13 +105,23 @@ manquent.
 
 **Tous les chiffres sont pris avec
 `androidx.benchmark.suppressErrors=EMULATOR`** : sur un émulateur, que
-macrobenchmark refuse sans cet argument. L'émulateur rend en logiciel sur un
-processeur partagé avec l'hôte ; ses chiffres **ne se comparent qu'au sein
-d'une même séance** — même AVD, même machine, même charge, même jeu de
-morceaux. Un lot se mesure donc avec, dans la même séance, une nouvelle ligne
-de départ prise sur `main`. On compare des médianes, jamais un chiffre absolu.
-`frameDurationCpuMs` y est plus stable que `frameOverrunMs`. Un appareil réel,
-s'il y en a un un jour, donne les chiffres qui priment.
+macrobenchmark refuse sans cet argument. L'émulateur partage le processeur de
+l'hôte et rend ses images par sa carte graphique (`hw.gpu.mode=auto` dans la
+configuration de l'AVD : gfxstream sur le GPU de l'hôte, pas un rendu
+logiciel). Ses chiffres **ne se comparent qu'au sein d'une même séance** —
+même AVD, même machine, même charge, mêmes empreintes. Un lot se mesure donc
+avec, dans la même séance, une nouvelle ligne de départ prise sur `main`. On
+compare des médianes, jamais un chiffre absolu. `frameDurationCpuMs` y est
+plus stable que `frameOverrunMs`. Un appareil réel, s'il y en a un un jour,
+donne les chiffres qui priment.
+
+**Même au sein d'une séance, les séries dérivent.** À la ligne de départ, la
+série 1 s'écartait des séries 2 et 3 de 7 à 39 % sur les durées, sans cause
+trouvée. Un écart de cet ordre entre `main` et un lot passés dans des séries
+différentes ne prouve donc rien : **le seuil à partir duquel un écart compte
+n'est pas établi.** Une piste, non éprouvée : après la chauffe, alterner les
+séries de `main` et du lot (`main`, lot, `main`, lot) et comparer chaque
+paire, pour que la dérive touche les deux côtés.
 
 ## Les mesures
 
@@ -161,22 +174,22 @@ Ce que disent ces chiffres :
   l'autre, celles de `frameOverrunMs` et `frameCount` à 23 %. Les plus
   stables sont `frameDurationCpuMs` de la lecture (2 à 3 %) et des albums
   (4 %) ; la moins stable, celle des titres (14 %).
-- **Ce que la ligne permet de voir** : un lot ne se distingue de `main` que
-  si l'écart dépasse celui des séries 2 et 3 d'une même séance, soit ici
-  15 % sur une médiane de durée et 23 % sur `frameOverrunMs` ou
-  `frameCount`.
+- **Ces 15 % ne bornent pas l'écart entre deux séries** : dans la même
+  séance, la série 1 s'écartait des séries 2 et 3 de 7 à 39 % sur les durées
+  (voir « Série écartée »). Le seuil à partir duquel un écart entre `main` et
+  un lot compte n'est pas établi (voir « Comparer »).
 - **La lecture dessine même quand rien ne bouge à l'écran** : 4a et 4b
   rendent 140 à 160 images en 10 s, avec un temps CPU par image de 103 à
   127 ms, plus haut que celui des défilements.
-- Sur l'émulateur, presque chaque image dépasse son échéance
-  (`frameOverrunMs` positif dès la médiane) : le rendu logiciel le veut, et
-  seule la comparaison entre médianes a un sens.
+- Sur cet émulateur, presque chaque image dépasse son échéance
+  (`frameOverrunMs` positif dès la médiane) : seule la comparaison entre
+  médianes a un sens.
 
-**Règle de comparaison** : une mesure d'un lot suivant ne se compare à cette
-ligne que si les deux empreintes sont les mêmes, jeu `e6a61e2a537a0495` et
-bibliothèque `0058d44d5b8db8e9`. Avec une autre bibliothèque, ou un autre
-nombre de morceaux, les chiffres ne disent plus la même chose ; il faut une
-nouvelle ligne de départ sur `main` dans la même séance.
+**Empreintes** : une mesure d'un lot suivant n'a de sens face à `main` que
+si ses deux empreintes sont celles-ci, jeu `e6a61e2a537a0495` et
+bibliothèque `0058d44d5b8db8e9`. C'est une condition nécessaire, pas
+suffisante : le lot se compare à une ligne `main` prise dans sa propre
+séance, et les chiffres de cette page ne donnent qu'un ordre de grandeur.
 
 ### Série écartée : la série 1
 
@@ -198,35 +211,38 @@ Démarrage à froid : `timeToInitialDisplayMs` 2 608 / 2 921.
 3 ont des durées plus longues de 7 à 39 % et rendent jusqu'à 39 % d'images en
 moins ; trois médianes ne sont donc pas « du même ordre ».
 
-**La cause, d'après les relevés, sans certitude** : l'activité des
-applications Google de l'image, qui varie d'un démarrage à l'autre malgré le
-réseau coupé.
+**La cause n'est pas trouvée.** Ce que les relevés écartent :
 
-| Relevé (logcat des six tests) | Série 1 | Série 2 | Série 3 |
-|---|---|---|---|
-| Lignes de `com.google.android.gms` | 8 120 | 8 759 | 14 696 |
-| Lignes du Play Store (`vending`, `Finsky`) | 7 | 52 | 63 |
-| Processus tués par `lowmemorykiller` | 0 | 18 | 0 |
-| Charge de l'appareil en fin de série | 3,0 | 6,0 | 5,7 |
-
-En série 1, le Play Store ne fait que planifier ses tâches. En série 2, son
-processus se charge pendant les mesures, et le manque de mémoire fait tuer
-dix-huit processus en arrière-plan ; en série 3, aucun n'est tué, mais GMS
-écrit presque deux fois plus que dans les deux autres. Ce qui n'explique
-rien :
-- la compilation : `dex2oat` apparaît autant de fois à chaque série (188, 186
-  et 186), et chaque série réinstalle l'application en `Partial()` ;
+- la préparation : mêmes empreintes, application déjà installée dans l'image,
+  appareil calme (charge sous 1,5) au départ des trois séries ;
+- la compilation : même tâche Gradle à chaque série (une exécutée, 78 à
+  jour), réinstallation en `Partial()`, et `dex2oat` autant de fois dans les
+  logcats (188, 186 et 186) ;
+- les builds sur l'hôte : aucun `cargo`, aucun `rustc`, aucun autre émulateur,
+  Java au repos hors du démarrage de chaque série ;
 - le cache de l'hôte, qui rendrait les séries suivantes plus rapides, non
-  plus lentes ;
-- l'hôte lui-même : aucun build, Java au repos hors du démarrage de chaque
-  série.
+  plus lentes.
 
-La température de l'hôte, elle, n'est pas relevée : elle reste possible.
-Les relevés ne permettent pas de trancher.
+Ce qui ne départage pas les séries, compté sur les six `logcat-*.txt` de
+chacune :
+
+| Relevé | Commande | Série 1 | Série 2 | Série 3 |
+|---|---|---|---|---|
+| Lignes de GMS | `grep -c 'com.google.android.gms'` | 8 120 | 8 759 | 14 696 |
+| Lignes du Play Store | `grep -cE ' Finsky *:'` | 366 | 469 | 285 |
+| Processus tués | `grep -c 'lowmemorykiller: Kill'` | 0 | 18 | 0 |
+| Charge de l'appareil en fin de série | `/proc/loadavg` | 3,0 | 6,0 | 5,7 |
+
+Les services Google tournent aux trois séries, sans ordre qui suive le
+ralentissement. Les 18 processus tués de la série 2 le sont tous en trois
+secondes, pendant la première itération du premier test : ils n'expliquent
+pas trente minutes plus lentes.
+
+Ce qui reste possible, et que rien ne relève : la température de l'hôte, et
+la charge de sa carte graphique, par laquelle l'émulateur rend ses images
+(navigateur, vidéo, autre application ouverte pendant la séance).
 
 **Ce que le protocole en tire** : la première série d'une séance sert de
 chauffe et ne compte pas (« Comment mesurer », étape 4). Ici, elle n'a pas été
-plus lente que les autres ; elle a été la plus rapide. L'écarter ne garantit
-donc pas que deux séances se ressemblent : seule la comparaison au sein d'une
-même séance le garantit, avec une nouvelle ligne de départ sur `main` et les
-mêmes empreintes.
+plus lente que les autres ; elle a été la plus rapide. L'écarter ne protège
+donc pas d'une dérive d'une série à l'autre : voir « Comparer ».
