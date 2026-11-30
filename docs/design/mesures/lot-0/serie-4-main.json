@@ -1,0 +1,109 @@
+{
+    "context": {
+        "build": {
+            "brand": "google",
+            "device": "emu64xa16k",
+            "fingerprint": "google/sdk_gphone16k_x86_64/emu64xa16k:17/CP31.260618.005/15731206:user/dev-keys",
+            "id": "CP31.260618.005",
+            "model": "sdk_gphone16k_x86_64",
+            "type": "user",
+            "version": {
+                "codename": "REL",
+                "sdk": 37
+            }
+        },
+        "cpuCoreCount": 4,
+        "cpuLocked": false,
+        "cpuMaxFreqHz": 2000,
+        "memTotalBytes": 4104568832,
+        "sustainedPerformanceModeEnabled": false,
+        "artMainlineVersion": 371899999,
+        "osCodenameAbbreviated": "REL",
+        "compilationMode": "run-from-apk",
+        "payload": {}
+    },
+    "benchmarks": [
+        {
+            "name": "demarrageAFroid",
+            "params": {},
+            "className": "app.waveflow.benchmark.DemarrageBenchmark",
+            "totalRunTimeNs": 87579227900,
+            "metrics": {
+                "timeToInitialDisplayMs": {
+                    "minimum": 2164.2331,
+                    "maximum": 2989.4341,
+                    "median": 2435.8286,
+                    "coefficientOfVariation": 0.09819987661081536,
+                    "runs": [
+                        2258.0802,
+                        2709.5249,
+                        2415.0242,
+                        2378.2129,
+                        2513.8902,
+                        2989.4341,
+                        2303.1866,
+                        2456.633,
+                        2164.2331,
+                        2642.8481
+                    ]
+                }
+            },
+            "sampledMetrics": {},
+            "warmupIterations": 0,
+            "repeatIterations": 10,
+            "thermalThrottleSleepSeconds": 0,
+            "profilerOutputs": [
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 0",
+                    "filename": "DemarrageBenchmark_demarrageAFroid_iter000_2026-11-30-23-02-54.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 1",
+                    "filename": "DemarrageBenchmark_demarrageAFroid_iter001_2026-11-30-23-03-02.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 2",
+                    "filename": "DemarrageBenchmark_demarrageAFroid_iter002_2026-11-30-23-03-09.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 3",
+                    "filename": "DemarrageBenchmark_demarrageAFroid_iter003_2026-11-30-23-03-16.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 4",
+                    "filename": "DemarrageBenchmark_demarrageAFroid_iter004_2026-11-30-23-03-24.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 5",
+                    "filename": "DemarrageBenchmark_demarrageAFroid_iter005_2026-11-30-23-03-32.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 6",
+                    "filename": "DemarrageBenchmark_demarrageAFroid_iter006_2026-11-30-23-03-40.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 7",
+                    "filename": "DemarrageBenchmark_demarrageAFroid_iter007_2026-11-30-23-03-48.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 8",
+                    "filename": "DemarrageBenchmark_demarrageAFroid_iter008_2026-11-30-23-03-54.perfetto-trace"
+                },
+                {
+                    "type": "PerfettoTrace",
+                    "label": "Trace Iteration 9",
+                    "filename": "DemarrageBenchmark_demarrageAFroid_iter009_2026-11-30-23-04-02.perfetto-trace"
+                }
+            ]
+        }
+    ]
+}
