@@ -7,13 +7,22 @@
 #
 # Aucun morceau n'est versionné : le script prend, dans le dossier donné, les
 # 60 premiers fichiers .mp3 par ordre d'octets de leur nom (`LC_ALL=C sort`),
-# sans descendre dans les sous-dossiers. Tant que le dossier ne change pas, le
-# jeu est le même ; l'empreinte imprimée à la fin (noms et tailles) le prouve,
-# et se recopie avec les mesures.
+# sans descendre dans les sous-dossiers. Il imprime deux empreintes, à recopier
+# avec les mesures :
+# - celle du jeu, sur le nom et le contenu (MD5) de chaque fichier : tant que
+#   le dossier ne change pas, elle ne change pas ;
+# - celle de la bibliothèque, sur le chemin et la taille de toute la musique
+#   que le MediaStore de l'appareil connaît. L'application liste toute la
+#   musique de l'appareil, pas seulement le jeu : une image d'AVD qui porte
+#   déjà des morceaux les ajoute aux mesures, et cette empreinte le montre.
+# Deux séances ne se comparent qu'avec les deux mêmes empreintes.
 #
 # Les fichiers prennent sur l'appareil un nom neutre, bench-001.mp3 et
 # suivants : l'application affiche les tags, pas le nom du fichier, et le shell
 # de l'appareil n'a ainsi aucun nom accentué ni apostrophe à citer.
+#
+# Le script coupe aussi le Wi-Fi et les données de l'appareil (étape 6). Il le
+# rappelle en finissant, avec la commande qui les rétablit.
 #
 # L'appareil : celui de ANDROID_SERIAL, sinon le seul que voit adb. Lancer le
 # script après chaque démarrage de l'émulateur : un émulateur démarré en
@@ -39,7 +48,10 @@ racine="$(cd "$(dirname "$0")/../.." && pwd)"
 if command -v adb >/dev/null 2>&1; then
   adb=adb
 else
-  sdk="$(sed -n 's/^sdk\.dir=//p' "$racine/local.properties" 2>/dev/null | sed 's/\\:/:/; s/\\\\/\//g')"
+  sdk=""
+  if [ -f "$racine/local.properties" ]; then
+    sdk="$(sed -n 's/^sdk\.dir=//p' "$racine/local.properties" | sed 's/\\:/:/; s/\\\\/\//g')"
+  fi
   [ -n "$sdk" ] || { echo "adb introuvable : ni dans le PATH, ni de sdk.dir dans local.properties" >&2; exit 2; }
   if command -v cygpath >/dev/null 2>&1; then sdk="$(cygpath -u "$sdk")"; fi
   adb="$sdk/platform-tools/adb"
@@ -52,7 +64,11 @@ if [ "${#morceaux[@]}" -ne "$NOMBRE" ]; then
   echo "il faut $NOMBRE fichiers .mp3 dans $source_dir ; il y en a ${#morceaux[@]}" >&2
   exit 1
 fi
-empreinte="$(for f in "${morceaux[@]}"; do printf '%s\t%s\n' "$(basename "$f")" "$(stat -c %s "$f")"; done |
+declare -a md5s
+for i in "${!morceaux[@]}"; do
+  md5s[i]="$(md5sum "${morceaux[$i]}" | cut -d' ' -f1)"
+done
+empreinte="$(for i in "${!morceaux[@]}"; do printf '%s\t%s\n' "$(basename "${morceaux[$i]}")" "${md5s[$i]}"; done |
   sha256sum | cut -c1-16)"
 
 # 2. L'appareil démarré, puis son stockage partagé, qui ne se monte qu'après le
@@ -83,23 +99,28 @@ for _ in $(seq 1 60); do
 done
 [ "$pret" = 1 ] || { echo "le stockage ou le MediaStore de l'appareil reste indisponible : $CIBLE" >&2; exit 1; }
 
-# 3. Pousser ce qui manque ou a changé, puis scanner fichier par fichier : un
-#    scan de volume laisse is_music et la durée vides, et la bibliothèque, qui
-#    filtre sur is_music, resterait vide. Le `touch` force le scanner à relire
-#    les tags : il saute un fichier inchangé depuis son dernier passage, même
-#    quand ce passage avait échoué.
+# 3. Pousser ce qui manque ou a changé — le contenu en fait foi, pas la taille :
+#    des tags réécrits tiennent souvent dans le remplissage ID3 —, puis
+#    scanner fichier par fichier : un scan de volume laisse is_music et la
+#    durée vides, et la bibliothèque, qui filtre sur is_music, resterait vide.
+#    Le `touch` force le scanner à relire les tags : il saute un fichier
+#    inchangé depuis son dernier passage, même quand ce passage avait échoué.
+md5_distant() { a shell "md5sum $1 2>/dev/null" | tr -d '\r' | cut -d' ' -f1 || true; }
 pousses=0
 for i in "${!morceaux[@]}"; do
   local_file="${morceaux[$i]}"
+  # adb.exe est un programme Windows : sous Git Bash, MSYS_NO_PATHCONV le prive
+  # de la conversion d'un chemin /c/…, qu'il faut donc faire ici.
+  if command -v cygpath >/dev/null 2>&1; then local_file="$(cygpath -m "$local_file")"; fi
   distant="$CIBLE/$(printf 'bench-%03d.mp3' $((i + 1)))"
-  taille_locale="$(stat -c %s "$local_file")"
-  taille_distante="$(a shell "stat -c %s $distant 2>/dev/null" | tr -d '\r' || true)"
-  if [ "$taille_locale" != "$taille_distante" ]; then
-    a push "$local_file" "$distant" >/dev/null 2>&1
+  if [ "${md5s[$i]}" != "$(md5_distant "$distant")" ]; then
+    a push "$local_file" "$distant" >/dev/null || {
+      echo "échec du push de $local_file vers $distant" >&2
+      exit 1
+    }
     pousses=$((pousses + 1))
-    taille_distante="$(a shell "stat -c %s $distant" | tr -d '\r')"
-    if [ "$taille_locale" != "$taille_distante" ]; then
-      echo "$distant fait $taille_distante octets sur l'appareil, $taille_locale attendus" >&2
+    if [ "${md5s[$i]}" != "$(md5_distant "$distant")" ]; then
+      echo "$distant diffère sur l'appareil de $local_file après le push" >&2
       exit 1
     fi
   fi
@@ -121,6 +142,9 @@ if [ "$jeu" -ne "$NOMBRE" ]; then
   echo "le MediaStore ne tient que $jeu morceaux du jeu sur $NOMBRE" >&2
   exit 1
 fi
+# Toute la musique que l'application listera, jeu compris : chemin et taille.
+bibliotheque="$(a shell "content query --uri content://media/external/audio/media --projection _data:_size --where 'is_music != 0'" |
+  tr -d '\r' | sed -n 's/^Row: [0-9]* //p' | LC_ALL=C sort | sha256sum | cut -c1-16)"
 
 # 5. La permission audio, si l'application est déjà là. Les scénarios
 #    l'accordent de nouveau : Gradle désinstalle l'application après chaque
@@ -156,8 +180,9 @@ for _ in $(seq 1 60); do
 done
 
 echo "jeu de morceaux : $NOMBRE fichiers ($pousses poussés), empreinte $empreinte"
-echo "musique dans le MediaStore : $tous morceaux, dont $jeu du jeu"
+echo "musique dans le MediaStore : $tous morceaux, dont $jeu du jeu ; empreinte de la bibliothèque $bibliotheque"
 echo "permission audio : $permission"
+echo "réseau de l'appareil coupé ; pour le rétablir : adb shell svc wifi enable && adb shell svc data enable"
 if [ "$calme" = 1 ]; then
   echo "appareil calme : charge $charge sur une minute"
 else
