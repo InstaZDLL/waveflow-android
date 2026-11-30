@@ -155,7 +155,13 @@ paire, pour que la dérive touche les deux côtés.
 
 - **Code mesuré** : `main` à `a2c85d7`, la production avant Sonic Editorial.
   La branche du lot M n'y ajoute que le module `:benchmark` et le type de
-  build `benchmark` ; le code de l'application est celui de `main`.
+  build `benchmark` ; le code de l'application est celui de `main`
+  (`git diff a2c85d7 -- app/` ne touche que `app/build.gradle.kts`).
+- **Build mesuré** : la variante `benchmark` de `:app` (`initWith(release)`,
+  clé de debug, `profileable`). L'APK `app-benchmark.apk`, construit le
+  29/11 et installé tel quel aux trois séries (Gradle le tenait à jour), a
+  pour sha256
+  `84135f5ff84bf4d74c1f444f32d3ad5c5310e0c1c3dd03fb7b3bc3982513b7ee`.
 - **Appareil** : AVD `Pixel_8`, API 37.1, image
   `google_apis_playstore_ps16k` x86_64, 4 Go de mémoire, 4 cœurs, démarré en
   lecture seule et redémarré avant chaque série. Hôte : Ryzen 5 5600X, 32 Go,
@@ -171,10 +177,18 @@ paire, pour que la dérive touche les deux côtés.
   même jour sur le même AVD, avec la même image et le même jeu (72 morceaux,
   dont 60 du jeu), et redonnée à l'identique après un redémarrage. Seule la
   définition de l'empreinte change, pas l'état de l'appareil mesuré.
-- **Pris avec `androidx.benchmark.suppressErrors=EMULATOR`.**
+- **Commande**, pour chaque série, après `preparer-avd.sh` :
+  `ANDROID_SERIAL=emulator-5554 ./gradlew :benchmark:connectedBenchmarkAndroidTest`.
+  Le seul argument d'instrumentation est celui que pose
+  `benchmark/build.gradle.kts` : **`androidx.benchmark.suppressErrors=EMULATOR`**.
 - **Séance** : trois séries de suite, de 11 h 03 à 12 h 46, les six tests
   réussis à chaque série. **La ligne de départ, ce sont les séries 2 et 3** ;
-  la série 1 est écartée (voir plus bas).
+  la série 1, la chauffe, est écartée (voir plus bas).
+- **Archives** : les JSON bruts que macrobenchmark a écrits, tels quels, sont
+  dans `docs/design/mesures/lot-m/`. Ce sont `serie-1-chauffe.json`,
+  `serie-2.json` et `serie-3.json`. Chaque chiffre des tableaux s'en
+  recalcule : médiane et P90 par interpolation linéaire, sur les dix valeurs
+  de `metrics` ou sur toutes les images de `sampledMetrics`.
 
 Chaque case donne la médiane, puis le P90. Durées en millisecondes ;
 `frameCount` en images par itération.
