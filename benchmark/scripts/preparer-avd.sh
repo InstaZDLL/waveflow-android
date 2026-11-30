@@ -166,8 +166,21 @@ if [ "$jeu" -ne "$NOMBRE" ]; then
 fi
 # Toute la musique que l'application listera, jeu compris : chemin, taille et
 # tags lus par l'application.
+#
+# Une ligne par morceau. `content query` écrit « Row: N … » par morceau, mais
+# un tag qui contient un saut de ligne se poursuit sur les lignes suivantes :
+# elles sont recollées à leur ligne « Row: », le saut écrit %0A et tout %
+# d'origine écrit %25, si bien qu'aucun tag ne peut en imiter un autre. Seul
+# le \r de fin de ligne, qu'ajoute le terminal d'adb, est retiré : un \r au
+# milieu d'un tag reste dans l'empreinte.
+lignes_du_mediastore() {
+  awk '{ sub(/\r$/, ""); gsub(/%/, "%25") }
+    /^Row: [0-9]+ / { if (n) print l; l = $0; sub(/^Row: [0-9]+ /, "", l); n = 1; next }
+    n { l = l "%0A" $0 }
+    END { if (n) print l }'
+}
 bibliotheque="$(a shell "content query --uri content://media/external/audio/media --projection $COLONNES_BIBLIOTHEQUE --where 'is_music != 0'" |
-  tr -d '\r' | sed -n 's/^Row: [0-9]* //p' | LC_ALL=C sort | sha256sum | cut -c1-16)"
+  lignes_du_mediastore | LC_ALL=C sort | sha256sum | cut -c1-16)"
 bibliotheque_attendue="${WAVEFLOW_BENCH_BIBLIOTHEQUE_ATTENDUE:-}"
 if [ -n "$bibliotheque_attendue" ] && [ "$bibliotheque" != "$bibliotheque_attendue" ]; then
   echo "la musique de l'appareil ($tous morceaux, dont $jeu du jeu) a l'empreinte $bibliotheque, pas $bibliotheque_attendue :" >&2
