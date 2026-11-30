@@ -1,7 +1,8 @@
 # Intégrer Sonic Editorial en production
 
-**Statut : découpage validé le 29/11.** Aucun lot n'est commencé ; chacun
-attend d'être lancé.
+**Statut : découpage validé le 29/11.** Les lots P (le prototype) et M (la
+mesure de départ) sont faits ; les lots d'intégration attendent d'être
+lancés.
 
 Les quatre décisions de l'utilisateur (29/11) :
 
@@ -333,6 +334,16 @@ Il ne touche aucun écran.
   des médianes du même ordre (sinon le scénario est instable et se corrige
   avant d'être un point de départ), et `checks.sh` reste vert sans
   avertissement nouveau.
+- **Livré** : la ligne de départ, la façon de mesurer et les écarts au plan
+  sont dans `docs/design/mesures-sonic-editorial.md`. Les écarts :
+  - la production n'a pas d'« Au hasard » sur toute la bibliothèque. La file
+    s'y remplit par l'appui sur le premier titre de la liste, et se mesure
+    lecture en pause ;
+  - pas de `timeToFullDisplayMs` : l'application ne pose pas
+    `reportFullyDrawn` ;
+  - les scénarios 2 et 4 ont chacun deux mesures (titres et albums,
+    mini-lecteur et Now Playing) ; chaque scénario part d'une installation
+    neuve.
 
 ### Lot 0 — Les fondations : thème et composants partagés
 
