@@ -62,16 +62,21 @@ Ce qu'il faut savoir pour lire les chiffres :
    pousse sous un nom neutre et les scanne un par un. Il **coupe le Wi-Fi et
    les données** de l'appareil (les services Google de l'image, réveillés au
    fil de la séance, le faisaient swapper), puis attend qu'il soit calme. Il
-   imprime deux **empreintes**, à recopier avec les mesures : celle du jeu, et
-   celle de toute la musique de l'appareil, que l'application liste en entier
-   (une image d'AVD peut déjà porter des morceaux). Deux mesures n'ont de
+   imprime deux **empreintes**, à recopier avec les mesures : celle du jeu
+   (nom et contenu de chaque fichier), et celle de toute la musique de
+   l'appareil, que l'application liste en entier (une image d'AVD peut déjà
+   porter des morceaux). Cette dernière couvre, pour chaque morceau, le
+   chemin, la taille et ce que l'application en lit : titre, artiste, album,
+   leurs identifiants, durée et nom du fichier. Elle laisse dehors ce qui
+   change à chaque séance sur un appareil identique (`_id`, `date_added`,
+   `date_modified`). Deux mesures n'ont de
    sens l'une face à l'autre qu'avec les deux mêmes ; cela ne suffit pas
    (voir « Comparer »). Pour que le script s'arrête quand l'une diffère de
    celles de la ligne de départ :
 
    ```bash
    WAVEFLOW_BENCH_JEU_ATTENDU=e6a61e2a537a0495 \
-   WAVEFLOW_BENCH_BIBLIOTHEQUE_ATTENDUE=0058d44d5b8db8e9 \
+   WAVEFLOW_BENCH_BIBLIOTHEQUE_ATTENDUE=e4166f836ef4980f \
    benchmark/scripts/preparer-avd.sh <dossier de musique>
    ```
 
@@ -137,8 +142,13 @@ paire, pour que la dérive touche les deux côtés.
   série elle-même).
 - **Bibliothèque** : **72 morceaux, dont 60 du jeu.** Les 12 autres sont déjà
   dans l'image de l'AVD ; l'application les liste avec le jeu. Empreinte du
-  jeu `e6a61e2a537a0495`, empreinte de la bibliothèque `0058d44d5b8db8e9`,
-  identiques aux trois séries.
+  jeu `e6a61e2a537a0495`, empreinte de la bibliothèque `e4166f836ef4980f`.
+  Pendant la séance, le script ne hachait que le chemin et la taille, et
+  rendait `0058d44d5b8db8e9`, identique aux trois séries. L'empreinte couvre
+  depuis les tags que lit l'application. `e4166f836ef4980f` est relevée le
+  même jour sur le même AVD, avec la même image et le même jeu (72 morceaux,
+  dont 60 du jeu), et redonnée à l'identique après un redémarrage. Seule la
+  définition de l'empreinte change, pas l'état de l'appareil mesuré.
 - **Pris avec `androidx.benchmark.suppressErrors=EMULATOR`.**
 - **Séance** : trois séries de suite, de 11 h 03 à 12 h 46, les six tests
   réussis à chaque série. **La ligne de départ, ce sont les séries 2 et 3** ;
@@ -187,7 +197,7 @@ Ce que disent ces chiffres :
 **Empreintes** : un lot se compare à une ligne `main` prise dans sa propre
 séance, et les deux doivent avoir les mêmes empreintes. C'est une condition
 nécessaire, pas suffisante (voir « Comparer »). Les empreintes de cette page,
-jeu `e6a61e2a537a0495` et bibliothèque `0058d44d5b8db8e9`, ne servent qu'à
+jeu `e6a61e2a537a0495` et bibliothèque `e4166f836ef4980f`, ne servent qu'à
 rapprocher une séance de ces chiffres-ci, qui ne donnent qu'un ordre de
 grandeur. Si elles diffèrent (un jeu changé, une image d'AVD mise à jour),
 la séance prend sa propre ligne `main` et note ses empreintes avec ses

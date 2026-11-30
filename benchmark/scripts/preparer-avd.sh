@@ -11,8 +11,9 @@
 # avec les mesures :
 # - celle du jeu, sur le nom et le contenu (MD5) de chaque fichier : tant que
 #   le dossier ne change pas, elle ne change pas ;
-# - celle de la bibliothèque, sur le chemin et la taille de toute la musique
-#   que le MediaStore de l'appareil connaît. L'application liste toute la
+# - celle de la bibliothèque, sur le chemin, la taille et les tags que lit
+#   l'application (COLONNES_BIBLIOTHEQUE) de toute la musique que le
+#   MediaStore de l'appareil connaît. L'application liste toute la
 #   musique de l'appareil, pas seulement le jeu : une image d'AVD qui porte
 #   déjà des morceaux les ajoute aux mesures, et cette empreinte le montre.
 # Deux séances ne se comparent qu'avec les deux mêmes empreintes. Pour que le
@@ -43,6 +44,13 @@ export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 NOMBRE=60
 CIBLE=/storage/emulated/0/Music/waveflow-benchmark
 PAQUET=app.waveflow
+# Ce que l'application lit de chaque morceau (MediaStoreMusicRepository), en
+# plus du chemin et de la taille : des tags réécrits à taille égale changent
+# l'ordre des titres ou la grille des albums sans toucher au fichier vu de
+# l'extérieur. Restent dehors les colonnes qui changent à chaque séance sur
+# un appareil identique : _id et date_added (le jeu est repoussé après chaque
+# démarrage), date_modified (le scan est précédé d'un touch).
+COLONNES_BIBLIOTHEQUE=_data:_size:title:artist:artist_id:album:album_id:duration:_display_name
 
 source_dir="${1:-${WAVEFLOW_BENCH_MUSIQUE:-}}"
 if [ -z "$source_dir" ] || [ ! -d "$source_dir" ]; then
@@ -156,8 +164,9 @@ if [ "$jeu" -ne "$NOMBRE" ]; then
   echo "le MediaStore ne tient que $jeu morceaux du jeu sur $NOMBRE" >&2
   exit 1
 fi
-# Toute la musique que l'application listera, jeu compris : chemin et taille.
-bibliotheque="$(a shell "content query --uri content://media/external/audio/media --projection _data:_size --where 'is_music != 0'" |
+# Toute la musique que l'application listera, jeu compris : chemin, taille et
+# tags lus par l'application.
+bibliotheque="$(a shell "content query --uri content://media/external/audio/media --projection $COLONNES_BIBLIOTHEQUE --where 'is_music != 0'" |
   tr -d '\r' | sed -n 's/^Row: [0-9]* //p' | LC_ALL=C sort | sha256sum | cut -c1-16)"
 bibliotheque_attendue="${WAVEFLOW_BENCH_BIBLIOTHEQUE_ATTENDUE:-}"
 if [ -n "$bibliotheque_attendue" ] && [ "$bibliotheque" != "$bibliotheque_attendue" ]; then
