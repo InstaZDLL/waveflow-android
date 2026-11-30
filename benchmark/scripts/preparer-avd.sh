@@ -170,9 +170,13 @@ fi
 # Une ligne par morceau. `content query` écrit « Row: N … » par morceau, mais
 # un tag qui contient un saut de ligne se poursuit sur les lignes suivantes :
 # elles sont recollées à leur ligne « Row: », le saut écrit %0A et tout %
-# d'origine écrit %25, si bien qu'aucun tag ne peut en imiter un autre. Seul
-# le \r de fin de ligne, qu'ajoute le terminal d'adb, est retiré : un \r au
-# milieu d'un tag reste dans l'empreinte.
+# d'origine écrit %25 : un saut de ligne dans un tag ne peut pas se confondre
+# avec un « %0A » écrit en toutes lettres. Seul le \r de fin de ligne,
+# qu'ajoute le terminal d'adb, est retiré : un \r au milieu d'un tag reste
+# dans l'empreinte. Deux limites tiennent au format de `content query`, qui
+# n'échappe rien : une ligne de suite qui commence elle-même par « Row: N »
+# passe pour un nouveau morceau, et un tag qui contient « , artist=… »
+# s'écrit comme deux colonnes. Aucun tag réel ne ressemble à cela.
 lignes_du_mediastore() {
   awk '{ sub(/\r$/, ""); gsub(/%/, "%25") }
     /^Row: [0-9]+ / { if (n) print l; l = $0; sub(/^Row: [0-9]+ /, "", l); n = 1; next }
@@ -204,14 +208,23 @@ fi
 #    mémoire de 4 Go de l'AVD et la font swapper : une série mesurée ainsi
 #    sortait trois fois plus lente que la précédente. Pour le rétablir :
 #    adb shell svc wifi enable && adb shell svc data enable
-#    Le récapitulatif final le rappelle ; si le script échoue avant, ce
-#    rappel part sur stderr. Une préparation réussie laisse le réseau coupé.
+#    Le récapitulatif final le rappelle ; si le script s'arrête avant, sur
+#    une erreur ou tué par un signal, ce rappel part sur stderr. Un drapeau
+#    en décide, pas `$?` : tué par SIGTERM pendant une commande adb, le
+#    script entre dans le trap avec `$?` à 0. INT, TERM et HUP sont en plus
+#    changés en sorties, pour que la fin sur un signal passe toujours par le
+#    trap EXIT ; bash attend la fin de la commande adb en cours avant de les
+#    traiter. Une préparation réussie laisse le réseau coupé.
+preparation_finie=0
 rappeler_le_reseau() {
-  if [ "$?" -ne 0 ]; then
+  if [ "$preparation_finie" != 1 ]; then
     echo "le réseau de l'appareil a pu rester coupé ; pour le rétablir : adb shell svc wifi enable && adb shell svc data enable" >&2
   fi
 }
 trap rappeler_le_reseau EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 a shell svc wifi disable
 a shell svc data disable
 
@@ -235,6 +248,7 @@ echo "permission audio : $permission"
 echo "réseau de l'appareil coupé ; pour le rétablir : adb shell svc wifi enable && adb shell svc data enable"
 if [ "$calme" = 1 ]; then
   echo "appareil calme : charge $charge sur une minute"
+  preparation_finie=1
 else
   echo "ATTENTION : la charge de l'appareil reste à $charge après 10 min ; mesurer maintenant fausserait les chiffres" >&2
   exit 1
