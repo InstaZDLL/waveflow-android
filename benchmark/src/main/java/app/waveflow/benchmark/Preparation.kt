@@ -36,11 +36,24 @@ private const val PERMISSION_AUDIO = "android.permission.READ_MEDIA_AUDIO"
  * Remet l'application dans l'état d'une première installation, la permission
  * audio accordée.
  *
- * Chaque scénario part du même état : sans historique d'écoute, l'accueil ne
- * dépend pas de ce qu'un scénario précédent a joué. Gradle désinstalle
- * l'application à la fin de chaque passe, ce qui retire aussi la permission :
- * elle s'accorde donc ici, et non une fois pour toutes par le script de
- * préparation.
+ * Appelée une fois par scénario, avant `measureRepeated`, et non à chaque
+ * itération : chaque scénario part du même état, sans rien de ce qu'un
+ * scénario précédent a joué. D'une itération à l'autre, seul ce que
+ * l'application écrit sur le disque survit à l'arrêt du processus. Les
+ * scénarios n'en écrivent presque rien :
+ * - l'historique d'écoute, d'où l'accueil tire « reprendre » et les écoutes
+ *   récentes, ne note une piste qu'après vingt secondes de lecture
+ *   (`PlaybackService.DELAI_ECOUTE_MS`) ; aucun scénario ne joue aussi
+ *   longtemps avant que le processus soit tué ;
+ * - la file, la position de lecture et l'onglet ouvert ne sont pas
+ *   enregistrés : chaque itération repart d'une file vide ;
+ * - la suggestion du jour (`TirageStore`) est tirée au premier accueil et
+ *   gardée pour la journée : la première itération la tire, les suivantes
+ *   la relisent.
+ *
+ * Gradle désinstalle l'application à la fin de chaque passe, ce qui retire
+ * aussi la permission : elle s'accorde donc ici, et non une fois pour toutes
+ * par le script de préparation.
  */
 internal fun repartirDUneInstallationNeuve() {
     Configurator.getInstance().waitForIdleTimeout = REPOS_MS

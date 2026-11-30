@@ -24,9 +24,31 @@ code des scénarios est dans `benchmark/src/main/java/app/waveflow/benchmark/`.
 Ce qu'il faut savoir pour lire les chiffres :
 
 - **Chaque scénario part d'une installation neuve** (`pm clear`, puis la
-  permission audio par `pm grant`). Aucun historique d'écoute ; l'accueil ne
-  dépend donc pas de ce qu'un autre scénario a joué. Le démarrage fait un
-  premier lancement hors mesure, qui crée la base et les préférences.
+  permission audio par `pm grant`), **une fois par scénario, pas à chaque
+  itération** : l'accueil ne dépend pas de ce qu'un autre scénario a joué.
+  Le démarrage fait en plus un premier lancement hors mesure, qui crée la
+  base et les préférences.
+- **D'une itération à l'autre**, le processus est tué, et seul survit ce que
+  l'application écrit sur le disque. D'après le code, les scénarios n'en
+  écrivent presque rien :
+  - l'historique d'écoute ne note une piste qu'après vingt secondes de
+    lecture, et aucun scénario ne joue aussi longtemps : l'historique reste
+    vide ;
+  - la file, la position de lecture et l'onglet ouvert ne sont pas
+    enregistrés ;
+  - la suggestion du jour est tirée au premier accueil et gardée pour la
+    journée.
+
+  La partie mesurée n'en dépend pas. Le démarrage voit dix fois le même
+  accueil : le lancement hors mesure a déjà tiré la suggestion, et
+  l'historique est vide. Les autres scénarios ne traversent l'accueil que
+  pendant leur préparation. C'est vérifié dans le code, pas sur l'appareil.
+- **Limite : ce que l'appareil garde, lui, n'est pas remis à zéro**. Cela
+  vaut notamment pour les vignettes de pochettes que le MediaStore fabrique
+  à la première demande, et pour le cache de fichiers du système. La
+  première itération du premier scénario qui affiche des pochettes peut
+  donc payer un travail que les suivantes ne refont pas. Ce n'est pas
+  mesuré ; une médiane sur dix itérations y est peu sensible.
 - **`Partial()` installe le profil de référence que les bibliothèques
   embarquent** (Compose, Media3…), fusionné par AGP dans
   `assets/dexopt/baseline.prof`. L'application n'a pas de profil propre : il
