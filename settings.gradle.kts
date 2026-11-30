@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "WaveFlow"
 include(":app")
+include(":benchmark")
