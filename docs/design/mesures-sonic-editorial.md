@@ -32,7 +32,8 @@ Ce qu'il faut savoir pour lire les chiffres :
   l'application écrit sur le disque :
   - l'historique d'écoute note une piste après vingt secondes de lecture.
     Le processus n'est tué qu'au début de l'itération suivante, après
-    l'écriture de la trace. Dans les logcats archivés, une itération de
+    l'écriture de la trace. Dans les logcats de la séance (non versionnés :
+    seuls les JSON sont archivés), une itération de
     `lectureSurNowPlaying` joue de 18 à 23 s, et passe les vingt secondes
     dans 5 itérations sur 10 en série 2 et 7 sur 10 en série 3 :
     la première piste entre alors dans l'historique.
@@ -40,7 +41,8 @@ Ce qu'il faut savoir pour lire les chiffres :
   - la file, la position de lecture et l'onglet ouvert ne sont pas
     enregistrés ;
   - la suggestion du jour est tirée au premier accueil et gardée pour la
-    journée ; le tirage ne dépend que du jour.
+    journée. Le tirage est déterministe : même jour, même bibliothèque et
+    même historique donnent la même suggestion.
 
   La partie mesurée n'en dépend pas. Seul l'accueil lit l'historique, et les
   scénarios de lecture ne le traversent que pendant leur préparation.
