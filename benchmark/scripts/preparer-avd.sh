@@ -15,7 +15,15 @@
 #   que le MediaStore de l'appareil connaît. L'application liste toute la
 #   musique de l'appareil, pas seulement le jeu : une image d'AVD qui porte
 #   déjà des morceaux les ajoute aux mesures, et cette empreinte le montre.
-# Deux séances ne se comparent qu'avec les deux mêmes empreintes.
+# Deux séances ne se comparent qu'avec les deux mêmes empreintes. Pour que le
+# script s'arrête quand l'une d'elles diffère de celle de la ligne de départ :
+#
+#   WAVEFLOW_BENCH_JEU_ATTENDU=<empreinte du jeu> \
+#   WAVEFLOW_BENCH_BIBLIOTHEQUE_ATTENDUE=<empreinte de la bibliothèque> \
+#   benchmark/scripts/preparer-avd.sh <dossier de musique>
+#
+# Le jeu se vérifie avant de toucher l'appareil, la bibliothèque une fois le
+# jeu scanné. Sans ces variables, le script imprime les empreintes sans juger.
 #
 # Les fichiers prennent sur l'appareil un nom neutre, bench-001.mp3 et
 # suivants : l'application affiche les tags, pas le nom du fichier, et le shell
@@ -70,6 +78,12 @@ for i in "${!morceaux[@]}"; do
 done
 empreinte="$(for i in "${!morceaux[@]}"; do printf '%s\t%s\n' "$(basename "${morceaux[$i]}")" "${md5s[$i]}"; done |
   sha256sum | cut -c1-16)"
+jeu_attendu="${WAVEFLOW_BENCH_JEU_ATTENDU:-}"
+if [ -n "$jeu_attendu" ] && [ "$empreinte" != "$jeu_attendu" ]; then
+  echo "le jeu de morceaux de $source_dir a l'empreinte $empreinte, pas $jeu_attendu :" >&2
+  echo "les mesures ne se compareraient pas à la ligne de départ" >&2
+  exit 1
+fi
 
 # 2. L'appareil démarré, puis son stockage partagé, qui ne se monte qu'après le
 #    démarrage : on réessaie jusqu'à ce qu'on puisse y écrire ET que le
@@ -145,6 +159,12 @@ fi
 # Toute la musique que l'application listera, jeu compris : chemin et taille.
 bibliotheque="$(a shell "content query --uri content://media/external/audio/media --projection _data:_size --where 'is_music != 0'" |
   tr -d '\r' | sed -n 's/^Row: [0-9]* //p' | LC_ALL=C sort | sha256sum | cut -c1-16)"
+bibliotheque_attendue="${WAVEFLOW_BENCH_BIBLIOTHEQUE_ATTENDUE:-}"
+if [ -n "$bibliotheque_attendue" ] && [ "$bibliotheque" != "$bibliotheque_attendue" ]; then
+  echo "la musique de l'appareil ($tous morceaux, dont $jeu du jeu) a l'empreinte $bibliotheque, pas $bibliotheque_attendue :" >&2
+  echo "l'application listerait une autre bibliothèque que celle de la ligne de départ" >&2
+  exit 1
+fi
 
 # 5. La permission audio, si l'application est déjà là. Les scénarios
 #    l'accordent de nouveau : Gradle désinstalle l'application après chaque

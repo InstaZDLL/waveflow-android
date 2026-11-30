@@ -64,7 +64,16 @@ Ce qu'il faut savoir pour lire les chiffres :
    imprime deux **empreintes**, à recopier avec les mesures : celle du jeu, et
    celle de toute la musique de l'appareil, que l'application liste en entier
    (une image d'AVD peut déjà porter des morceaux). Deux séances ne se
-   comparent qu'avec les deux mêmes. Le jeu doit garder assez d'albums pour
+   comparent qu'avec les deux mêmes. Pour que le script s'arrête quand l'une
+   diffère de celles de la ligne de départ :
+
+   ```bash
+   WAVEFLOW_BENCH_JEU_ATTENDU=e6a61e2a537a0495 \
+   WAVEFLOW_BENCH_BIBLIOTHEQUE_ATTENDUE=0058d44d5b8db8e9 \
+   benchmark/scripts/preparer-avd.sh <dossier de musique>
+   ```
+
+   Le jeu doit garder assez d'albums pour
    que leur grille défile : sur une grille qui tiendrait dans l'écran, le
    scénario 2b lancerait la rangée des sous-onglets sans échouer.
 3. Lancer les scénarios, sans rien d'autre sur la machine :
