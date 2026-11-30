@@ -111,9 +111,8 @@ configuration de l'AVD : gfxstream sur le GPU de l'hôte, pas un rendu
 logiciel). Ses chiffres **ne se comparent qu'au sein d'une même séance** —
 même AVD, même machine, même charge, mêmes empreintes. Un lot se mesure donc
 avec, dans la même séance, une nouvelle ligne de départ prise sur `main`. On
-compare des médianes, jamais un chiffre absolu. `frameDurationCpuMs` y est
-plus stable que `frameOverrunMs`. Un appareil réel, s'il y en a un un jour,
-donne les chiffres qui priment.
+compare des médianes, jamais un chiffre absolu. Un appareil réel, s'il y en
+a un un jour, donne les chiffres qui priment.
 
 **Même au sein d'une séance, les séries dérivent.** À la ligne de départ, la
 série 1 s'écartait des séries 2 et 3 de 7 à 39 % sur les durées, sans cause
@@ -185,11 +184,14 @@ Ce que disent ces chiffres :
   (`frameOverrunMs` positif dès la médiane) : seule la comparaison entre
   médianes a un sens.
 
-**Empreintes** : une mesure d'un lot suivant n'a de sens face à `main` que
-si ses deux empreintes sont celles-ci, jeu `e6a61e2a537a0495` et
-bibliothèque `0058d44d5b8db8e9`. C'est une condition nécessaire, pas
-suffisante : le lot se compare à une ligne `main` prise dans sa propre
-séance, et les chiffres de cette page ne donnent qu'un ordre de grandeur.
+**Empreintes** : un lot se compare à une ligne `main` prise dans sa propre
+séance, et les deux doivent avoir les mêmes empreintes. C'est une condition
+nécessaire, pas suffisante (voir « Comparer »). Les empreintes de cette page,
+jeu `e6a61e2a537a0495` et bibliothèque `0058d44d5b8db8e9`, ne servent qu'à
+rapprocher une séance de ces chiffres-ci, qui ne donnent qu'un ordre de
+grandeur. Si elles diffèrent (un jeu changé, une image d'AVD mise à jour),
+la séance prend sa propre ligne `main` et note ses empreintes avec ses
+mesures.
 
 ### Série écartée : la série 1
 
