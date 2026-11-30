@@ -106,6 +106,29 @@ compris aux écrans pas encore remplacés — ils changent de couleurs, pas de
 mise en page. Aucun écran ne casse ; certains, pendant quelques lots, ont les
 couleurs de Sonic sur l'ancienne composition.
 
+*Fait au lot 0* :
+
+- Les jetons sont dans `ui/theme/SonicColors.kt` (`SonicDark`, `SonicLight`).
+  `WaveFlowTheme.colors` les porte tous, ceux de Material compris (`accent`,
+  `ink`, `floating`…). Les composants de Sonic les lisent là, et non dans
+  `MaterialTheme`. Le lecteur pose l'accent de la pochette sur `primary`, et le
+  bouton de lecture reste vert.
+- **Un écart au prototype** : `secondaryContainer` vaut `tone`, une marche
+  au-dessus de `surface` (blanc 8 % en sombre, encre 10 % en clair). Avec la
+  valeur du prototype (`surface`), la piste du cache sur sa carte et
+  l'indicateur de la barre de navigation de Material disparaissaient.
+- Une seule échelle de formes, celle de `PocketShapes`, dans les deux
+  apparences. Les menus déroulants prennent `shapes.medium` (14 dp) :
+  `extraLarge` vaut maintenant 24 dp, le rayon des feuilles.
+- `WaveFlowMaterial` ne choisit plus que le dessin des anciens composants (la
+  ligne de lumière, le verre, les nappes du lecteur). `Color.kt` ne garde que
+  les valeurs que ce dessin lit encore. L'échelle typographique et la ligne
+  éditoriale des anciens écrans ne changent pas. Le salut de Sonic est
+  `WaveFlowTheme.greeting`.
+- La lumière du vieux lecteur prend l'accent de Sonic par défaut, et sa
+  limite (`groundLimit`) passe de 0,058 à 0,056. L'ancienne laissait la
+  deuxième encre de Sonic à 4,49:1.
+
 ### 2.3 La navigation, le rail et le panneau
 
 La production a `NavHost`, ses `Routes` et ses piles par onglet

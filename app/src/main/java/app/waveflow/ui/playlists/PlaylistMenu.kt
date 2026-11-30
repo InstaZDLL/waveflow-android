@@ -40,12 +40,13 @@ fun PlaylistMenu(
         )
     }
 
-    // Le menu est au niveau flottant des documents, celui des dialogues :
-    // DropdownMenu prendrait sinon le fond des barres et la forme du champ.
+    // Le menu est au niveau flottant, celui des dialogues, à la forme d'une
+    // surface : DropdownMenu prendrait sinon le fond des barres et la forme
+    // du champ.
     DropdownMenu(
         expanded = menuExpanded,
         onDismissRequest = { menuExpanded = false },
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = MaterialTheme.shapes.medium,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         DropdownMenuItem(

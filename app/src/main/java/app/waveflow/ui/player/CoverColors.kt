@@ -5,19 +5,16 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import app.waveflow.ui.theme.Emerald400
-import app.waveflow.ui.theme.Emerald600
-import app.waveflow.ui.theme.FluidAccentInk
-import app.waveflow.ui.theme.FluidBg
 import app.waveflow.ui.theme.FluidGlow
 import app.waveflow.ui.theme.FluidGlowDeep
 import app.waveflow.ui.theme.LiquidGlow
 import app.waveflow.ui.theme.LiquidGlowDeep
-import app.waveflow.ui.theme.LiquidGround
 import app.waveflow.ui.theme.LiquidIce
 import app.waveflow.ui.theme.LiquidLavender
 import app.waveflow.ui.theme.LiquidMint
 import app.waveflow.ui.theme.MAX_CHROMA
+import app.waveflow.ui.theme.SonicDark
+import app.waveflow.ui.theme.SonicLight
 import app.waveflow.ui.theme.WaveFlowMaterial
 import app.waveflow.ui.theme.contrast
 import app.waveflow.ui.theme.greyOfLuminance
@@ -64,10 +61,15 @@ data class PlayerLight(
     val glowDeep: Color,
 )
 
-/** La lumière par défaut, celle d'une pochette absente ou sans couleur. */
+/**
+ * La lumière par défaut, celle d'une pochette absente ou sans couleur.
+ * L'accent et son encre sont ceux de Sonic Editorial, comme dans le reste de
+ * l'application ; la lumière reste celle de la matière, que le lot 3 remplace
+ * par la nappe de Sonic.
+ */
 fun defaultPlayerLight(material: WaveFlowMaterial): PlayerLight = when (material) {
-    WaveFlowMaterial.Fluid -> PlayerLight(Emerald400, FluidAccentInk, FluidGlow, FluidGlowDeep)
-    WaveFlowMaterial.Liquid -> PlayerLight(Emerald600, Color.White, LiquidGlow, LiquidGlowDeep)
+    WaveFlowMaterial.Fluid -> PlayerLight(SonicDark.accent, SonicDark.onAccent, FluidGlow, FluidGlowDeep)
+    WaveFlowMaterial.Liquid -> PlayerLight(SonicLight.accent, SonicLight.onAccent, LiquidGlow, LiquidGlowDeep)
 }
 
 /**
@@ -134,14 +136,14 @@ fun coverAccent(argb: Int, material: WaveFlowMaterial): Color? {
  * en Fluid, où l'encre et les fonds sont sombres ; vers le sombre en Liquid,
  * où l'encre est blanche et les fonds clairs. Dans les deux cas le pas
  * améliore les deux contrastes à la fois, si bien que la recherche s'arrête au
- * premier palier qui convient — un accent déjà lisible, l'émeraude du thème
+ * premier palier qui convient — un accent déjà lisible, l'accent du thème
  * notamment, ressort inchangé.
  */
 fun garantirContraste(accent: Color, material: WaveFlowMaterial): Color {
     val encre = defaultPlayerLight(material).onAccent
     val fonds = when (material) {
-        WaveFlowMaterial.Fluid -> listOf(FluidBg, groundLimit(material))
-        WaveFlowMaterial.Liquid -> listOf(LiquidGround, groundLimit(material))
+        WaveFlowMaterial.Fluid -> listOf(SonicDark.canvas, groundLimit(material))
+        WaveFlowMaterial.Liquid -> listOf(SonicLight.canvas, groundLimit(material))
     }
     fun lisible(c: Color) = contrast(encre, c) >= ACCENT_CONTRAST && fonds.all { contrast(c, it) >= ACCENT_CONTRAST }
     if (lisible(accent)) return accent
@@ -172,8 +174,12 @@ fun garantirContraste(accent: Color, material: WaveFlowMaterial): Color {
  * boucle prennent la deuxième (`ink-2`, `onSurfaceVariant`), la moins
  * contrastée qui y reste. C'est elle qui fixe la limite, à 4,5:1.
  *
- * En Fluid la lumière éclaircit le fond, jusqu'à 0,058 : `ink-2` y tient
- * encore 4,5:1 (décision du 25/11). C'est elle, et non plus la recette, qui
+ * En Fluid la lumière éclaircit le fond, jusqu'à 0,056 : `ink-2` y tient
+ * encore 4,5:1 (décision du 25/11). La limite est un gris rangé sur un octet
+ * par canal : 0,056 donne `#434343`, de luminance 0,0561, où la deuxième encre
+ * de Sonic tient 4,56:1. L'ancienne valeur, 0,058, donnait `#444444` (0,0578),
+ * où elle ne tient que 4,49:1 — elle convenait à l'encre de Fluid, un rien
+ * plus claire. C'est elle, et non plus la recette, qui
  * borne la lumière d'une pochette colorée : voir [lightPools]. En Liquid
  * elle l'assombrit, jusqu'à 0,82 ; l'aurore du clair reste celle qui a été
  * validée.
@@ -333,7 +339,7 @@ private const val BISECTION_STEPS = 12
 /** Où une nappe s'éteint, en part de son demi-axe (« transparent 70 % » du bureau). */
 const val POOL_FADE = 0.7f
 
-private const val FLUID_GROUND_LIMIT = 0.058f
+private const val FLUID_GROUND_LIMIT = 0.056f
 private const val LIQUID_GROUND_LIMIT = 0.82f
 
 /** Opacités des nappes du sombre : 40 % et 70 % sur le bureau (voir [lightPools]). */

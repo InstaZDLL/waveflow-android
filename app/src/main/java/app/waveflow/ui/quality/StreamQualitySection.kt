@@ -198,7 +198,7 @@ private fun NetworkRow(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = MaterialTheme.shapes.medium,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             StreamQuality.entries.forEach { choix ->
