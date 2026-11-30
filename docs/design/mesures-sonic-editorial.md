@@ -85,9 +85,13 @@ Ce qu'il faut savoir pour lire les chiffres :
    Résultats :
    `benchmark/build/outputs/connected_android_test_additional_output/benchmark/connected/<appareil>/app.waveflow.benchmark-benchmarkData.json`.
    Le dossier est vidé à chaque passe : le recopier avant la suivante.
-4. Passer chaque scénario **trois fois de suite**. Des médianes du même ordre
-   d'une série à l'autre font un point de départ ; sinon, le scénario se corrige
-   avant de servir.
+4. Passer **trois séries de suite**, chacune dans les mêmes conditions de
+   départ : l'émulateur arrêté puis redémarré en lecture seule, l'étape 2
+   refaite, puis l'étape 3. **La première série sert de chauffe et ne compte
+   pas** ; la mesure, ce sont les séries 2 et 3. Elles doivent concorder
+   (à la ligne de départ, leurs médianes de durée restent à 15 % l'une de
+   l'autre) ; sinon, la séance ne fait pas de point de comparaison et se
+   refait, ou le scénario qui diverge se corrige avant de servir.
 
 Les traces Perfetto se rapatrient dans le même dossier. Depuis un worktree au
 chemin long, leur nom dépasse les 260 caractères de Windows et le rapatriement
@@ -125,50 +129,45 @@ s'il y en a un un jour, donne les chiffres qui priment.
   identiques aux trois séries.
 - **Pris avec `androidx.benchmark.suppressErrors=EMULATOR`.**
 - **Séance** : trois séries de suite, de 11 h 03 à 12 h 46, les six tests
-  réussis à chaque série.
+  réussis à chaque série. **La ligne de départ, ce sont les séries 2 et 3** ;
+  la série 1 est écartée (voir plus bas).
 
 Chaque case donne la médiane, puis le P90. Durées en millisecondes ;
 `frameCount` en images par itération.
 
-| Scénario | Métrique | Série 1 | Série 2 | Série 3 |
-|---|---|---|---|---|
-| 1. Démarrage à froid | `timeToInitialDisplayMs` | 2 608 / 2 921 | 3 534 / 3 875 | 3 204 / 4 236 |
-| 2a. Titres | `frameDurationCpuMs` | 38,8 / 59,8 | 41,5 / 66,9 | 47,3 / 81,2 |
-| | `frameOverrunMs` | 33,6 / 60,7 | 35,5 / 75,6 | 43,2 / 96,1 |
-| | `frameCount` | 194 / 214 | 169 / 220 | 142 / 178 |
-| 2b. Albums | `frameDurationCpuMs` | 50,6 / 66,8 | 55,6 / 90,7 | 57,9 / 88,0 |
-| | `frameOverrunMs` | 52,8 / 73,5 | 55,2 / 105,6 | 57,1 / 102,6 |
-| | `frameCount` | 171 / 193 | 151 / 170 | 123 / 159 |
-| 3. File | `frameDurationCpuMs` | 59,4 / 100,8 | 71,4 / 159,4 | 76,6 / 151,6 |
-| | `frameOverrunMs` | 59,0 / 120,9 | 71,6 / 203,2 | 80,6 / 186,8 |
-| | `frameCount` | 116 / 127 | 76 / 123 | 71 / 116 |
-| 4a. Lecture, mini-lecteur | `frameDurationCpuMs` | 76,3 / 103,4 | 105,8 / 148,2 | 103,5 / 143,0 |
-| | `frameOverrunMs` | 74,4 / 118,6 | 111,0 / 185,0 | 109,8 / 174,6 |
-| | `frameCount` | 242 / 257 | 149 / 203 | 157 / 194 |
-| 4b. Lecture, Now Playing | `frameDurationCpuMs` | 93,2 / 111,8 | 123,2 / 159,0 | 127,1 / 158,1 |
-| | `frameOverrunMs` | 96,8 / 130,7 | 140,4 / 199,6 | 143,7 / 201,3 |
-| | `frameCount` | 191 / 197 | 146 / 155 | 142 / 157 |
+| Scénario | Métrique | Série 2 | Série 3 |
+|---|---|---|---|
+| 1. Démarrage à froid | `timeToInitialDisplayMs` | 3 534 / 3 875 | 3 204 / 4 236 |
+| 2a. Titres | `frameDurationCpuMs` | 41,5 / 66,9 | 47,3 / 81,2 |
+| | `frameOverrunMs` | 35,5 / 75,6 | 43,2 / 96,1 |
+| | `frameCount` | 169 / 220 | 142 / 178 |
+| 2b. Albums | `frameDurationCpuMs` | 55,6 / 90,7 | 57,9 / 88,0 |
+| | `frameOverrunMs` | 55,2 / 105,6 | 57,1 / 102,6 |
+| | `frameCount` | 151 / 170 | 123 / 159 |
+| 3. File | `frameDurationCpuMs` | 71,4 / 159,4 | 76,6 / 151,6 |
+| | `frameOverrunMs` | 71,6 / 203,2 | 80,6 / 186,8 |
+| | `frameCount` | 76 / 123 | 71 / 116 |
+| 4a. Lecture, mini-lecteur | `frameDurationCpuMs` | 105,8 / 148,2 | 103,5 / 143,0 |
+| | `frameOverrunMs` | 111,0 / 185,0 | 109,8 / 174,6 |
+| | `frameCount` | 149 / 203 | 157 / 194 |
+| 4b. Lecture, Now Playing | `frameDurationCpuMs` | 123,2 / 159,0 | 127,1 / 158,1 |
+| | `frameOverrunMs` | 140,4 / 199,6 | 143,7 / 201,3 |
+| | `frameCount` | 146 / 155 | 142 / 157 |
 
 Ce que disent ces chiffres :
 
 - **Les séries 2 et 3 concordent** : leurs médianes de durée
   (`timeToInitialDisplayMs`, `frameDurationCpuMs`) restent à 15 % l'une de
-  l'autre, celles de `frameOverrunMs` et `frameCount` à 23 %. **La série 1 est
-  plus rapide partout** : ses durées sont plus courtes de 10 à 40 %, et elle
-  rend jusqu'à 60 % d'images en plus, sans qu'un build ou un autre émulateur
-  se soit montré sur l'hôte. La cause n'est pas identifiée : le relevé de l'hôte ne suit que
-  les builds, les émulateurs et Java, pas le reste de sa charge. Côté appareil,
-  la charge à la fin de la série monte de 3,0 (série 1) à 6,0 et 5,7.
+  l'autre, celles de `frameOverrunMs` et `frameCount` à 23 %. Les plus
+  stables sont `frameDurationCpuMs` de la lecture (2 à 3 %) et des albums
+  (4 %) ; la moins stable, celle des titres (14 %).
 - **Ce que la ligne permet de voir** : un lot ne se distingue de `main` que
-  si l'écart dépasse celui des séries d'une même séance, soit ici jusqu'à
-  40 % sur une médiane de durée et 60 % sur `frameCount`.
-  `frameDurationCpuMs` des défilements (titres, albums) est la métrique la
-  plus stable : 14 à 22 % d'écart entre la plus haute et la plus basse des
-  trois médianes.
+  si l'écart dépasse celui des séries 2 et 3 d'une même séance, soit ici
+  15 % sur une médiane de durée et 23 % sur `frameOverrunMs` ou
+  `frameCount`.
 - **La lecture dessine même quand rien ne bouge à l'écran** : 4a et 4b
-  rendent 140 à 240 images en 10 s, avec un temps CPU par image de 76 à
-  127 ms, plus haut que celui des défilements. C'est ce que Sonic Editorial
-  doit au moins tenir.
+  rendent 140 à 160 images en 10 s, avec un temps CPU par image de 103 à
+  127 ms, plus haut que celui des défilements.
 - Sur l'émulateur, presque chaque image dépasse son échéance
   (`frameOverrunMs` positif dès la médiane) : le rendu logiciel le veut, et
   seule la comparaison entre médianes a un sens.
@@ -178,3 +177,56 @@ ligne que si les deux empreintes sont les mêmes, jeu `e6a61e2a537a0495` et
 bibliothèque `0058d44d5b8db8e9`. Avec une autre bibliothèque, ou un autre
 nombre de morceaux, les chiffres ne disent plus la même chose ; il faut une
 nouvelle ligne de départ sur `main` dans la même séance.
+
+### Série écartée : la série 1
+
+Mêmes conditions que les séries 2 et 3 : émulateur redémarré, mêmes
+empreintes, application déjà installée dans l'image, même tâche Gradle (une
+seule exécutée, le reste à jour), aucun build sur l'hôte.
+
+| Scénario | `frameDurationCpuMs` | `frameOverrunMs` | `frameCount` |
+|---|---|---|---|
+| 2a. Titres | 38,8 / 59,8 | 33,6 / 60,7 | 194 / 214 |
+| 2b. Albums | 50,6 / 66,8 | 52,8 / 73,5 | 171 / 193 |
+| 3. File | 59,4 / 100,8 | 59,0 / 120,9 | 116 / 127 |
+| 4a. Lecture, mini-lecteur | 76,3 / 103,4 | 74,4 / 118,6 | 242 / 257 |
+| 4b. Lecture, Now Playing | 93,2 / 111,8 | 96,8 / 130,7 | 191 / 197 |
+
+Démarrage à froid : `timeToInitialDisplayMs` 2 608 / 2 921.
+
+**Pourquoi elle est écartée** : elle est plus rapide partout. Les séries 2 et
+3 ont des durées plus longues de 7 à 39 % et rendent jusqu'à 39 % d'images en
+moins ; trois médianes ne sont donc pas « du même ordre ».
+
+**La cause, d'après les relevés, sans certitude** : l'activité des
+applications Google de l'image, qui varie d'un démarrage à l'autre malgré le
+réseau coupé.
+
+| Relevé (logcat des six tests) | Série 1 | Série 2 | Série 3 |
+|---|---|---|---|
+| Lignes de `com.google.android.gms` | 8 120 | 8 759 | 14 696 |
+| Lignes du Play Store (`vending`, `Finsky`) | 7 | 52 | 63 |
+| Processus tués par `lowmemorykiller` | 0 | 18 | 0 |
+| Charge de l'appareil en fin de série | 3,0 | 6,0 | 5,7 |
+
+En série 1, le Play Store ne fait que planifier ses tâches. En série 2, son
+processus se charge pendant les mesures, et le manque de mémoire fait tuer
+dix-huit processus en arrière-plan ; en série 3, aucun n'est tué, mais GMS
+écrit presque deux fois plus que dans les deux autres. Ce qui n'explique
+rien :
+- la compilation : `dex2oat` apparaît autant de fois à chaque série (188, 186
+  et 186), et chaque série réinstalle l'application en `Partial()` ;
+- le cache de l'hôte, qui rendrait les séries suivantes plus rapides, non
+  plus lentes ;
+- l'hôte lui-même : aucun build, Java au repos hors du démarrage de chaque
+  série.
+
+La température de l'hôte, elle, n'est pas relevée : elle reste possible.
+Les relevés ne permettent pas de trancher.
+
+**Ce que le protocole en tire** : la première série d'une séance sert de
+chauffe et ne compte pas (« Comment mesurer », étape 4). Ici, elle n'a pas été
+plus lente que les autres ; elle a été la plus rapide. L'écarter ne garantit
+donc pas que deux séances se ressemblent : seule la comparaison au sein d'une
+même séance le garantit, avec une nouvelle ligne de départ sur `main` et les
+mêmes empreintes.

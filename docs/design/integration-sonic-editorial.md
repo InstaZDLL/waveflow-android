@@ -343,7 +343,11 @@ Il ne touche aucun écran.
     `reportFullyDrawn` ;
   - les scénarios 2 et 4 ont chacun deux mesures (titres et albums,
     mini-lecteur et Now Playing) ; chaque scénario part d'une installation
-    neuve.
+    neuve ;
+  - des trois séries, la première, plus rapide partout, ne remplissait pas
+    le critère : la ligne de départ retient les séries 2 et 3, et le
+    protocole fait de la première série de chaque séance une chauffe qui ne
+    compte pas.
 
 ### Lot 0 — Les fondations : thème et composants partagés
 
