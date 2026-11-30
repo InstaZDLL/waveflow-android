@@ -125,11 +125,16 @@ Ce qu'il faut savoir pour lire les chiffres :
 4. Passer **trois séries de suite**, chacune dans les mêmes conditions de
    départ : l'émulateur arrêté puis redémarré en lecture seule, l'étape 2
    refaite, puis l'étape 3. **La première série sert de chauffe et ne compte
-   pas** ; la mesure, ce sont les séries 2 et 3. Elles doivent concorder
-   (à la ligne de départ, leurs médianes de durée restent à 15 % l'une de
-   l'autre) ; sinon, la séance ne fait pas de point de comparaison et se
-   refait, ou le scénario qui diverge se corrige avant de servir. Pour
-   comparer un lot à `main`, voir « Comparer ».
+   pas** ; la mesure, ce sont les séries 2 et 3. Elles doivent concorder,
+   mais **aucun seuil de concordance n'est établi**. Les 15 % relevés à la
+   ligne de départ sont un constat, pas un critère : c'est l'écart observé
+   entre leurs médianes de durée. Le jugement ne porte que sur les séries 2
+   et 3 : la série 1 n'y entre pas. À la ligne de départ, elle s'écartait des
+   deux autres de 7 à 39 %, pour une cause qui n'est pas identifiée (voir
+   « Série écartée »). Si les séries 2 et 3 divergent nettement, la séance
+   ne fait pas de point de comparaison et se refait, ou le scénario qui
+   diverge se corrige avant de servir. Pour comparer un lot à `main`, voir
+   « Comparer ».
 
 Les traces Perfetto se rapatrient dans le même dossier. Depuis un worktree au
 chemin long, leur nom dépasse les 260 caractères de Windows et le rapatriement
