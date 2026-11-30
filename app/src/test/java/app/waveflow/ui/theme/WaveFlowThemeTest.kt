@@ -286,7 +286,7 @@ class WaveFlowThemeTest {
      * ligne en `ink2`. L'encre posée sur l'accent tient le même seuil.
      *
      * Les tons (`secondaryContainer`) ne sont pas des fonds de texte : la
-     * troisième encre n'y tient pas (4,17 en sombre, 4,12 en clair), et une
+     * troisième encre n'y tient pas (4,17 en sombre, 3,93 en clair), et une
      * étiquette ne se pose pas sur une piste ou un indicateur.
      */
     private fun assertEncresLisibles(habit: Habit) {

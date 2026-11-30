@@ -39,17 +39,18 @@ class CoverColorsTest {
     }
 
     @Test
-    fun `sans pochette, l'accent est celui de Sonic et la lumiere celle des documents`() {
+    fun `sans pochette, l'accent et la nappe sont ceux de Sonic`() {
         val sombre = playerLightFor(null, WaveFlowMaterial.Fluid)
         assertEquals(Color(0xFF20D39B), sombre.accent)
         assertEquals(Color(0xFF06231A), sombre.onAccent)
-        assertEquals(Color(0xFF1F5A48), sombre.glow)
+        // La nappe par défaut : l'`atmosphere` de Sonic.
+        assertEquals(Color(0xFF123A2E), sombre.glow)
         assertEquals(Color(0xFF0F2B22), sombre.glowDeep)
 
         val clair = playerLightFor(null, WaveFlowMaterial.Liquid)
         assertEquals(Color(0xFF047857), clair.accent)
         assertEquals(Color.White, clair.onAccent)
-        assertEquals(Color(0xFF9FB8EE), clair.glow)
+        assertEquals(Color(0xFFCDE9DB), clair.glow)
     }
 
     @Test
@@ -73,11 +74,24 @@ class CoverColorsTest {
 
     @Test
     fun `l'accent prend la clarte du palier de la matiere`() {
-        // Un bleu tenu au palier 400 en sombre, 600 en clair : la règle du
-        // bureau, que la garde n'a pas eu à retoucher pour cette teinte.
+        // Un bleu tenu au palier 400 en sombre, et en clair au palier 700, celui
+        // de l'accent de Sonic (le bureau prend 600) : la garde n'a pas eu à le
+        // retoucher pour cette teinte.
         val bleu = 0xFF2F6FD6.toInt()
+        val clarteSonic = oklchOf(SonicLight.accent.toArgb()).l
         assertEquals(0.765f, oklchOf(checkNotNull(coverAccent(bleu, WaveFlowMaterial.Fluid)).toArgb()).l, 0.01f)
-        assertEquals(0.596f, oklchOf(checkNotNull(coverAccent(bleu, WaveFlowMaterial.Liquid)).toArgb()).l, 0.01f)
+        assertEquals(clarteSonic, oklchOf(checkNotNull(coverAccent(bleu, WaveFlowMaterial.Liquid)).toArgb()).l, 0.01f)
+    }
+
+    @Test
+    fun `en clair, l'accent d'une pochette emeraude se lit comme celui de Sonic`() {
+        // L'émeraude du palier 600, celui de Liquid : tirée d'une pochette, elle
+        // revient au palier 700 et son encre blanche y tient le texte (4,5:1),
+        // comme sous l'accent du thème — et non les 3,77:1 du palier 600.
+        val accent = checkNotNull(coverAccent(0xFF059669.toInt(), WaveFlowMaterial.Liquid))
+
+        val c = contrast(Color.White, accent)
+        assertTrue("blanc sur ${hex(accent)} : $c", c >= TEXTE)
     }
 
     @Test

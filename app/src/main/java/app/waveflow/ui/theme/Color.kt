@@ -9,28 +9,14 @@ import androidx.compose.ui.graphics.Color
  *
  * Les couleurs de page, d'encre et d'accent sont celles de Sonic. Restent ici
  * les seules valeurs que les anciens composants lisent encore pour leur
- * **dessin** propre : la lumière du lecteur, le liseré et le reflet du verre,
- * la ligne de lumière. Elles disparaissent avec [WaveFlowMaterial], au lot 9.
+ * **dessin** propre : les nappes pastel du lecteur, le liseré et le reflet du
+ * verre, la ligne de lumière. Elles disparaissent avec [WaveFlowMaterial], au lot 9.
  *
  * Les valeurs sont recopiées des documents de référence côté bureau
  * (`WaveFlow/docs/design/fluid-editorial.md`, `liquid-aurora-glass.md`).
  */
 
-// ── Fluid Editorial (sombre) ────────────────────────────────────────────────
-
-/** `glow` — la lumière de la pochette, par défaut le vert de la marque assombri. */
-val FluidGlow = Color(0xFF1F5A48)
-
-/** `glow-deep` — la seconde nappe de lumière. */
-val FluidGlowDeep = Color(0xFF0F2B22)
-
 // ── Liquid Aurora Glass, clair ──────────────────────────────────────────────
-
-/** `glow` — la lumière de la pochette en clair, par défaut un bleu de glace. */
-val LiquidGlow = Color(0xFF9FB8EE)
-
-/** `glow-deep` en clair : une lavande. */
-val LiquidGlowDeep = Color(0xFFC9BDF6)
 
 // Les teintes pastel de l'aurore : le lecteur en tire ses trois nappes de
 // lumière, **jamais** le texte ni les actions.

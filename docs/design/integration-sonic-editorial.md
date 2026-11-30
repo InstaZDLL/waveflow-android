@@ -112,7 +112,8 @@ couleurs de Sonic sur l'ancienne composition.
   `WaveFlowTheme.colors` les porte tous, ceux de Material compris (`accent`,
   `ink`, `floating`…). Les composants de Sonic les lisent là, et non dans
   `MaterialTheme`. Le lecteur pose l'accent de la pochette sur `primary`, et le
-  bouton de lecture reste vert.
+  `PlayButton` de Sonic reste vert. Les boutons du vieux lecteur prennent
+  l'accent de la pochette jusqu'au lot 3, qui les remplace.
 - **Un écart au prototype** : `secondaryContainer` vaut `tone`, une marche
   au-dessus de `surface` (blanc 8 % en sombre, encre 10 % en clair). Avec la
   valeur du prototype (`surface`), la piste du cache sur sa carte et
@@ -125,9 +126,11 @@ couleurs de Sonic sur l'ancienne composition.
   les valeurs que ce dessin lit encore. L'échelle typographique et la ligne
   éditoriale des anciens écrans ne changent pas. Le salut de Sonic est
   `WaveFlowTheme.greeting`.
-- La lumière du vieux lecteur prend l'accent de Sonic par défaut, et sa
-  limite (`groundLimit`) passe de 0,058 à 0,056. L'ancienne laissait la
-  deuxième encre de Sonic à 4,49:1.
+- La lumière du vieux lecteur prend l'accent et la nappe (`atmosphere`) de
+  Sonic par défaut. En clair, l'accent tiré d'une pochette prend la clarté du
+  palier 700, celle de l'accent de Sonic, et non plus du 600. Sa limite
+  (`groundLimit`) passe de 0,058 à 0,056 : l'ancienne laissait la deuxième
+  encre de Sonic à 4,49:1.
 
 ### 2.3 La navigation, le rail et le panneau
 

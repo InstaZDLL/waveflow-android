@@ -44,7 +44,8 @@ import app.waveflow.model.ThemeChoice
  * Les couleurs de Sonic Editorial, y compris celles que Material 3 n'a pas.
  * Les composants partagés de Sonic (`TrackRow`, `PlayButton`…) les lisent ici
  * plutôt que dans `MaterialTheme` : le lecteur y pose l'accent de la pochette
- * (`PlayerAccent`), et le bouton de lecture reste pourtant vert.
+ * (`PlayerAccent`), et le `PlayButton` de Sonic reste vert. Les boutons du
+ * vieux lecteur, eux, prennent l'accent de la pochette jusqu'au lot 3.
  *
  * @property canvas la page, ce qui défile.
  * @property raised la barre de navigation.
