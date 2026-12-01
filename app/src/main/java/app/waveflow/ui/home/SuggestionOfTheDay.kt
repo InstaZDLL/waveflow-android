@@ -97,7 +97,13 @@ internal fun SuggestionOfTheDay(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            PlayButton(playing = false, buffering = false, onClick = onPlay, size = 44.dp)
+            PlayButton(
+                playing = false,
+                buffering = false,
+                onClick = onPlay,
+                size = 44.dp,
+                modifier = Modifier.playSemantics("Écouter ${band.song.title}", onPlay),
+            )
         }
     }
 }

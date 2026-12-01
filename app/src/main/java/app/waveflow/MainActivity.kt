@@ -381,7 +381,10 @@ private fun WaveFlowRoot(
                                     onExpandPlayer = { playerExpanded = true },
                                     onRetry = libraryViewModel::retry,
                                 ),
-                                playlistCount = playlistsState.playlists.size.takeUnless { playlistsState.isLoading },
+                                // Nul tant qu'il n'est pas lu, ou si la lecture a
+                                // échoué : pas un « 0 playlist » inventé.
+                                playlistCount = playlistsState.playlists.size
+                                    .takeUnless { playlistsState.isLoading || playlistsState.errorMessage != null },
                                 bottomPadding = listBottomPadding,
                             )
                         }

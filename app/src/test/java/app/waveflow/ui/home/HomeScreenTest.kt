@@ -197,7 +197,7 @@ class HomeScreenTest {
         compose.onAllNodesWithText("Au hasard").assertCountEquals(0)
 
         // Le disque relance la reprise dans son album ; le reste de la carte l'ouvre.
-        compose.onNodeWithContentDescription("Lecture").performClick()
+        compose.onNodeWithContentDescription("Reprendre Cat's Cradle").performClick()
         compose.onNodeWithText("REPRENDRE").performClick()
 
         assertEquals(listOf(listOf(morceau, voisin) to morceau), joues)
@@ -210,7 +210,7 @@ class HomeScreenTest {
         val deplace = morceau.copy(albumId = 9L)
         afficher(avecReprise, library = Library(isLoading = false, songs = listOf(deplace, voisin, ailleurs)))
 
-        compose.onNodeWithContentDescription("Lecture").performClick()
+        compose.onNodeWithContentDescription("Reprendre Cat's Cradle").performClick()
 
         assertEquals(listOf(listOf(deplace, ailleurs) to deplace), joues)
     }
@@ -223,6 +223,7 @@ class HomeScreenTest {
         compose.onNodeWithText("EN ÉCOUTE").assertExists()
         compose.onAllNodesWithText("REPRENDRE").assertCountEquals(0)
         // Le mini-lecteur porte lecture et pause : pas un second disque ici.
+        compose.onAllNodes(hasClickLabel("Lire")).assertCountEquals(0)
         compose.onAllNodesWithContentDescription("Pause").assertCountEquals(0)
 
         compose.onNodeWithText("EN ÉCOUTE").performClick()
@@ -315,7 +316,7 @@ class HomeScreenTest {
 
         compose.onNodeWithText(SUGGESTION_LABEL).assertExists()
         compose.onNodeWithText("Vous l'adoriez · 4 écoutes · dernière en août").assertExists()
-        compose.onNodeWithContentDescription("Lecture").performClick()
+        compose.onNodeWithContentDescription("Écouter Ailleurs").performClick()
         compose.onNodeWithContentDescription(ANOTHER_LABEL).performClick()
 
         // S16 : la piste, puis la bibliothèque à sa suite.
@@ -332,9 +333,18 @@ class HomeScreenTest {
     }
 
     @Test
+    fun `la suggestion ne double pas la carte de reprise`() {
+        afficher(avecReprise.copy(suggestion = bande(morceau)))
+
+        compose.onNodeWithText("REPRENDRE").assertExists()
+        compose.onAllNodesWithText(SUGGESTION_LABEL).assertCountEquals(0)
+    }
+
+    @Test
     fun `une suggestion ecoutee depuis le tirage ne se dit plus jamais ecoutee`() {
-        // Le tirage date d'avant l'écoute ; seule la reprise en garde la trace.
-        afficher(avecReprise.copy(suggestion = bande(morceau, SorteDeSuggestion.JamaisEcoutee)))
+        // Le tirage date d'avant l'écoute, que l'historique garde.
+        val bande = bande(ailleurs, SorteDeSuggestion.JamaisEcoutee)
+        afficher(avecReprise.copy(recentlyPlayed = listOf(ailleurs), suggestion = bande))
 
         compose.onNodeWithText("Écouté récemment").assertExists()
         compose.onAllNodesWithText("Jamais écouté", substring = true).assertCountEquals(0)
@@ -379,6 +389,10 @@ class HomeScreenTest {
         compose.onNodeWithText("Ajouts récents").assert(isHeading())
         compose.onNodeWithText("REPRENDRE").assert(hasClickLabel("Ouvrir l'album"))
         compose.onNodeWithText("Artistes").assert(hasClickAction()).assert(hasRole(Role.Button))
+        // Deux disques à l'écran, que TalkBack distingue par ce qu'ils lancent.
+        compose.onNodeWithContentDescription("Reprendre Cat's Cradle").assert(hasRole(Role.Button))
+        compose.onNodeWithContentDescription("Écouter Ailleurs").assert(hasRole(Role.Button))
+        compose.onAllNodesWithContentDescription("Lecture").assertCountEquals(0)
     }
 
     @Test

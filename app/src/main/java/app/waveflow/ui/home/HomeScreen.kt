@@ -52,7 +52,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -197,9 +200,9 @@ private fun LazyListScope.homeContent(
     item(key = "etageres") {
         Shelves(library, state, mise.playlistCount, gouttiere, actions.onOpenCategory)
     }
-    // La suggestion s'efface tant que la carte montre ce morceau : il n'occupe
-    // pas deux places.
-    state.suggestion?.takeUnless { suggestionShownByCard(it, player) }?.let { bande ->
+    // La suggestion s'efface tant que la carte montre ce morceau — chargé, ou à
+    // reprendre : il n'occupe pas deux places.
+    state.suggestion?.takeUnless { suggestionShownByCard(it, player, state) }?.let { bande ->
         item(key = "suggestion") {
             SuggestionOfTheDay(
                 band = bande,
@@ -289,6 +292,7 @@ private fun ListeningModule(
             },
             onOpen = state.resumeAlbum?.let { album -> { actions.onOpenAlbum(album.id) } },
             openLabel = "Ouvrir l'album",
+            playLabel = "Reprendre ${reprise.title}",
             progress = null,
             modifier = modifier,
         )
@@ -304,77 +308,22 @@ private fun NowProgress(player: PlayerUiState) {
 }
 
 /**
- * Les albums des écoutes [songs], dans l'ordre où on les a écoutés, chacun
- * une fois. Ceux qui ne sont plus dans la bibliothèque sont écartés.
+ * Le disque de lecture tel que le lit TalkBack : [label] nomme ce qu'il lance
+ * (« Écouter Strange Fruit », « Reprendre Nocturne »). Le `PlayButton` partagé
+ * ne dit que « Lecture », et deux disques à l'écran — la reprise et la
+ * suggestion — se confondraient. Sa sémantique est remplacée par celle-ci,
+ * appui compris.
  */
-internal fun recentAlbums(songs: List<Song>, library: Library, limit: Int = RECENT_ALBUMS): List<Album> =
-    songs.asSequence()
-        .map { it.albumId }
-        .distinct()
-        .mapNotNull(library::album)
-        .take(limit)
-        .toList()
-
-private const val RECENT_ALBUMS = 10
-
-/**
- * Les dernières écoutes, la plus récente d'abord. `HomeViewModel` retire la
- * reprise de `recentlyPlayed` (elle a sa carte) : elle est remise en tête ici,
- * sans quoi la dernière écoute manquerait à tout ce qui se demande « écouté
- * récemment ? ».
- */
-internal fun listenedSongs(state: HomeUiState): List<Song> = listOfNotNull(state.resume) + state.recentlyPlayed
-
-/** Les identifiants de [listenedSongs]. */
-internal fun listenedIds(state: HomeUiState): Set<Long> = listenedSongs(state).mapTo(HashSet()) { it.id }
-
-/**
- * Ce que la carte du morceau chargé dit de lui : en écoute (ou en train de se
- * charger), en pause, ou l'écoute terminée — le dernier morceau de la file
- * joué jusqu'au bout, rien à suivre.
- */
-internal fun listeningKicker(player: PlayerUiState): String = listeningState(player).uppercase(Locale.FRENCH)
-
-/** L'état du morceau chargé, en toutes lettres : la carte et la suggestion disent le même. */
-internal fun listeningState(player: PlayerUiState): String = when {
-    player.isPlaying || player.isBuffering -> "En écoute"
-    playbackFinished(player) -> "Écoute terminée"
-    else -> "En pause"
-}
-
-/**
- * La file est-elle allée au bout : le morceau courant joué jusqu'à sa fin, rien
- * après lui dans l'ordre de lecture, et aucune répétition qui la relancerait.
- *
- * En aléatoire, l'ordre de la file ne dit pas ce qui reste, et l'état du
- * lecteur ne porte pas encore l'ordre réel de lecture : on ne conclut pas à la
- * fin, comme le prototype sans tirage valide. Le branchement de l'ordre réel
- * (`playOrder`) vient avec #117.
- */
-internal fun playbackFinished(player: PlayerUiState): Boolean =
-    !player.isPlaying &&
-        !player.shuffleEnabled &&
-        player.durationMs > 0L &&
-        player.positionMs >= player.durationMs - END_MARGIN_MS &&
-        nextInQueueOrder(player) == null &&
-        player.repeatMode == RepeatMode.Off
-
-/**
- * Le rang qui jouera après le morceau courant dans l'ordre de la file, sans
- * répétition ; nul au dernier. Un rang courant hors de la file laisse toute la
- * file à venir, comme les sections de la file du prototype.
- */
-private fun nextInQueueOrder(player: PlayerUiState): Int? {
-    val suivant = if (player.queueIndex in player.queue.indices) player.queueIndex + 1 else 0
-    return suivant.takeIf { it in player.queue.indices }
-}
-
-/** La carte de lecture montre-t-elle déjà le morceau de la suggestion, chargé dans le lecteur ? */
-internal fun suggestionShownByCard(band: SuggestionBand, player: PlayerUiState): Boolean =
-    player.track?.localSongId == band.song.id
-
-/** À moins d'une seconde de la fin, un morceau à l'arrêt est fini. */
-private const val END_MARGIN_MS = 1_000L
+internal fun Modifier.playSemantics(label: String, onPlay: () -> Unit): Modifier =
+    // Un nœud à lui : sans lui, la carte cliquable autour l'absorberait.
+    semantics(mergeDescendants = true) {}.clearAndSetSemantics {
+        contentDescription = label
+        role = Role.Button
+        onClick(label = "Lire") {
+            onPlay()
+            true
+        }
+    }
 
 /**
  * Le salut, en Playfair italique — la seule ligne éditoriale de
@@ -466,6 +415,7 @@ private fun ListeningCard(
     openLabel: String,
     progress: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
+    playLabel: String = "Lire $title",
 ) {
     val colors = WaveFlowTheme.colors
     val nappe = rememberAtmosphere(artworkUri)
@@ -518,7 +468,13 @@ private fun ListeningCard(
                 }
                 Spacer(Modifier.width(8.dp))
                 if (onPlay != null) {
-                    PlayButton(playing = playing, buffering = buffering, onClick = onPlay, size = 48.dp)
+                    PlayButton(
+                        playing = playing,
+                        buffering = buffering,
+                        onClick = onPlay,
+                        size = 48.dp,
+                        modifier = Modifier.playSemantics(playLabel, onPlay),
+                    )
                 } else {
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.ink3)
                 }
