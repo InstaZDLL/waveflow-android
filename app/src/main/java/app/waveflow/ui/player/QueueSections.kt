@@ -3,12 +3,15 @@ package app.waveflow.ui.player
 import app.waveflow.playback.RepeatMode
 
 /**
- * La file découpée comme on l'écoute : ce qui est déjà passé, ce qui joue, ce
- * qui vient. Chaque partie est faite de rangs de `PlayerUiState.queue`, dans
+ * La file découpée comme on l'écoute : ce qui précède, ce qui joue, ce qui
+ * vient. Chaque partie est faite de rangs de `PlayerUiState.queue`, dans
  * l'ordre réel de lecture.
  *
- * @property played les rangs joués avant le morceau courant, du premier au
- *   dernier.
+ * @property played les rangs qui précèdent le morceau courant dans l'ordre de
+ *   lecture, du premier au dernier. Ils n'ont pas forcément été joués : une
+ *   lecture aléatoire démarre sur un rang tiré au hasard, qui n'est pas
+ *   toujours le premier de l'ordre tiré, et un saut dans la file passe
+ *   par-dessus ceux d'avant.
  * @property current le rang du morceau courant, `-1` quand rien ne joue.
  * @property upcoming les rangs qui viennent après lui, dans l'ordre où ils
  *   joueront.

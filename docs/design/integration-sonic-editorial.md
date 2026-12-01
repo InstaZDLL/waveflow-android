@@ -99,7 +99,8 @@ file sont lus sur la même timeline. Ce que la vraie chaîne a appris :
   (Robolectric, chaîne réelle), pour 100, 1 000, 3 000 et 5 000 morceaux en
   aléatoire : 0,03, 0,09, 0,30 et 0,36 ms, contre 0,07, 0,29, 0,51 et
   0,88 ms pour relire la file. Environ 40 % de plus que ce qui était déjà
-  payé, jamais aux tics de position. Pas mesuré sur un téléphone.
+  payé, jamais aux tics de position. Pas mesuré sur un téléphone, et la sonde
+  (200 parcours chronométrés après 50 de chauffe) n'est pas versionnée.
 - **Le masquage.** Après `moveMediaItem` ou `removeMediaItem`, le
   `MediaController` publie aussitôt une timeline dont l'ordre aléatoire est
   celui de la liste (`MediaUtils.generateUnshuffledIndices`, media3-session

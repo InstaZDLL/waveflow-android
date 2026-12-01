@@ -56,7 +56,9 @@ class Media3PlaybackController(
 
     /**
      * L'ordre de lecture que la session va confirmer après un remaniement de
-     * la file fait par ce contrôleur en aléatoire, `null` hors de ce moment.
+     * la file fait par ce contrôleur en aléatoire. `null` en dehors, à une
+     * exception sans effet : confirmé par l'ordre de la liste, il reste posé,
+     * et vaut alors lui-même l'ordre de la liste ([readPlayOrder]).
      *
      * Le `MediaController` applique un remaniement sans attendre la session :
      * il publie aussitôt une timeline « de masquage » qui porte la nouvelle

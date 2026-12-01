@@ -14,7 +14,7 @@ import app.waveflow.playback.RepeatMode
  * @property playOrder les rangs de [queue] dans l'ordre réel de lecture,
  *   aléatoire compris, sans boucler (voir `PlaybackState.playOrder`). [queue]
  *   reste dans l'ordre où elle a été posée ; c'est cet ordre-ci qui dit ce qui
- *   est passé et ce qui vient ([queueSections], [nextUp]).
+ *   précède le morceau courant et ce qui vient ([queueSections], [nextUp]).
  * @property sleepTimerActive une minuterie de veille court. Un booléen et non le
  *   temps restant : l'état n'est reconstruit qu'aux tics de position, donc plus
  *   du tout quand la lecture est en pause, alors que la minuterie continue de
