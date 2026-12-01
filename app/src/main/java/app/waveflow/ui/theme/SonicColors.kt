@@ -95,15 +95,23 @@ internal val SonicLight = WaveFlowColors(
  * `surface`, comme le ton de Fluid l'était (voir `WaveFlowThemeTest`).
  *
  * `surfaceTint` est transparent : une élévation tonale ne verdit pas.
+ *
+ * **Les rôles inverses** (la snackbar) : son fond, `inverseSurface`, est
+ * l'encre de l'apparence (clair en sombre, sombre en clair), et son action,
+ * `inversePrimary`, s'y écrit. L'accent de la même apparence n'y tiendrait
+ * pas — le vert vif du sombre sur l'encre presque blanche ne donne que
+ * 1,77:1, l'émeraude 700 du clair sur l'encre presque noire 3,04:1 —, d'où
+ * [inverseAccent] : l'accent de l'apparence opposée, fait pour un fond de
+ * cette clarté (5,02:1 en sombre, 8,61:1 en clair ; voir `WaveFlowThemeTest`).
  */
-internal fun WaveFlowColors.toColorScheme(): ColorScheme {
+internal fun WaveFlowColors.toColorScheme(inverseAccent: Color): ColorScheme {
     val base = if (dark) darkColorScheme() else lightColorScheme()
     return base.copy(
         primary = accent,
         onPrimary = onAccent,
         primaryContainer = surface,
         onPrimaryContainer = ink,
-        inversePrimary = accent,
+        inversePrimary = inverseAccent,
         secondary = accent,
         onSecondary = onAccent,
         secondaryContainer = tone,
@@ -133,5 +141,5 @@ internal fun WaveFlowColors.toColorScheme(): ColorScheme {
     )
 }
 
-internal val SonicDarkScheme: ColorScheme = SonicDark.toColorScheme()
-internal val SonicLightScheme: ColorScheme = SonicLight.toColorScheme()
+internal val SonicDarkScheme: ColorScheme = SonicDark.toColorScheme(inverseAccent = SonicLight.accent)
+internal val SonicLightScheme: ColorScheme = SonicLight.toColorScheme(inverseAccent = SonicDark.accent)

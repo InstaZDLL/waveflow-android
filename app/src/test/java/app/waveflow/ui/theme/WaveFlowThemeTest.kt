@@ -234,6 +234,18 @@ class WaveFlowThemeTest {
         assertJetonsAA(habiller(ThemeChoice.Light).colors)
     }
 
+    @Test
+    fun `l'action d'une snackbar se lit sur son fond en sombre`() {
+        val s = habiller(ThemeChoice.Dark).scheme
+        assertContraste(s.inversePrimary, s.inverseSurface, TEXTE)
+    }
+
+    @Test
+    fun `l'action d'une snackbar se lit sur son fond en clair`() {
+        val s = habiller(ThemeChoice.Light).scheme
+        assertContraste(s.inversePrimary, s.inverseSurface, TEXTE)
+    }
+
     /**
      * Les jetons que lisent les composants de Sonic, au seuil du texte courant
      * (WCAG AA, 4,5:1) sur la page (`canvas`) et la barre (`raised`) : les
