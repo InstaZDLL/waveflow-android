@@ -529,6 +529,14 @@ Il ne touche aucun écran.
     seconde encre à cette opacité.
   - La recherche propose « Chercher sur le serveur » quand l'appareil ne
     trouve rien et qu'un serveur est connecté, comme l'ancien écran.
+  - **L'appui long sur un titre ne fait plus rien** : il ouvrait « Ajouter à
+    une playlist ». Comme dans le prototype, le menu de la ligne (⋮) le
+    propose, avec « Voir l'album » et « Voir l'artiste ». `TrackRow` n'a pas
+    d'appui long.
+  - Une page restaurée ne compose sa liste qu'une fois la bibliothèque relue :
+    composée plus tôt, la liste perdait sa position de défilement.
+  - Le module de mesure reconnaît une ligne de titre à son menu
+    (`lancerLePremierTitre`) : le tri, cliquable, précède désormais les titres.
   - `ArtistPortrait`, `ArtistRow`, `TileCarousel`, `PrimaryPill` et
     `CategorySelector` rejoignent `ui/components/`. `PrimaryPill` dit son
     libellé une fois : le prototype le posait aussi en description.

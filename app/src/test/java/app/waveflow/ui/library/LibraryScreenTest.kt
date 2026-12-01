@@ -1,5 +1,10 @@
 package app.waveflow.ui.library
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -9,10 +14,12 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import app.waveflow.model.Library
 import app.waveflow.model.Song
@@ -54,24 +61,52 @@ class LibraryScreenTest {
     private var lancee: Song? = null
 
     private fun poser(tab: LibraryTab, library: Library = Library(isLoading = false, songs = songs)) {
-        compose.setContent {
-            WaveFlowTheme(theme = ThemeChoice.Dark) {
-                LibraryScreen(
-                    library = library,
-                    tab = tab,
-                    nowPlayingId = null,
-                    onSelectTab = { ouverte = it },
-                    onPlay = { queue, song ->
-                        file = queue
-                        lancee = song
-                    },
-                    onOpenAlbum = {},
-                    onOpenArtist = {},
-                    songMenu = SongMenu(onAddToPlaylist = {}, onOpenAlbum = {}, onOpenArtist = {}),
-                    onRetry = {},
-                )
-            }
+        compose.setContent { Ecran(tab, library) }
+    }
+
+    @Composable
+    private fun Ecran(tab: LibraryTab, library: Library) {
+        WaveFlowTheme(theme = ThemeChoice.Dark) {
+            LibraryScreen(
+                library = library,
+                tab = tab,
+                nowPlayingId = null,
+                onSelectTab = { ouverte = it },
+                onPlay = { queue, song ->
+                    file = queue
+                    lancee = song
+                },
+                onOpenAlbum = {},
+                onOpenArtist = {},
+                songMenu = SongMenu(onAddToPlaylist = {}, onOpenAlbum = {}, onOpenArtist = {}),
+                onRetry = {},
+            )
         }
+    }
+
+    @Test
+    fun `apres la mort du processus, la position dans les titres revient une fois la bibliotheque relue`() {
+        val beaucoup = Library(isLoading = false, songs = (10L..89L).map { song(id = it, title = "Titre $it") })
+        val restauration = StateRestorationTester(compose)
+        var compositions = 0
+        var relue by mutableStateOf(false)
+        restauration.setContent {
+            // Recréée, la page s'ouvre avant que le MediaStore soit relu, comme
+            // après la mort du processus : `LibraryStore` repart d'une
+            // bibliothèque en cours de lecture.
+            val recreee = remember { ++compositions } > 1
+            Ecran(LibraryTab.Songs, if (recreee && !relue) Library(isLoading = true) else beaucoup)
+        }
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToKey("titre-70")
+        compose.onNodeWithText("Titre 70").assertIsDisplayed()
+
+        restauration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Lecture de la bibliothèque…").assertExists()
+        relue = true
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Titre 70").assertIsDisplayed()
     }
 
     private val estUnOnglet = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)

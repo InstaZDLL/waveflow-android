@@ -34,7 +34,7 @@ import kotlin.math.min
  * que deux pochettes ne changent pas l'équilibre de la page. Ces clartés et
  * ces vivacités sont réglées pour que la seconde encre garde 4,5:1 au cœur de
  * la nappe, à pleine opacité, quelle que soit la teinte : la lisibilité tient
- * à la recette (`CollectionAtmosphereTest`).
+ * à la recette (`CollectionRulesTest`).
  *
  * La lumière du vieux lecteur (`rememberPlayerLight`) n'en tient pas lieu :
  * elle est réglée pour des nappes plus légères et ne garantit pas l'encre à

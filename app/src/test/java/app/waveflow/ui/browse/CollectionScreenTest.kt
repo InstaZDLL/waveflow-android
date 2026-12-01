@@ -1,16 +1,25 @@
 package app.waveflow.ui.browse
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import app.waveflow.model.Library
 import app.waveflow.model.Song
 import app.waveflow.model.ThemeChoice
@@ -53,23 +62,70 @@ class CollectionScreenTest {
     private var retours = 0
 
     private fun poserAlbum(albumId: Long, library: Library = this.library) {
-        compose.setContent {
-            WaveFlowTheme(theme = ThemeChoice.Dark) {
-                AlbumScreen(
-                    library = library,
-                    albumId = albumId,
-                    nowPlayingId = null,
-                    onBack = { retours++ },
-                    onPlay = { queue, song ->
-                        file = queue
-                        lancee = song
-                    },
-                    onShuffle = { melangee = it },
-                    songMenu = SongMenu(onAddToPlaylist = {}, onOpenAlbum = {}, onOpenArtist = {}),
-                    onRetry = {},
-                )
-            }
+        compose.setContent { Album(albumId, library) }
+    }
+
+    @Composable
+    private fun Album(albumId: Long, library: Library) {
+        WaveFlowTheme(theme = ThemeChoice.Dark) {
+            AlbumScreen(
+                library = library,
+                albumId = albumId,
+                nowPlayingId = null,
+                onBack = { retours++ },
+                onPlay = { queue, song ->
+                    file = queue
+                    lancee = song
+                },
+                onShuffle = { melangee = it },
+                songMenu = SongMenu(onAddToPlaylist = {}, onOpenAlbum = {}, onOpenArtist = {}),
+                onRetry = {},
+            )
         }
+    }
+
+    @Test
+    fun `apres la mort du processus, la position dans un long album revient une fois la bibliotheque relue`() {
+        val long = Library(
+            isLoading = false,
+            songs = (10L..89L).map { song(id = it, title = "Piste $it", album = "Long", albumId = 500L) },
+        )
+        val restauration = StateRestorationTester(compose)
+        var compositions = 0
+        var relue by mutableStateOf(false)
+        restauration.setContent {
+            // Recréée, la page s'ouvre avant que le MediaStore soit relu.
+            val recreee = remember { ++compositions } > 1
+            Album(500L, if (recreee && !relue) Library(isLoading = true) else long)
+        }
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToKey(70L)
+        compose.onNodeWithText("Piste 70").assertIsDisplayed()
+
+        restauration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Lecture de la bibliothèque…").assertExists()
+        relue = true
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Piste 70").assertIsDisplayed()
+    }
+
+    @Test
+    fun `pendant l'attente, ni titre vide ni compte a zero`() {
+        poserAlbum(100L, Library(isLoading = true))
+
+        compose.onNode(isHeading()).assertDoesNotExist()
+        compose.onNodeWithText("Album · 0 titre · 0 min").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Retour").assertExists()
+    }
+
+    @Test
+    fun `bibliotheque illisible, ni titre vide ni compte a zero, mais l'erreur et Reessayer`() {
+        poserAlbum(100L, Library(isLoading = false, errorMessage = "Lecture impossible"))
+
+        compose.onNode(isHeading()).assertDoesNotExist()
+        compose.onNodeWithText("Album · 0 titre · 0 min").assertDoesNotExist()
+        compose.onNodeWithText("Lecture impossible").assertExists()
+        compose.onNode(hasText("Réessayer") and hasClickAction()).assertExists()
     }
 
     @Test

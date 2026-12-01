@@ -2,6 +2,7 @@ package app.waveflow.ui.library
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -81,6 +82,24 @@ fun LibraryScreen(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gouttiere = gutterFor(maxWidth)
+        val entete: @Composable (Dp) -> Unit = { marge ->
+            LibraryHeader(tab, compte, ordre, onSelectTab, onSort = { choisi = it }, gouttiere, marge)
+        }
+
+        // Tant que la bibliothèque se lit, pas de grille. Une page restaurée
+        // après la mort du processus s'ouvre avant que le MediaStore soit
+        // relu : composée sur trois éléments, la grille ramenait la position
+        // de défilement restaurée en haut, et la page repartait du début une
+        // fois les titres arrivés. Composée seulement maintenant, son état
+        // sauvé est relu quand ses éléments sont là.
+        if (library.isLoading) {
+            Column(Modifier.fillMaxSize()) {
+                entete(0.dp)
+                EmptyState("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")
+            }
+            return@BoxWithConstraints
+        }
+
         val tuiles = tab == LibraryTab.Albums
         // Les tuiles tiennent leur gouttière par la grille ; les lignes la
         // portent elles-mêmes, pour que leur fond touché aille jusqu'au bord.
@@ -91,46 +110,11 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(if (tuiles) CAROUSEL_SPACING else 0.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(key = "titre", span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    "Bibliothèque",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = WaveFlowTheme.colors.ink,
-                    modifier = Modifier
-                        .padding(start = gouttiere - marge, top = 20.dp)
-                        .semantics { heading() },
-                )
-            }
-            item(key = "categories", span = { GridItemSpan(maxLineSpan) }) {
-                CategorySelector(
-                    entries = LIBRARY_SELECTOR,
-                    selected = tab,
-                    label = { it.label },
-                    onSelect = onSelectTab,
-                    gutter = gouttiere,
-                    // En grille, la gouttière est déjà celle de la grille : les
-                    // pastilles débordent jusqu'au bord pour défiler sous le
-                    // doigt, comme dans les autres vues.
-                    modifier = Modifier
-                        .bleed(marge)
-                        .padding(vertical = 4.dp),
-                )
-            }
-            item(key = "tri", span = { GridItemSpan(maxLineSpan) }) {
-                SortRow(
-                    count = compte,
-                    orders = sortOrdersFor(tab),
-                    selected = ordre,
-                    onSelect = { choisi = it },
-                    modifier = Modifier.padding(horizontal = gouttiere - marge),
-                )
+            item(key = "entete", span = { GridItemSpan(maxLineSpan) }) {
+                entete(marge)
             }
             val erreur = library.errorMessage
             when {
-                library.isLoading -> message(
-                    "Lecture de la bibliothèque…",
-                    "Un instant : l'appareil compte ses morceaux.",
-                )
                 erreur != null -> message("La bibliothèque n'a pas pu être lue.", erreur, retryAction(onRetry))
                 library.isEmpty -> message(
                     "Aucun morceau sur l'appareil.",
@@ -144,6 +128,53 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * L'en-tête de la bibliothèque : le titre d'écran, le sélecteur, la rangée du
+ * compte et du tri. Le même, que la grille soit là ou que la bibliothèque se
+ * lise encore.
+ */
+@Composable
+private fun LibraryHeader(
+    tab: LibraryTab,
+    compte: String?,
+    ordre: SortOrder?,
+    onSelectTab: (LibraryTab) -> Unit,
+    onSort: (SortOrder) -> Unit,
+    gouttiere: Dp,
+    marge: Dp,
+) {
+    // `marge` : la gouttière que la grille pose déjà autour de l'en-tête (les
+    // tuiles d'albums). Le titre et le tri ne la reprennent pas, et les
+    // pastilles la débordent pour défiler jusqu'au bord de l'écran.
+    Column {
+        Text(
+            "Bibliothèque",
+            style = MaterialTheme.typography.displaySmall,
+            color = WaveFlowTheme.colors.ink,
+            modifier = Modifier
+                .padding(start = gouttiere - marge, top = 20.dp)
+                .semantics { heading() },
+        )
+        CategorySelector(
+            entries = LIBRARY_SELECTOR,
+            selected = tab,
+            label = { it.label },
+            onSelect = onSelectTab,
+            gutter = gouttiere,
+            modifier = Modifier
+                .bleed(marge)
+                .padding(vertical = 4.dp),
+        )
+        SortRow(
+            count = compte,
+            orders = sortOrdersFor(tab),
+            selected = ordre,
+            onSelect = onSort,
+            modifier = Modifier.padding(horizontal = gouttiere - marge),
+        )
     }
 }
 

@@ -17,10 +17,21 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LibraryRulesTest {
 
+    /**
+     * Rien n'y est déjà dans l'ordre qu'on attend d'un tri, sans quoi le tri
+     * retiré passerait encore :
+     * - « alba » en minuscule et « Zoé » en capitale : sans la casse ôtée,
+     *   « Zoé » passerait devant ;
+     * - les titres d'alba arrivent à rebours (Ciel, puis Brume) ;
+     * - Zoé, dernier par son nom, a le plus de titres ;
+     * - les dates d'ajout ne suivent ni les titres ni l'ordre d'entrée.
+     */
     private val songs = listOf(
-        song(id = 1L, title = "Aube", artist = "zoé", artistId = 10L, album = "Mer", albumId = 100L, addedAtMs = 30L),
-        song(id = 2L, title = "Brume", artist = "Alba", artistId = 20L, album = "Été", albumId = 200L, addedAtMs = 10L),
-        song(id = 3L, title = "Ciel", artist = "Alba", artistId = 20L, album = "Azur", albumId = 300L, addedAtMs = 20L),
+        song(id = 1L, title = "Ciel", artist = "alba", artistId = 20L, album = "Azur", albumId = 300L, addedAtMs = 20L),
+        song(id = 2L, title = "Aube", artist = "Zoé", artistId = 10L, album = "Mer", albumId = 100L, addedAtMs = 30L),
+        song(id = 3L, title = "Brume", artist = "alba", artistId = 20L, album = "Été", albumId = 200L, addedAtMs = 10L),
+        song(id = 4L, title = "Dune", artist = "Zoé", artistId = 10L, album = "Mer", albumId = 100L, addedAtMs = 5L),
+        song(id = 5L, title = "Écho", artist = "Zoé", artistId = 10L, album = "Mer", albumId = 100L, addedAtMs = 1L),
     )
     private val library = Library(isLoading = false, songs = songs)
 
@@ -73,8 +84,9 @@ class LibraryRulesTest {
     fun `par artiste, les titres se rangent par artiste sans casse puis par titre`() {
         val vue = libraryViewOf(library, LibraryTab.Songs, SortOrder.Artiste) as LibraryView.Songs
 
-        // « Alba » avant « zoé », malgré la minuscule ; Brume avant Ciel chez Alba.
-        assertEquals(listOf(2L, 3L, 1L), vue.songs.map { it.id })
+        // « alba » avant « Zoé », malgré la capitale ; chez alba, Brume avant
+        // Ciel, arrivés à rebours.
+        assertEquals(listOf(3L, 1L, 2L, 4L, 5L), vue.songs.map { it.id })
     }
 
     @Test
@@ -82,14 +94,17 @@ class LibraryRulesTest {
         val titres = libraryViewOf(library, LibraryTab.Songs, SortOrder.Ajout) as LibraryView.Songs
         val albums = libraryViewOf(library, LibraryTab.Albums, SortOrder.Ajout) as LibraryView.Albums
 
-        assertEquals(listOf(1L, 3L, 2L), titres.songs.map { it.id })
+        assertEquals(listOf(2L, 1L, 3L, 4L, 5L), titres.songs.map { it.id })
+        // Un album prend la date de sa piste la plus récente : Mer (30), Azur
+        // (20), Été (10).
         assertEquals(listOf(100L, 300L, 200L), albums.albums.map { it.id })
     }
 
     @Test
-    fun `par artiste, les albums d'un meme artiste se rangent par titre`() {
+    fun `par artiste, les albums se rangent par artiste sans casse`() {
         val vue = libraryViewOf(library, LibraryTab.Albums, SortOrder.Artiste) as LibraryView.Albums
 
+        // Par titre, Mer viendrait entre Azur et Été ; par artiste, après eux.
         assertEquals(listOf("Azur", "Été", "Mer"), vue.albums.map { it.title })
     }
 
@@ -97,7 +112,8 @@ class LibraryRulesTest {
     fun `par nombre de titres, l'artiste le plus fourni d'abord`() {
         val vue = libraryViewOf(library, LibraryTab.Artists, SortOrder.Pistes) as LibraryView.Artists
 
-        assertEquals(listOf(20L, 10L), vue.artists.map { it.id })
+        // Par nom, alba (20) viendrait d'abord ; Zoé a trois titres, alba deux.
+        assertEquals(listOf(10L, 20L), vue.artists.map { it.id })
     }
 
     @Test
@@ -119,7 +135,7 @@ class LibraryRulesTest {
     fun `le compte est celui de la vue ouverte`() {
         assertEquals("3 albums", countLabelOf(library, LibraryTab.Albums))
         assertEquals("2 artistes", countLabelOf(library, LibraryTab.Artists))
-        assertEquals("3 titres", countLabelOf(library, LibraryTab.Songs))
+        assertEquals("5 titres", countLabelOf(library, LibraryTab.Songs))
         assertEquals("1 artiste", artistCountLabel(1))
     }
 
@@ -168,6 +184,6 @@ class LibraryRulesTest {
         )
 
         menu.actionsFor(songs[1]).forEach { it.onClick() }
-        assertEquals(listOf("playlist 2", "album 200", "artiste 20"), appels)
+        assertEquals(listOf("playlist 2", "album 100", "artiste 10"), appels)
     }
 }

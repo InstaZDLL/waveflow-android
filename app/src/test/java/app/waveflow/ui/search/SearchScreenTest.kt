@@ -81,7 +81,7 @@ class SearchScreenTest {
     }
 
     @Test
-    fun `les titres trouves se lisent a partir de celui touche, puis les albums et les artistes`() {
+    fun `les titres trouves se lisent a partir de celui touche`() {
         poser()
 
         compose.onNodeWithContentDescription("Rechercher").performTextInput("nuit")

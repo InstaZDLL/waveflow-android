@@ -44,7 +44,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -111,13 +113,34 @@ fun CollectionScreen(
     bottomPadding: Dp = 0.dp,
 ) {
     val colors = WaveFlowTheme.colors
-    val liste = rememberLazyListState()
     val reduit = WaveFlowTheme.motion.reduced
     val nappe = rememberAtmosphere(artworkUri)
     val density = LocalDensity.current
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gouttiere = gutterFor(maxWidth)
+        // Tant que la bibliothèque se lit, pas de liste : une page restaurée
+        // après la mort du processus s'ouvre avant que le MediaStore soit
+        // relu. Composée sur son seul en-tête, la liste ramenait la position
+        // de défilement restaurée en haut. Composée seulement une fois les
+        // pistes là, son état sauvé est relu au bon moment.
+        if (body == CollectionBody.Waiting) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.heightIn(min = BAR_HEIGHT).padding(horizontal = 4.dp)) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = colors.ink)
+                    }
+                }
+                EmptyState(
+                    "Lecture de la bibliothèque…",
+                    "Un instant : l'appareil compte ses morceaux.",
+                    horizontalPadding = gouttiere,
+                )
+            }
+            return@BoxWithConstraints
+        }
+
+        val liste = rememberLazyListState()
         val large = maxWidth >= SIDE_BY_SIDE
         val cote = coverSideFor(maxWidth, maxHeight, large)
         val repli = with(density) { cote.toPx() }
@@ -194,13 +217,8 @@ fun CollectionScreen(
                         horizontalPadding = gouttiere,
                     )
                 }
-                CollectionBody.Waiting -> item(key = "attente") {
-                    EmptyState(
-                        "Lecture de la bibliothèque…",
-                        "Un instant : l'appareil compte ses morceaux.",
-                        horizontalPadding = gouttiere,
-                    )
-                }
+                // Rendue plus haut, sans liste.
+                CollectionBody.Waiting -> Unit
                 CollectionBody.Missing -> item(key = "introuvable") {
                     EmptyState(
                         title = "Rien à écouter ici.",
@@ -231,10 +249,16 @@ fun CollectionScreen(
         }
 
         // La barre du haut : le retour, toujours ; le nom et un fond, une fois
-        // l'en-tête replié.
+        // l'en-tête replié. Posée par-dessus la liste, elle passerait après
+        // toutes les pistes dans l'ordre du lecteur d'écran, qui range les
+        // éléments par position : elle vient en premier, comme une barre.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
+                .semantics {
+                    isTraversalGroup = true
+                    traversalIndex = -1f
+                }
                 .fillMaxWidth()
                 .background(colors.canvas.copy(alpha = fondBarre))
                 .heightIn(min = BAR_HEIGHT)
@@ -330,14 +354,18 @@ private fun HeaderText(
 ) {
     val colors = WaveFlowTheme.colors
     Column(modifier) {
-        Text(
-            title,
-            style = MaterialTheme.typography.displaySmall,
-            color = colors.ink,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.semantics { heading() },
-        )
+        // Sans nom (la bibliothèque n'a pas pu être lue), pas de titre vide
+        // que le lecteur d'écran annoncerait comme un en-tête.
+        if (title.isNotBlank()) {
+            Text(
+                title,
+                style = MaterialTheme.typography.displaySmall,
+                color = colors.ink,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
         subtitle?.let {
             Spacer(Modifier.height(2.dp))
             Text(
@@ -348,13 +376,14 @@ private fun HeaderText(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            collectionMetaLine(kind, songs),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.ink3,
-        )
+        // « Album · 0 titre » ne dirait rien de plus que l'état vide dessous.
         if (songs.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                collectionMetaLine(kind, songs),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.ink3,
+            )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryPill(text = "Lire", icon = Icons.Rounded.PlayArrow, onClick = { onPlay(songs, songs.first()) })
