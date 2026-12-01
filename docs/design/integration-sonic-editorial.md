@@ -503,6 +503,37 @@ Il ne touche aucun écran.
 - **Risques** : défilement d'une grande bibliothèque (grille, tri mémoïsé) ;
   l'onglet Serveur, qui reste sur l'ancien écran jusqu'au lot 7.
 - **Vérifications** : grande bibliothèque mesurée (voir 4) ; police doublée.
+- **Fait au lot 5** :
+  - **Une route par vue, comme avant.** La bibliothèque est un seul écran
+    (`LibraryScreen`), composé par les routes des titres, des albums et des
+    artistes. Le sélecteur à pastilles ouvre la route de chaque vue par
+    `selectLibraryTab`. Les routes, `OpenTab`, la pile et sa restauration
+    après la mort du processus ne changent pas. Le tri choisi est gardé par
+    vue, dans l'état sauvé de sa route.
+  - **Le sélecteur a cinq pastilles** : Albums, Artistes, Titres, Playlists,
+    Serveur. Les playlists et le serveur ont encore leurs anciens écrans,
+    avec la barre du haut et ses sous-onglets : jusqu'aux lots 6 et 7, la
+    bibliothèque a donc deux sélecteurs différents selon la vue.
+  - **Les pages de Sonic portent leur en-tête** (`SONIC_PAGE_ROUTES`) : sur
+    les titres, les albums, les artistes, la page d'un album ou d'un
+    artiste et la recherche, la barre du haut de l'application ne se dessine
+    pas. La page a son titre, son sélecteur ou son champ, et son retour. **Les
+    réglages ne s'ouvrent plus depuis ces pages** : seulement depuis
+    l'accueil, les playlists et le serveur, jusqu'au lot 2.
+  - Les pages d'album et d'artiste sont un seul écran (`CollectionScreen`).
+    Restaurée pendant que la bibliothèque se relit, une page **attend** au
+    lieu de se dire introuvable, ce que faisait l'ancien écran. Le menu d'une
+    ligne n'y propose pas la page ouverte (« Voir l'album » sur un album).
+    La nappe de l'en-tête suit la recette du prototype (`Atmosphere.kt`),
+    portée dans `ui/browse/` : la lumière du vieux lecteur ne garantit pas la
+    seconde encre à cette opacité.
+  - La recherche propose « Chercher sur le serveur » quand l'appareil ne
+    trouve rien et qu'un serveur est connecté, comme l'ancien écran.
+  - `ArtistPortrait`, `ArtistRow`, `TileCarousel`, `PrimaryPill` et
+    `CategorySelector` rejoignent `ui/components/`. `PrimaryPill` dit son
+    libellé une fois : le prototype le posait aussi en description.
+  - **Restent** : `DetailHeader` (pages de playlist et du serveur) et
+    `SearchField` (catalogue du serveur), retirés aux lots 6 et 7.
 
 ### Lot 6 — Les playlists
 

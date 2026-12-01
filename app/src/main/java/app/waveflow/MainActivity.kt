@@ -57,6 +57,7 @@ import app.waveflow.ui.home.HomeViewModel
 import app.waveflow.ui.library.LibraryScreen
 import app.waveflow.ui.library.LibraryViewModel
 import app.waveflow.ui.library.navigatingSongMenu
+import app.waveflow.ui.library.showsAppBar
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.navigation.LibraryTabs
 import app.waveflow.ui.navigation.PAGE_HEADER_ROUTES
@@ -239,7 +240,10 @@ private fun WaveFlowRoot(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
+            topBar = barreDuHaut@{
+                // Une page de Sonic porte son titre, son sélecteur, son champ et
+                // son retour : ni la barre ni les sous-onglets ne s'y dessinent.
+                if (!showsAppBar(currentRoute)) return@barreDuHaut
                 Column {
                     TopAppBar(
                         title = {

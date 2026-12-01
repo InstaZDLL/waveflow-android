@@ -46,13 +46,13 @@ import app.waveflow.model.Artist
 import app.waveflow.model.SearchResults
 import app.waveflow.model.Song
 import app.waveflow.ui.components.AlbumTile
+import app.waveflow.ui.components.ArtistRow
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.SectionTitle
 import app.waveflow.ui.components.TileCarousel
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.components.carouselTileWidth
-import app.waveflow.ui.library.ArtistRow
 import app.waveflow.ui.library.SongMenu
 import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -142,10 +142,7 @@ fun SearchScreen(
                     nowPlayingId,
                     gouttiere,
                     tuile,
-                    onPlay,
-                    onOpenAlbum,
-                    onOpenArtist,
-                    songMenu,
+                    ResultActions(onPlay, onOpenAlbum, onOpenArtist, songMenu),
                 )
             }
         }
@@ -177,15 +174,20 @@ fun searchContentOf(query: String, results: SearchResults, serverAvailable: Bool
     else -> SearchContent.Results
 }
 
+/** Ce que font les lignes des résultats. */
+private class ResultActions(
+    val onPlay: (List<Song>, Song) -> Unit,
+    val onOpenAlbum: (Album) -> Unit,
+    val onOpenArtist: (Artist) -> Unit,
+    val songMenu: SongMenu,
+)
+
 private fun LazyListScope.results(
     resultats: SearchResults,
     nowPlayingId: Long?,
     gouttiere: Dp,
     tuile: Dp,
-    onPlay: (List<Song>, Song) -> Unit,
-    onOpenAlbum: (Album) -> Unit,
-    onOpenArtist: (Artist) -> Unit,
-    songMenu: SongMenu,
+    actions: ResultActions,
 ) {
     // Les identifiants du MediaStore d'un titre, d'un album et d'un artiste
     // peuvent coïncider : chaque clé porte le nom de sa section, deux clés
@@ -202,8 +204,8 @@ private fun LazyListScope.results(
                 coverSeed = song.album ?: song.title,
                 // La file est la liste trouvée : enchaîner sur les résultats
                 // suivants est le comportement attendu.
-                onClick = { onPlay(resultats.songs, song) },
-                menu = songMenu.actionsFor(song),
+                onClick = { actions.onPlay(resultats.songs, song) },
+                menu = actions.songMenu.actionsFor(song),
                 horizontalPadding = gouttiere,
             )
         }
@@ -216,7 +218,7 @@ private fun LazyListScope.results(
                     title = album.title,
                     subtitle = album.displayArtist,
                     artworkUri = album.artworkUri,
-                    onClick = { onOpenAlbum(album) },
+                    onClick = { actions.onOpenAlbum(album) },
                     modifier = m,
                 )
             }
@@ -225,7 +227,7 @@ private fun LazyListScope.results(
     if (resultats.artists.isNotEmpty()) {
         item(key = "artistes") { SearchSection("Artistes", resultats.artists.size, gouttiere) }
         items(resultats.artists, key = { "artiste-${it.id}" }) { artiste ->
-            ArtistRow(artiste, onClick = { onOpenArtist(artiste) }, horizontalPadding = gouttiere)
+            ArtistRow(artiste, onClick = { actions.onOpenArtist(artiste) }, horizontalPadding = gouttiere)
         }
     }
 }

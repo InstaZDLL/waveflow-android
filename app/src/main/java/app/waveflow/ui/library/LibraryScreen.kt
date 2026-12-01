@@ -28,7 +28,9 @@ import app.waveflow.model.Artist
 import app.waveflow.model.Library
 import app.waveflow.model.Song
 import app.waveflow.ui.components.AlbumTile
+import app.waveflow.ui.components.ArtistRow
 import app.waveflow.ui.components.CAROUSEL_SPACING
+import app.waveflow.ui.components.CategorySelector
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.navigation.LibraryTab
@@ -101,7 +103,9 @@ fun LibraryScreen(
             }
             item(key = "categories", span = { GridItemSpan(maxLineSpan) }) {
                 CategorySelector(
+                    entries = LIBRARY_SELECTOR,
                     selected = tab,
+                    label = { it.label },
                     onSelect = onSelectTab,
                     gutter = gouttiere,
                     // En grille, la gouttière est déjà celle de la grille : les
