@@ -4,17 +4,17 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-11-30**, lot M (mesure de départ) fusionné, sur
-`main` = `624f034`.
+Dernière mise à jour : **2026-12-01**, lot 0 (fondations de Sonic Editorial)
+fusionné, sur `main` = `cc495df`.
 
 ## État du dépôt
 
-- `main` = `624f034`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
-  #104, #105, #106), **puis le prototype Sonic Editorial (#110) et le lot M
-  (#114)** ; aucune PR ouverte. **Les six lots de la refonte v2 sont livrés.**
-  L'intégration de Sonic Editorial en production est en cours : le prochain lot
-  est L0 (voir plus bas).
-- **1022 tests verts** sur `main` (917 dans `src/test`, 105 du prototype dans
+- `main` = `cc495df`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+  #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
+  (#114) et le lot 0 (#116)** ; aucune PR ouverte. **Les six lots de la refonte
+  v2 sont livrés.** L'intégration de Sonic Editorial en production est en
+  cours : viennent ensuite les lots parallèles (voir plus bas).
+- **1043 tests verts** sur `main` (938 dans `src/test`, 105 du prototype dans
   `src/testDebug`), CI verte (workflow `Build & test`, ~4 min).
 - **Zéro avertissement de compilation**, la propriété du dépôt, tenue depuis
   #94. **Un avertissement ne se voit pas sur un build tiède** :
@@ -184,8 +184,9 @@ deux expressions.
 - **Ordre des lots :**
   1. ~~le lot M, une mesure de départ par un module macrobenchmark~~ —
      **fait le 30/11 (#114)**, voir plus bas ;
-  2. L0, le thème et les composants partagés — **le prochain** ;
-  3. en parallèle, L1 (l'ordre réel de lecture), L2 (dock, rail et panneau,
+  2. ~~L0, le thème et les composants partagés~~ — **fait le 01/12 (#116)**,
+     voir plus bas ;
+  3. **les prochains**, en parallèle (trois ouvriers au plus à la fois) : L1 (l'ordre réel de lecture), L2 (dock, rail et panneau,
      avec `material3-adaptive`), L4 (accueil), L5 (bibliothèque et recherche)
      et L8 (réglages) ;
   4. L3 (lecture) après L1, L6 (playlists) et L7 (serveur) après L5 ;
@@ -221,8 +222,10 @@ deux expressions.
 - **Trois séries par séance.** La première sert de chauffe : à la ligne de
   départ, elle sortait 7 à 39 % plus rapide, sans cause trouvée. On compare
   les séries 2 et 3. **Aucun seuil de concordance ni de régression n'est
-  établi** : la doc propose d'alterner les séries `main` et lot, une piste
-  non éprouvée.
+  établi.** Pour comparer un lot à `main`, la doc prescrit depuis le lot 0 un
+  **ordre contrebalancé** (chauffe, puis `main`, lot, lot, `main`), noté avec
+  les mesures : l'ordre alterné (`main`, lot, `main`, lot) met toujours le lot
+  après `main` et ne sépare pas un effet d'ordre d'un effet du code.
 - **`benchmark/scripts/preparer-avd.sh`** pousse le jeu fixe de 60 morceaux et
   vérifie deux empreintes : celle du jeu (`e6a61e2a537a0495`) et celle de la
   bibliothèque, tags compris (`e4166f836ef4980f`, 72 morceaux dont 60 du jeu).
@@ -230,6 +233,34 @@ deux expressions.
   Deux mesures ne se comparent qu'avec les deux mêmes empreintes.
 - **Le pilote de séance n'est pas versionné** : il dépend de `emu.sh`, qui vient
   de la skill, et d'un relevé PowerShell de l'hôte.
+
+**Le lot 0 (#116, le 01/12) : les fondations.**
+- **Les jetons de Sonic s'appliquent à toute l'app**, sans changer aucune mise
+  en page. `SonicColors.kt` (`SonicDark`, `SonicLight`) ; `WaveFlowTheme.colors`
+  porte les jetons que Material n'a pas (`canvas`, `raised`, `ink2`, `ink3`,
+  `atmosphere`, l'accent) ; une seule échelle de formes, reprise de
+  `PocketShapes` ; le salut en Playfair par `WaveFlowTheme.greeting`. L'API de
+  `WaveFlowTheme` n'a pas changé.
+- **`WaveFlowMaterial` reste**, mais ne choisit plus que le dessin des anciens
+  composants. Il part au lot 9.
+- **Les composants partagés sont dans `ui/components/`**, à côté des anciens :
+  `TrackRow` (avec `RowAction`), `AlbumTile`, `PocketPill`, `PlayButton`,
+  `EmptyState`, `SectionTitle`. **Aucun écran ne les utilise encore** : c'est le
+  travail des lots suivants, qui les verront pour la première fois ailleurs
+  qu'en Robolectric. `Artwork(uri, seed)` dessine la pochette de secours,
+  d'une teinte tirée d'une graine stable.
+- **Trois choix à ne pas défaire** :
+  - `secondaryContainer` prend le ton de l'accent, pas la surface. Avec la
+    surface, la piste des curseurs et l'indicateur de la barre disparaissaient ;
+  - `inversePrimary` prend l'accent de l'apparence opposée, sinon l'action
+    d'une snackbar tombe à 1,77:1 en sombre (le prototype a encore ce défaut) ;
+  - `fond_fenetre` (XML) suit le `canvas` de Sonic à la main : le thème Compose
+    ne l'atteint pas.
+- **#109 n'est pas réglé** par les jetons : système en clair, app en sombre, les
+  icônes de la barre d'état restent sombres sur fond sombre.
+- **La mesure** : seul le démarrage à froid, en séries alternées. La médiane
+  du lot est plus basse de 4 à 6 %, sans que rien ne conclue (voir l'ordre
+  contrebalancé plus haut). Section « Lot 0 » de `mesures-sonic-editorial.md`.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
@@ -253,7 +284,8 @@ deux expressions.
   quatre passes sur GitLab. Quatorze étaient justes. Son contrôle de description demande aussi le gabarit du dépôt
   (Summary, How I tested, Screenshots, Checklist, Linked issues).
   Sur #114 aussi, deux passes de plus après l'approbation de GitLab : cinq
-  remarques, toutes justes.
+  remarques, toutes justes. Sur #116 : quatre remarques, deux justes (un menu
+  jamais testé, l'ordre des séries de mesure).
 
 ## Ce que la vague 4 a livré (27/11)
 
