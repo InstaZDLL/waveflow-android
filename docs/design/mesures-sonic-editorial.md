@@ -158,11 +158,18 @@ a un un jour, donne les chiffres qui priment.
 série 1 s'écartait des séries 2 et 3 de 7 à 39 % sur les durées, sans cause
 trouvée. Un écart de cet ordre entre `main` et un lot passés dans des séries
 différentes ne prouve donc rien : **le seuil à partir duquel un écart compte
-n'est pas établi.** Une piste : après la chauffe, alterner les
-séries de `main` et du lot (`main`, lot, `main`, lot) et comparer chaque
-paire, pour que la dérive touche les deux côtés. Le lot 0 l'a suivie une
-première fois, sur le seul démarrage à froid (voir « Lot 0 ») ; une séance ne
-suffit pas à fixer un seuil.
+n'est pas établi.**
+
+**L'ordre des séries se contrebalance.** Après la chauffe, passer les séries
+de `main` et du lot dans un ordre où chaque côté passe aussi souvent en
+premier qu'en second : `main`, lot, lot, `main`. Un ordre simplement alterné
+(`main`, lot, `main`, lot) met toujours le lot après `main` : un effet d'ordre
+— l'émulateur ou l'hôte qui se réchauffe au fil de la séance, par exemple —
+pèserait alors sur chaque paire dans le même sens, et la séance ne pourrait
+pas le séparer d'un effet du code. L'ordre suivi se note avec les mesures. Le
+lot 0 a passé l'ordre alterné, avant que ce défaut soit relevé : sa séance
+est une observation exploratoire (voir « Lot 0 »), et une séance ne suffit
+pas à fixer un seuil.
 
 ## Les mesures
 
@@ -338,7 +345,9 @@ donc pas d'une dérive d'une série à l'autre : voir « Comparer ».
   `benchmark/build.gradle.kts`.
 - **Séance** : de 23 h 32 à 0 h 13, cinq séries, une chauffe sur `main` puis
   `main`, lot, `main`, lot. **C'est la première séance qui alterne les
-  séries** de `main` et d'un lot (voir « Comparer »).
+  séries** de `main` et d'un lot. L'ordre n'est pas contrebalancé : le lot
+  passe toujours après `main` dans sa paire (voir « Comparer »). **La séance
+  est une observation exploratoire**, pas une comparaison qui conclut.
 - **Archives** : `docs/design/mesures/lot-0/`, de `serie-1-chauffe-main.json`
   à `serie-5-lot.json`, tels que macrobenchmark les a écrits.
 
@@ -353,12 +362,17 @@ Chauffe (série 1, `main`, écartée) : 2 452 / 2 567.
 
 Ce que disent ces chiffres :
 
-- **Le lot 0 ne ralentit pas le démarrage dans cette séance** : sa médiane
-  est plus basse que celle de `main` dans les deux paires, de 4 à 6 %.
-- **Ce n'est pas une accélération démontrée.** Les deux séries de `main`
-  s'écartent l'une de l'autre de 2,8 %, celles du lot de 0,6 %, et **le seuil
-  à partir duquel un écart compte n'est toujours pas établi** : une seule
-  séance alternée ne le fixe pas.
+- **Ce qui est observé** : dans les deux paires, la médiane du lot est plus
+  basse que celle de `main`, de 4 à 6 %.
+- **Ce que la séance ne permet pas de dire** : que le lot 0 est plus rapide,
+  ou qu'il ne ralentit pas le démarrage. Le lot passe toujours en second dans
+  sa paire, si bien qu'un effet d'ordre et un effet du code y sont confondus ;
+  rien ne dit qu'un effet d'ordre a joué, ni qu'il n'a pas joué. Les deux
+  séries de `main` s'écartent l'une de l'autre de 2,8 %, celles du lot de
+  0,6 %, et **le seuil à partir duquel un écart compte n'est toujours pas
+  établi**.
+- **Pour conclure**, une séance à l'ordre contrebalancé (`main`, lot, lot,
+  `main`), voir « Comparer ».
 - Le P90 du lot est tiré par une itération isolée par série (3 362 ms en
   série 3, 3 437 ms en série 5) ; sa médiane n'en dépend pas.
 - **Ces chiffres ne se comparent pas à ceux de la ligne de départ** : autre
