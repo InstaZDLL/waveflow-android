@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.ThemeChoice
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -66,6 +67,36 @@ class SonicComponentsTest {
         compose.onNode(hasText("Fancy"))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
         compose.onNode(hasText("3:33")).assertExists()
+    }
+
+    @Test
+    fun `le menu d'une ligne appelle l'action choisie, et elle seule, puis se ferme`() {
+        var ajouts = 0
+        var retraits = 0
+        habiller {
+            TrackRow(
+                title = "Fancy",
+                subtitle = "Twice",
+                durationMs = 213_000,
+                current = false,
+                onClick = {},
+                menu = listOf(
+                    RowAction("Ajouter à la file") { ajouts++ },
+                    RowAction("Retirer de la playlist") { retraits++ },
+                ),
+            )
+        }
+
+        // Fermé, le menu ne montre aucune action.
+        compose.onNodeWithText("Retirer de la playlist").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Options de Fancy").performClick()
+        compose.onNodeWithText("Ajouter à la file").assertExists()
+        compose.onNodeWithText("Retirer de la playlist").performClick()
+
+        assertEquals(0, ajouts)
+        assertEquals(1, retraits)
+        compose.onNodeWithText("Ajouter à la file").assertDoesNotExist()
+        compose.onNodeWithText("Retirer de la playlist").assertDoesNotExist()
     }
 
     // --- PocketPill -----------------------------------------------------------
