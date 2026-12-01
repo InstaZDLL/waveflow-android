@@ -1,203 +1,145 @@
 package app.waveflow.ui.home
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import app.waveflow.ui.components.AccentPill
+import app.waveflow.suggestion.SorteDeSuggestion
 import app.waveflow.ui.components.Artwork
-import app.waveflow.ui.components.GhostPill
-import app.waveflow.ui.components.Kicker
-import app.waveflow.ui.components.WaveMark
-import app.waveflow.ui.components.glassEdge
-import app.waveflow.ui.player.boundedGlowAlpha
-import app.waveflow.ui.player.rememberPlayerLight
-import app.waveflow.ui.theme.WaveFlowMaterial
+import app.waveflow.ui.components.PlayButton
 import app.waveflow.ui.theme.WaveFlowTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
- * La bande « suggestion du jour », sous le canevas de l'accueil (S14 de
- * `docs/suggestion-du-jour.md`) : la `SuggestionOfTheDay` du bureau, ramenée à
- * la largeur d'un téléphone.
- *
- * Une bande sur la surface de la page, la pochette à gauche avec sa propre
- * lumière derrière elle en Fluid, posée comme un objet de verre en Liquid ; la
- * sorte dans la voix éditoriale (« Vous l'adoriez »), le morceau dans le corps
- * de titre, la raison en troisième encre, puis les deux actions. Elles passent
- * sous le texte plutôt qu'à côté : à côté, sur un téléphone, le titre n'aurait
- * plus la place d'un mot.
+ * La suggestion du jour (S14 de `docs/suggestion-du-jour.md`), en vedette sans
+ * être une affiche : sa pochette en tête, ombrée de sa lumière ; la sorte et
+ * une raison courte ([line]) ; le titre et l'artiste ; le disque pour
+ * l'écouter ; « Autre suggestion » pour en tirer une autre.
  */
 @Composable
 internal fun SuggestionOfTheDay(
     band: SuggestionBand,
+    line: String?,
     onPlay: () -> Unit,
     onAnother: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val material = WaveFlowTheme.material
-    val shape = WaveFlowTheme.shapes.card
-    val ground = MaterialTheme.colorScheme.surfaceContainerLow
-    val glow = rememberPlayerLight(band.song.artworkUri).glow
-    val song = band.song
-
-    Surface(
-        shape = shape,
-        color = ground,
-        modifier = modifier
-            .fillMaxWidth()
-            .glassEdge(shape, material, glow),
-    ) {
-        Column(
-            modifier = Modifier
-                .then(
-                    if (material == WaveFlowMaterial.Fluid) {
-                        Modifier.bandLight(glow, boundedGlowAlpha(glow, FLUID_AURA, ground, material))
-                    } else {
-                        Modifier
-                    },
-                )
-                .padding(20.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Kicker(SUGGESTION_LABEL, modifier = Modifier.semantics { heading() })
-                Spacer(Modifier.width(12.dp))
-                WaveMark()
+    val colors = WaveFlowTheme.colors
+    val shapes = WaveFlowTheme.shapes
+    val nappe = rememberAtmosphere(band.song.artworkUri)
+    Column(modifier.padding(top = 8.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                SUGGESTION_LABEL,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink3,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            IconButton(onClick = onAnother) {
+                Icon(Icons.Rounded.Refresh, contentDescription = ANOTHER_LABEL, tint = colors.ink2)
             }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Artwork(
-                    artworkUri = song.artworkUri,
-                    shape = WaveFlowTheme.shapes.tile,
-                    modifier = Modifier
-                        .size(COVER_SIZE)
-                        .glassEdge(WaveFlowTheme.shapes.tile, material, glow),
-                )
-                Spacer(Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Artwork(
+                band.song.artworkUri,
+                seed = band.song.album ?: band.song.title,
+                shape = shapes.tile,
+                modifier = Modifier
+                    .size(SUGGESTION_COVER)
+                    .shadow(16.dp, shapes.tile, ambientColor = nappe, spotColor = nappe)
+                    .clip(shapes.tile),
+            )
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                line?.let {
                     Text(
-                        text = band.kindLabel,
-                        style = WaveFlowTheme.editorial.copy(fontSize = KIND_SIZE.sp, lineHeight = KIND_LINE.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.ink2,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    // L'album se tait quand il porte le nom du morceau, comme
-                    // sur le bureau.
-                    val nomAlbum = song.album?.takeIf { it.isNotBlank() && it != song.title }
-                    Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
-                                append(song.displayArtist)
-                            }
-                            if (nomAlbum != null) append("  ·  $nomAlbum")
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
+                    Spacer(Modifier.height(4.dp))
                 }
-            }
-            band.reason?.let { raison ->
-                Spacer(Modifier.height(14.dp))
-                // Trois lignes : à police doublée, deux coupaient la date
-                // d'ajout en son milieu (vu sur l'émulateur).
                 Text(
-                    text = raison,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WaveFlowTheme.colors.ink3,
-                    maxLines = 3,
+                    band.song.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.ink,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Spacer(Modifier.height(20.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                AccentPill(
-                    text = "Écouter",
-                    icon = Icons.Filled.PlayArrow,
-                    onClick = onPlay,
-                    modifier = Modifier.semantics { contentDescription = "Écouter ${song.title}" },
+                Text(
+                    band.song.displayArtist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink2,
+                    maxLines = 1,
                 )
-                GhostPill(text = ANOTHER_LABEL, icon = Icons.Filled.Shuffle, onClick = onAnother)
             }
+            Spacer(Modifier.width(8.dp))
+            PlayButton(playing = false, buffering = false, onClick = onPlay, size = 44.dp)
         }
     }
 }
 
 /**
- * La lumière de la pochette sous la moitié gauche de la bande (Fluid), comme
- * l'aura du bureau : centrée sur la pochette, éteinte avant le bord droit.
+ * La ligne de la suggestion du jour : sa sorte et sa raison courte. Un morceau
+ * qu'on vient d'écouter ne se dit plus « Jamais écouté » — la raison retenue au
+ * tirage (S9) date d'avant.
+ *
+ * Le morceau déjà dans le lecteur n'a pas de ligne à dire ici : la carte de
+ * lecture le montre, et la suggestion s'efface (`suggestionShownByCard`).
+ *
+ * @param recentIds les morceaux de l'historique récent.
  */
-private fun Modifier.bandLight(glow: Color, alpha: Float): Modifier = drawBehind {
-    val rayon = size.width * AURA_RADIUS
-    val centre = Offset(size.width * AURA_X, size.height * AURA_Y)
-    drawCircle(
-        brush = Brush.radialGradient(
-            0f to glow.copy(alpha = alpha),
-            1f to Color.Transparent,
-            center = centre,
-            radius = rayon,
-        ),
-        radius = rayon,
-        center = centre,
-    )
+internal fun suggestionLine(band: SuggestionBand, recentIds: Set<Long>): String? = when {
+    band.kind == SorteDeSuggestion.JamaisEcoutee && band.song.id in recentIds -> "Écouté récemment"
+    else -> listOfNotNull(band.kindLabel, shortReason(band)).joinToString(" · ").ifEmpty { null }
 }
 
-/** Le surtitre de la bande, celui du bureau. */
-internal const val SUGGESTION_LABEL = "Suggestion du jour"
+/**
+ * La raison d'une suggestion, en une ligne courte. « Jamais écouté » n'a pas
+ * besoin de la date longue que le bureau écrit (« Dans votre bibliothèque depuis
+ * le 28 novembre 2026, toujours pas écouté ») : « ajouté le 28 nov. » suffit,
+ * à côté de sa sorte. Les autres raisons sont déjà courtes, et restent celles
+ * du bureau.
+ */
+internal fun shortReason(band: SuggestionBand, zone: ZoneId = ZoneId.systemDefault()): String? =
+    when {
+        band.kind == SorteDeSuggestion.JamaisEcoutee && band.song.addedAtMs > 0L ->
+            // Insécables : « 28 nov. » ne se coupe pas en fin de ligne.
+            "ajouté le " + SHORT_DATE.format(Instant.ofEpochMilli(band.song.addedAtMs).atZone(zone)).replace(' ', NBSP)
+        band.kind == SorteDeSuggestion.JamaisEcoutee -> null
+        else -> band.reason
+    }
+
+private val SHORT_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
+private const val NBSP = ' '
+
+/** Le surtitre de la suggestion. */
+internal const val SUGGESTION_LABEL = "SUGGESTION DU JOUR"
 
 /** Le libellé du bureau en français. */
 internal const val ANOTHER_LABEL = "Autre suggestion"
 
-private val COVER_SIZE = 96.dp
-
-/** La sorte : 1,375 rem, comme sur le bureau. */
-private const val KIND_SIZE = 22
-private const val KIND_LINE = 28
-
-/** Un voile, comme l'aura du canevas : la bande reste une surface, pas une affiche. */
-private const val FLUID_AURA = 0.22f
-private const val AURA_X = 0.18f
-private const val AURA_Y = 0.45f
-private const val AURA_RADIUS = 0.7f
+private val SUGGESTION_COVER = 88.dp
