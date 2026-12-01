@@ -89,6 +89,34 @@ Le second contrôleur, `LocalPlayOrder` et le repli « ordre périmé » de
 aléatoire et en répétition. Coût : un parcours de timeline à chaque
 `refreshQueue`, déjà payé pour la file.
 
+*Fait au lot 1 (#117)*. `PlaybackState.playOrder` et `PlayerUiState.playOrder`
+portent l'ordre ; `queueSections` et `nextUp` vivent dans
+`ui/player/QueueSections.kt`, sans le repli « ordre périmé » : l'ordre et la
+file sont lus sur la même timeline. Ce que la vraie chaîne a appris :
+
+- **Le coût.** L'ordre se relit au changement de timeline **et** au
+  basculement de l'aléatoire, qui ne touche pas la timeline. Sur la JVM du PC
+  (Robolectric, chaîne réelle), pour 100, 1 000, 3 000 et 5 000 morceaux en
+  aléatoire : 0,03, 0,09, 0,30 et 0,36 ms, contre 0,07, 0,29, 0,51 et
+  0,88 ms pour relire la file. Environ 40 % de plus que ce qui était déjà
+  payé, jamais aux tics de position. Pas mesuré sur un téléphone.
+- **Le masquage.** Après `moveMediaItem` ou `removeMediaItem`, le
+  `MediaController` publie aussitôt une timeline dont l'ordre aléatoire est
+  celui de la liste (`MediaUtils.generateUnshuffledIndices`, media3-session
+  1.11.1), puis la session envoie le vrai. Le contrôleur prévoit l'ordre de
+  ces deux remaniements et le tient jusqu'à la confirmation. En revanche,
+  `setMediaItems` en aléatoire (`playShuffled`) publie encore un instant
+  l'ordre de la liste avant l'ordre tiré : la file entière change de toute
+  façon à ce moment-là.
+- **Pour le lot 3.** En aléatoire, Media3 garde ses **rangs** tirés quand un
+  morceau se déplace dans la liste : le morceau déplacé prend la place de
+  lecture de son nouveau rang. Glisser une ligne dans une file affichée dans
+  l'ordre de lecture ne se traduit donc pas par un simple `moveMediaItem`.
+  `playShuffled` démarre aussi sur un rang tiré au hasard, qui n'est pas
+  forcément le premier de l'ordre tiré (vu à la cinquième place sur six) : la
+  section « passé » contient alors des morceaux jamais joués. Enfin, `PlayerUiState.upNextCount` compte encore dans l'ordre de la
+  liste.
+
 ### 2.2 Les jetons de thème
 
 Sonic Editorial remplace Fluid Editorial (sombre) et Liquid Aurora Glass
