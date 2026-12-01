@@ -133,3 +133,17 @@ internal val FluidEditorial = TextStyle(
  * verre se lit comme un autocollant.
  */
 internal val LiquidEditorial = sans(24.sp, 380, 30.sp, (-0.028).em)
+
+/**
+ * Le salut de Sonic Editorial : Playfair Display italique, 400, 30 sp,
+ * resserré de −0,01 em — le style du prototype (`PocketEditorial`). Voir
+ * [WaveFlowTheme.greeting].
+ */
+internal val SonicGreeting = TextStyle(
+    fontFamily = PlayfairItalic,
+    fontWeight = FontWeight.Normal,
+    fontStyle = FontStyle.Italic,
+    fontSize = 30.sp,
+    lineHeight = 38.sp,
+    letterSpacing = (-0.01).em,
+)

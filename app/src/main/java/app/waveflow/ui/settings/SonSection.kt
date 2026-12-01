@@ -235,7 +235,15 @@ private fun ChoixDuPrereglage(courant: Prereglage?, onChange: (Prereglage) -> Un
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DropdownMenu(expanded = ouvert, onDismissRequest = { ouvert = false }) {
+        // Au niveau flottant, à la forme d'une surface, comme le menu des
+        // playlists : DropdownMenu prendrait sinon le fond des barres et la
+        // forme du champ.
+        DropdownMenu(
+            expanded = ouvert,
+            onDismissRequest = { ouvert = false },
+            shape = MaterialTheme.shapes.medium,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
             Prereglage.entries.forEach { prereglage ->
                 DropdownMenuItem(
                     text = { Text(prereglage.label) },

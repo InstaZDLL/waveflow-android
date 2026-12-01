@@ -158,9 +158,18 @@ a un un jour, donne les chiffres qui priment.
 série 1 s'écartait des séries 2 et 3 de 7 à 39 % sur les durées, sans cause
 trouvée. Un écart de cet ordre entre `main` et un lot passés dans des séries
 différentes ne prouve donc rien : **le seuil à partir duquel un écart compte
-n'est pas établi.** Une piste, non éprouvée : après la chauffe, alterner les
-séries de `main` et du lot (`main`, lot, `main`, lot) et comparer chaque
-paire, pour que la dérive touche les deux côtés.
+n'est pas établi.**
+
+**L'ordre des séries se contrebalance.** Après la chauffe, passer les séries
+de `main` et du lot dans un ordre où chaque côté passe aussi souvent en
+premier qu'en second : `main`, lot, lot, `main`. Un ordre simplement alterné
+(`main`, lot, `main`, lot) met toujours le lot après `main` : un effet d'ordre
+— l'émulateur ou l'hôte qui se réchauffe au fil de la séance, par exemple —
+pèserait alors sur chaque paire dans le même sens, et la séance ne pourrait
+pas le séparer d'un effet du code. L'ordre suivi se note avec les mesures. Le
+lot 0 a passé l'ordre alterné, avant que ce défaut soit relevé : sa séance
+est une observation exploratoire (voir « Lot 0 »), et une séance ne suffit
+pas à fixer un seuil.
 
 ## Les mesures
 
@@ -307,3 +316,64 @@ la charge de sa carte graphique, par laquelle l'émulateur rend ses images
 chauffe et ne compte pas (« Comment mesurer », étape 4). Ici, elle n'a pas été
 plus lente que les autres ; elle a été la plus rapide. L'écarter ne protège
 donc pas d'une dérive d'une série à l'autre : voir « Comparer ».
+
+### Lot 0 : les jetons de Sonic Editorial (nuit du 30/11 au 01/12/2026)
+
+- **Ce qui est mesuré** : le démarrage à froid seul
+  (`DemarrageBenchmark.demarrageAFroid`, dix itérations par série). Le lot 0
+  change les couleurs et les formes de toute l'application, pas la mise en
+  page ; les défilements et la lecture ne sont pas repassés.
+- **Code mesuré** : `main` à `a91a177` (un worktree détaché, supprimé après la
+  séance) face à la branche `feat/lot-0-fondations` à `7a517f4`. Le commit qui
+  ajoute cette section ne touche pas au code de l'application.
+- **Builds mesurés** : la variante `benchmark` de `:app`, construite une fois
+  de chaque côté avant la séance. Gradle n'a rien reconstruit pendant les
+  séries. Sha256 de `app-benchmark.apk` :
+  - `main` : `3bead2b9d5f426d1e81c97d3db114dbbd9e988907fbf2347e41e5885e16aa16c` ;
+  - lot 0 : `230e241551995f8ba350f1c2cb28986981b705e1c3f251c1fb355d015c097d08`.
+- **Appareil et hôte** : ceux de la ligne de départ (AVD `Pixel_8`, image
+  `google_apis_playstore_ps16k`, démarré en lecture seule et redémarré avant
+  chaque série ; Ryzen 5 5600X). État de l'hôte relevé toutes les quarante
+  secondes pendant les séries : aucun `cargo`, aucun `rustc`, un seul
+  émulateur aux 21 relevés.
+- **Empreintes**, identiques aux cinq séries et vérifiées par le script à
+  chaque préparation : jeu `e6a61e2a537a0495`, bibliothèque
+  `e4166f836ef4980f` (72 morceaux, dont 60 du jeu).
+- **Commande**, depuis le dossier du côté mesuré :
+  `ANDROID_SERIAL=emulator-5554 ./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.waveflow.benchmark.DemarrageBenchmark`,
+  avec `androidx.benchmark.suppressErrors=EMULATOR` que pose
+  `benchmark/build.gradle.kts`.
+- **Séance** : de 23 h 32 à 0 h 13, cinq séries, une chauffe sur `main` puis
+  `main`, lot, `main`, lot. **C'est la première séance qui alterne les
+  séries** de `main` et d'un lot. L'ordre n'est pas contrebalancé : le lot
+  passe toujours après `main` dans sa paire (voir « Comparer »). **La séance
+  est une observation exploratoire**, pas une comparaison qui conclut.
+- **Archives** : `docs/design/mesures/lot-0/`, de `serie-1-chauffe-main.json`
+  à `serie-5-lot.json`, tels que macrobenchmark les a écrits.
+
+`timeToInitialDisplayMs`, médiane puis P90, en millisecondes :
+
+| Paire | `main` | Lot 0 | Écart des médianes |
+|---|---|---|---|
+| A (séries 2 et 3) | 2 507 / 2 711 | 2 345 / 2 604 | −6,4 % |
+| B (séries 4 et 5) | 2 436 / 2 738 | 2 331 / 2 854 | −4,3 % |
+
+Chauffe (série 1, `main`, écartée) : 2 452 / 2 567.
+
+Ce que disent ces chiffres :
+
+- **Ce qui est observé** : dans les deux paires, la médiane du lot est plus
+  basse que celle de `main`, de 4 à 6 %.
+- **Ce que la séance ne permet pas de dire** : que le lot 0 est plus rapide,
+  ou qu'il ne ralentit pas le démarrage. Le lot passe toujours en second dans
+  sa paire, si bien qu'un effet d'ordre et un effet du code y sont confondus ;
+  rien ne dit qu'un effet d'ordre a joué, ni qu'il n'a pas joué. Les deux
+  séries de `main` s'écartent l'une de l'autre de 2,8 %, celles du lot de
+  0,6 %, et **le seuil à partir duquel un écart compte n'est toujours pas
+  établi**.
+- **Pour conclure**, une séance à l'ordre contrebalancé (`main`, lot, lot,
+  `main`), voir « Comparer ».
+- Le P90 du lot est tiré par une itération isolée par série (3 362 ms en
+  série 3, 3 437 ms en série 5) ; sa médiane n'en dépend pas.
+- **Ces chiffres ne se comparent pas à ceux de la ligne de départ** : autre
+  séance, autre jour. Seules les paires de cette séance se lisent ensemble.

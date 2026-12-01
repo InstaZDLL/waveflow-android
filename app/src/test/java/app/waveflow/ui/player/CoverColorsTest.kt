@@ -3,15 +3,8 @@ package app.waveflow.ui.player
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
-import app.waveflow.ui.theme.Emerald400
-import app.waveflow.ui.theme.Emerald600
-import app.waveflow.ui.theme.FluidBg
-import app.waveflow.ui.theme.FluidInk
-import app.waveflow.ui.theme.FluidInk2
-import app.waveflow.ui.theme.LiquidGround
-import app.waveflow.ui.theme.LiquidInk
-import app.waveflow.ui.theme.LiquidInk2
-import app.waveflow.ui.theme.LiquidInk3
+import app.waveflow.ui.theme.SonicDark
+import app.waveflow.ui.theme.SonicLight
 import app.waveflow.ui.theme.WaveFlowMaterial
 import app.waveflow.ui.theme.contrast
 import app.waveflow.ui.theme.oklchOf
@@ -27,8 +20,9 @@ import kotlin.math.sqrt
 /**
  * L'accent et la lumière que le lecteur tire d'une pochette.
  *
- * L'exigence est celle de l'accent fixe dans `WaveFlowThemeTest` : 3:1 contre
- * son encre et ses fonds pour l'accent, 4,5:1 pour les trois encres. Elle se
+ * L'exigence : 3:1 contre son encre et ses fonds pour l'accent, 4,5:1 pour les
+ * trois encres. Depuis le lot 0, la page et les encres sont celles de Sonic
+ * Editorial ; la lumière reste celle de la matière. Elle se
  * vérifie ici sur tout le cercle des teintes, à plusieurs vivacités et
  * clartés de pochette, plutôt que sur quelques couleurs choisies : c'est le
  * cas qu'on n'a pas pensé à essayer qui tombe.
@@ -40,29 +34,31 @@ class CoverColorsTest {
         val gris = 0xFF808080.toInt()
 
         assertNull(coverAccent(gris, WaveFlowMaterial.Fluid))
-        assertEquals(Emerald400, playerLightFor(CoverSample(gris, gris), WaveFlowMaterial.Fluid).accent)
-        assertEquals(Emerald600, playerLightFor(CoverSample(gris, gris), WaveFlowMaterial.Liquid).accent)
+        assertEquals(SonicDark.accent, playerLightFor(CoverSample(gris, gris), WaveFlowMaterial.Fluid).accent)
+        assertEquals(SonicLight.accent, playerLightFor(CoverSample(gris, gris), WaveFlowMaterial.Liquid).accent)
     }
 
     @Test
-    fun `sans pochette, la lumiere est celle des documents`() {
+    fun `sans pochette, l'accent et la nappe sont ceux de Sonic`() {
         val sombre = playerLightFor(null, WaveFlowMaterial.Fluid)
-        assertEquals(Emerald400, sombre.accent)
-        assertEquals(Color(0xFF1F5A48), sombre.glow)
+        assertEquals(Color(0xFF20D39B), sombre.accent)
+        assertEquals(Color(0xFF06231A), sombre.onAccent)
+        // La nappe par défaut : l'`atmosphere` de Sonic.
+        assertEquals(Color(0xFF123A2E), sombre.glow)
         assertEquals(Color(0xFF0F2B22), sombre.glowDeep)
 
         val clair = playerLightFor(null, WaveFlowMaterial.Liquid)
-        assertEquals(Emerald600, clair.accent)
+        assertEquals(Color(0xFF047857), clair.accent)
         assertEquals(Color.White, clair.onAccent)
-        assertEquals(Color(0xFF9FB8EE), clair.glow)
+        assertEquals(Color(0xFFCDE9DB), clair.glow)
     }
 
     @Test
     fun `l'accent du theme passe la garde sans changer`() {
         // « Si la pochette n'en donne pas, l'accent fixe reprend » : tel quel,
         // pas une version retouchée par la garde.
-        assertEquals(Emerald400, garantirContraste(Emerald400, WaveFlowMaterial.Fluid))
-        assertEquals(Emerald600, garantirContraste(Emerald600, WaveFlowMaterial.Liquid))
+        assertEquals(SonicDark.accent, garantirContraste(SonicDark.accent, WaveFlowMaterial.Fluid))
+        assertEquals(SonicLight.accent, garantirContraste(SonicLight.accent, WaveFlowMaterial.Liquid))
     }
 
     @Test
@@ -78,11 +74,24 @@ class CoverColorsTest {
 
     @Test
     fun `l'accent prend la clarte du palier de la matiere`() {
-        // Un bleu tenu au palier 400 en sombre, 600 en clair : la règle du
-        // bureau, que la garde n'a pas eu à retoucher pour cette teinte.
+        // Un bleu tenu au palier 400 en sombre, et en clair au palier 700, celui
+        // de l'accent de Sonic (le bureau prend 600) : la garde n'a pas eu à le
+        // retoucher pour cette teinte.
         val bleu = 0xFF2F6FD6.toInt()
+        val clarteSonic = oklchOf(SonicLight.accent.toArgb()).l
         assertEquals(0.765f, oklchOf(checkNotNull(coverAccent(bleu, WaveFlowMaterial.Fluid)).toArgb()).l, 0.01f)
-        assertEquals(0.596f, oklchOf(checkNotNull(coverAccent(bleu, WaveFlowMaterial.Liquid)).toArgb()).l, 0.01f)
+        assertEquals(clarteSonic, oklchOf(checkNotNull(coverAccent(bleu, WaveFlowMaterial.Liquid)).toArgb()).l, 0.01f)
+    }
+
+    @Test
+    fun `en clair, l'accent d'une pochette emeraude se lit comme celui de Sonic`() {
+        // L'émeraude du palier 600, celui de Liquid : tirée d'une pochette, elle
+        // revient au palier 700 et son encre blanche y tient le texte (4,5:1),
+        // comme sous l'accent du thème — et non les 3,77:1 du palier 600.
+        val accent = checkNotNull(coverAccent(0xFF059669.toInt(), WaveFlowMaterial.Liquid))
+
+        val c = contrast(Color.White, accent)
+        assertTrue("blanc sur ${hex(accent)} : $c", c >= TEXTE)
     }
 
     @Test
@@ -101,7 +110,7 @@ class CoverColorsTest {
         val ramene = garantirContraste(jaunePale, WaveFlowMaterial.Liquid)
 
         assertTrue(contrast(Color.White, ramene) >= ACCENT_CONTRAST)
-        assertTrue(contrast(ramene, LiquidGround) >= ACCENT_CONTRAST)
+        assertTrue(contrast(ramene, SonicLight.canvas) >= ACCENT_CONTRAST)
         // Toujours un jaune, simplement plus profond.
         assertEquals(oklchOf(jaunePale.toArgb()).h, oklchOf(ramene.toArgb()).h, ECART_TEINTE)
     }
@@ -110,7 +119,22 @@ class CoverColorsTest {
     fun `les nappes du sombre laissent lire les encres et l'accent`() {
         // `ink-3` n'est pas dans la liste : le lecteur n'écrit rien à la
         // troisième encre sur sa lumière, ce qui laisse celle-ci se voir.
-        assertNappesLisibles(WaveFlowMaterial.Fluid, FluidBg, listOf(FluidInk, FluidInk2))
+        assertNappesLisibles(WaveFlowMaterial.Fluid, SonicDark.canvas, listOf(SonicDark.ink, SonicDark.ink2))
+    }
+
+    @Test
+    fun `la limite de la lumiere laisse lire les encres de Sonic`() {
+        // L'invariant lui-même, et non quelques pochettes : une nappe peut
+        // monter jusqu'à la limite, et les encres doivent s'y lire. La limite
+        // est un gris rangé sur un octet par canal, d'où un palier à la fois.
+        for (encre in listOf(SonicDark.ink, SonicDark.ink2)) {
+            val c = contrast(encre, groundLimit(WaveFlowMaterial.Fluid))
+            assertTrue("${hex(encre)} sur la limite du sombre : $c", c >= TEXTE)
+        }
+        for (encre in listOf(SonicLight.ink, SonicLight.ink2, SonicLight.ink3)) {
+            val c = contrast(encre, groundLimit(WaveFlowMaterial.Liquid))
+            assertTrue("${hex(encre)} sur la limite du clair : $c", c >= TEXTE)
+        }
     }
 
     @Test
@@ -122,9 +146,10 @@ class CoverColorsTest {
         // 1,35:1, et la limite de `ink-3` à 1,27:1.
         for (pochette in listOf(0xFFE53935, 0xFF2F6FD6, 0xFF7C3AED, 0xFFEC4899, 0xFFFFEB3B, 0xFFFFFFFF)) {
             val echantillon = CoverSample(pochette.toInt(), pochette.toInt())
-            val nappe = lightPools(playerLightFor(echantillon, WaveFlowMaterial.Fluid), WaveFlowMaterial.Fluid, FluidBg)
+            val page = SonicDark.canvas
+            val nappe = lightPools(playerLightFor(echantillon, WaveFlowMaterial.Fluid), WaveFlowMaterial.Fluid, page)
                 .first()
-            val ecart = contrast(nappe.color.copy(alpha = nappe.alpha).compositeOver(FluidBg), FluidBg)
+            val ecart = contrast(nappe.color.copy(alpha = nappe.alpha).compositeOver(page), page)
             assertTrue("pochette ${hex(pochette.toInt())} : $ecart", ecart >= HALO)
         }
     }
@@ -138,14 +163,18 @@ class CoverColorsTest {
 
     @Test
     fun `les nappes du clair laissent lire les encres et l'accent`() {
-        assertNappesLisibles(WaveFlowMaterial.Liquid, LiquidGround, listOf(LiquidInk, LiquidInk2, LiquidInk3))
+        assertNappesLisibles(
+            WaveFlowMaterial.Liquid,
+            SonicLight.canvas,
+            listOf(SonicLight.ink, SonicLight.ink2, SonicLight.ink3),
+        )
     }
 
     @Test
     fun `les nappes du clair restent visibles avec la lumiere par defaut`() {
         // Le pendant du précédent : une borne qui éteindrait toute nappe le
         // passerait aussi. Le clair n'est jamais blanc : il garde ses teintes.
-        val nappes = lightPools(defaultPlayerLight(WaveFlowMaterial.Liquid), WaveFlowMaterial.Liquid, LiquidGround)
+        val nappes = lightPools(defaultPlayerLight(WaveFlowMaterial.Liquid), WaveFlowMaterial.Liquid, SonicLight.canvas)
         assertTrue(nappes.all { it.alpha > NAPPE_VISIBLE })
     }
 
@@ -159,8 +188,8 @@ class CoverColorsTest {
     private fun assertAccentsLisibles(matiere: WaveFlowMaterial) {
         val encre = defaultPlayerLight(matiere).onAccent
         val fonds = when (matiere) {
-            WaveFlowMaterial.Fluid -> listOf(FluidBg, groundLimit(matiere))
-            WaveFlowMaterial.Liquid -> listOf(LiquidGround, groundLimit(matiere))
+            WaveFlowMaterial.Fluid -> listOf(SonicDark.canvas, groundLimit(matiere))
+            WaveFlowMaterial.Liquid -> listOf(SonicLight.canvas, groundLimit(matiere))
         }
         var essais = 0
         for (pochette in pochettes()) {
@@ -186,14 +215,14 @@ class CoverColorsTest {
         // rien de deux nappes ensemble. La page est parcourue sur une grille
         // plus fine que celle du code (61 × 61 contre 21 × 21), les nappes
         // posées dans l'ordre du dessin, chacune à son opacité en ce point.
-        val encres = listOf(LiquidInk, LiquidInk2, LiquidInk3)
+        val encres = listOf(SonicLight.ink, SonicLight.ink2, SonicLight.ink3)
         val pas = 60
         val points = (0..pas).flatMap { i -> (0..pas).map { j -> i.toFloat() / pas to j.toFloat() / pas } }
         for (echantillon in echantillons()) {
             val lumiere = playerLightFor(echantillon, WaveFlowMaterial.Liquid)
-            val nappes = lightPools(lumiere, WaveFlowMaterial.Liquid, LiquidGround)
+            val nappes = lightPools(lumiere, WaveFlowMaterial.Liquid, SonicLight.canvas)
             for ((x, y) in points) {
-                val dessous = nappes.fold(LiquidGround) { fond, n ->
+                val dessous = nappes.fold(SonicLight.canvas) { fond, n ->
                     n.color.copy(alpha = poolAlphaAt(n, x, y)).compositeOver(fond)
                 }
                 val pire = (encres + lumiere.accent).minOf { contrast(it, dessous) / seuil(it, lumiere.accent) }

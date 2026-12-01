@@ -3,10 +3,10 @@
   La fenêtre telle qu'elle paraît avant que Compose ne dessine : l'écran de
   démarrage, puis le fond sous la première image. Elle suit le thème du
   système, la préférence de l'application n'étant pas encore lue ; ses deux
-  fonds sont ceux des deux matières, pour que rien ne clignote au passage.
+  fonds sont le `canvas` des deux apparences de Sonic Editorial, pour que
+  rien ne clignote au passage.
 
-  Ici le clair, Liquid Aurora Glass : son fond `ground`. Le sombre est dans
-  `values-night/themes.xml`.
+  Ici le clair. Le sombre est dans `values-night/themes.xml`.
 -->
 <resources>
 
