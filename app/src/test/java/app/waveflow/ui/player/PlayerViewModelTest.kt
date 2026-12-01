@@ -180,6 +180,33 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun `l'ordre reel de lecture traverse jusqu'a l'etat de l'ecran`() = runTest {
+        // La file reste dans l'ordre où elle a été posée ; c'est l'ordre de
+        // lecture, à côté, qui dit ce qui vient en aléatoire.
+        val viewModel = playerViewModel()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.state.collect {}
+        }
+        val file = listOf("a", "b", "c").map { piste.copy(mediaId = "remote:$it") }
+
+        controller.emit(
+            PlaybackState(
+                isConnected = true,
+                current = file[1],
+                shuffleEnabled = true,
+                queue = file,
+                queueIndex = 1,
+                playOrder = listOf(2, 1, 0),
+            ),
+        )
+
+        assertEquals(file, viewModel.state.value.queue)
+        assertEquals(listOf(2, 1, 0), viewModel.state.value.playOrder)
+
+        job.cancel()
+    }
+
+    @Test
     fun `une lecture qui echoue se dit`() = runTest {
         // Le défaut d'origine : le lecteur s'arrêtait sur une erreur sans que
         // rien ne l'annonce, la piste restant affichée comme si elle allait

@@ -5,13 +5,22 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionToken
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.testing.remoteSong
 import app.waveflow.testing.song
+import app.waveflow.ui.player.PlayerUiState
+import app.waveflow.ui.player.nextUp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -50,9 +59,13 @@ class Media3PlaybackControllerTest {
 
     private var service: ServiceController<PlaybackService>? = null
     private var controller: Media3PlaybackController? = null
+    private val autres = mutableListOf<MediaController>()
+    private val collectes = mutableListOf<Job>()
 
     @After
     fun tearDown() {
+        collectes.forEach { it.cancel() }
+        autres.forEach { it.release() }
         controller?.release()
         service?.destroy()
     }
@@ -324,6 +337,172 @@ class Media3PlaybackControllerTest {
     }
 
     // ------------------------------------------------------------------
+    // L'ordre de lecture
+    //
+    // L'oracle est le lecteur lui-même : partir du premier rang annoncé et
+    // passer au suivant jusqu'au bout, comme le ferait l'utilisateur, en notant
+    // les rangs joués ([ordreParcouru]). L'ordre annoncé ne tient que s'il est
+    // exactement celui-là — un premier rang faux ne laisserait parcourir
+    // qu'une partie de la file.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `sans aleatoire l'ordre de lecture est celui de la file`() {
+        val controleur = controleurConnecte()
+
+        controleur.play(morceaux(5), startIndex = 2)
+        attendre("l'ordre lu") { controleur.state.value.playOrder.size == 5 }
+
+        assertEquals(listOf(0, 1, 2, 3, 4), controleur.state.value.playOrder)
+    }
+
+    @Test
+    fun `en aleatoire l'ordre de lecture est celui que le lecteur parcourt`() {
+        val controleur = controleurConnecte()
+
+        controleur.playShuffled(morceaux(N_ALEATOIRE))
+        val annonce = ordreStable(controleur, N_ALEATOIRE)
+
+        assertTireAuSort(annonce)
+        assertEquals(annonce, ordreParcouru(controleur))
+    }
+
+    @Test
+    fun `activer l'aleatoire releve l'ordre tire et le couper rend celui de la file`() {
+        // Basculer l'aléatoire ne touche pas à la timeline : seul l'événement
+        // du mode dit que l'ordre de parcours a changé.
+        val controleur = controleurConnecte()
+        controleur.play(morceaux(N_ALEATOIRE), startIndex = 0)
+        attendre("l'ordre de la file") { controleur.state.value.playOrder == List(N_ALEATOIRE) { it } }
+
+        controleur.toggleShuffle()
+        attendre("l'aléatoire actif") { controleur.state.value.shuffleEnabled }
+        val tire = ordreStable(controleur, N_ALEATOIRE)
+        assertTireAuSort(tire)
+        assertEquals(tire, ordreParcouru(controleur))
+
+        controleur.toggleShuffle()
+        attendre("l'aléatoire coupé") { !controleur.state.value.shuffleEnabled }
+        assertEquals(List(N_ALEATOIRE) { it }, controleur.state.value.playOrder)
+    }
+
+    @Test
+    fun `en repetition d'un titre l'ordre nomme toute la file une fois`() {
+        // Le suivant d'un rang, en « répéter un », est ce rang lui-même : un
+        // parcours qui suivrait la répétition rendrait le même rang N fois.
+        val controleur = controleurConnecte()
+        repeat(2) { controleur.cycleRepeatMode() }
+        attendre("répéter un") { controleur.state.value.repeatMode == RepeatMode.One }
+
+        controleur.playShuffled(morceaux(N_ALEATOIRE))
+        val annonce = ordreStable(controleur, N_ALEATOIRE)
+
+        assertEquals((0 until N_ALEATOIRE).toSet(), annonce.toSet())
+    }
+
+    @Test
+    fun `en repetition de la file le dernier de l'ordre est suivi du premier, sans nouveau tirage`() {
+        // Ce que `nextUp` affirme de Media3 : au bout de l'ordre tiré, il
+        // reprend ce même ordre à son début.
+        val controleur = controleurConnecte()
+        controleur.cycleRepeatMode()
+        attendre("répéter tout") { controleur.state.value.repeatMode == RepeatMode.All }
+        controleur.playShuffled(morceaux(N_ALEATOIRE))
+        val annonce = ordreStable(controleur, N_ALEATOIRE)
+        assertTireAuSort(annonce)
+
+        controleur.playQueueItem(annonce.last())
+        attendre("le dernier de l'ordre") { controleur.state.value.queueIndex == annonce.last() }
+        val suivant = nextUp(controleur.state.value.versUi())
+        controleur.skipNext()
+        attendre("le saut au suivant") { controleur.state.value.queueIndex != annonce.last() }
+
+        assertEquals(annonce.first(), suivant)
+        assertEquals(annonce.first(), controleur.state.value.queueIndex)
+        assertEquals(annonce, controleur.state.value.playOrder)
+    }
+
+    @Test
+    fun `retirer un morceau en aleatoire laisse l'ordre que le lecteur parcourt`() {
+        val controleur = controleurConnecte()
+        controleur.playShuffled(morceaux(N_ALEATOIRE))
+        ordreStable(controleur, N_ALEATOIRE)
+
+        controleur.removeQueueItem(3)
+        val annonce = ordreStable(controleur, N_ALEATOIRE - 1)
+
+        assertEquals(annonce, ordreParcouru(controleur))
+    }
+
+    @Test
+    fun `deplacer un morceau en aleatoire laisse l'ordre que le lecteur parcourt`() {
+        val controleur = controleurConnecte()
+        controleur.playShuffled(morceaux(N_ALEATOIRE))
+        val avant = ordreStable(controleur, N_ALEATOIRE)
+        val queueAvant = controleur.state.value.queue
+
+        controleur.moveQueueItem(from = 1, to = 6)
+        attendre("le déplacement pris") { controleur.state.value.queue != queueAvant }
+        val annonce = ordreStable(controleur, N_ALEATOIRE)
+
+        assertEquals(annonce, ordreParcouru(controleur))
+        // Sans quoi le test n'aurait rien vu bouger.
+        assertTireAuSort(avant)
+    }
+
+    @Test
+    fun `pendant un deplacement en aleatoire aucun etat publie n'annonce l'ordre de la file`() {
+        // Le contrôleur publie le déplacement avant que la session le confirme,
+        // sur une timeline qui ne porte pas l'ordre tiré. Le lecteur garde ses
+        // rangs tirés : l'ordre ne doit pas bouger d'un bout à l'autre.
+        val controleur = controleurConnecte()
+        controleur.playShuffled(morceaux(N_ALEATOIRE))
+        val avant = ordreStable(controleur, N_ALEATOIRE)
+        assertTireAuSort(avant)
+        val publies = publications(controleur)
+
+        controleur.moveQueueItem(from = 1, to = 6)
+        val apres = ordreStable(controleur, N_ALEATOIRE)
+
+        assertEquals(avant, apres)
+        assertEquals(listOf(apres), publies.map { it.playOrder }.distinct())
+        // Le déplacement a bien été publié, sans quoi rien n'aurait été éprouvé.
+        assertTrue(publies.map { it.queue }.distinct().size > 1)
+    }
+
+    @Test
+    fun `pendant un retrait en aleatoire aucun etat publie n'annonce l'ordre de la file`() {
+        val controleur = controleurConnecte()
+        controleur.playShuffled(morceaux(N_ALEATOIRE))
+        val avant = ordreStable(controleur, N_ALEATOIRE)
+        assertTireAuSort(avant)
+        val publies = publications(controleur)
+
+        controleur.removeQueueItem(3)
+        val apres = ordreStable(controleur, N_ALEATOIRE - 1)
+
+        // Ce que la prévision suppose du lecteur, vérifié sur le vrai.
+        assertEquals(ordreApresRetrait(avant, 3), apres)
+        val raccourcis = publies.filter { it.queue.size == N_ALEATOIRE - 1 }.map { it.playOrder }
+        assertEquals(listOf(apres), raccourcis.distinct())
+    }
+
+    @Test
+    fun `un ajout venu d'un autre controleur est range dans l'ordre que le lecteur parcourt`() {
+        // L'application n'ajoute rien à la file en cours, mais la voiture ou un
+        // autre contrôleur de la session le peut : la file change sous nos pieds.
+        val controleur = controleurConnecte()
+        controleur.playShuffled(morceaux(N_ALEATOIRE))
+        ordreStable(controleur, N_ALEATOIRE)
+
+        val autre = autreControleur()
+        autre.addMediaItems(listOf(song(100).toMediaItem(), song(101).toMediaItem()))
+        val annonce = ordreStable(controleur, N_ALEATOIRE + 2)
+
+        assertEquals(annonce, ordreParcouru(controleur))
+    }
+
+    // ------------------------------------------------------------------
     // La position en pause
     // ------------------------------------------------------------------
 
@@ -367,6 +546,91 @@ class Media3PlaybackControllerTest {
 
         attendre("la position du déplacement") { controleur.state.value.positionMs == 4_000L }
         assertFalse(controleur.state.value.isPlaying)
+    }
+
+    private fun morceaux(n: Int) = (1..n.toLong()).map { song(it) }
+
+    /**
+     * L'ordre annoncé, une fois que plus rien ne bouge : de la taille attendue,
+     * et identique sur [TOURS_STABLES] écoulements de suite. Une commande
+     * passe par la session avant d'atteindre le lecteur, et chaque étape peut
+     * publier sa timeline.
+     */
+    private fun ordreStable(controleur: Media3PlaybackController, taille: Int): List<Int> {
+        var precedent: List<Int>? = null
+        var stables = 0
+        attendre("un ordre de $taille rangs qui ne bouge plus") {
+            val ordre = controleur.state.value.playOrder
+            stables = if (ordre.size == taille && ordre == precedent) stables + 1 else 0
+            precedent = ordre
+            stables >= TOURS_STABLES
+        }
+        return precedent.orEmpty()
+    }
+
+    /**
+     * Les rangs que le lecteur joue réellement, du premier rang annoncé jusqu'à
+     * ce qu'il n'y ait plus de suivant — en passant au suivant comme
+     * l'utilisateur, par la session.
+     */
+    private fun ordreParcouru(controleur: Media3PlaybackController): List<Int> {
+        val premier = controleur.state.value.playOrder.first()
+        controleur.playQueueItem(premier)
+        attendre("le premier rang annoncé") { controleur.state.value.queueIndex == premier }
+        val parcours = mutableListOf(premier)
+        while (parcours.size <= controleur.state.value.queue.size) {
+            val ici = controleur.state.value.queueIndex
+            controleur.skipNext()
+            // Plus de suivant : `skipNext` ne fait rien, et le rang ne bouge
+            // pas. Quelques tours suffisent à s'en assurer.
+            repeat(TOURS_STABLES) { ecouler(avancerHorloge = false) }
+            val suivant = controleur.state.value.queueIndex
+            if (suivant == ici) break
+            parcours += suivant
+        }
+        return parcours
+    }
+
+    /**
+     * Garde contre un test creux : si le tirage rendait l'ordre de la file, un
+     * ordre lu sans l'aléatoire passerait aussi. Sur dix morceaux, une chance
+     * sur 3,6 millions.
+     */
+    private fun assertTireAuSort(ordre: List<Int>) {
+        assertEquals((0 until ordre.size).toSet(), ordre.toSet())
+        assertNotEquals("l'ordre tiré est celui de la file", List(ordre.size) { it }, ordre)
+    }
+
+    /**
+     * Chaque état que le contrôleur publie à partir de maintenant, sans en
+     * perdre un : un collecteur sans répartiteur reprend dans l'affectation
+     * même, avant la publication suivante.
+     */
+    private fun publications(controleur: Media3PlaybackController): List<PlaybackState> {
+        val vus = mutableListOf<PlaybackState>()
+        collectes += CoroutineScope(Dispatchers.Unconfined).launch {
+            controleur.state.collect { vus += it }
+        }
+        return vus
+    }
+
+    /** Ce que les règles de la file liraient de cet état. */
+    private fun PlaybackState.versUi() = PlayerUiState(
+        track = current,
+        queue = queue,
+        queueIndex = queueIndex,
+        playOrder = playOrder,
+        shuffleEnabled = shuffleEnabled,
+        repeatMode = repeatMode,
+    )
+
+    /** Un second contrôleur de la même session, comme celui de la voiture. */
+    private fun autreControleur(): MediaController {
+        val futur = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java)))
+            .setApplicationLooper(Looper.getMainLooper())
+            .buildAsync()
+        attendre("le second contrôleur") { futur.isDone }
+        return futur.get().also { autres += it }
     }
 
     /** Un WAV PCM 16 bits mono à 8 kHz, tout en silence. */
@@ -458,5 +722,7 @@ class Media3PlaybackControllerTest {
         const val TIMEOUT_S = 15L
         const val PAUSE_MS = 5L
         const val TICK_MS = 200L
+        const val TOURS_STABLES = 5
+        const val N_ALEATOIRE = 10
     }
 }

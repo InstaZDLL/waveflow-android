@@ -7,6 +7,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.waveflow.data.remote.ServerException
@@ -53,6 +54,21 @@ class Media3PlaybackController(
     /** La demande vocale arrivée avant la liaison, envoyée à la connexion. */
     private var pendingVoiceRequest: VoiceRequest? = null
 
+    /**
+     * L'ordre de lecture que la session va confirmer après un remaniement de
+     * la file fait par ce contrôleur en aléatoire, `null` hors de ce moment.
+     *
+     * Le `MediaController` applique un remaniement sans attendre la session :
+     * il publie aussitôt une timeline « de masquage » qui porte la nouvelle
+     * file, mais pas l'ordre tiré — elle prend l'ordre de la liste
+     * (`MediaUtils.generateUnshuffledIndices`, media3-session 1.11.1). Lue
+     * telle quelle, elle annoncerait un instant l'ordre de la file, jusqu'à ce
+     * que la session envoie le vrai. Cet ordre se prévoit pourtant : le lecteur
+     * garde ses rangs tirés quand un morceau se déplace, et ne fait que retirer
+     * celui d'un morceau retiré ([ordreApresRetrait]).
+     */
+    private var ordreAttendu: OrdreAttendu? = null
+
     private val playerListener = object : Player.Listener {
         // Un seul point de synchronisation plutôt qu'un callback par champ :
         // on relit l'état complet du lecteur à chaque salve d'événements.
@@ -62,6 +78,12 @@ class Media3PlaybackController(
             // suivant la relirait sinon en entier, à chaque piste, pour rendre
             // exactement la même liste.
             refreshQueue = events.contains(Player.EVENT_TIMELINE_CHANGED),
+            // L'ordre de lecture bouge aussi avec l'aléatoire : le basculer ne
+            // touche pas à la timeline, mais change la façon de la parcourir.
+            refreshOrder = events.containsAny(
+                Player.EVENT_TIMELINE_CHANGED,
+                Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+            ),
         )
     }
 
@@ -209,13 +231,47 @@ class Media3PlaybackController(
     override fun moveQueueItem(from: Int, to: Int) {
         val ctrl = controller ?: return
         if (from !in 0 until ctrl.mediaItemCount || to !in 0 until ctrl.mediaItemCount) return
+        prevoirOrdre(
+            ctrl,
+            file = { ids -> ids.toMutableList().apply { add(to, removeAt(from)) } },
+            ordre = { it },
+        )
         ctrl.moveMediaItem(from, to)
     }
 
     override fun removeQueueItem(index: Int) {
         val ctrl = controller ?: return
         if (index !in 0 until ctrl.mediaItemCount) return
+        prevoirOrdre(
+            ctrl,
+            file = { ids -> ids.filterIndexed { rang, _ -> rang != index } },
+            ordre = { ordreApresRetrait(it, index) },
+        )
         ctrl.removeMediaItem(index)
+    }
+
+    /**
+     * Retient l'ordre que le remaniement va produire, pour que la timeline de
+     * masquage ne l'efface pas (voir [ordreAttendu]).
+     *
+     * La prévision part de l'état publié ; elle n'est posée que s'il décrit
+     * bien la file que le contrôleur a en main. Sinon — un événement pas encore
+     * livré —, elle partirait d'une file périmée : mieux vaut alors laisser
+     * passer l'ordre de masquage, que la session corrige aussitôt.
+     */
+    private inline fun prevoirOrdre(
+        ctrl: MediaController,
+        file: (List<String>) -> List<String>,
+        ordre: (List<Int>) -> List<Int>,
+    ) {
+        val etat = _state.value
+        val ids = etat.queue.map { it.mediaId }
+        val aJour = ids == List(ctrl.mediaItemCount) { ctrl.getMediaItemAt(it).mediaId }
+        ordreAttendu = if (ctrl.shuffleModeEnabled && etat.shuffleEnabled && aJour) {
+            OrdreAttendu(mediaIds = file(ids), ordre = ordre(etat.playOrder))
+        } else {
+            null
+        }
     }
 
     override fun cycleRepeatMode() {
@@ -230,6 +286,7 @@ class Media3PlaybackController(
     override fun release() {
         stopPositionUpdates()
         pendingVoiceRequest = null
+        ordreAttendu = null
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
@@ -241,9 +298,12 @@ class Media3PlaybackController(
      * @param refreshQueue relire la file entière, ce qui coûte un parcours de
      *   la timeline. Inutile quand seul le morceau courant a changé — le rang
      *   suffit alors, et il se lit en temps constant.
+     * @param refreshOrder relire l'ordre de lecture, un second parcours de la
+     *   timeline. Il ne bouge qu'avec elle ou avec l'aléatoire.
      */
-    private fun syncFrom(player: Player, refreshQueue: Boolean = true) {
+    private fun syncFrom(player: Player, refreshQueue: Boolean = true, refreshOrder: Boolean = true) {
         val queue = if (refreshQueue) player.readQueue() else _state.value.queue
+        val playOrder = if (refreshOrder) player.readPlayOrder(queue) else _state.value.playOrder
 
         _state.value = PlaybackState(
             isConnected = true,
@@ -261,6 +321,7 @@ class Media3PlaybackController(
             failure = player.playerError?.toPlaybackFailure(),
             queue = queue,
             queueIndex = player.currentMediaItemIndex.takeIf { queue.isNotEmpty() } ?: -1,
+            playOrder = playOrder,
         )
 
         if (player.isPlaying) startPositionUpdates() else stopPositionUpdates()
@@ -294,10 +355,64 @@ class Media3PlaybackController(
     private fun Player.readQueue(): List<PlayingTrack> =
         List(mediaItemCount) { getMediaItemAt(it).toPlayingTrack() }
 
+    /**
+     * L'ordre de lecture de [queue], lu sur la timeline courante.
+     *
+     * Pendant un remaniement en aléatoire, la timeline de masquage rend
+     * l'ordre de la liste : on lui substitue l'ordre attendu, tant qu'elle
+     * porte bien la file prévue. Le premier ordre tiré qui arrive — celui de la
+     * session — met fin à l'attente, de même qu'une autre file ou l'aléatoire
+     * coupé. Si la session rend elle aussi l'ordre de la liste, l'ordre prévu
+     * l'était déjà : la substitution ne change alors rien.
+     */
+    private fun Player.readPlayOrder(queue: List<PlayingTrack>): List<Int> {
+        val lu = playOrderOf(currentTimeline, shuffleModeEnabled)
+        val attendu = ordreAttendu ?: return lu
+        val masque = shuffleModeEnabled &&
+            lu == List(lu.size) { it } &&
+            queue.map { it.mediaId } == attendu.mediaIds
+        if (masque) return attendu.ordre
+        ordreAttendu = null
+        return lu
+    }
+
+    /** Un ordre de lecture prévu, et la file, par identifiants, qu'il décrit. */
+    private class OrdreAttendu(val mediaIds: List<String>, val ordre: List<Int>)
+
     private companion object {
         const val POSITION_POLL_MS = 500L
     }
 }
+
+/**
+ * Les rangs de [timeline] dans l'ordre où ils seront joués, du premier au
+ * dernier.
+ *
+ * Le parcours se fait toujours sans répétition : en « répéter un », le suivant
+ * d'un rang serait lui-même, et la liste ne dirait plus rien de la suite. La
+ * borne sur la taille garde le fil principal d'une timeline dont l'ordre
+ * bouclerait : la liste s'arrête alors au nombre de fenêtres.
+ */
+internal fun playOrderOf(timeline: Timeline, shuffle: Boolean): List<Int> {
+    if (timeline.isEmpty) return emptyList()
+    val count = timeline.windowCount
+    return buildList(count) {
+        var rang = timeline.getFirstWindowIndex(shuffle)
+        while (rang != C.INDEX_UNSET && size < count) {
+            add(rang)
+            rang = timeline.getNextWindowIndex(rang, Player.REPEAT_MODE_OFF, shuffle)
+        }
+    }
+}
+
+/**
+ * L'ordre de lecture une fois le rang [index] retiré de la file : son rang
+ * disparaît, ceux qui le suivaient dans la file descendent d'un cran, et
+ * l'ordre tiré ne change pas autrement — ce que fait l'ordre aléatoire par
+ * défaut de Media3 (`DefaultShuffleOrder.cloneAndRemove`).
+ */
+internal fun ordreApresRetrait(ordre: List<Int>, index: Int): List<Int> =
+    ordre.filter { it != index }.map { if (it > index) it - 1 else it }
 
 /**
  * Traduit un échec Media3 en ce que l'écran saura dire.
