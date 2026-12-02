@@ -262,12 +262,27 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `en aleatoire la fin ne se conclut pas tant que l'ordre reel manque`() {
+    fun `en aleatoire la fin d'une file de plusieurs morceaux ne se conclut pas tant que l'ordre reel manque`() {
         // Comportement provisoire : l'état du lecteur ne porte pas encore
-        // l'ordre de lecture (#117). Sans lui, la file ne dit pas ce qui reste.
-        val auBout = charge.copy(positionMs = 200_000L, shuffleEnabled = true)
+        // l'ordre de lecture (#117). Sans lui, la file ne dit pas ce qui reste,
+        // même au dernier rang de la file.
+        val auBout = charge.copy(
+            positionMs = 200_000L,
+            shuffleEnabled = true,
+            queue = listOf(piste.copy(mediaId = "2"), piste),
+            queueIndex = 1,
+        )
 
         assertEquals("EN PAUSE", listeningKicker(auBout))
+    }
+
+    @Test
+    fun `en aleatoire un morceau seul dans sa file finit comme sans aleatoire`() {
+        val auBout = charge.copy(positionMs = 200_000L, shuffleEnabled = true)
+
+        assertEquals("ÉCOUTE TERMINÉE", listeningKicker(auBout))
+        // La répétition le relancerait encore.
+        assertEquals("EN PAUSE", listeningKicker(auBout.copy(repeatMode = RepeatMode.One)))
     }
 
     @Test
@@ -396,10 +411,12 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `sans historique la pilule se lit au hasard`() {
+    fun `sans historique la pilule se lit au hasard, comme un bouton`() {
         afficher(sansHistorique)
 
-        compose.onNodeWithContentDescription("Au hasard").assert(hasClickAction())
+        compose.onNodeWithContentDescription("Au hasard")
+            .assert(hasClickAction())
+            .assert(hasRole(Role.Button))
     }
 
     @Test

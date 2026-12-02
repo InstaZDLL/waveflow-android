@@ -57,14 +57,15 @@ internal fun listeningState(player: PlayerUiState): String = when {
  * La file est-elle allée au bout : le morceau courant joué jusqu'à sa fin, rien
  * après lui dans l'ordre de lecture, et aucune répétition qui la relancerait.
  *
- * En aléatoire, l'ordre de la file ne dit pas ce qui reste, et l'état du
- * lecteur ne porte pas encore l'ordre réel de lecture : on ne conclut pas à la
- * fin, comme le prototype sans tirage valide. Le branchement de l'ordre réel
- * (`playOrder`) vient avec #117.
+ * En aléatoire, sur une file de plusieurs morceaux, l'ordre de la file ne dit
+ * pas ce qui reste, et l'état du lecteur ne porte pas encore l'ordre réel de
+ * lecture : on ne conclut pas à la fin, comme le prototype sans tirage valide.
+ * Le branchement de l'ordre réel (`playOrder`) vient avec #117. Un morceau
+ * seul dans sa file n'a rien à mélanger : l'aléatoire n'y change rien.
  */
 internal fun playbackFinished(player: PlayerUiState): Boolean =
     !player.isPlaying &&
-        !player.shuffleEnabled &&
+        (!player.shuffleEnabled || player.queue.size <= 1) &&
         player.durationMs > 0L &&
         player.positionMs >= player.durationMs - END_MARGIN_MS &&
         nextInQueueOrder(player) == null &&

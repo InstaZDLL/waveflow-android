@@ -25,7 +25,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -43,7 +45,7 @@ import coil.compose.AsyncImage
  * `HomeAtmosphere.kt`.
  */
 
-/** Copie de `PrimaryPill` (`PocketParts.kt`), en attendant le composant partagé. */
+/** Copie de `PrimaryPill` (`PocketParts.kt`), plus son rôle de bouton, en attendant le composant partagé. */
 @Composable
 internal fun PrimaryPill(
     text: String,
@@ -56,7 +58,12 @@ internal fun PrimaryPill(
         onClick = onClick,
         shape = WaveFlowTheme.shapes.pill,
         color = colors.accent,
-        modifier = modifier.semantics { contentDescription = text },
+        modifier = modifier.semantics {
+            contentDescription = text
+            // Le Surface cliquable de Material 3 ne pose pas de rôle : TalkBack doit
+            // annoncer un bouton.
+            role = Role.Button
+        },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
