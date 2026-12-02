@@ -148,6 +148,7 @@ class Media3PlaybackController(
         // Le mode aléatoire doit être posé avant la file : Media3 construit
         // son ordre de lecture au moment où les items arrivent.
         ctrl.shuffleModeEnabled = true
+        oublierOrdreAttendu()
         ctrl.setMediaItems(songs.map { it.toMediaItem() }, songs.indices.random(), 0L)
         ctrl.prepare()
         ctrl.play()
@@ -160,6 +161,7 @@ class Media3PlaybackController(
         // Comme pour la file locale : le mode aléatoire doit être posé avant
         // les items, Media3 construisant son ordre de lecture à leur arrivée.
         ctrl.shuffleModeEnabled = true
+        oublierOrdreAttendu()
         ctrl.setMediaItems(songs.map { it.toMediaItem() }, songs.indices.random(), 0L)
         ctrl.prepare()
         ctrl.play()
@@ -186,7 +188,27 @@ class Media3PlaybackController(
      * voiture ne le touche pas non plus.
      */
     private fun sendVoiceRequest(ctrl: MediaController, request: VoiceRequest) {
+        oublierOrdreAttendu()
         ctrl.sendCustomCommand(PLAY_FROM_SEARCH, request.toExtras())
+    }
+
+    /**
+     * Une nouvelle file ne doit rien hériter de l'ordre prévu pour l'ancienne.
+     *
+     * Sans quoi un déplacement ou un retrait encore en vol survivrait à la
+     * relance : si la nouvelle file porte les mêmes morceaux dans le même rang
+     * et que la session tire l'ordre de la liste, ce tirage ressemble trait
+     * pour trait à une timeline de masquage, et l'ordre prévu resterait
+     * affiché à sa place ([readPlayOrder]).
+     *
+     * [play] et [playRemote] n'en ont pas besoin : ils coupent l'aléatoire, et
+     * un ordre lu sans lui lève l'attente. La demande vocale, si : la session y
+     * remplace la file sans toucher à l'aléatoire. Ce dernier cas est **non
+     * éprouvé** — il demanderait que la session tire l'ordre de la liste sur
+     * une recherche qui rend exactement la file prévue.
+     */
+    private fun oublierOrdreAttendu() {
+        ordreAttendu = null
     }
 
     override fun playPause() {
@@ -365,7 +387,8 @@ class Media3PlaybackController(
      * porte bien la file prévue. Le premier ordre tiré qui arrive — celui de la
      * session — met fin à l'attente, de même qu'une autre file ou l'aléatoire
      * coupé. Si la session rend elle aussi l'ordre de la liste, l'ordre prévu
-     * l'était déjà : la substitution ne change alors rien.
+     * l'était déjà : la substitution ne change alors rien — à condition que
+     * nulle autre file ne soit venue entre-temps ([oublierOrdreAttendu]).
      */
     private fun Player.readPlayOrder(queue: List<PlayingTrack>): List<Int> {
         val lu = playOrderOf(currentTimeline, shuffleModeEnabled)

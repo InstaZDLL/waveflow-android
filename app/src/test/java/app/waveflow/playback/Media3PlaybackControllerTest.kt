@@ -488,6 +488,52 @@ class Media3PlaybackControllerTest {
     }
 
     @Test
+    fun `une lecture aleatoire relancee sur un deplacement ne reprend pas l'ordre prevu pour lui`() {
+        val deux = morceaux(2)
+        relancerSurUnDeplacement { controleur, inverse ->
+            controleur.playShuffled(if (inverse) deux.reversed() else deux)
+        }
+    }
+
+    @Test
+    fun `une lecture aleatoire distante relancee sur un deplacement ne reprend pas l'ordre prevu pour lui`() {
+        val deux = listOf(remoteSong("uuid-1"), remoteSong("uuid-2"))
+        relancerSurUnDeplacement { controleur, inverse ->
+            controleur.playRemoteShuffled(if (inverse) deux.reversed() else deux)
+        }
+    }
+
+    /**
+     * Le déplacement prévoit son ordre ; la relance part avant que la session
+     * l'ait confirmé, sur les mêmes morceaux dans le même rang. Quand le
+     * nouveau tirage tombe sur l'ordre de la liste, rien ne distingue plus la
+     * confirmation d'une timeline de masquage.
+     *
+     * Sur deux morceaux, il faut un premier tirage hors de l'ordre de la
+     * liste, puis un second dessus : une chance sur quatre par essai, et l'on
+     * recommence jusqu'à ce que le cas se présente.
+     *
+     * @param relancer pose les deux morceaux en aléatoire, dans l'ordre où ils
+     *   ont été donnés, ou inversés — le rang qu'ils ont après le déplacement.
+     */
+    private fun relancerSurUnDeplacement(relancer: (Media3PlaybackController, inverse: Boolean) -> Unit) {
+        val controleur = controleurConnecte()
+        repeat(ESSAIS_TIRAGE) {
+            relancer(controleur, false)
+            if (ordreStable(controleur, 2) == listOf(0, 1)) return@repeat
+
+            controleur.moveQueueItem(from = 0, to = 1)
+            relancer(controleur, true)
+            val annonce = ordreStable(controleur, 2)
+            val parcouru = ordreParcouru(controleur)
+
+            assertEquals(annonce, parcouru)
+            if (parcouru == listOf(0, 1)) return
+        }
+        fail("le tirage n'est jamais retombé sur l'ordre de la liste")
+    }
+
+    @Test
     fun `un ajout venu d'un autre controleur est range dans l'ordre que le lecteur parcourt`() {
         // L'application n'ajoute rien à la file en cours, mais la voiture ou un
         // autre contrôleur de la session le peut : la file change sous nos pieds.
@@ -724,5 +770,8 @@ class Media3PlaybackControllerTest {
         const val TICK_MS = 200L
         const val TOURS_STABLES = 5
         const val N_ALEATOIRE = 10
+
+        /** Une chance sur quatre par essai : ne jamais tomber juste, (3/4)⁸⁰ ≈ 10⁻¹⁰. */
+        const val ESSAIS_TIRAGE = 80
     }
 }
