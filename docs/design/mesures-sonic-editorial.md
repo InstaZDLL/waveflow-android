@@ -447,8 +447,10 @@ Ce que disent ces chiffres :
 - **Ce que la séance permet de dire** : rien n'y montre que le lot 4 ralentit
   le démarrage à froid. Ses deux séries sont les plus basses des quatre
   séries comptées, et aucune de ses itérations ne dépasse 2 610 ms.
-- La charge de l'appareil en fin de série 4 (7,5, contre 2,3 à 2,8 aux
-  autres) ne pèse pas sur cette série : c'est l'une des deux plus basses.
+- La charge de l'appareil en fin de série 4 est plus haute qu'aux autres
+  (7,5, contre 2,3 à 2,8). Son effet sur les durées n'est pas déterminé par
+  ces mesures. La série reste l'une des deux plus basses, ce qui n'en dit
+  rien de plus : sans cette charge, elle aurait pu l'être davantage.
 - **Ces chiffres ne se comparent pas à ceux du lot 0 ni de la ligne de
   départ** : autre séance, autre jour. Seules les paires de cette séance se
   lisent ensemble.
