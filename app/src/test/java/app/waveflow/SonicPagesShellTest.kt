@@ -150,6 +150,14 @@ class SonicPagesShellTest {
         attendre(hasContentDescription("Réglages"))
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodes(hasText("Réglages") and isHeading()).fetchSemanticsNodes().size)
+
+        // Les réglages ont été dépilés, pas recouverts : revenu à l'accueil,
+        // le retour du système quitte l'application. Un retour qui aurait
+        // empilé l'accueil ramènerait aux réglages.
+        val courante = checkNotNull(activite).get()
+        courante.onBackPressedDispatcher.onBackPressed()
+        compose.waitForIdle()
+        assertTrue(courante.isFinishing)
     }
 
     @Test
