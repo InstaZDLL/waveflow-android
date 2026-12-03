@@ -3,6 +3,7 @@ package app.waveflow.ui.home
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -40,6 +42,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -241,6 +244,7 @@ class HomeScreenTest {
 
         compose.onAllNodesWithText("REPRENDRE").assertCountEquals(0)
         compose.onNodeWithText("Votre musique est là.").assertExists()
+        compose.onNodeWithText("Lancez tout au hasard, ou partez d'une étagère ci-dessous.").assertExists()
     }
 
     @Test
@@ -343,6 +347,7 @@ class HomeScreenTest {
 
         compose.onAllNodesWithText("REPRENDRE").assertCountEquals(0)
         compose.onNodeWithText("Votre musique est là.").assertExists()
+        compose.onNodeWithText("Lancez tout au hasard, ou partez d'une étagère ci-dessous.").assertExists()
         compose.onNodeWithText("Au hasard").performClick()
 
         assertEquals(listOf(bibliotheque.songs), melanges)
@@ -454,19 +459,21 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `une jamais ecoutee datee dit sa date courte, celle de l'artiste garde sa raison`() {
-        val date = Instant.parse("2026-11-28T12:00:00Z").toEpochMilli()
-        val nouveau = ailleurs.copy(addedAtMs = date)
-        fun jamais(parDate: Boolean) = SuggestionBand(
+    fun `une jamais ecoutee datee dit sa date du tirage en court, celle de l'artiste garde sa raison`() {
+        // Le morceau a changé de date depuis le tirage : la raison garde la
+        // date retenue au tirage, comme la raison longue du bureau.
+        val auTirage = Instant.parse("2026-11-20T12:00:00Z").toEpochMilli()
+        val nouveau = ailleurs.copy(addedAtMs = Instant.parse("2026-11-28T12:00:00Z").toEpochMilli())
+        fun jamais(ajoutee: Long?) = SuggestionBand(
             song = nouveau,
             kind = SorteDeSuggestion.JamaisEcoutee,
             kindLabel = "Jamais écouté",
             reason = "De Nina Simone, que vous écoutez souvent",
-            reasonIsAddedDate = parDate,
+            reasonAddedAtMs = ajoutee,
         )
 
-        assertEquals("ajouté le 28\u00A0nov.", shortReason(jamais(parDate = true), ZoneOffset.UTC))
-        assertEquals("De Nina Simone, que vous écoutez souvent", shortReason(jamais(parDate = false), ZoneOffset.UTC))
+        assertEquals("ajouté le 20\u00A0nov.", shortReason(jamais(auTirage), ZoneOffset.UTC))
+        assertEquals("De Nina Simone, que vous écoutez souvent", shortReason(jamais(null), ZoneOffset.UTC))
     }
 
     @Test
@@ -489,6 +496,76 @@ class HomeScreenTest {
             lu[SemanticsProperties.Text].map { it.text },
         )
         assertEquals(null, lu.getOrElseNullable(SemanticsProperties.ContentDescription) { null })
+    }
+
+    @Test
+    fun `un morceau charge garde sa carte au-dessus d'une bibliotheque vide`() {
+        // Un morceau du serveur se joue sans musique sur l'appareil.
+        afficher(sansHistorique, library = Library(isLoading = false), player = charge)
+
+        compose.onNodeWithText("EN PAUSE").assertExists()
+        compose.onNodeWithText("Aucun morceau sur l'appareil.").assertExists()
+    }
+
+    @Test
+    fun `un morceau charge garde sa carte au-dessus d'une bibliotheque illisible`() {
+        afficher(sansHistorique, library = Library(isLoading = false, errorMessage = "Accès refusé"), player = charge)
+
+        compose.onNodeWithText("EN PAUSE").assertExists()
+        compose.onNodeWithText("La bibliothèque n'a pas pu être lue.").assertExists()
+    }
+
+    @Test
+    fun `la progression de la carte se lit sans se regler`() {
+        afficher(avecReprise, player = charge)
+
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.ProgressBarRangeInfo,
+                    ProgressBarRangeInfo(
+                        0.15f,
+                        0f..1f,
+                    ),
+                ),
+            )
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetProgress))
+    }
+
+    @Test
+    fun `une duree inconnue n'annonce pas de progression`() {
+        afficher(avecReprise, player = charge.copy(durationMs = 0L))
+
+        compose.onNodeWithText("EN PAUSE").assertExists()
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertCountEquals(0)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a police doublee la raison datee tient en entier sur ses trois lignes`() {
+        // Mesure réelle du texte (rendu natif), dans une colonne de 195 dp :
+        // cette ligne prend juste ses trois lignes. Avec « Il vous attend dans
+        // la bibliothèque », ou la raison qui nomme l'artiste, il en faudrait
+        // quatre : elles se terminent alors par une ellipse.
+        val raison = "ajouté le 28\u00A0nov."
+        val bande = bande(ailleurs, SorteDeSuggestion.JamaisEcoutee)
+            .copy(
+                kindLabel = "Une première écoute",
+                reasonAddedAtMs = Instant.parse("2026-11-28T12:00:00Z").toEpochMilli(),
+            )
+        afficher(
+            sansHistorique.copy(suggestion = bande),
+            habillage = { contenu ->
+                val densite = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(densite.density, fontScale = 2f)) { contenu() }
+            },
+        )
+
+        val ligne = "Une première écoute · $raison"
+        val mises = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(ligne, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action!!.invoke(mises)
+        assertEquals("la ligne est coupée : ${mises.first().lineCount} lignes", false, mises.first().hasVisualOverflow)
     }
 
     // --- TalkBack et police doublée ---

@@ -51,11 +51,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -166,18 +168,25 @@ fun HomeScreen(
                 state.isLoading || library.isLoading -> item(key = "attente") {
                     EmptyState("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")
                 }
-                library.errorMessage != null -> item(key = "erreur") {
-                    EmptyState(
-                        title = "La bibliothèque n'a pas pu être lue.",
-                        detail = library.errorMessage.orEmpty(),
-                        action = retryAction(actions.onRetry),
-                    )
+                library.errorMessage != null -> {
+                    nowPlaying(library, player, actions, gouttiere)
+                    item(key = "erreur") {
+                        EmptyState(
+                            title = "La bibliothèque n'a pas pu être lue.",
+                            detail = library.errorMessage.orEmpty(),
+                            action = retryAction(actions.onRetry),
+                        )
+                    }
                 }
-                library.isEmpty -> item(key = "vide") {
-                    EmptyState(
-                        title = "Aucun morceau sur l'appareil.",
-                        detail = "Copiez de la musique dans le dossier Musique du téléphone : WaveFlow la trouvera.",
-                    )
+                library.isEmpty -> {
+                    nowPlaying(library, player, actions, gouttiere)
+                    item(key = "vide") {
+                        EmptyState(
+                            title = "Aucun morceau sur l'appareil.",
+                            detail = "Copiez de la musique dans le dossier Musique du téléphone : " +
+                                "WaveFlow la trouvera.",
+                        )
+                    }
                 }
                 else -> homeContent(state, library, player, actions, mise)
             }
@@ -188,6 +197,18 @@ fun HomeScreen(
 /** « Réessayer », l'action d'un [EmptyState] d'échec ; rien sans [onRetry]. */
 private fun retryAction(onRetry: (() -> Unit)?): (@Composable () -> Unit)? =
     onRetry?.let { relancer -> { PocketPill(text = "Réessayer", onClick = relancer) } }
+
+/**
+ * La carte de ce qui joue, au-dessus d'un diagnostic de bibliothèque (vide ou
+ * illisible) : un morceau du serveur se joue sans bibliothèque locale, et sa
+ * carte ne disparaît pas pour autant. Rien quand rien n'est chargé.
+ */
+private fun LazyListScope.nowPlaying(library: Library, player: PlayerUiState, actions: HomeActions, gouttiere: Dp) {
+    if (player.track == null) return
+    item(key = "lecture") {
+        ListeningModule(null, library, player, actions, Modifier.padding(horizontal = gouttiere))
+    }
+}
 
 /**
  * Ce que l'accueil reçoit en plus de son état : ses mesures, prises une fois
@@ -317,11 +338,23 @@ private fun ListeningModule(
     }
 }
 
-/** La progression du morceau qui joue, au pied de sa carte : le bord du mini-lecteur, rapporté ici. */
+/**
+ * La progression du morceau qui joue, au pied de sa carte : le bord du
+ * mini-lecteur, rapporté ici. TalkBack la lit en lecture seule (sans
+ * `setProgress` : la carte ne déplace pas la lecture), et ne dit rien tant que
+ * la durée est inconnue.
+ */
 @Composable
 private fun NowProgress(player: PlayerUiState) {
     val avance = playbackProgress(player.positionMs, player.durationMs)
-    CompactSillage(progress = { avance }, modifier = Modifier.fillMaxWidth().height(6.dp))
+    val connue = player.durationMs > 0L
+    CompactSillage(
+        progress = { avance },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .semantics { if (connue) progressBarRangeInfo = ProgressBarRangeInfo(avance, 0f..1f) },
+    )
 }
 
 /**
@@ -501,7 +534,10 @@ private fun ListeningCard(
     }
 }
 
-/** Sans historique : de quoi commencer, jamais une écoute inventée. */
+/**
+ * Rien à reprendre — pas d'historique, ou un morceau repris que la
+ * bibliothèque n'a plus : de quoi commencer, jamais une écoute inventée.
+ */
 @Composable
 private fun StartCard(onShuffle: () -> Unit, modifier: Modifier = Modifier) {
     val colors = WaveFlowTheme.colors
@@ -510,7 +546,7 @@ private fun StartCard(onShuffle: () -> Unit, modifier: Modifier = Modifier) {
         Text("Votre musique est là.", style = MaterialTheme.typography.titleLarge, color = colors.ink)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Rien n'a encore été écouté : lancez tout au hasard, ou partez d'une étagère ci-dessous.",
+            "Lancez tout au hasard, ou partez d'une étagère ci-dessous.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink2,
         )

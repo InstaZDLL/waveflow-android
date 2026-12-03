@@ -31,7 +31,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -142,7 +141,7 @@ class HomeViewModelTest {
             val bande = vue.state.first { it.suggestion != null }.suggestion!!
 
             assertEquals(SorteDeSuggestion.JamaisEcoutee, bande.kind)
-            assertTrue(bande.reasonIsAddedDate)
+            assertEquals(ajoutee, bande.reasonAddedAtMs)
         }
 
     @Test

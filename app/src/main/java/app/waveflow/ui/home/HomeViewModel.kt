@@ -79,15 +79,16 @@ data class HomeUiState(
  * @property kindLabel la sorte dans l'une de ses tournures (« Vous l'adoriez »).
  * @property reason la ligne qui dit pourquoi, nulle quand la sorte n'a pas de
  *   quoi la dire.
- * @property reasonIsAddedDate [reason] est la date d'ajout d'une jamais écoutée
- *   (`raisonParAjout`) : l'accueil peut la dire plus court.
+ * @property reasonAddedAtMs la date d'ajout retenue au tirage quand [reason] est
+ *   celle d'une jamais écoutée par sa date d'ajout (`raisonParAjout`), nulle
+ *   sinon : l'accueil la dit plus court, à la même date que le bureau.
  */
 data class SuggestionBand(
     val song: Song,
     val kind: SorteDeSuggestion,
     val kindLabel: String,
     val reason: String?,
-    val reasonIsAddedDate: Boolean = false,
+    val reasonAddedAtMs: Long? = null,
 )
 
 /**
@@ -169,7 +170,7 @@ class HomeViewModel(
                     kind = s.sorte,
                     kindLabel = libelleDeSorte(s, jour, depuis.essais),
                     reason = raisonDe(s, jour, depuis.essais, horloge.zone),
-                    reasonIsAddedDate = raisonParAjout(s),
+                    reasonAddedAtMs = s.raison.ajouteeMs?.takeIf { raisonParAjout(s) },
                 )
             },
             depuis = depuis,

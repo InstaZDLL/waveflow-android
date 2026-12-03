@@ -73,11 +73,14 @@ internal fun SuggestionOfTheDay(
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 line?.let {
+                    // Trois lignes : à police doublée, deux coupaient la date
+                    // d'ajout en son milieu, et la raison qui nomme l'artiste est
+                    // plus longue encore.
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.ink2,
-                        maxLines = 2,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(4.dp))
@@ -129,13 +132,15 @@ internal fun suggestionLine(band: SuggestionBand, recentIds: Set<Long>): String?
  * (« Dans votre bibliothèque depuis le 28 novembre 2026, toujours pas
  * écouté ») : « ajouté le 28 nov. » suffit, à côté de sa sorte. Les autres
  * raisons — celle qui dit l'artiste déjà écouté comprise — sont déjà courtes,
- * et restent celles du bureau.
+ * et restent celles du bureau. La date est celle retenue au tirage
+ * ([SuggestionBand.reasonAddedAtMs]), comme dans la raison longue, et non celle
+ * du morceau : une suggestion épinglée la garde.
  */
 internal fun shortReason(band: SuggestionBand, zone: ZoneId = ZoneId.systemDefault()): String? =
     when {
-        band.reasonIsAddedDate && band.song.addedAtMs > 0L ->
+        band.reasonAddedAtMs != null ->
             // Insécables : « 28 nov. » ne se coupe pas en fin de ligne.
-            "ajouté le " + SHORT_DATE.format(Instant.ofEpochMilli(band.song.addedAtMs).atZone(zone)).replace(' ', NBSP)
+            "ajouté le " + SHORT_DATE.format(Instant.ofEpochMilli(band.reasonAddedAtMs).atZone(zone)).replace(' ', NBSP)
         else -> band.reason
     }
 
