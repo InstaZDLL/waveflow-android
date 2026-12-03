@@ -571,6 +571,25 @@ Il ne touche aucun écran.
   basse).
 - **Fichiers** : `ui/settings/SettingsScreen.kt`.
 - **Vérifications** : police doublée, TalkBack.
+- **Fait au lot 8** :
+  - **`SettingsScreen` reçoit un `onBack` facultatif.** Fourni, il dessine
+    l'en-tête de Sonic : la flèche de retour, puis « Réglages » en
+    `displaySmall`, en-tête pour le lecteur d'écran. Absent, l'écran ne
+    montre que les sections : c'est ainsi que le prototype pose la vraie page
+    dans la sienne, et il ne bouge pas.
+  - **La flèche reste en haut, le titre défile avec les sections**, comme
+    celui de la recherche. Dans le prototype, les deux sont fixes ; à police
+    doublée, sur un téléphone en paysage, un titre fixe ne laissait aux
+    réglages qu'une bande de quelques lignes.
+  - **Les sections ne changent pas.** Le prototype les reprend telles
+    quelles : elles avaient déjà les jetons du lot 0 par le thème.
+  - **La route des réglages rejoint `SONIC_PAGE_ROUTES`** : la barre du haut
+    ne s'y dessine plus. `MainActivity` passe le retour de la pile à la page.
+    Les réglages s'ouvrent toujours par la roue de la barre, depuis l'accueil,
+    les playlists et le serveur, jusqu'au lot 2.
+  - **Les encarts** : la page ne pose aucun `windowInsetsPadding`, comme les
+    pages du lot 5. Sans barre du haut, le `Scaffold` compte la barre d'état
+    dans sa marge intérieure ; la coquille doit continuer de la donner.
 
 ### Lot 9 — Le nettoyage
 
