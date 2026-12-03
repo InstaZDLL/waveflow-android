@@ -1,0 +1,146 @@
+package app.waveflow
+
+import android.Manifest
+import android.app.Application
+import android.content.ComponentName
+import android.content.Intent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSessionService
+import androidx.test.core.app.ApplicationProvider
+import app.waveflow.playback.PlaybackService
+import app.waveflow.testing.FauxMediaStore
+import app.waveflow.testing.song
+import app.waveflow.ui.library.SONIC_PAGE_ROUTES
+import app.waveflow.ui.library.showsAppBar
+import app.waveflow.ui.navigation.Routes
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+
+/**
+ * Les pages du lot 5 dans la vraie coquille de [MainActivity] : chacune porte
+ * son en-tête, et la barre de l'application ne s'y ajoute pas. Sans cette
+ * règle, la recherche avait deux champs, la page d'un album deux flèches de
+ * retour, et la bibliothèque deux sélecteurs.
+ *
+ * La bibliothèque vient de [FauxMediaStore] ; le service de lecture est lié
+ * comme le fait `PlaybackServiceVoiceSearchTest`, pour que l'application s'y
+ * connecte comme sur un appareil.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
+class SonicPagesShellTest {
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val app: Application = ApplicationProvider.getApplicationContext()
+    private var service: ServiceController<PlaybackService>? = null
+    private var activite: ActivityController<MainActivity>? = null
+
+    @Before
+    fun setUp() {
+        FauxMediaStore.installer(
+            listOf(
+                song(id = 1L, title = "Aube", artist = "Alba", artistId = 20L, album = "Mer", albumId = 100L),
+                song(id = 2L, title = "Brume", artist = "Alba", artistId = 20L, album = "Mer", albumId = 100L),
+            ),
+        )
+        val demarre = Robolectric.buildService(PlaybackService::class.java).create()
+        service = demarre
+        val composant = ComponentName(app, PlaybackService::class.java)
+        listOf(MediaLibraryService.SERVICE_INTERFACE, MediaSessionService.SERVICE_INTERFACE).forEach { action ->
+            val intent = Intent(action).setComponent(composant)
+            shadowOf(
+                app,
+            ).setComponentNameAndServiceForBindServiceForIntent(intent, composant, demarre.get().onBind(intent))
+        }
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        activite = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+    }
+
+    @After
+    fun tearDown() {
+        activite?.pause()?.stop()?.destroy()
+        service?.destroy()
+        FauxMediaStore.vider()
+    }
+
+    private val estUnOnglet = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+    /** Le premier nœud qui porte [texte] : un onglet de la barre du bas, avant d'avoir navigué. */
+    private fun toucher(texte: String) {
+        compose.onAllNodesWithText(texte)[0].performClick()
+        compose.waitForIdle()
+    }
+
+    private fun attendre(matcher: SemanticsMatcher) {
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun `la recherche n'a qu'un champ`() {
+        toucher("Recherche")
+        attendre(hasContentDescription("Rechercher"))
+
+        assertEquals(1, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `la bibliotheque n'a qu'un selecteur, et la page d'un album qu'un retour`() {
+        toucher("Bibliothèque")
+        attendre(hasText("Albums") and estUnOnglet)
+        // Les sous-onglets de la barre portent aussi « Albums » en onglet.
+        assertEquals(1, compose.onAllNodes(hasText("Albums") and estUnOnglet).fetchSemanticsNodes().size)
+
+        compose.onNode(hasText("Albums") and estUnOnglet).performClick()
+        attendre(hasText("Mer"))
+        compose.onAllNodesWithText("Mer")[0].performClick()
+        attendre(hasContentDescription("Retour"))
+        compose.waitForIdle()
+
+        assertEquals(1, compose.onAllNodes(hasContentDescription("Retour")).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `les playlists gardent la barre et ses sous-onglets`() {
+        toucher("Bibliothèque")
+        attendre(hasText("Playlists") and estUnOnglet)
+        compose.onAllNodes(hasText("Playlists") and estUnOnglet)[0].performClick()
+        attendre(hasContentDescription("Réglages"))
+
+        // Les sous-onglets de la barre, jusqu'au lot 6 : « Titres » y est un onglet.
+        assertEquals(1, compose.onAllNodes(hasText("Titres") and estUnOnglet).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `seules les pages de Sonic se passent de la barre`() {
+        SONIC_PAGE_ROUTES.forEach { assertFalse(it, showsAppBar(it)) }
+        listOf(Routes.HOME, Routes.PLAYLISTS, Routes.PLAYLIST_DETAIL, Routes.SERVER, Routes.SETTINGS, null)
+            .forEach { assertTrue("$it", showsAppBar(it)) }
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 10_000L
+    }
+}

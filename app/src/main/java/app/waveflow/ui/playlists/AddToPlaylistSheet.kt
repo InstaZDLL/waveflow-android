@@ -29,8 +29,8 @@ import app.waveflow.ui.components.WaveFlowSheet
 import app.waveflow.ui.trackCountLabel
 
 /**
- * Feuille « Ajouter à une playlist », ouverte par un appui long sur un
- * morceau.
+ * Feuille « Ajouter à une playlist », ouverte par le menu d'une ligne de titre
+ * (« Ajouter à une playlist »).
  *
  * Créer une playlist depuis cette feuille y ajoute directement le morceau :
  * c'est le geste attendu quand on part d'un titre plutôt que de l'onglet

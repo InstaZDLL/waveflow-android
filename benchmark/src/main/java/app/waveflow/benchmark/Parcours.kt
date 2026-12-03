@@ -62,7 +62,13 @@ internal fun MacrobenchmarkScope.ouvrirLesAlbums() {
  * le mini-lecteur propose alors « Pause ».
  */
 internal fun MacrobenchmarkScope.lancerLePremierTitre() {
-    val premier = listePrincipale().children.firstOrNull { it.isClickable }
+    // Depuis le lot 5, l'en-tête de la liste porte un bouton cliquable, le tri,
+    // avant les titres : une ligne de titre se reconnaît à son menu
+    // (« Options de … »). Les anciennes lignes, sans menu, restent reconnues
+    // par le premier élément cliquable, pour mesurer `main` avec le même code.
+    val lignes = listePrincipale().children.filter { it.isClickable }
+    val premier = lignes.firstOrNull { it.hasObject(By.descStartsWith("Options de ")) }
+        ?: lignes.firstOrNull()
         ?: error("Aucun titre cliquable dans la liste : la bibliothèque de l'émulateur est-elle préparée ?")
     premier.click()
     attendre(By.desc("Pause"), "la lecture démarrée")

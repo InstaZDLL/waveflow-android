@@ -454,3 +454,132 @@ Ce que disent ces chiffres :
 - **Ces chiffres ne se comparent pas à ceux du lot 0 ni de la ligne de
   départ** : autre séance, autre jour. Seules les paires de cette séance se
   lisent ensemble.
+
+### Lot 5 : la bibliothèque, les pages album et artiste, la recherche (02/12/2026)
+
+- **Ce qui est mesuré** : le défilement de la bibliothèque seul
+  (`DefilementBibliothequeBenchmark` : 2a, les titres, puis 2b, les albums ;
+  dix itérations par test et par série). Le lot 5 remplace ces deux écrans ;
+  le démarrage, la file et la lecture ne sont pas repassés.
+- **Code mesuré** : `main` à `d3249fa` (un worktree détaché, supprimé après la
+  séance) face à la branche `feat/lot-5-bibliotheque` à `e46bb15`, avant
+  son rebase sur le lot 1 (#120), qui ne touche ni à ces écrans ni au
+  module `:benchmark`. Le scénario est le même des deux côtés : le lot ne
+  change dans `benchmark/` que `lancerLePremierTitre`, que ce test
+  n'appelle pas. Le
+  commit qui ajoute cette section ne touche pas au code de l'application.
+- **Builds mesurés** : la variante `benchmark` de `:app`, construite une fois
+  de chaque côté avant la séance. Gradle n'a rien reconstruit pendant les
+  séries (`compileBenchmarkKotlin` et `packageBenchmark` à jour aux cinq).
+  Sha256 de `app-benchmark.apk` :
+  - `main` : `f66005cce02873d99184377c4f277e60d3504bf277687353372910a89fd9dda7` ;
+  - lot 5 : `6f5ad9a1b6dd86f26d5543fa29f53218f35521892c52d0861fc40c501e5c355c`.
+- **Appareil et hôte** : ceux de la ligne de départ (AVD `Pixel_8`, image
+  `google_apis_playstore_ps16k`, démarré en lecture seule et redémarré avant
+  chaque série ; Ryzen 5 5600X). État de l'hôte relevé toutes les quarante
+  secondes pendant les séries : aucun `cargo`, aucun `rustc`, un seul
+  émulateur aux 82 relevés.
+- **Empreintes**, identiques aux cinq séries et vérifiées par le script à
+  chaque préparation : jeu `e6a61e2a537a0495`, bibliothèque
+  `e4166f836ef4980f` (72 morceaux, dont 60 du jeu). Le serveur adb de l'hôte
+  a lâché une fois pendant la préparation de la chauffe ; la préparation a
+  été reprise de zéro et a rendu ces empreintes.
+- **Commande**, depuis le dossier du côté mesuré :
+  `ANDROID_SERIAL=emulator-5562 ./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.waveflow.benchmark.DefilementBibliothequeBenchmark`,
+  avec `androidx.benchmark.suppressErrors=EMULATOR` que pose
+  `benchmark/build.gradle.kts`.
+- **Séance** : de 7 h 11 à 8 h 33, cinq séries, **dans l'ordre
+  contrebalancé** : une chauffe sur `main`, puis `main`, lot, lot, `main`
+  (voir « Comparer »). C'est la première séance contrebalancée.
+- **Archives** : `docs/design/mesures/lot-5/`, de `serie-1-chauffe-main.json`
+  à `serie-5-main.json`, tels que macrobenchmark les a écrits.
+
+Chaque case donne la médiane, puis le P90. Durées en millisecondes ;
+`frameCount` en images par itération. La colonne « regroupé » prend ensemble
+les images (ou les itérations) des deux séries d'un même côté.
+
+| Scénario | Métrique | `main` s. 2 | Lot s. 3 | Lot s. 4 | `main` s. 5 | `main` regroupé | Lot regroupé |
+|---|---|---|---|---|---|---|---|
+| 2a. Titres | `frameDurationCpuMs` | 34,5 / 53,7 | 35,2 / 62,2 | 34,3 / 58,7 | 32,8 / 52,0 | 33,6 / 52,9 | 34,7 / 60,9 |
+| | `frameOverrunMs` | 29,9 / 54,2 | 31,0 / 71,9 | 28,6 / 64,4 | 23,9 / 52,7 | 26,0 / 53,5 | 30,5 / 67,2 |
+| | `frameCount` | 204 / 228 | 183 / 206 | 185 / 207 | 229 / 247 | 216 / 243 | 185 / 207 |
+| 2b. Albums | `frameDurationCpuMs` | 48,5 / 65,3 | 47,8 / 65,9 | 46,4 / 62,6 | 48,0 / 63,4 | 48,3 / 64,3 | 47,2 / 64,4 |
+| | `frameOverrunMs` | 47,2 / 70,6 | 44,6 / 71,8 | 41,7 / 64,2 | 45,3 / 68,6 | 46,0 / 69,8 | 42,9 / 70,1 |
+| | `frameCount` | 178 / 194 | 217 / 234 | 193 / 228 | 156 / 202 | 169 / 202 | 201 / 231 |
+
+Chauffe (série 1, `main`, écartée) : titres 34,8 / 52,0 ms
+(`frameDurationCpuMs`), 32,1 / 53,9 ms (`frameOverrunMs`), 192 / 213 images ;
+albums 49,4 / 67,0 ms, 51,2 / 74,2 ms, 162 / 198 images.
+
+Ce que disent ces chiffres :
+
+- **Les albums ne bougent pas** : les médianes de `frameDurationCpuMs` des
+  quatre séries tiennent entre 46,4 et 48,5 ms, celles du lot sous celles
+  de `main` de 0,4 à 4,3 % ; les P90 se mêlent (62,6 à 65,9 ms). Rien n'y
+  distingue le lot de `main`.
+- **Les titres : les médianes se mêlent, la queue est plus lourde sur le
+  lot.** Les médianes de `frameDurationCpuMs` tiennent entre 32,8 et
+  35,2 ms, et la série 4 du lot passe sous la série 2 de `main`. Le P90, lui,
+  est plus haut dans les deux séries du lot (58,7 et 62,2 ms) que dans les
+  deux de `main` (52,0 et 53,7 ms) : +15 % en regroupant. `frameOverrunMs`
+  dit la même chose, plus fort (P90 regroupé 67,2 ms contre 53,5 ms,
+  +26 %). L'ordre étant contrebalancé, un effet d'ordre qui pousserait
+  toujours le même côté est écarté ; ne reste qu'un effet qui chargerait le
+  milieu de la séance, que rien n'indique mais que la séance ne peut pas
+  exclure.
+- **Ce que la séance ne permet pas de dire** : que le lot ralentit le
+  défilement des titres. Deux séries par côté, et le seuil à partir duquel un
+  écart compte n'est toujours pas établi (voir « Comparer »). C'est **un
+  signe à suivre** : la prochaine séance qui repasse ce scénario dira s'il
+  tient. Sa cause n'est pas cherchée ici.
+- **`frameCount` ne se compare pas d'un côté à l'autre** : les deux écrans
+  n'ont ni la même mise en page ni la même hauteur de ligne (l'en-tête de
+  Sonic défile avec la liste, la grille des albums est adaptative), et les
+  mêmes lancers n'y parcourent pas la même distance. Il ne se lit qu'entre
+  séries d'un même côté.
+- **Ces chiffres ne se comparent pas à ceux de la ligne de départ ni du
+  lot 0** : autre séance, autre jour.
+
+#### Une grande bibliothèque, après la séance
+
+Une passe à part, après les cinq séries et hors de leurs chiffres : la
+bibliothèque de la séance ne compte que 72 morceaux, et rien n'y éprouve
+l'écran sur des milliers.
+
+- **Les morceaux** : 3 000 fichiers MP3 d'une seconde, générés sur l'hôte
+  depuis un même fichier, aux tags tous distincts (« Morceau 0001 » à
+  « Morceau 3000 », 300 artistes, 600 albums de cinq titres), poussés dans
+  `Music/grande/` de l'émulateur puis scannés un par un (`scan_file`, 53 min
+  pour les 3 000). Le MediaStore tient alors 3 072 morceaux, 660 albums.
+  Aucun n'est versionné.
+- **La passe** : l'application lancée à froid (`force-stop`), puis 30 lancers
+  vers le bas sur les titres, retour en haut, 30 lancers sur la grille des
+  albums, puis `dumpsys meminfo app.waveflow`. Une fois avec l'APK
+  `benchmark` du lot, une fois avec celui de `main`, sur le même démarrage
+  de l'émulateur ; et une fois avec le lot sur les 72 morceaux, avant de
+  pousser les autres, pour référence.
+- **Ce qui s'est vu** : l'accueil du lot affiche « 3072 titres » 9 s après
+  le lancement. Les deux côtés défilent les titres jusque vers le
+  1 800ᵉ–1 900ᵉ et la grille jusqu'à sa fin, sans erreur ni blocage.
+- **La remise en état** : l'émulateur, démarré en lecture seule, oublie les
+  fichiers à l'arrêt. Redémarré, il rend de nouveau l'empreinte
+  `e4166f836ef4980f` (72 morceaux) à la préparation.
+
+Mémoire après la passe, PSS en kilo-octets (un relevé chacun) :
+
+| Relevé | Tas Java | Tas natif | Code | Total |
+|---|---|---|---|---|
+| Lot 5, 72 morceaux | 13 152 | 42 900 | 1 488 | 74 226 |
+| Lot 5, 3 072 morceaux | 17 780 | 60 392 | 1 660 | 94 763 |
+| `main`, 3 072 morceaux | 18 272 | 64 016 | 33 444 | 133 769 |
+
+- **De 72 à 3 072 morceaux**, le lot prend 4,6 Mo de tas Java et 17,5 Mo de
+  tas natif. Un relevé unique ne dit rien d'une fuite.
+- **Face à `main`**, les tas Java et natif du lot sont un peu plus bas
+  (78 172 Ko contre 82 288 Ko, −5 %). Le total ne se compare pas : l'écart
+  vient presque entier du code (33 444 Ko contre 1 660 Ko), et l'APK de
+  `main` venait d'être installé alors que celui du lot l'était depuis une
+  heure, et lancé plusieurs fois depuis. L'état de compilation des deux
+  n'est pas relevé : c'est la cause la plus probable de l'écart, non
+  vérifiée.
+- **Un relevé par côté, non répété** : un ordre de grandeur, pas une mesure.

@@ -48,16 +48,16 @@ import app.waveflow.model.AppPreferences
 import app.waveflow.model.Song
 import app.waveflow.model.ThemeChoice
 import app.waveflow.playback.voiceRequestOf
-import app.waveflow.ui.browse.AlbumDetailScreen
-import app.waveflow.ui.browse.AlbumsScreen
-import app.waveflow.ui.browse.ArtistDetailScreen
-import app.waveflow.ui.browse.ArtistsScreen
+import app.waveflow.ui.browse.AlbumScreen
+import app.waveflow.ui.browse.ArtistScreen
 import app.waveflow.ui.cache.CacheViewModel
 import app.waveflow.ui.home.HomeActions
 import app.waveflow.ui.home.HomeScreen
 import app.waveflow.ui.home.HomeViewModel
 import app.waveflow.ui.library.LibraryScreen
 import app.waveflow.ui.library.LibraryViewModel
+import app.waveflow.ui.library.navigatingSongMenu
+import app.waveflow.ui.library.showsAppBar
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.navigation.LibraryTabs
 import app.waveflow.ui.navigation.PAGE_HEADER_ROUTES
@@ -240,7 +240,10 @@ private fun WaveFlowRoot(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
+            topBar = barreDuHaut@{
+                // Une page de Sonic porte son titre, son sélecteur, son champ et
+                // son retour : ni la barre ni les sous-onglets ne s'y dessinent.
+                if (!showsAppBar(currentRoute)) return@barreDuHaut
                 Column {
                     TopAppBar(
                         title = {
@@ -396,20 +399,12 @@ private fun WaveFlowRoot(
                                 query = searchQuery,
                                 results = searchResults,
                                 nowPlayingId = nowPlayingId,
-                                // La file de lecture est la liste affichée :
-                                // enchaîner sur les résultats suivants est le
-                                // comportement attendu.
-                                onSongClick = {
-                                    playerViewModel.playFrom(searchResults.songs, it)
-                                },
-                                onAlbumClick = {
-                                    navController.navigate(Routes.albumDetail(it.id))
-                                },
-                                onArtistClick = {
-                                    navController.navigate(Routes.artistDetail(it.id))
-                                },
+                                onQueryChange = searchViewModel::onQueryChange,
+                                onPlay = playerViewModel::playFrom,
+                                onOpenAlbum = { navController.navigate(Routes.albumDetail(it.id)) },
+                                onOpenArtist = { navController.navigate(Routes.artistDetail(it.id)) },
+                                songMenu = navigatingSongMenu(navController) { songToAdd = it },
                                 bottomPadding = listBottomPadding,
-                                onSongLongClick = { songToAdd = it },
                                 // Proposé seulement quand un serveur est
                                 // connecté : sinon le bouton mènerait à un écran
                                 // de connexion, que l'utilisateur n'a pas demandé.
@@ -423,38 +418,25 @@ private fun WaveFlowRoot(
                         }
                     }
 
-                    composable(Routes.SONGS) {
-                        gated {
-                            LibraryScreen(
-                                library = library,
-                                nowPlayingId = nowPlayingId,
-                                onSongClick = { playerViewModel.playFrom(library.songs, it) },
-                                onRetry = libraryViewModel::retry,
-                                bottomPadding = listBottomPadding,
-                                onSongLongClick = { songToAdd = it },
-                            )
-                        }
-                    }
-
-                    composable(Routes.ALBUMS) {
-                        gated {
-                            AlbumsScreen(
-                                library = library,
-                                onAlbumClick = { navController.navigate(Routes.albumDetail(it.id)) },
-                                onRetry = libraryViewModel::retry,
-                                bottomPadding = listBottomPadding,
-                            )
-                        }
-                    }
-
-                    composable(Routes.ARTISTS) {
-                        gated {
-                            ArtistsScreen(
-                                library = library,
-                                onArtistClick = { navController.navigate(Routes.artistDetail(it.id)) },
-                                onRetry = libraryViewModel::retry,
-                                bottomPadding = listBottomPadding,
-                            )
+                    // Les trois vues de la bibliothèque qu'a remplacées Sonic :
+                    // un même écran, la vue donnée par la route. Les playlists
+                    // et le serveur gardent leurs écrans jusqu'aux lots 6 et 7.
+                    for (tab in listOf(LibraryTab.Songs, LibraryTab.Albums, LibraryTab.Artists)) {
+                        composable(tab.route) {
+                            gated {
+                                LibraryScreen(
+                                    library = library,
+                                    tab = tab,
+                                    nowPlayingId = nowPlayingId,
+                                    onSelectTab = navController::selectLibraryTab,
+                                    onPlay = playerViewModel::playFrom,
+                                    onOpenAlbum = { navController.navigate(Routes.albumDetail(it.id)) },
+                                    onOpenArtist = { navController.navigate(Routes.artistDetail(it.id)) },
+                                    songMenu = navigatingSongMenu(navController) { songToAdd = it },
+                                    onRetry = libraryViewModel::retry,
+                                    bottomPadding = listBottomPadding,
+                                )
+                            }
                         }
                     }
 
@@ -463,21 +445,18 @@ private fun WaveFlowRoot(
                         arguments = listOf(navArgument(Routes.ARG_ALBUM_ID) { type = NavType.LongType }),
                     ) { entry ->
                         val albumId = entry.arguments?.getLong(Routes.ARG_ALBUM_ID) ?: return@composable
-                        // Le suivi de position recompose la racine toutes les
-                        // 500 ms : sans mémorisation, on refiltrerait toute la
-                        // bibliothèque à chaque fois.
-                        val songs = remember(library, albumId) { library.songsOfAlbum(albumId) }
 
                         gated {
-                            AlbumDetailScreen(
-                                album = library.album(albumId),
-                                songs = songs,
+                            AlbumScreen(
+                                library = library,
+                                albumId = albumId,
                                 nowPlayingId = nowPlayingId,
-                                onSongClick = { playerViewModel.playFrom(songs, it) },
-                                onPlay = { playerViewModel.playFirst(songs) },
-                                onShuffle = { playerViewModel.playShuffled(songs) },
+                                onBack = { navController.popBackStack() },
+                                onPlay = playerViewModel::playFrom,
+                                onShuffle = playerViewModel::playShuffled,
+                                songMenu = navigatingSongMenu(navController) { songToAdd = it },
+                                onRetry = libraryViewModel::retry,
                                 bottomPadding = listBottomPadding,
-                                onSongLongClick = { songToAdd = it },
                             )
                         }
                     }
@@ -487,18 +466,18 @@ private fun WaveFlowRoot(
                         arguments = listOf(navArgument(Routes.ARG_ARTIST_ID) { type = NavType.LongType }),
                     ) { entry ->
                         val artistId = entry.arguments?.getLong(Routes.ARG_ARTIST_ID) ?: return@composable
-                        val songs = remember(library, artistId) { library.songsOfArtist(artistId) }
 
                         gated {
-                            ArtistDetailScreen(
-                                artist = library.artist(artistId),
-                                songs = songs,
+                            ArtistScreen(
+                                library = library,
+                                artistId = artistId,
                                 nowPlayingId = nowPlayingId,
-                                onSongClick = { playerViewModel.playFrom(songs, it) },
-                                onPlay = { playerViewModel.playFirst(songs) },
-                                onShuffle = { playerViewModel.playShuffled(songs) },
+                                onBack = { navController.popBackStack() },
+                                onPlay = playerViewModel::playFrom,
+                                onShuffle = playerViewModel::playShuffled,
+                                songMenu = navigatingSongMenu(navController) { songToAdd = it },
+                                onRetry = libraryViewModel::retry,
                                 bottomPadding = listBottomPadding,
-                                onSongLongClick = { songToAdd = it },
                             )
                         }
                     }
