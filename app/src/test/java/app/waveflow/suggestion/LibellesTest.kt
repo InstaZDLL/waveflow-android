@@ -104,4 +104,29 @@ class LibellesTest {
         // Un fichier que le MediaStore ne date pas n'a pas de raison.
         assertNull(raison(null, 0, 0))
     }
+
+    @Test
+    fun `seule la raison par la date d'ajout se dit par la date d'ajout`() {
+        fun parAjout(
+            artiste: String?,
+            ecoutesArtiste: Long,
+            ajouteeMs: Long,
+            sorte: SorteDeSuggestion = JamaisEcoutee,
+        ) =
+            raisonParAjout(
+                Suggestion(
+                    sorte,
+                    song(1, artist = artiste),
+                    Raison(ecoutesArtiste = ecoutesArtiste, ajouteeMs = ajouteeMs),
+                ),
+            )
+
+        // Les mêmes cas que les raisons d'une jamais écoutée, plus haut.
+        assertEquals(false, parAjout("Nina Simone", 5, le26Novembre))
+        assertEquals(true, parAjout("Nina Simone", 0, le26Novembre))
+        assertEquals(true, parAjout("<unknown>", 5, le26Novembre))
+        assertEquals(false, parAjout(null, 0, 0))
+        // Une autre sorte ne parle jamais de sa date d'ajout.
+        assertEquals(false, parAjout("Nina Simone", 0, le26Novembre, sorte = Oubliee))
+    }
 }

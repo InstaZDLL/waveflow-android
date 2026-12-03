@@ -128,10 +128,22 @@ fun HomeScreen(
         // étirée sur 1 280 dp laisse un grand vide entre la pochette et le disque.
         val largeur = minOf(maxWidth, HOME_MAX_WIDTH)
         val gouttiere = if (largeur < NARROW_WIDTH) 20.dp else 24.dp
+        // La reprise et la rangée des écoutes se relisent quand l'état ou la
+        // bibliothèque changent, pas à chaque tic de position du lecteur.
+        val reprise = remember(state, library) { resolveResume(state, library) }
+        // La reprise, quand elle est à l'écran, montre déjà son album : il ne
+        // revient pas dans la rangée. Un morceau chargé la cache : l'album y
+        // reprend sa place.
+        val repriseAffichee = player.track == null && reprise != null
+        val ecoutes = remember(state, library, reprise, repriseAffichee) {
+            listenedAlbums(state, library, reprise, repriseAffichee)
+        }
         val mise = HomeLayout(
             gouttiere = gouttiere,
             tuile = carouselTileWidth(largeur, gouttiere),
             playlistCount = playlistCount,
+            reprise = reprise,
+            ecoutes = ecoutes,
         )
 
         LazyColumn(
@@ -149,7 +161,9 @@ fun HomeScreen(
                 )
             }
             when {
-                state.isLoading -> item(key = "attente") {
+                // La bibliothèque aussi : pendant un nouvel essai, son état
+                // vide ne doit pas se lire « aucun morceau ».
+                state.isLoading || library.isLoading -> item(key = "attente") {
                     EmptyState("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")
                 }
                 library.errorMessage != null -> item(key = "erreur") {
@@ -177,13 +191,16 @@ private fun retryAction(onRetry: (() -> Unit)?): (@Composable () -> Unit)? =
 
 /**
  * Ce que l'accueil reçoit en plus de son état : ses mesures, prises une fois
- * sur la largeur, et le nombre de playlists ([playlistCount], nul tant qu'il
- * n'est pas lu).
+ * sur la largeur, le nombre de playlists ([playlistCount], nul tant qu'il
+ * n'est pas lu), la reprise relue dans la bibliothèque ([reprise], nulle si
+ * son morceau n'y est plus) et les albums écoutés récemment ([ecoutes]).
  */
 private class HomeLayout(
     val gouttiere: Dp,
     val tuile: Dp,
     val playlistCount: Int?,
+    val reprise: ResolvedResume?,
+    val ecoutes: List<Album>,
 )
 
 private fun LazyListScope.homeContent(
@@ -195,25 +212,29 @@ private fun LazyListScope.homeContent(
 ) {
     val gouttiere = mise.gouttiere
     item(key = "lecture") {
-        ListeningModule(state, library, player, actions, Modifier.padding(horizontal = gouttiere))
+        ListeningModule(mise.reprise, library, player, actions, Modifier.padding(horizontal = gouttiere))
     }
     item(key = "etageres") {
         Shelves(library, state, mise.playlistCount, gouttiere, actions.onOpenCategory)
     }
     // La suggestion s'efface tant que la carte montre ce morceau — chargé, ou à
-    // reprendre : il n'occupe pas deux places.
-    state.suggestion?.takeUnless { suggestionShownByCard(it, player, state) }?.let { bande ->
-        item(key = "suggestion") {
-            SuggestionOfTheDay(
-                band = bande,
-                line = suggestionLine(bande, listenedIds(state)),
-                // S16 : la piste, puis la bibliothèque à sa suite.
-                onPlay = { actions.onPlay(library.songs, bande.song) },
-                onAnother = actions.onAnotherSuggestion,
-                modifier = Modifier.padding(horizontal = gouttiere),
-            )
+    // reprendre : il n'occupe pas deux places. Un morceau que la bibliothèque
+    // ne connaît plus ne se suggère pas : il ne se lancerait pas.
+    state.suggestion
+        ?.takeIf { it.song.id in library.songsById }
+        ?.takeUnless { suggestionShownByCard(it, player, mise.reprise) }
+        ?.let { bande ->
+            item(key = "suggestion") {
+                SuggestionOfTheDay(
+                    band = bande,
+                    line = suggestionLine(bande, listenedIds(state)),
+                    // S16 : la piste, puis la bibliothèque à sa suite.
+                    onPlay = { actions.onPlay(library.songs, bande.song) },
+                    onAnother = actions.onAnotherSuggestion,
+                    modifier = Modifier.padding(horizontal = gouttiere),
+                )
+            }
         }
-    }
     if (state.recentlyAdded.isNotEmpty()) {
         item(key = "ajouts") {
             AlbumShelf(
@@ -225,12 +246,7 @@ private fun LazyListScope.homeContent(
             )
         }
     }
-    // La reprise, quand elle est à l'écran, montre déjà son album : il ne
-    // revient pas dans la rangée. Un morceau chargé la cache : l'album y
-    // reprend sa place.
-    val repriseAffichee = player.track == null
-    val ecoutes = recentAlbums(listenedSongs(state), library)
-        .filterNot { repriseAffichee && it.id == state.resumeAlbum?.id }
+    val ecoutes = mise.ecoutes
     if (ecoutes.isNotEmpty()) {
         item(key = "ecoutes") {
             AlbumShelf(
@@ -249,17 +265,20 @@ private fun LazyListScope.homeContent(
  * commencer. **En écoute** dit le morceau que le lecteur tient — en lecture ou
  * en pause — et un appui ouvre le lecteur ; **Reprendre** dit la dernière
  * écoute de l'historique quand rien n'est chargé, et la relance dans son album.
+ *
+ * La reprise est [resume], relue dans la bibliothèque : le morceau tel qu'elle
+ * le connaît maintenant (un rechargement peut l'avoir déplacé d'album), et
+ * nulle s'il n'y est plus — de quoi commencer, plutôt qu'un disque muet.
  */
 @Composable
 private fun ListeningModule(
-    state: HomeUiState,
+    resume: ResolvedResume?,
     library: Library,
     player: PlayerUiState,
     actions: HomeActions,
     modifier: Modifier,
 ) {
     val enCours = player.track
-    val reprise = state.resume
     when {
         enCours != null -> ListeningCard(
             kicker = listeningKicker(player),
@@ -276,26 +295,24 @@ private fun ListeningModule(
             progress = { NowProgress(player) },
             modifier = modifier,
         )
-        reprise != null -> ListeningCard(
-            kicker = "REPRENDRE",
-            title = reprise.title,
-            subtitle = listOfNotNull(reprise.displayArtist, state.resumeAlbum?.title).joinToString(" · "),
-            artworkUri = reprise.artworkUri,
-            seed = state.resumeAlbum?.title ?: reprise.title,
-            playing = false,
-            buffering = false,
-            onPlay = {
-                // L'album se relit sur le morceau tel que la bibliothèque le
-                // connaît maintenant : un rechargement peut l'avoir déplacé.
-                val actuel = library.songsById[reprise.id]
-                if (actuel != null) actions.onPlay(library.songsOfAlbum(actuel.albumId), actuel)
-            },
-            onOpen = state.resumeAlbum?.let { album -> { actions.onOpenAlbum(album.id) } },
-            openLabel = "Ouvrir l'album",
-            playLabel = "Reprendre ${reprise.title}",
-            progress = null,
-            modifier = modifier,
-        )
+        resume != null -> {
+            val reprise = resume.song
+            ListeningCard(
+                kicker = "REPRENDRE",
+                title = reprise.title,
+                subtitle = listOfNotNull(reprise.displayArtist, resume.album?.title).joinToString(" · "),
+                artworkUri = reprise.artworkUri,
+                seed = resume.album?.title ?: reprise.title,
+                playing = false,
+                buffering = false,
+                onPlay = { actions.onPlay(library.songsOfAlbum(reprise.albumId), reprise) },
+                onOpen = resume.album?.let { album -> { actions.onOpenAlbum(album.id) } },
+                openLabel = "Ouvrir l'album",
+                playLabel = "Reprendre ${reprise.title}",
+                progress = null,
+                modifier = modifier,
+            )
+        }
         else -> StartCard(onShuffle = { actions.onShuffle(library.songs) }, modifier = modifier)
     }
 }
@@ -577,7 +594,9 @@ private fun ShelfItem(shelf: Shelf, onClick: () -> Unit) {
                 .heightIn(min = 56.dp)
                 .padding(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         ) {
-            ShelfPreview(shelf)
+            // L'aperçu décore : l'étagère se lit par son nom et son compte, pas
+            // par les initiales des artistes qui la montrent.
+            ShelfPreview(shelf, Modifier.clearAndSetSemantics {})
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(
@@ -596,20 +615,20 @@ private fun ShelfItem(shelf: Shelf, onClick: () -> Unit) {
 
 /** Trois pochettes ou trois disques qui se chevauchent ; l'icône de l'onglet quand il n'y a rien à montrer. */
 @Composable
-private fun ShelfPreview(shelf: Shelf) {
+private fun ShelfPreview(shelf: Shelf, modifier: Modifier = Modifier) {
     val colors = WaveFlowTheme.colors
     val shapes = WaveFlowTheme.shapes
     val nombre = maxOf(shelf.covers.size, shelf.portraits.size)
     if (nombre == 0) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(SHELF_THUMB).clip(shapes.thumbnail).background(colors.raised),
+            modifier = modifier.size(SHELF_THUMB).clip(shapes.thumbnail).background(colors.raised),
         ) {
             Icon(shelf.icon, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
         }
         return
     }
-    Box(Modifier.width(SHELF_THUMB + SHELF_OVERLAP * (nombre - 1)).height(SHELF_THUMB)) {
+    Box(modifier.width(SHELF_THUMB + SHELF_OVERLAP * (nombre - 1)).height(SHELF_THUMB)) {
         shelf.covers.forEachIndexed { i, uri ->
             Artwork(
                 uri,

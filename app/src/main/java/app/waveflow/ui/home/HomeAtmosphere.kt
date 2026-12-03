@@ -3,6 +3,7 @@ package app.waveflow.ui.home
 import android.content.Context
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
@@ -68,12 +69,27 @@ internal fun poolColor(dominant: Int?, dark: Boolean, fallback: Color): Color {
     return oklchToColor(l, c, couleur.h)
 }
 
-/** Copie de `rememberAtmosphere` (`Atmosphere.kt`), en attendant la nappe du lot 3. */
+/**
+ * Copie de `rememberAtmosphere` (`Atmosphere.kt`), en attendant la nappe du
+ * lot 3 : la cible de [rememberAtmosphereTarget], animée.
+ */
 @Composable
 internal fun rememberAtmosphere(artworkUri: Uri?): Color {
+    val cible = rememberAtmosphereTarget(artworkUri)
+    val nappe by animateColorAsState(cible, WaveFlowTheme.motion.light(), label = "nappe")
+    return nappe
+}
+
+/**
+ * La couleur vers laquelle la nappe de [artworkUri] tend. La dominante repart
+ * de zéro à chaque pochette : celle du cache, sinon aucune (le repli du thème)
+ * jusqu'à ce que la pochette soit lue — jamais celle de la pochette d'avant.
+ */
+@Composable
+internal fun rememberAtmosphereTarget(artworkUri: Uri?): Color {
     val context = LocalContext.current
     val colors = WaveFlowTheme.colors
-    var dominant by remember { mutableStateOf(artworkUri?.let { dominantCache[it] }) }
+    var dominant by remember(artworkUri) { mutableStateOf(artworkUri?.let { dominantCache[it] }) }
 
     LaunchedEffect(artworkUri) {
         dominant = if (artworkUri == null) {
@@ -83,9 +99,7 @@ internal fun rememberAtmosphere(artworkUri: Uri?): Color {
         }
     }
 
-    val cible = remember(dominant, colors) { poolColor(dominant, colors.dark, colors.atmosphere) }
-    val nappe by animateColorAsState(cible, WaveFlowTheme.motion.light(), label = "nappe")
-    return nappe
+    return remember(dominant, colors) { poolColor(dominant, colors.dark, colors.atmosphere) }
 }
 
 private suspend fun sampleDominant(context: Context, artworkUri: Uri): Int? {
@@ -108,7 +122,8 @@ private suspend fun sampleDominant(context: Context, artworkUri: Uri): Int? {
  * Pochettes déjà lues par l'accueil. Lu en composition et écrit depuis
  * [LaunchedEffect], tous deux sur le fil principal.
  */
-private val dominantCache = object : LinkedHashMap<Uri, Int>(SAMPLE_CACHE_SIZE, 0.75f, true) {
+@VisibleForTesting
+internal val dominantCache = object : LinkedHashMap<Uri, Int>(SAMPLE_CACHE_SIZE, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, Int>): Boolean = size > SAMPLE_CACHE_SIZE
 }
 

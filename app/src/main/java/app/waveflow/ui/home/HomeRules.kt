@@ -10,8 +10,8 @@ import java.util.Locale
 /*
  * Les règles de l'accueil, tirées de l'état qui fait foi : ce que la carte de
  * lecture dit du morceau chargé, quand la suggestion s'efface, quels albums
- * ont été écoutés. Elles sont celles du prototype (`PocketHome.kt`), sans
- * l'ordre réel de lecture que la production n'expose pas encore (#117).
+ * ont été écoutés. Elles sont celles du prototype (`PocketHome.kt`), avec
+ * l'ordre réel de lecture que la production expose depuis #117.
  */
 
 /**
@@ -56,20 +56,34 @@ internal fun listeningState(player: PlayerUiState): String = when {
 /**
  * La file est-elle allée au bout : le morceau courant joué jusqu'à sa fin, rien
  * après lui dans l'ordre de lecture, et aucune répétition qui la relancerait.
- *
- * En aléatoire, sur une file de plusieurs morceaux, l'ordre de la file ne dit
- * pas ce qui reste, et l'état du lecteur ne porte pas encore l'ordre réel de
- * lecture : on ne conclut pas à la fin, comme le prototype sans tirage valide.
- * Le branchement de l'ordre réel (`playOrder`) vient avec #117. Un morceau
- * seul dans sa file n'a rien à mélanger : l'aléatoire n'y change rien.
  */
 internal fun playbackFinished(player: PlayerUiState): Boolean =
     !player.isPlaying &&
-        (!player.shuffleEnabled || player.queue.size <= 1) &&
         player.durationMs > 0L &&
         player.positionMs >= player.durationMs - END_MARGIN_MS &&
-        nextInQueueOrder(player) == null &&
+        isLastToPlay(player) &&
         player.repeatMode == RepeatMode.Off
+
+/**
+ * Le morceau courant est-il le dernier à jouer ?
+ *
+ * Sans aléatoire, l'ordre de la file le dit. En aléatoire, c'est l'ordre réel
+ * de lecture (`PlayerUiState.playOrder`, #117) : le dernier rang qu'il tire.
+ * Un ordre qui ne décrit pas la file (vide, d'une autre taille, sans le morceau
+ * courant) ne dit pas ce qui reste : on ne conclut alors à la fin que pour un
+ * morceau seul dans sa file, que l'aléatoire ne change pas.
+ */
+private fun isLastToPlay(player: PlayerUiState): Boolean = when {
+    !player.shuffleEnabled -> nextInQueueOrder(player) == null
+    playOrderDescribesQueue(player) -> player.playOrder.last() == player.queueIndex
+    else -> player.queue.size <= 1
+}
+
+/** L'ordre de lecture couvre-t-il la file, chaque rang une fois, morceau courant compris ? */
+private fun playOrderDescribesQueue(player: PlayerUiState): Boolean =
+    player.queueIndex in player.queue.indices &&
+        player.playOrder.size == player.queue.size &&
+        player.playOrder.toSet() == player.queue.indices.toSet()
 
 /**
  * Le rang qui jouera après le morceau courant dans l'ordre de la file, sans
@@ -83,12 +97,13 @@ private fun nextInQueueOrder(player: PlayerUiState): Int? {
 
 /**
  * La carte de lecture montre-t-elle déjà le morceau de la suggestion : chargé
- * dans le lecteur, ou, rien n'étant chargé, à reprendre ? La suggestion ne fait
- * double emploi ni avec « En écoute » ni avec « Reprendre » (#118).
+ * dans le lecteur, ou, rien n'étant chargé, à reprendre ([resume], la reprise
+ * résolue) ? La suggestion ne fait double emploi ni avec « En écoute » ni avec
+ * « Reprendre » (#118).
  */
-internal fun suggestionShownByCard(band: SuggestionBand, player: PlayerUiState, state: HomeUiState): Boolean =
+internal fun suggestionShownByCard(band: SuggestionBand, player: PlayerUiState, resume: ResolvedResume?): Boolean =
     when (val charge = player.track) {
-        null -> state.resume?.id == band.song.id
+        null -> resume?.song?.id == band.song.id
         else -> charge.localSongId == band.song.id
     }
 

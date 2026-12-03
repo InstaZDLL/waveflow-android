@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -127,6 +128,21 @@ class HomeViewModelTest {
             assertEquals(JOUR_DU_26, garde?.jour)
             assertEquals(0, garde?.essais)
             assertEquals(bande.song.id, garde?.epinglee?.songId)
+        }
+
+    @Test
+    fun `une jamais ecoutee datee dit a l'accueil que sa raison est sa date d'ajout`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val ajoutee = 1_764_000_000_000L
+            val vue = accueil(
+                bibliotheque(song(1, addedAtMs = ajoutee), song(2, addedAtMs = ajoutee)),
+                FakeHistory(emptyList()),
+            )
+
+            val bande = vue.state.first { it.suggestion != null }.suggestion!!
+
+            assertEquals(SorteDeSuggestion.JamaisEcoutee, bande.kind)
+            assertTrue(bande.reasonIsAddedDate)
         }
 
     @Test

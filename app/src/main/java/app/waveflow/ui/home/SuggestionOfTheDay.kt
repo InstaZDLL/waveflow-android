@@ -124,18 +124,18 @@ internal fun suggestionLine(band: SuggestionBand, recentIds: Set<Long>): String?
 }
 
 /**
- * La raison d'une suggestion, en une ligne courte. « Jamais écouté » n'a pas
- * besoin de la date longue que le bureau écrit (« Dans votre bibliothèque depuis
- * le 28 novembre 2026, toujours pas écouté ») : « ajouté le 28 nov. » suffit,
- * à côté de sa sorte. Les autres raisons sont déjà courtes, et restent celles
- * du bureau.
+ * La raison d'une suggestion, en une ligne courte. Une jamais écoutée que sa
+ * date d'ajout justifie n'a pas besoin de la date longue que le bureau écrit
+ * (« Dans votre bibliothèque depuis le 28 novembre 2026, toujours pas
+ * écouté ») : « ajouté le 28 nov. » suffit, à côté de sa sorte. Les autres
+ * raisons — celle qui dit l'artiste déjà écouté comprise — sont déjà courtes,
+ * et restent celles du bureau.
  */
 internal fun shortReason(band: SuggestionBand, zone: ZoneId = ZoneId.systemDefault()): String? =
     when {
-        band.kind == SorteDeSuggestion.JamaisEcoutee && band.song.addedAtMs > 0L ->
+        band.reasonIsAddedDate && band.song.addedAtMs > 0L ->
             // Insécables : « 28 nov. » ne se coupe pas en fin de ligne.
             "ajouté le " + SHORT_DATE.format(Instant.ofEpochMilli(band.song.addedAtMs).atZone(zone)).replace(' ', NBSP)
-        band.kind == SorteDeSuggestion.JamaisEcoutee -> null
         else -> band.reason
     }
 

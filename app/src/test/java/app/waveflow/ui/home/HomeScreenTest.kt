@@ -40,7 +40,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 /**
  * L'accueil de Sonic Editorial selon ce que l'appareil sait : la reprise, ce
@@ -216,6 +218,32 @@ class HomeScreenTest {
     }
 
     @Test
+    fun `la reprise montre et ouvre l'album ou la bibliotheque range le morceau maintenant`() {
+        // L'état date d'avant le rechargement : il croit encore le morceau dans
+        // l'album 7, que la bibliothèque relue range dans l'album 9.
+        val deplace = morceau.copy(albumId = 9L, album = "Autre album")
+        val relue = Library(isLoading = false, songs = listOf(deplace, voisin, ailleurs))
+        afficher(avecReprise.copy(recentlyPlayed = listOf(voisin)), library = relue)
+
+        compose.onNodeWithText("Purrple Cat · Autre album").assertExists()
+        compose.onNodeWithText("REPRENDRE").performClick()
+        assertEquals(listOf(9L), albumsOuverts)
+        // L'album 7, celui de la dernière écoute d'avant, reste dans la rangée :
+        // c'est l'album 9 que la carte montre déjà.
+        compose.onNodeWithText("Écoutés récemment").assertExists()
+        compose.onNodeWithText("Morning Coffee").assertExists()
+    }
+
+    @Test
+    fun `une reprise que la bibliotheque ne connait plus laisse place a de quoi commencer`() {
+        val disparu = Library(isLoading = false, songs = listOf(voisin, ailleurs))
+        afficher(avecReprise, library = disparu)
+
+        compose.onAllNodesWithText("REPRENDRE").assertCountEquals(0)
+        compose.onNodeWithText("Votre musique est là.").assertExists()
+    }
+
+    @Test
     fun `en lecture la carte dit ce qui joue et ouvre le lecteur`() {
         // Une reprise existe aussi : ce qui joue passe devant.
         afficher(avecReprise, player = charge.copy(isPlaying = true))
@@ -262,10 +290,9 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `en aleatoire la fin d'une file de plusieurs morceaux ne se conclut pas tant que l'ordre reel manque`() {
-        // Comportement provisoire : l'état du lecteur ne porte pas encore
-        // l'ordre de lecture (#117). Sans lui, la file ne dit pas ce qui reste,
-        // même au dernier rang de la file.
+    fun `en aleatoire sans ordre de lecture la fin d'une file de plusieurs morceaux ne se conclut pas`() {
+        // Sans l'ordre réel (#117), la file ne dit pas ce qui reste, même au
+        // dernier rang de la file.
         val auBout = charge.copy(
             positionMs = 200_000L,
             shuffleEnabled = true,
@@ -274,6 +301,31 @@ class HomeScreenTest {
         )
 
         assertEquals("EN PAUSE", listeningKicker(auBout))
+    }
+
+    /** Trois morceaux en aléatoire, le courant au rang [rang], tiré dans l'ordre [ordre]. */
+    private fun melange(rang: Int, ordre: List<Int>) = charge.copy(
+        positionMs = 200_000L,
+        shuffleEnabled = true,
+        queue = listOf(piste.copy(mediaId = "2"), piste.copy(mediaId = "3"), piste),
+        queueIndex = rang,
+        playOrder = ordre,
+    )
+
+    @Test
+    fun `en aleatoire le dernier de l'ordre tire finit la file, meme hors du dernier rang`() {
+        assertEquals("ÉCOUTE TERMINÉE", listeningKicker(melange(rang = 0, ordre = listOf(2, 1, 0))))
+    }
+
+    @Test
+    fun `en aleatoire le dernier rang de la file ne finit rien si l'ordre tire continue`() {
+        assertEquals("EN PAUSE", listeningKicker(melange(rang = 2, ordre = listOf(2, 1, 0))))
+    }
+
+    @Test
+    fun `en aleatoire un ordre qui ne decrit pas la file ne conclut pas a la fin`() {
+        // Le rang 1 manque à l'ordre : il ne dit pas ce qui reste.
+        assertEquals("EN PAUSE", listeningKicker(melange(rang = 2, ordre = listOf(0, 2))))
     }
 
     @Test
@@ -391,6 +443,52 @@ class HomeScreenTest {
         afficher(avecReprise, player = charge)
 
         compose.onNodeWithText("Écoutés récemment").assertExists()
+    }
+
+    @Test
+    fun `une suggestion que la bibliotheque ne connait plus ne s'affiche pas`() {
+        val disparu = song(42, title = "Disparu")
+        afficher(sansHistorique.copy(suggestion = bande(disparu)))
+
+        compose.onAllNodesWithText(SUGGESTION_LABEL).assertCountEquals(0)
+    }
+
+    @Test
+    fun `une jamais ecoutee datee dit sa date courte, celle de l'artiste garde sa raison`() {
+        val date = Instant.parse("2026-11-28T12:00:00Z").toEpochMilli()
+        val nouveau = ailleurs.copy(addedAtMs = date)
+        fun jamais(parDate: Boolean) = SuggestionBand(
+            song = nouveau,
+            kind = SorteDeSuggestion.JamaisEcoutee,
+            kindLabel = "Jamais écouté",
+            reason = "De Nina Simone, que vous écoutez souvent",
+            reasonIsAddedDate = parDate,
+        )
+
+        assertEquals("ajouté le 28\u00A0nov.", shortReason(jamais(parDate = true), ZoneOffset.UTC))
+        assertEquals("De Nina Simone, que vous écoutez souvent", shortReason(jamais(parDate = false), ZoneOffset.UTC))
+    }
+
+    @Test
+    fun `une bibliotheque qui se relit fait attendre, sans se dire vide`() {
+        // L'état de l'accueil est déjà là ; la bibliothèque, elle, se relit
+        // (« Réessayer ») et n'a encore aucun morceau.
+        afficher(sansHistorique, library = Library(isLoading = true))
+
+        compose.onNodeWithText("Lecture de la bibliothèque…").assertExists()
+        compose.onAllNodesWithText("Aucun morceau sur l'appareil.").assertCountEquals(0)
+    }
+
+    @Test
+    fun `l'etagere des artistes se lit par son nom et son compte, sans les initiales de l'apercu`() {
+        afficher(sansHistorique)
+
+        val lu = compose.onNodeWithText("Artistes").fetchSemanticsNode().config
+        assertEquals(
+            listOf("Artistes", countOf(bibliotheque.artists.size, "artiste", "artistes")),
+            lu[SemanticsProperties.Text].map { it.text },
+        )
+        assertEquals(null, lu.getOrElseNullable(SemanticsProperties.ContentDescription) { null })
     }
 
     // --- TalkBack et police doublée ---
