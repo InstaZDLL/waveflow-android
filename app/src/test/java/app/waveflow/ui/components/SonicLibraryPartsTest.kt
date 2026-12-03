@@ -1,6 +1,5 @@
 package app.waveflow.ui.components
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
@@ -13,14 +12,17 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Artist
 import app.waveflow.model.ThemeChoice
@@ -94,24 +96,11 @@ class SonicLibraryPartsTest {
     fun `une ligne d'artiste dit son nom, ses albums et ses titres, et s'ouvre`() {
         var ouvertures = 0
         habiller {
-            Column {
-                ArtistRow(
-                    artist = Artist(id = 1L, name = "Daft Punk", albumCount = 2, trackCount = 9, artworkUri = null),
-                    onClick = { ouvertures++ },
-                    horizontalPadding = 20.dp,
-                )
-                ArtistRow(
-                    artist = Artist(
-                        id = 2L,
-                        name = "Artiste inconnu",
-                        albumCount = 1,
-                        trackCount = 1,
-                        artworkUri = null,
-                    ),
-                    onClick = {},
-                    horizontalPadding = 20.dp,
-                )
-            }
+            ArtistRow(
+                artist = Artist(id = 1L, name = "Daft Punk", albumCount = 2, trackCount = 9, artworkUri = null),
+                onClick = { ouvertures++ },
+                horizontalPadding = 20.dp,
+            )
         }
 
         val ligne = compose.onNode(hasText("Daft Punk"))
@@ -121,9 +110,27 @@ class SonicLibraryPartsTest {
         )
         ligne.performClick()
         assertEquals(1, ouvertures)
-        // Sans pochette, les initiales ; « ? » pour l'artiste sans tag.
-        compose.onNodeWithText("DP", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("?", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `une ligne d'artiste ne lit pas les initiales de son disque`() {
+        habiller {
+            ArtistRow(
+                artist = Artist(id = 1L, name = "Daft Punk", albumCount = 2, trackCount = 9, artworkUri = null),
+                onClick = {},
+                horizontalPadding = 20.dp,
+            )
+        }
+
+        // Sans pochette, le disque montre « DP » ; le lecteur d'écran, lui, ne
+        // dit que le nom et les comptes, sans « DP » devant.
+        compose.onNode(hasText("Daft Punk")).assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.Text,
+                listOf(AnnotatedString("Daft Punk"), AnnotatedString("2 albums · 9 titres")),
+            ),
+        )
+        compose.onAllNodesWithText("DP").assertCountEquals(0)
     }
 
     @Test

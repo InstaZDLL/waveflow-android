@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -216,6 +217,33 @@ class CollectionScreenTest {
         compose.onNodeWithText("Ciel").performClick()
         assertEquals(listOf(1L, 3L), file?.map { it.id })
         assertEquals(3L, lancee?.id)
+    }
+
+    @Test
+    fun `la page d'un artiste n'a aucun noeud pour les initiales de son disque`() {
+        val daftPunk = Library(
+            isLoading = false,
+            songs = listOf(song(id = 7L, title = "Aerodynamic", artist = "Daft Punk", artistId = 40L, albumId = 400L)),
+        )
+        compose.setContent {
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                ArtistScreen(
+                    library = daftPunk,
+                    artistId = 40L,
+                    nowPlayingId = null,
+                    onBack = {},
+                    onPlay = { _, _ -> },
+                    onShuffle = {},
+                    songMenu = SongMenu(onAddToPlaylist = {}, onOpenAlbum = {}, onOpenArtist = {}),
+                    onRetry = {},
+                )
+            }
+        }
+
+        // Le disque montre « DP » sans pochette ; le lecteur d'écran n'y
+        // trouve aucun arrêt, le nom se lit dans le titre de la page.
+        compose.onNode(hasText("Daft Punk") and isHeading()).assertExists()
+        compose.onAllNodesWithText("DP").assertCountEquals(0)
     }
 
     @Test

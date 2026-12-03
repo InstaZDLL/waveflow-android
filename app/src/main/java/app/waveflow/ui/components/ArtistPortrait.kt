@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -28,8 +29,9 @@ import coil.compose.AsyncImage
  * voient quand la pochette manque ou ne se charge pas. Pas une note de
  * musique : deux artistes sans pochette restent deux visages différents.
  *
- * Le lecteur d'écran n'en dit rien : le nom de l'artiste est toujours écrit à
- * côté, ou en titre de la page.
+ * Le lecteur d'écran n'en dit rien, ni les initiales ni la pochette : leur
+ * sémantique est effacée (`clearAndSetSemantics`). Le nom de l'artiste est
+ * toujours écrit à côté, ou en titre de la page, et se lit là.
  */
 @Composable
 fun ArtistPortrait(name: String, artworkUri: Uri?, size: Dp, modifier: Modifier = Modifier) {
@@ -40,7 +42,8 @@ fun ArtistPortrait(name: String, artworkUri: Uri?, size: Dp, modifier: Modifier 
         modifier = modifier
             .size(size)
             .clip(WaveFlowTheme.shapes.portrait)
-            .background(teinte),
+            .background(teinte)
+            .clearAndSetSemantics {},
     ) {
         Text(
             text = initialsOf(name),
