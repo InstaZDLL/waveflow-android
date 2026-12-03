@@ -49,6 +49,7 @@ class SearchScreenTest {
     )
 
     private var file: List<Song>? = null
+    private var lancee: Song? = null
     private var serveur = 0
 
     /** La recherche, sa requête tenue comme le fait `SearchViewModel`. */
@@ -61,7 +62,10 @@ class SearchScreenTest {
                     results = library.search(requete),
                     nowPlayingId = null,
                     onQueryChange = { requete = it },
-                    onPlay = { queue, _ -> file = queue },
+                    onPlay = { queue, song ->
+                        file = queue
+                        lancee = song
+                    },
                     onOpenAlbum = {},
                     onOpenArtist = {},
                     songMenu = SongMenu(onAddToPlaylist = {}, onOpenAlbum = {}, onOpenArtist = {}),
@@ -89,6 +93,7 @@ class SearchScreenTest {
         compose.onNodeWithText("Nuit noire").performClick()
 
         assertEquals(listOf(1L, 2L), file?.map { it.id })
+        assertEquals(2L, lancee?.id)
     }
 
     @Test
