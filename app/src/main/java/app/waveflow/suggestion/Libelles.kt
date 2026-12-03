@@ -54,17 +54,32 @@ fun raisonDe(suggestion: Suggestion, jour: Long, essais: Int, fuseau: ZoneId): S
             choix.parmi(RAISONS_DANS_L_ESPRIT, SEL_DANS_L_ESPRIT)(it)
         }
         SorteDeSuggestion.JamaisEcoutee -> {
-            val artiste = suggestion.song.artist.takeIf { suggestion.song.artisteConnu != null }
-            val ajoutee = raison.ajouteeMs?.takeIf { it > 0L }
+            val artiste = suggestion.song.artist.takeIf { parArtisteEcoute(suggestion) }
+            val ajoutee = raison.ajouteeMs?.takeIf { raisonParAjout(suggestion) }
             when {
-                (raison.ecoutesArtiste ?: 0L) > 0L && artiste != null ->
-                    choix.parmi(RAISONS_ARTISTE_ECOUTE, SEL_JAMAIS_ARTISTE)(artiste)
+                artiste != null -> choix.parmi(RAISONS_ARTISTE_ECOUTE, SEL_JAMAIS_ARTISTE)(artiste)
                 ajoutee != null -> choix.parmi(RAISONS_AJOUTEE, SEL_JAMAIS_AJOUT)(DATE_LONGUE.enDate(ajoutee, fuseau))
                 else -> null
             }
         }
     }
 }
+
+/**
+ * La raison de [suggestion] est-elle sa date d'ajout (« Ajouté le 26 novembre
+ * 2026, jamais lancé ») ? C'est la tournure d'une jamais écoutée datée dont
+ * l'artiste n'a pas été écouté ; l'autre dit l'artiste, sans date.
+ */
+fun raisonParAjout(suggestion: Suggestion): Boolean =
+    suggestion.sorte == SorteDeSuggestion.JamaisEcoutee &&
+        !parArtisteEcoute(suggestion) &&
+        (suggestion.raison.ajouteeMs ?: 0L) > 0L
+
+/** Une jamais écoutée dont l'artiste, connu, a déjà été écouté. */
+private fun parArtisteEcoute(suggestion: Suggestion): Boolean =
+    (suggestion.raison.ecoutesArtiste ?: 0L) > 0L &&
+        suggestion.song.artisteConnu != null &&
+        suggestion.song.artist != null
 
 /** Les tournures d'une même suggestion, prises toutes par la même formule (S15). */
 private class Choix(private val jour: Long, private val essais: Int, private val songId: Long) {

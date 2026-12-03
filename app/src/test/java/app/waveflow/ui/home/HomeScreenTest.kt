@@ -1,19 +1,40 @@
 package app.waveflow.ui.home
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import app.waveflow.model.Album
+import app.waveflow.model.Library
 import app.waveflow.model.Song
+import app.waveflow.playback.PlayingTrack
+import app.waveflow.playback.RepeatMode
+import app.waveflow.playback.TrackSource
 import app.waveflow.suggestion.SorteDeSuggestion
 import app.waveflow.testing.song
+import app.waveflow.ui.navigation.LibraryTab
+import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -21,9 +42,17 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 
-/** Le canevas de l'accueil : le salut, les compteurs, la reprise. */
+/**
+ * L'accueil de Sonic Editorial selon ce que l'appareil sait : la reprise, ce
+ * qui joue (en lecture, en pause, terminé), de quoi commencer sans historique,
+ * et le dire quand il n'y a pas de musique. Rien d'inventé dans aucun cas, et
+ * la suggestion du jour ne double jamais la carte de lecture.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp-xhdpi")
 class HomeScreenTest {
@@ -31,8 +60,72 @@ class HomeScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private val morceau = song(1, title = "Cat's Cradle", artist = "Purrple Cat", album = "Morning Coffee", albumId = 7)
+    private val voisin = song(2, title = "Second titre", artist = "Purrple Cat", album = "Morning Coffee", albumId = 7)
+    private val ailleurs = song(5, title = "Ailleurs", album = "Autre album", albumId = 9)
+    private val bibliotheque = Library(isLoading = false, songs = listOf(morceau, voisin, ailleurs))
+
+    private val piste = PlayingTrack(
+        mediaId = "1",
+        title = "Cat's Cradle",
+        artist = "Purrple Cat",
+        album = "Morning Coffee",
+        artworkUri = null,
+        localSongId = 1L,
+        source = TrackSource.Local,
+    )
+
+    /** Un morceau chargé, seul dans sa file, à 30 s de ses 200 s. */
+    private val charge = PlayerUiState(
+        track = piste,
+        positionMs = 30_000L,
+        durationMs = 200_000L,
+        queue = listOf(piste),
+        queueIndex = 0,
+    )
+
+    private val sansHistorique = HomeUiState(isLoading = false, songCount = 3, albumCount = 2)
+
+    private val avecReprise = sansHistorique.copy(resume = morceau, resumeAlbum = bibliotheque.album(7L))
+
+    private val joues = mutableListOf<Pair<List<Song>, Song>>()
+    private val melanges = mutableListOf<List<Song>>()
+    private val albumsOuverts = mutableListOf<Long>()
+    private val onglets = mutableListOf<LibraryTab>()
+    private var autres = 0
+    private var lecteursOuverts = 0
+    private var relances = 0
+
+    private val actions = HomeActions(
+        onPlay = { file, titre -> joues += file to titre },
+        onShuffle = { melanges += it },
+        onOpenAlbum = { albumsOuverts += it },
+        onOpenCategory = { onglets += it },
+        onAnotherSuggestion = { autres++ },
+        onExpandPlayer = { lecteursOuverts++ },
+        onRetry = { relances++ },
+    )
+
+    private fun afficher(
+        state: HomeUiState,
+        library: Library = bibliotheque,
+        player: PlayerUiState = PlayerUiState(),
+        now: () -> LocalDateTime = { LocalDateTime.of(2026, 12, 1, 10, 0) },
+        habillage: @Composable (@Composable () -> Unit) -> Unit = { it() },
+    ) {
+        compose.setContent {
+            habillage {
+                WaveFlowTheme {
+                    HomeScreen(state = state, library = library, player = player, actions = actions, now = now)
+                }
+            }
+        }
+    }
+
+    // --- Le salut ---
+
     @Test
-    fun `le salut suit l'heure comme sur le bureau`() {
+    fun `le salut suit l'heure`() {
         assertEquals("Bonne nuit", greetingFor(4))
         assertEquals("Bonjour", greetingFor(5))
         assertEquals("Bonjour", greetingFor(17))
@@ -49,7 +142,6 @@ class HomeScreenTest {
         assertEquals(le(25, 18), nextGreetingChange(le(25, 5)))
         assertEquals(le(25, 18), nextGreetingChange(le(25, 17, 59)))
         assertEquals(le(25, 23), nextGreetingChange(le(25, 18)))
-        // Après 23 h, c'est la date qui change ensuite.
         assertEquals(le(26, 0), nextGreetingChange(le(25, 23, 30)))
     }
 
@@ -57,123 +149,15 @@ class HomeScreenTest {
     fun `une page restee ouverte change de salut au passage de 18 h`() {
         var maintenant = LocalDateTime.of(2026, 11, 25, 17, 59, 30)
         compose.mainClock.autoAdvance = false
-        compose.setContent {
-            WaveFlowTheme {
-                HomeScreen(
-                    state = HomeUiState(isLoading = false, resume = song(1)),
-                    onSongClick = {},
-                    onAlbumClick = {},
-                    onAnotherSuggestion = {},
-                    now = { maintenant },
-                )
-            }
-        }
+        afficher(avecReprise, now = { maintenant })
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithText("Bonjour").assertExists()
+        compose.onNodeWithText("Bonjour.").assertExists()
 
         // Trente secondes plus tard, sans quitter la page ni la mettre au fond.
         maintenant = LocalDateTime.of(2026, 11, 25, 18, 0)
         compose.mainClock.advanceTimeBy(HALF_MINUTE_MS)
 
-        compose.onNodeWithText("Bonsoir").assertExists()
-    }
-
-    @Test
-    fun `la ligne de compteurs donne la date puis la bibliotheque`() {
-        assertEquals(
-            "mercredi 25 novembre · 1 titre · 12 albums",
-            countersLine(LocalDateTime.of(2026, 11, 25, 10, 0), songCount = 1, albumCount = 12),
-        )
-    }
-
-    @Test
-    fun `reprendre et voir l'album renvoient a la derniere ecoute`() {
-        val reprise = song(3, title = "Nocturne", albumId = 20)
-        val album = Album(
-            id = 20,
-            title = "Album 3",
-            artist = "Artiste 3",
-            artworkUri = null,
-            trackCount = 1,
-            durationMs = 60_000L,
-        )
-        val joues = mutableListOf<Song>()
-        val ouverts = mutableListOf<Album>()
-
-        compose.setContent {
-            WaveFlowTheme {
-                HomeScreen(
-                    state = HomeUiState(isLoading = false, resume = reprise, resumeAlbum = album, songCount = 1),
-                    onSongClick = { joues += it },
-                    onAlbumClick = { ouverts += it },
-                    onAnotherSuggestion = {},
-                    now = { LocalDateTime.of(2026, 11, 25, 21, 0) },
-                )
-            }
-        }
-
-        compose.onNodeWithText("Bonsoir").assertExists()
-        compose.onNodeWithText("Nocturne").assertExists()
-        compose.onNodeWithText("Reprendre").performClick()
-        compose.onNodeWithText("Voir l'album").performClick()
-
-        assertEquals(listOf(reprise), joues)
-        assertEquals(listOf(album), ouverts)
-    }
-
-    @Test
-    fun `la bande dit la suggestion et ses deux actions repondent`() {
-        val piste = song(7, title = "Strange Fruit", artist = "Billie Holiday", album = "Lady Day")
-        val joues = mutableListOf<Song>()
-        var autres = 0
-        compose.setContent {
-            WaveFlowTheme {
-                HomeScreen(
-                    state = HomeUiState(
-                        isLoading = false,
-                        suggestion = SuggestionBand(
-                            song = piste,
-                            kind = SorteDeSuggestion.Oubliee,
-                            kindLabel = "Vous l'adoriez",
-                            reason = "4 écoutes · dernière écoute en août 2026",
-                        ),
-                    ),
-                    onSongClick = { joues += it },
-                    onAlbumClick = {},
-                    onAnotherSuggestion = { autres++ },
-                )
-            }
-        }
-
-        compose.onNodeWithText("SUGGESTION DU JOUR").assertExists()
-        compose.onNodeWithText("Vous l'adoriez").assertExists()
-        compose.onNodeWithText("Strange Fruit").assertExists()
-        compose.onNodeWithText("4 écoutes · dernière écoute en août 2026").assertExists()
-        compose.onNodeWithText("Écouter").performClick()
-        compose.onNodeWithText("Autre suggestion").performClick()
-
-        // S16 : « Écouter » joue comme un appui sur un morceau de l'accueil.
-        assertEquals(listOf(piste), joues)
-        assertEquals(1, autres)
-    }
-
-    @Test
-    fun `sans suggestion il n'y a pas de bande`() {
-        compose.setContent {
-            WaveFlowTheme {
-                HomeScreen(
-                    state = HomeUiState(isLoading = false, resume = song(1)),
-                    onSongClick = {},
-                    onAlbumClick = {},
-                    onAnotherSuggestion = {},
-                    now = { LocalDateTime.of(2026, 11, 25, 10, 0) },
-                )
-            }
-        }
-
-        // La page est bien là ; la bande seule manque.
-        compose.onNodeWithText("Bonjour").assertExists()
-        compose.onNodeWithText("SUGGESTION DU JOUR").assertDoesNotExist()
+        compose.onNodeWithText("Bonsoir.").assertExists()
     }
 
     /** Un cycle de vie qu'un test mène à la main, comme une activité qui passe au fond. */
@@ -186,49 +170,450 @@ class HomeScreenTest {
     fun `revenir au premier plan relit l'heure du salut`() {
         var heure = 21
         val cycle = CycleDeVie()
-        compose.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides cycle) {
-                WaveFlowTheme {
-                    HomeScreen(
-                        state = HomeUiState(isLoading = false, resume = song(1)),
-                        onSongClick = {},
-                        onAlbumClick = {},
-                        onAnotherSuggestion = {},
-                        now = { LocalDateTime.of(2026, 11, 25, heure, 0) },
-                    )
-                }
-            }
-        }
-        compose.onNodeWithText("Bonsoir").assertExists()
+        afficher(
+            avecReprise,
+            now = { LocalDateTime.of(2026, 11, 25, heure, 0) },
+            habillage = { contenu -> CompositionLocalProvider(LocalLifecycleOwner provides cycle) { contenu() } },
+        )
+        compose.onNodeWithText("Bonsoir.").assertExists()
 
         // L'application passe la nuit au fond, et revient au matin.
         heure = 9
         compose.runOnIdle { cycle.registre.currentState = Lifecycle.State.CREATED }
         compose.runOnIdle { cycle.registre.currentState = Lifecycle.State.RESUMED }
 
-        compose.onNodeWithText("Bonjour").assertExists()
+        compose.onNodeWithText("Bonjour.").assertExists()
     }
 
     @Test
-    @Config(qualifiers = "w1000dp-h2000dp-mdpi")
-    fun `sur un grand ecran la mosaique ne grandit pas au dela de son plafond`() {
-        val albums = (1L..6L).map { i ->
-            Album(id = i, title = "Album $i", artist = null, artworkUri = null, trackCount = 1, durationMs = 0L)
-        }
-        compose.setContent {
-            WaveFlowTheme {
-                HomeScreen(
-                    state = HomeUiState(isLoading = false, recentlyAdded = albums),
-                    onSongClick = {},
-                    onAlbumClick = {},
-                    onAnotherSuggestion = {},
-                )
-            }
-        }
+    fun `le salut dit ce que contient l'appareil`() {
+        afficher(avecReprise)
 
-        // Une tuile de côté : un tiers plafonné, et non un tiers de 1 000 dp.
-        compose.onNodeWithText("Album 2").assertWidthIsEqualTo(160.dp)
+        compose.onNodeWithText("3 titres · 2 albums sur l'appareil").assertExists()
     }
+
+    // --- Les états de lecture ---
+
+    @Test
+    fun `avec une ecoute l'accueil propose de la reprendre`() {
+        afficher(avecReprise)
+
+        compose.onNodeWithText("REPRENDRE").assertExists()
+        compose.onAllNodesWithText("Au hasard").assertCountEquals(0)
+
+        // Le disque relance la reprise dans son album ; le reste de la carte l'ouvre.
+        compose.onNodeWithContentDescription("Reprendre Cat's Cradle").performClick()
+        compose.onNodeWithText("REPRENDRE").performClick()
+
+        assertEquals(listOf(listOf(morceau, voisin) to morceau), joues)
+        assertEquals(listOf(7L), albumsOuverts)
+    }
+
+    @Test
+    fun `la reprise rejoue le morceau sur l'album ou la bibliotheque le range maintenant`() {
+        // La bibliothèque a été relue : le morceau est passé dans l'album 9.
+        val deplace = morceau.copy(albumId = 9L)
+        afficher(avecReprise, library = Library(isLoading = false, songs = listOf(deplace, voisin, ailleurs)))
+
+        compose.onNodeWithContentDescription("Reprendre Cat's Cradle").performClick()
+
+        assertEquals(listOf(listOf(deplace, ailleurs) to deplace), joues)
+    }
+
+    @Test
+    fun `la reprise montre et ouvre l'album ou la bibliotheque range le morceau maintenant`() {
+        // L'état date d'avant le rechargement : il croit encore le morceau dans
+        // l'album 7, que la bibliothèque relue range dans l'album 9.
+        val deplace = morceau.copy(albumId = 9L, album = "Autre album")
+        val relue = Library(isLoading = false, songs = listOf(deplace, voisin, ailleurs))
+        afficher(avecReprise.copy(recentlyPlayed = listOf(voisin)), library = relue)
+
+        compose.onNodeWithText("Purrple Cat · Autre album").assertExists()
+        compose.onNodeWithText("REPRENDRE").performClick()
+        assertEquals(listOf(9L), albumsOuverts)
+        // L'album 7, celui de la dernière écoute d'avant, reste dans la rangée :
+        // c'est l'album 9 que la carte montre déjà.
+        compose.onNodeWithText("Écoutés récemment").assertExists()
+        compose.onNodeWithText("Morning Coffee").assertExists()
+    }
+
+    @Test
+    fun `une reprise que la bibliotheque ne connait plus laisse place a de quoi commencer`() {
+        val disparu = Library(isLoading = false, songs = listOf(voisin, ailleurs))
+        afficher(avecReprise, library = disparu)
+
+        compose.onAllNodesWithText("REPRENDRE").assertCountEquals(0)
+        compose.onNodeWithText("Votre musique est là.").assertExists()
+        compose.onNodeWithText("Lancez tout au hasard, ou partez d'une étagère ci-dessous.").assertExists()
+    }
+
+    @Test
+    fun `en lecture la carte dit ce qui joue et ouvre le lecteur`() {
+        // Une reprise existe aussi : ce qui joue passe devant.
+        afficher(avecReprise, player = charge.copy(isPlaying = true))
+
+        compose.onNodeWithText("EN ÉCOUTE").assertExists()
+        compose.onAllNodesWithText("REPRENDRE").assertCountEquals(0)
+        // Le mini-lecteur porte lecture et pause : pas un second disque ici.
+        compose.onAllNodes(hasClickLabel("Lire")).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Pause").assertCountEquals(0)
+
+        compose.onNodeWithText("EN ÉCOUTE").performClick()
+        assertEquals(1, lecteursOuverts)
+    }
+
+    @Test
+    fun `en pause la carte le dit`() {
+        afficher(avecReprise, player = charge)
+
+        compose.onNodeWithText("EN PAUSE").assertExists()
+        compose.onAllNodesWithText("EN ÉCOUTE").assertCountEquals(0)
+    }
+
+    @Test
+    fun `au bout de la file la carte dit l'ecoute terminee`() {
+        afficher(avecReprise, player = charge.copy(positionMs = 200_000L))
+
+        compose.onNodeWithText("ÉCOUTE TERMINÉE").assertExists()
+    }
+
+    @Test
+    fun `la fin ne se conclut que sans suite et sans repetition`() {
+        val auBout = charge.copy(positionMs = 199_500L)
+        assertEquals("ÉCOUTE TERMINÉE", listeningKicker(auBout))
+        // Un morceau suit encore dans la file.
+        val suivi = auBout.copy(queue = listOf(piste, piste.copy(mediaId = "2")), queueIndex = 0)
+        assertEquals("EN PAUSE", listeningKicker(suivi))
+        // La file se répète, ou le titre.
+        assertEquals("EN PAUSE", listeningKicker(auBout.copy(repeatMode = RepeatMode.All)))
+        assertEquals("EN PAUSE", listeningKicker(auBout.copy(repeatMode = RepeatMode.One)))
+        // Plus d'une seconde avant la fin.
+        assertEquals("EN PAUSE", listeningKicker(auBout.copy(positionMs = 198_000L)))
+        // Qui se charge encore, il joue.
+        assertEquals("EN ÉCOUTE", listeningKicker(auBout.copy(isBuffering = true)))
+    }
+
+    @Test
+    fun `en aleatoire sans ordre de lecture la fin d'une file de plusieurs morceaux ne se conclut pas`() {
+        // Sans l'ordre réel (#117), la file ne dit pas ce qui reste, même au
+        // dernier rang de la file.
+        val auBout = charge.copy(
+            positionMs = 200_000L,
+            shuffleEnabled = true,
+            queue = listOf(piste.copy(mediaId = "2"), piste),
+            queueIndex = 1,
+        )
+
+        assertEquals("EN PAUSE", listeningKicker(auBout))
+    }
+
+    /** Trois morceaux en aléatoire, le courant au rang [rang], tiré dans l'ordre [ordre]. */
+    private fun melange(rang: Int, ordre: List<Int>) = charge.copy(
+        positionMs = 200_000L,
+        shuffleEnabled = true,
+        queue = listOf(piste.copy(mediaId = "2"), piste.copy(mediaId = "3"), piste),
+        queueIndex = rang,
+        playOrder = ordre,
+    )
+
+    @Test
+    fun `en aleatoire le dernier de l'ordre tire finit la file, meme hors du dernier rang`() {
+        assertEquals("ÉCOUTE TERMINÉE", listeningKicker(melange(rang = 0, ordre = listOf(2, 1, 0))))
+    }
+
+    @Test
+    fun `en aleatoire le dernier rang de la file ne finit rien si l'ordre tire continue`() {
+        assertEquals("EN PAUSE", listeningKicker(melange(rang = 2, ordre = listOf(2, 1, 0))))
+    }
+
+    @Test
+    fun `en aleatoire un ordre qui ne decrit pas la file ne conclut pas a la fin`() {
+        // Le rang 1 manque à l'ordre : il ne dit pas ce qui reste.
+        assertEquals("EN PAUSE", listeningKicker(melange(rang = 2, ordre = listOf(0, 2))))
+    }
+
+    @Test
+    fun `en aleatoire un morceau seul dans sa file finit comme sans aleatoire`() {
+        val auBout = charge.copy(positionMs = 200_000L, shuffleEnabled = true)
+
+        assertEquals("ÉCOUTE TERMINÉE", listeningKicker(auBout))
+        // La répétition le relancerait encore.
+        assertEquals("EN PAUSE", listeningKicker(auBout.copy(repeatMode = RepeatMode.One)))
+    }
+
+    @Test
+    fun `sans historique l'accueil propose de commencer, sans reprise inventee`() {
+        afficher(sansHistorique)
+
+        compose.onAllNodesWithText("REPRENDRE").assertCountEquals(0)
+        compose.onNodeWithText("Votre musique est là.").assertExists()
+        compose.onNodeWithText("Lancez tout au hasard, ou partez d'une étagère ci-dessous.").assertExists()
+        compose.onNodeWithText("Au hasard").performClick()
+
+        assertEquals(listOf(bibliotheque.songs), melanges)
+    }
+
+    @Test
+    fun `sans musique l'accueil le dit, sans rien proposer a lire`() {
+        afficher(HomeUiState(isLoading = false), library = Library(isLoading = false))
+
+        compose.onNodeWithText("Aucun morceau sur l'appareil.", substring = true).assertExists()
+        compose.onAllNodesWithText("Au hasard").assertCountEquals(0)
+        compose.onAllNodesWithText("Albums").assertCountEquals(0)
+    }
+
+    @Test
+    fun `une bibliotheque illisible le dit et propose de la relire`() {
+        afficher(sansHistorique, library = Library(isLoading = false, errorMessage = "Accès refusé"))
+
+        compose.onNodeWithText("La bibliothèque n'a pas pu être lue.", substring = true).assertExists()
+        compose.onAllNodesWithText("Au hasard").assertCountEquals(0)
+        compose.onNodeWithText("Réessayer").performClick()
+
+        assertEquals(1, relances)
+    }
+
+    // --- La suggestion du jour ---
+
+    private fun bande(song: Song, sorte: SorteDeSuggestion = SorteDeSuggestion.Oubliee) = SuggestionBand(
+        song = song,
+        kind = sorte,
+        kindLabel = if (sorte == SorteDeSuggestion.JamaisEcoutee) "Jamais écouté" else "Vous l'adoriez",
+        reason = "4 écoutes · dernière en août",
+    )
+
+    @Test
+    fun `la suggestion dit son morceau et ses deux actions repondent`() {
+        afficher(sansHistorique.copy(suggestion = bande(ailleurs)), player = charge)
+
+        compose.onNodeWithText(SUGGESTION_LABEL).assertExists()
+        compose.onNodeWithText("Vous l'adoriez · 4 écoutes · dernière en août").assertExists()
+        compose.onNodeWithContentDescription("Écouter Ailleurs").performClick()
+        compose.onNodeWithContentDescription(ANOTHER_LABEL).performClick()
+
+        // S16 : la piste, puis la bibliothèque à sa suite.
+        assertEquals(listOf(bibliotheque.songs to ailleurs), joues)
+        assertEquals(1, autres)
+    }
+
+    @Test
+    fun `le morceau charge n'occupe pas a la fois la carte et la suggestion`() {
+        afficher(sansHistorique.copy(suggestion = bande(morceau)), player = charge.copy(isPlaying = true))
+
+        compose.onNodeWithText("EN ÉCOUTE").assertExists()
+        compose.onAllNodesWithText(SUGGESTION_LABEL).assertCountEquals(0)
+    }
+
+    @Test
+    fun `la suggestion ne double pas la carte de reprise`() {
+        afficher(avecReprise.copy(suggestion = bande(morceau)))
+
+        compose.onNodeWithText("REPRENDRE").assertExists()
+        compose.onAllNodesWithText(SUGGESTION_LABEL).assertCountEquals(0)
+    }
+
+    @Test
+    fun `une suggestion ecoutee depuis le tirage ne se dit plus jamais ecoutee`() {
+        // Le tirage date d'avant l'écoute, que l'historique garde.
+        val bande = bande(ailleurs, SorteDeSuggestion.JamaisEcoutee)
+        afficher(avecReprise.copy(recentlyPlayed = listOf(ailleurs), suggestion = bande))
+
+        compose.onNodeWithText("Écouté récemment").assertExists()
+        compose.onAllNodesWithText("Jamais écouté", substring = true).assertCountEquals(0)
+    }
+
+    // --- Les étagères et les rangées ---
+
+    @Test
+    fun `une etagere ouvre son onglet, et tout voir ouvre les albums`() {
+        afficher(avecReprise.copy(recentlyAdded = bibliotheque.albums))
+
+        compose.onNodeWithText("Artistes").performClick()
+        compose.onNodeWithContentDescription("Voir tous les albums").performClick()
+
+        assertEquals(listOf(LibraryTab.Artists, LibraryTab.Albums), onglets)
+    }
+
+    @Test
+    fun `la reprise a l'ecran garde son album hors des ecoutes`() {
+        // Un autre titre du même album, écouté avant : l'album serait dans la rangée.
+        afficher(avecReprise.copy(recentlyPlayed = listOf(voisin)))
+
+        compose.onNodeWithText("REPRENDRE").assertExists()
+        compose.onAllNodesWithText("Écoutés récemment").assertCountEquals(0)
+    }
+
+    @Test
+    fun `un morceau charge rend a l'album de la reprise sa place dans les ecoutes`() {
+        afficher(avecReprise, player = charge)
+
+        compose.onNodeWithText("Écoutés récemment").assertExists()
+    }
+
+    @Test
+    fun `une suggestion que la bibliotheque ne connait plus ne s'affiche pas`() {
+        val disparu = song(42, title = "Disparu")
+        afficher(sansHistorique.copy(suggestion = bande(disparu)))
+
+        compose.onAllNodesWithText(SUGGESTION_LABEL).assertCountEquals(0)
+    }
+
+    @Test
+    fun `une jamais ecoutee datee dit sa date du tirage en court, celle de l'artiste garde sa raison`() {
+        // Le morceau a changé de date depuis le tirage : la raison garde la
+        // date retenue au tirage, comme la raison longue du bureau.
+        val auTirage = Instant.parse("2026-11-20T12:00:00Z").toEpochMilli()
+        val nouveau = ailleurs.copy(addedAtMs = Instant.parse("2026-11-28T12:00:00Z").toEpochMilli())
+        fun jamais(ajoutee: Long?) = SuggestionBand(
+            song = nouveau,
+            kind = SorteDeSuggestion.JamaisEcoutee,
+            kindLabel = "Jamais écouté",
+            reason = "De Nina Simone, que vous écoutez souvent",
+            reasonAddedAtMs = ajoutee,
+        )
+
+        assertEquals("ajouté le 20\u00A0nov.", shortReason(jamais(auTirage), ZoneOffset.UTC))
+        assertEquals("De Nina Simone, que vous écoutez souvent", shortReason(jamais(null), ZoneOffset.UTC))
+    }
+
+    @Test
+    fun `une bibliotheque qui se relit fait attendre, sans se dire vide`() {
+        // L'état de l'accueil est déjà là ; la bibliothèque, elle, se relit
+        // (« Réessayer ») et n'a encore aucun morceau.
+        afficher(sansHistorique, library = Library(isLoading = true))
+
+        compose.onNodeWithText("Lecture de la bibliothèque…").assertExists()
+        compose.onAllNodesWithText("Aucun morceau sur l'appareil.").assertCountEquals(0)
+    }
+
+    @Test
+    fun `l'etagere des artistes se lit par son nom et son compte, sans les initiales de l'apercu`() {
+        afficher(sansHistorique)
+
+        val lu = compose.onNodeWithText("Artistes").fetchSemanticsNode().config
+        assertEquals(
+            listOf("Artistes", countOf(bibliotheque.artists.size, "artiste", "artistes")),
+            lu[SemanticsProperties.Text].map { it.text },
+        )
+        assertEquals(null, lu.getOrElseNullable(SemanticsProperties.ContentDescription) { null })
+    }
+
+    @Test
+    fun `un morceau charge garde sa carte au-dessus d'une bibliotheque vide`() {
+        // Un morceau du serveur se joue sans musique sur l'appareil.
+        afficher(sansHistorique, library = Library(isLoading = false), player = charge)
+
+        compose.onNodeWithText("EN PAUSE").assertExists()
+        compose.onNodeWithText("Aucun morceau sur l'appareil.").assertExists()
+    }
+
+    @Test
+    fun `un morceau charge garde sa carte au-dessus d'une bibliotheque illisible`() {
+        afficher(sansHistorique, library = Library(isLoading = false, errorMessage = "Accès refusé"), player = charge)
+
+        compose.onNodeWithText("EN PAUSE").assertExists()
+        compose.onNodeWithText("La bibliothèque n'a pas pu être lue.").assertExists()
+    }
+
+    @Test
+    fun `la progression de la carte se lit sans se regler`() {
+        afficher(avecReprise, player = charge)
+
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.ProgressBarRangeInfo,
+                    ProgressBarRangeInfo(
+                        0.15f,
+                        0f..1f,
+                    ),
+                ),
+            )
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetProgress))
+    }
+
+    @Test
+    fun `une duree inconnue n'annonce pas de progression`() {
+        afficher(avecReprise, player = charge.copy(durationMs = 0L))
+
+        compose.onNodeWithText("EN PAUSE").assertExists()
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertCountEquals(0)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a police doublee la raison datee tient en entier sur ses trois lignes`() {
+        // Mesure réelle du texte (rendu natif), dans une colonne de 195 dp :
+        // cette ligne prend juste ses trois lignes. Avec « Il vous attend dans
+        // la bibliothèque », ou la raison qui nomme l'artiste, il en faudrait
+        // quatre : elles se terminent alors par une ellipse.
+        val raison = "ajouté le 28\u00A0nov."
+        val bande = bande(ailleurs, SorteDeSuggestion.JamaisEcoutee)
+            .copy(
+                kindLabel = "Une première écoute",
+                reasonAddedAtMs = Instant.parse("2026-11-28T12:00:00Z").toEpochMilli(),
+            )
+        afficher(
+            sansHistorique.copy(suggestion = bande),
+            habillage = { contenu ->
+                val densite = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(densite.density, fontScale = 2f)) { contenu() }
+            },
+        )
+
+        val ligne = "Une première écoute · $raison"
+        val mises = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(ligne, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action!!.invoke(mises)
+        assertEquals("la ligne est coupée : ${mises.first().lineCount} lignes", false, mises.first().hasVisualOverflow)
+    }
+
+    // --- TalkBack et police doublée ---
+
+    @Test
+    fun `le lecteur d'ecran trouve les titres et sait ce que fait chaque carte`() {
+        afficher(avecReprise.copy(suggestion = bande(ailleurs), recentlyAdded = bibliotheque.albums))
+
+        compose.onNodeWithText("Bonjour.").assert(isHeading())
+        compose.onNodeWithText(SUGGESTION_LABEL).assert(isHeading())
+        compose.onNodeWithText("Ajouts récents").assert(isHeading())
+        compose.onNodeWithText("REPRENDRE").assert(hasClickLabel("Ouvrir l'album"))
+        compose.onNodeWithText("Artistes").assert(hasClickAction()).assert(hasRole(Role.Button))
+        // Deux disques à l'écran, que TalkBack distingue par ce qu'ils lancent.
+        compose.onNodeWithContentDescription("Reprendre Cat's Cradle").assert(hasRole(Role.Button))
+        compose.onNodeWithContentDescription("Écouter Ailleurs").assert(hasRole(Role.Button))
+        compose.onAllNodesWithContentDescription("Lecture").assertCountEquals(0)
+    }
+
+    @Test
+    fun `sans historique la pilule se lit au hasard, comme un bouton`() {
+        afficher(sansHistorique)
+
+        compose.onNodeWithContentDescription("Au hasard")
+            .assert(hasClickAction())
+            .assert(hasRole(Role.Button))
+    }
+
+    @Test
+    fun `a police doublee la pochette de la carte cede la place au titre`() {
+        afficher(
+            avecReprise,
+            player = charge,
+            habillage = { contenu ->
+                val densite = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(densite.density, fontScale = 2f)) { contenu() }
+            },
+        )
+
+        // Gouttière 24, marge de la carte 12, pochette 64 et non 96, puis 16.
+        compose.onNodeWithText("EN PAUSE", useUnmergedTree = true).assertLeftPositionInRootIsEqualTo(116.dp)
+    }
+
+    private fun hasClickLabel(label: String) = SemanticsMatcher("libellé d'appui « $label »") { node ->
+        node.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == label
+    }
+
+    private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 }
 
 /** De 17 h 59 min 30 s à 18 h, plus une image pour recomposer. */

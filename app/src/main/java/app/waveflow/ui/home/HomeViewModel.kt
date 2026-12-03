@@ -21,6 +21,7 @@ import app.waveflow.suggestion.epingler
 import app.waveflow.suggestion.libelleDeSorte
 import app.waveflow.suggestion.pour
 import app.waveflow.suggestion.raisonDe
+import app.waveflow.suggestion.raisonParAjout
 import app.waveflow.suggestion.suggestionDuJour
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -78,12 +79,16 @@ data class HomeUiState(
  * @property kindLabel la sorte dans l'une de ses tournures (« Vous l'adoriez »).
  * @property reason la ligne qui dit pourquoi, nulle quand la sorte n'a pas de
  *   quoi la dire.
+ * @property reasonAddedAtMs la date d'ajout retenue au tirage quand [reason] est
+ *   celle d'une jamais écoutée par sa date d'ajout (`raisonParAjout`), nulle
+ *   sinon : l'accueil la dit plus court, à la même date que le bureau.
  */
 data class SuggestionBand(
     val song: Song,
     val kind: SorteDeSuggestion,
     val kindLabel: String,
     val reason: String?,
+    val reasonAddedAtMs: Long? = null,
 )
 
 /**
@@ -165,6 +170,7 @@ class HomeViewModel(
                     kind = s.sorte,
                     kindLabel = libelleDeSorte(s, jour, depuis.essais),
                     reason = raisonDe(s, jour, depuis.essais, horloge.zone),
+                    reasonAddedAtMs = s.raison.ajouteeMs?.takeIf { raisonParAjout(s) },
                 )
             },
             depuis = depuis,

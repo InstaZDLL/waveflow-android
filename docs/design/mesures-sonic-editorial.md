@@ -377,3 +377,80 @@ Ce que disent ces chiffres :
   série 3, 3 437 ms en série 5) ; sa médiane n'en dépend pas.
 - **Ces chiffres ne se comparent pas à ceux de la ligne de départ** : autre
   séance, autre jour. Seules les paires de cette séance se lisent ensemble.
+
+### Lot 4 : l'accueil de Sonic Editorial (matin du 02/12/2026)
+
+- **Ce qui est mesuré** : le démarrage à froid seul
+  (`DemarrageBenchmark.demarrageAFroid`, dix itérations par série). L'accueil
+  est l'écran sur lequel l'application démarre : c'est lui que dessine la
+  première image mesurée. Les défilements et la lecture ne sont pas repassés.
+- **Code mesuré** : `main` à `d3249fa` (un worktree détaché, supprimé après la
+  séance) face à la branche `feat/lot-4-accueil` à `0d6ff65`. Le commit qui
+  ajoute cette section ne touche pas au code de l'application.
+- **Builds mesurés** : la variante `benchmark` de `:app`, construite une fois
+  de chaque côté avant la séance. Gradle n'a rien reconstruit pendant les
+  séries (une tâche exécutée, 78 à jour, à chacune). Sha256 de
+  `app-benchmark.apk` :
+  - `main` : `9311f4c2a5221ae24f2921b56d920e4ab0a6bbb887b1f9ea125fb8a4bb4c3969` ;
+  - lot 4 : `6955fea78b702a52614cc4d0f5521dae2d4645c0290c01f33be0b45095255752`.
+- **Appareil et hôte** : ceux de la ligne de départ (AVD `Pixel_8`, image
+  `google_apis_playstore_ps16k`, démarré en lecture seule et redémarré avant
+  chaque série, ici sur le port 5560 ; Ryzen 5 5600X). Serveur de WaveFlow mis
+  en pause, autres ouvriers sans build. État de l'hôte relevé toutes les
+  quarante secondes pendant les séries : aucun `cargo`, aucun `rustc`, un seul
+  émulateur aux 21 relevés. Charge de l'appareil sous 1,5 au départ de chaque
+  série.
+- **Empreintes**, identiques aux cinq séries et vérifiées par le script à
+  chaque préparation : jeu `e6a61e2a537a0495`, bibliothèque
+  `e4166f836ef4980f` (72 morceaux, dont 60 du jeu).
+- **Commande**, depuis le dossier du côté mesuré :
+  `ANDROID_SERIAL=emulator-5560 ./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.waveflow.benchmark.DemarrageBenchmark`,
+  avec `androidx.benchmark.suppressErrors=EMULATOR` que pose
+  `benchmark/build.gradle.kts`.
+- **Séance** : de 6 h 11 à 7 h 01, cinq séries, une chauffe sur `main` puis
+  `main`, lot, lot, `main`. **C'est la première séance à l'ordre
+  contrebalancé** (voir « Comparer ») : le lot passe en second dans la
+  paire A, en premier dans la paire B. Un premier essai, à 6 h 05, s'est
+  arrêté pendant la préparation de la chauffe, avant toute mesure : le
+  serveur adb de l'hôte ne répondait plus (erreur 10060 au 41ᵉ envoi).
+- **Incident de préparation** : aux séries 2 et 5, les deux séries de `main`
+  qui comptent, le serveur adb de l'hôte a encore lâché pendant l'envoi des
+  morceaux (« failed to start daemon »). Le script a repris la préparation,
+  qui a renvoyé ce qui manquait (33 morceaux en série 2, 1 en série 5) et
+  retrouvé les mêmes empreintes. La chauffe et les deux séries du lot n'ont
+  pas eu de reprise.
+- **Archives** : `docs/design/mesures/lot-4/`, de `serie-1-chauffe-main.json`
+  à `serie-5-main.json`, tels que macrobenchmark les a écrits.
+
+`timeToInitialDisplayMs`, médiane puis P90, en millisecondes :
+
+| Paire | `main` | Lot 4 | Écart des médianes |
+|---|---|---|---|
+| A (séries 2 et 3) | 2 386 / 2 793 | 2 127 / 2 427 | −10,8 % |
+| B (séries 4 et 5) | 2 621 / 2 898 | 2 142 / 2 373 | −18,3 % |
+
+Chauffe (série 1, `main`, écartée) : 2 146 / 2 438.
+
+Ce que disent ces chiffres :
+
+- **Ce qui est observé** : dans les deux paires, la médiane du lot est plus
+  basse que celle de `main`, de 11 à 18 %, que le lot passe en second
+  (paire A) ou en premier (paire B). Les deux séries du lot concordent à
+  0,7 % ; celles de `main` s'écartent de 9,9 %.
+- **Ce que la séance ne permet pas de dire** : que le lot 4 démarre plus vite
+  que `main`. La chauffe, sur `main`, donne 2 146 ms, autant que les séries
+  du lot : `main` a donc couru dans la même séance aussi vite que le lot, et
+  ses deux séries plus lentes sont précisément celles dont la préparation a
+  été reprise après une panne du serveur adb. Rien ne relève que cette panne
+  a ralenti l'appareil ; rien ne l'écarte non plus. Et **le seuil à partir
+  duquel un écart compte n'est toujours pas établi**.
+- **Ce que la séance permet de dire** : rien n'y montre que le lot 4 ralentit
+  le démarrage à froid. Ses deux séries sont les plus basses des quatre
+  séries comptées, et aucune de ses itérations ne dépasse 2 610 ms.
+- La charge de l'appareil en fin de série 4 est plus haute qu'aux autres
+  (7,5, contre 2,3 à 2,8). Son effet sur les durées n'est pas déterminé par
+  ces mesures. La série reste l'une des deux plus basses, ce qui n'en dit
+  rien de plus : sans cette charge, elle aurait pu l'être davantage.
+- **Ces chiffres ne se comparent pas à ceux du lot 0 ni de la ligne de
+  départ** : autre séance, autre jour. Seules les paires de cette séance se
+  lisent ensemble.

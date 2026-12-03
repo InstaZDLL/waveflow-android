@@ -53,6 +53,7 @@ import app.waveflow.ui.browse.AlbumsScreen
 import app.waveflow.ui.browse.ArtistDetailScreen
 import app.waveflow.ui.browse.ArtistsScreen
 import app.waveflow.ui.cache.CacheViewModel
+import app.waveflow.ui.home.HomeActions
 import app.waveflow.ui.home.HomeScreen
 import app.waveflow.ui.home.HomeViewModel
 import app.waveflow.ui.library.LibraryScreen
@@ -369,11 +370,21 @@ private fun WaveFlowRoot(
 
                             HomeScreen(
                                 state = homeState,
-                                onSongClick = { playerViewModel.playFrom(library.songs, it) },
-                                onAlbumClick = {
-                                    navController.navigate(Routes.albumDetail(it.id))
-                                },
-                                onAnotherSuggestion = homeViewModel::anotherSuggestion,
+                                library = library,
+                                player = playerState,
+                                actions = HomeActions(
+                                    onPlay = playerViewModel::playFrom,
+                                    onShuffle = playerViewModel::playShuffled,
+                                    onOpenAlbum = { navController.navigate(Routes.albumDetail(it)) },
+                                    onOpenCategory = navController::selectLibraryTab,
+                                    onAnotherSuggestion = homeViewModel::anotherSuggestion,
+                                    onExpandPlayer = { playerExpanded = true },
+                                    onRetry = libraryViewModel::retry,
+                                ),
+                                // Nul tant qu'il n'est pas lu, ou si la lecture a
+                                // échoué : pas un « 0 playlist » inventé.
+                                playlistCount = playlistsState.playlists.size
+                                    .takeUnless { playlistsState.isLoading || playlistsState.errorMessage != null },
                                 bottomPadding = listBottomPadding,
                             )
                         }

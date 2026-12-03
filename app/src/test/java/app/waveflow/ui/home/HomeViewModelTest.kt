@@ -130,6 +130,21 @@ class HomeViewModelTest {
         }
 
     @Test
+    fun `une jamais ecoutee datee dit a l'accueil que sa raison est sa date d'ajout`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val ajoutee = 1_764_000_000_000L
+            val vue = accueil(
+                bibliotheque(song(1, addedAtMs = ajoutee), song(2, addedAtMs = ajoutee)),
+                FakeHistory(emptyList()),
+            )
+
+            val bande = vue.state.first { it.suggestion != null }.suggestion!!
+
+            assertEquals(SorteDeSuggestion.JamaisEcoutee, bande.kind)
+            assertEquals(ajoutee, bande.reasonAddedAtMs)
+        }
+
+    @Test
     fun `la suggestion du jour revient une fois ecoutee`() =
         runTest(mainDispatcherRule.dispatcher) {
             // S9 : écoutée, elle n'est plus « jamais écoutée » ; un nouveau tirage
