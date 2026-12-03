@@ -531,6 +531,7 @@ private fun WaveFlowRoot(
                             appVersion = BuildConfig.VERSION_NAME,
                             onThemeChange = onThemeChange,
                             onSonChange = settingsViewModel::regler,
+                            onBack = { navController.popBackStack() },
                             // Connecté, la ligne mène au compte ; sinon à
                             // l'écran qui permet de s'y connecter. Une seule
                             // ligne pour les deux : c'est le même sujet.

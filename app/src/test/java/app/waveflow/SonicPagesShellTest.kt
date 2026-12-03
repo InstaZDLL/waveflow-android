@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -38,10 +39,11 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 
 /**
- * Les pages du lot 5 dans la vraie coquille de [MainActivity] : chacune porte
- * son en-tête, et la barre de l'application ne s'y ajoute pas. Sans cette
- * règle, la recherche avait deux champs, la page d'un album deux flèches de
- * retour, et la bibliothèque deux sélecteurs.
+ * Les pages du lot 5 et celle des réglages (lot 8) dans la vraie coquille de
+ * [MainActivity] : chacune porte son en-tête, et la barre de l'application ne
+ * s'y ajoute pas. Sans cette règle, la recherche avait deux champs, la page
+ * d'un album et celle des réglages deux flèches de retour, et la bibliothèque
+ * deux sélecteurs.
  *
  * La bibliothèque vient de [FauxMediaStore] ; le service de lecture est lié
  * comme le fait `PlaybackServiceVoiceSearchTest`, pour que l'application s'y
@@ -134,9 +136,26 @@ class SonicPagesShellTest {
     }
 
     @Test
+    fun `les reglages n'ont qu'un retour et qu'un titre, les leurs, et le retour ramene d'ou l'on vient`() {
+        // L'accueil garde la barre jusqu'au lot 2 : sa roue ouvre les réglages.
+        attendre(hasContentDescription("Réglages"))
+        compose.onNode(hasContentDescription("Réglages")).performClick()
+        attendre(hasText("Réglages") and isHeading())
+        compose.waitForIdle()
+
+        assertEquals(1, compose.onAllNodes(hasContentDescription("Retour")).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodes(hasText("Réglages")).fetchSemanticsNodes().size)
+
+        compose.onNode(hasContentDescription("Retour")).performClick()
+        attendre(hasContentDescription("Réglages"))
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodes(hasText("Réglages") and isHeading()).fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun `seules les pages de Sonic se passent de la barre`() {
         SONIC_PAGE_ROUTES.forEach { assertFalse(it, showsAppBar(it)) }
-        listOf(Routes.HOME, Routes.PLAYLISTS, Routes.PLAYLIST_DETAIL, Routes.SERVER, Routes.SETTINGS, null)
+        listOf(Routes.HOME, Routes.PLAYLISTS, Routes.PLAYLIST_DETAIL, Routes.SERVER, null)
             .forEach { assertTrue("$it", showsAppBar(it)) }
     }
 
