@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.LayoutDirection
 import app.waveflow.ui.player.MiniPlayer
 import app.waveflow.ui.player.MiniPlayerActions
 import app.waveflow.ui.player.PlayerUiState
@@ -46,18 +45,12 @@ fun currentShellLayout(hasTrack: Boolean, panelHidden: Boolean): ShellLayout {
     val fenetre = LocalWindowInfo.current.containerDpSize
     val density = LocalDensity.current
     val sens = LocalLayoutDirection.current
-    // Les bornes d'une charnière sont comptées depuis la gauche de la fenêtre ;
-    // la règle les compte depuis le bord de début.
     val charnieres = adaptatif.windowPosture.hingeList
         .filter { it.isVertical && it.isSeparating }
         .map { charniere ->
             val gauche = with(density) { charniere.bounds.left.toDp() }
             val droite = with(density) { charniere.bounds.right.toDp() }
-            if (sens == LayoutDirection.Ltr) {
-                VerticalHinge(start = gauche, end = droite)
-            } else {
-                VerticalHinge(start = fenetre.width - droite, end = fenetre.width - gauche)
-            }
+            verticalHingeFromLeft(left = gauche, right = droite, windowWidth = fenetre.width, layoutDirection = sens)
         }
     return ShellLayout(
         navigation = navigationSuiteTypeFor(adaptatif.windowSizeClass),
@@ -87,8 +80,9 @@ fun currentShellLayout(hasTrack: Boolean, panelHidden: Boolean): ShellLayout {
  * au-dessus du dock** et du mini-lecteur : rien ne passe dessous, ni la fin
  * d'une liste ni une Snackbar posée par [page].
  *
- * @param showMiniPlayer faux sous le lecteur plein écran, qui le recouvre :
- *   inutile de le composer, ni de le redessiner aux tics de position.
+ * @param showPlayback faux sous le lecteur plein écran, qui recouvre la
+ *   coquille : inutile d'y composer le mini-lecteur ou le panneau, ni de les
+ *   redessiner aux tics de position. Le panneau garde sa place, vide.
  * @param page la page, qui reçoit les bords du système qu'elle doit encore
  *   éviter : le dock, le rail et le panneau prennent les leurs.
  */
@@ -102,14 +96,14 @@ fun WaveFlowShell(
     onHidePanel: () -> Unit,
     player: PlayerUiState,
     playerActions: MiniPlayerActions,
-    showMiniPlayer: Boolean,
+    showPlayback: Boolean,
     modifier: Modifier = Modifier,
     page: @Composable (insets: WindowInsets) -> Unit,
 ) {
     val colors = WaveFlowTheme.colors
     val panneau = layout.panel
     // Le panneau, à côté, porte déjà la lecture.
-    val lecteur = player.takeIf { showMiniPlayer && !panneau.shown }
+    val lecteur = player.takeIf { showPlayback && !panneau.shown }
     Box(modifier.fillMaxSize().background(colors.canvas)) {
         NavigationSuiteScaffoldLayout(
             navigationSuite = {
@@ -136,12 +130,16 @@ fun WaveFlowShell(
                     if (layout.rail) Dock(player = lecteur, actions = playerActions, navigationBar = null)
                 }
                 panneau.width?.let { largeur ->
-                    PlaybackPanel(
-                        state = player,
-                        actions = playerActions,
-                        onHide = onHidePanel,
-                        modifier = Modifier.width(largeur),
-                    )
+                    if (showPlayback) {
+                        PlaybackPanel(
+                            state = player,
+                            actions = playerActions,
+                            onHide = onHidePanel,
+                            modifier = Modifier.width(largeur),
+                        )
+                    } else {
+                        Spacer(Modifier.width(largeur).fillMaxHeight().background(colors.raised))
+                    }
                 }
             }
         }

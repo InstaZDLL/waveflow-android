@@ -3,6 +3,7 @@ package app.waveflow.ui.navigation
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
@@ -72,6 +73,18 @@ data class PlaybackPanel(val possible: Boolean, val width: Dp?) {
  * de droite à gauche).
  */
 data class VerticalHinge(val start: Dp, val end: Dp)
+
+/**
+ * La charnière dont `WindowLayoutInfo` donne les bornes [left] et [right],
+ * comptées depuis la gauche de la fenêtre, comptée depuis son bord de début :
+ * la droite, en écriture de droite à gauche.
+ */
+fun verticalHingeFromLeft(left: Dp, right: Dp, windowWidth: Dp, layoutDirection: LayoutDirection): VerticalHinge =
+    if (layoutDirection == LayoutDirection.Ltr) {
+        VerticalHinge(start = left, end = right)
+    } else {
+        VerticalHinge(start = windowWidth - right, end = windowWidth - left)
+    }
 
 /**
  * La règle du panneau (`playbackPanel` du plan) : [showsPlaybackPanel], un

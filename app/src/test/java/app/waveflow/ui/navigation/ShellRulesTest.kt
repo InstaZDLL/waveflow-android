@@ -3,6 +3,7 @@ package app.waveflow.ui.navigation
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.computeWindowSizeClass
@@ -102,6 +103,25 @@ class ShellRulesTest {
             PlaybackPanel(possible = false, width = null),
             panneau(1_000.dp, 700.dp, charnieres = listOf(charniere)),
         )
+    }
+
+    @Test
+    fun `de gauche a droite, une charniere garde les bornes que donne la fenetre`() {
+        assertEquals(
+            VerticalHinge(start = 299.dp, end = 301.dp),
+            verticalHingeFromLeft(299.dp, 301.dp, windowWidth = 1_000.dp, layoutDirection = LayoutDirection.Ltr),
+        )
+    }
+
+    @Test
+    fun `de droite a gauche, une charniere se compte depuis la droite`() {
+        // Près du bord gauche : en arabe, c'est le volet de fin, trop étroit
+        // pour le panneau ; de gauche à droite, il en aurait toute la place.
+        val charniere =
+            verticalHingeFromLeft(299.dp, 301.dp, windowWidth = 1_000.dp, layoutDirection = LayoutDirection.Rtl)
+
+        assertEquals(VerticalHinge(start = 699.dp, end = 701.dp), charniere)
+        assertFalse(panneau(1_000.dp, 700.dp, charnieres = listOf(charniere)).possible)
     }
 
     @Test

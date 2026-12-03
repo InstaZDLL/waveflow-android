@@ -268,9 +268,9 @@ private fun WaveFlowRoot(
             onHidePanel = { panelHidden = true },
             player = playerState,
             playerActions = playerActions,
-            // Inutile de le composer sous le lecteur plein écran, qui le
-            // recouvre entièrement.
-            showMiniPlayer = !playerExpanded,
+            // Inutile de composer le mini-lecteur ou le panneau sous le lecteur
+            // plein écran, qui les recouvre entièrement.
+            showPlayback = !playerExpanded,
         ) { pageInsets ->
             Scaffold(
                 modifier = Modifier.fillMaxSize(),

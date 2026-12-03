@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -116,8 +116,9 @@ fun SonicRail(
         modifier = modifier
             .fillMaxHeight()
             .windowInsetsPadding(
-                WindowInsets.statusBars
-                    .union(WindowInsets.navigationBars)
+                // Les barres du système, et la barre de titre d'une fenêtre de
+                // bureau : la page, à côté, évite les mêmes.
+                WindowInsets.systemBars
                     .union(WindowInsets.displayCutout)
                     .only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
             )

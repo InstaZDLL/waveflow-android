@@ -78,12 +78,12 @@ class WaveFlowShellTest {
         ),
     )
 
-    private fun afficher(player: PlayerUiState = charge) {
-        compose.setContent { Coquille(player) }
+    private fun afficher(player: PlayerUiState = charge, lecture: Boolean = true) {
+        compose.setContent { Coquille(player, lecture) }
     }
 
     @Composable
-    private fun Coquille(player: PlayerUiState) {
+    private fun Coquille(player: PlayerUiState, lecture: Boolean) {
         var masque by remember { mutableStateOf(false) }
         WaveFlowTheme {
             WaveFlowShell(
@@ -95,7 +95,7 @@ class WaveFlowShellTest {
                 onHidePanel = { masque = true },
                 player = player,
                 playerActions = actions,
-                showMiniPlayer = true,
+                showPlayback = lecture,
             ) { insets ->
                 Box(Modifier.fillMaxSize().windowInsetsPadding(insets).testTag(PAGE))
             }
@@ -246,6 +246,17 @@ class WaveFlowShellTest {
         compose.onNodeWithContentDescription("Afficher le panneau de lecture").performClick()
 
         compose.onNodeWithContentDescription("Masquer le panneau").assertExists()
+        miniLecteurs().assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `sous le lecteur plein ecran, ni panneau ni mini-lecteur ne se composent`() {
+        // Recouverts, ils se redessineraient à chaque tic de position.
+        afficher(lecture = false)
+
+        compose.onNodeWithContentDescription("Masquer le panneau").assertDoesNotExist()
+        compose.onAllNodesWithText("Résonance").assertCountEquals(0)
         miniLecteurs().assertCountEquals(0)
     }
 
