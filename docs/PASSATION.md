@@ -4,17 +4,17 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-03**, lot 4 (l'accueil de Sonic Editorial)
-fusionné, sur `main` = `dfbff99`.
+Dernière mise à jour : **2026-12-03**, lot 5 (la bibliothèque, les pages album
+et artiste et la recherche de Sonic Editorial) fusionné, sur `main` = `ba23d6e`.
 
 ## État du dépôt
 
-- `main` = `dfbff99`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `ba23d6e`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
-  (#114), le lot 0 (#116), le lot 1 (#120) et le lot 4 (#121)**. **Les six
-  lots de la refonte v2 sont livrés.** L'intégration de Sonic Editorial en
-  production est en cours : le lot 5 (#124) est en revue sur GitHub.
-- **1101 tests verts** sur `main` (996 dans `src/test`, 105 du prototype dans
+  (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121) et le lot 5
+  (#124)**. **Les six lots de la refonte v2 sont livrés.** L'intégration de
+  Sonic Editorial en production est en cours : aucun lot n'est en revue.
+- **1168 tests verts** sur `main` (1063 dans `src/test`, 105 du prototype dans
   `src/testDebug`), CI verte (workflow `Build & test`, ~4 min). **Les tests
   sur la vraie chaîne Media3 dépassent parfois leur délai sur les runners
   partagés** (`TranscodeRelaunchChainTest` le 30/11, `PlaybackServiceHistoryTest`
@@ -197,10 +197,16 @@ deux expressions.
   3. ~~L1, l'ordre réel de lecture~~ — **fait le 03/12 (#120)**, voir plus
      bas ;
   4. ~~L4, l'accueil~~ — **fait le 03/12 (#121)**, voir plus bas ;
-     **en cours** : L5 (bibliothèque et recherche, #124) ; **ensuite** L2 (dock, rail et panneau, avec `material3-adaptive`) seul,
-     puis L8 (réglages) ;
-  5. L3 (lecture), que L1 débloque, L6 (playlists) et L7 (serveur) après L5 ;
-  6. L9, le nettoyage et le retrait du prototype.
+  5. ~~L5, la bibliothèque et la recherche~~ — **fait le 03/12 (#124)**, voir
+     plus bas ;
+  6. **ensuite** : L2 (dock, rail et panneau, avec `material3-adaptive`), seul
+     sur `MainActivity` et la navigation. Il rend les réglages atteignables
+     depuis les routes de Sonic, ce que L5 a coupé. Puis L8 (réglages) ;
+  7. L3 (lecture, avec #122), L6 (playlists) et L7 (serveur), tous débloqués.
+     L6 et L7 vont en parallèle entre eux. L2 et L3 touchent tous les deux
+     `ui/player/` (`MiniPlayer*` pour L2, Now Playing et la file pour L3) :
+     vérifier la frontière avant de les lancer ensemble ;
+  8. L9, le nettoyage et le retrait du prototype.
 
   NavHost reste.
 - **Décisions de l'utilisateur, le 29/11 :**
@@ -319,7 +325,8 @@ deux expressions.
   `internal` des copies du prototype (`PrimaryPill`, `TileCarousel`,
   `ArtistPortrait`, la nappe). Celles de `PrimaryPill`, `TileCarousel` et
   `ArtistPortrait` sont à remplacer par les composants du lot 5, qui ont les
-  mêmes signatures, une fois #124 fusionnée. La nappe attend le lot 3.
+  mêmes signatures. **#124 est fusionnée : ce remplacement est à faire**, dans
+  le prochain lot qui touche `ui/home/` ou à part. La nappe attend le lot 3.
 - **La mesure** : le démarrage à froid en ordre contrebalancé. Aucun
   ralentissement, sans pouvoir conclure à une accélération (section « Lot 4 »
   de `mesures-sonic-editorial.md`).
@@ -330,6 +337,51 @@ deux expressions.
   - Robolectric ne mesure le texte qu'avec `@GraphicsMode(NATIVE)`. En mode par
     défaut, une ligne fait 56 px et ne déborde jamais.
   - Un `Surface(onClick)` de Material 3 ne pose pas de rôle de bouton.
+
+**Le lot 5 (#124, le 03/12) : la bibliothèque, l'album, l'artiste, la recherche.**
+- **Une route par vue dans la bibliothèque**, avec un sélecteur de cinq
+  pastilles (`CategorySelector`) : albums, artistes, titres, playlists et
+  serveur. Chaque vue a ses tris, qui survivent à la mort du processus.
+  **Playlists et Serveur gardent leurs anciens écrans** et leurs `LibraryTabs`
+  jusqu'aux lots 6 et 7 : deux sélecteurs cohabitent d'ici là.
+- **`CollectionScreen`, commune à l'album et à l'artiste** : un en-tête qui se
+  replie, la nappe de la pochette, Lire et Aléatoire, une file lancée dans
+  l'ordre affiché. **Les lots 6 et 7 la reprennent.**
+- **La recherche de Sonic** garde « Chercher sur le serveur ».
+- **Cinq composants rejoignent `ui/components/`** : `ArtistPortrait`
+  (décoratif pour TalkBack), `TileCarousel` (avec `carouselTileWidth`),
+  `PrimaryPill`, `ArtistRow`, `CategorySelector`.
+- **Les anciens écrans sont partis** : `AlbumsScreen`, `ArtistsScreen`,
+  `AlbumDetailScreen`, `ArtistDetailScreen`. `DetailHeader` et `SearchField`
+  restent pour les playlists et le serveur.
+- **`MainActivity`** : la barre du haut a une garde
+  (`if (!showsAppBar(currentRoute)) return@barreDuHaut`). Sur les six routes de
+  Sonic, il n'y a ni barre du haut ni sous-onglets, donc **pas d'accès aux
+  réglages jusqu'au lot 2**. L'appui long sur un titre ne fait plus rien : le
+  menu ⋮ le remplace.
+- **La mesure** : le défilement contre `main`, en ordre contrebalancé. **Le
+  P90 des titres est plus haut sur le lot dans ses deux séries** (+15 % de
+  temps CPU, +26 % de dépassement) ; les médianes se mêlent et les albums ne
+  bougent pas. C'est un signe à suivre, pas une régression établie, et sa cause
+  n'a pas été cherchée. Avec 3 072 morceaux, le défilement ne bloque pas ; le
+  PSS passe de 74,2 à 94,8 Mo. Section « Lot 5 » de
+  `mesures-sonic-editorial.md`.
+- **Revues** : une remarque juste sur la MR GitLab (les initiales du portrait
+  lues par TalkBack), trois sur la PR GitHub, toutes justes.
+- **Trois pièges** :
+  - **Une liste composée avant la relecture de la bibliothèque perd sa
+    position de défilement restaurée** après la mort du processus. La page
+    attend que la bibliothèque soit relue avant de composer sa liste.
+  - **Lire en composition une valeur qui suit le défilement recompose toute la
+    page à chaque pixel.** Il faut la lire au dessin (`drawBehind`,
+    `graphicsLayer`). Un `CompositionObserver` posé sur la composition racine
+    compte les recompositions sous Robolectric : 630 sur douze pas de
+    défilement avant la correction, 0 après. L'API est expérimentale et
+    demande un `@OptIn`.
+  - **`testing/texteEntier()` doit voir le texte passé à la ligne puis
+    coupé.** Avec `maxLines = 1`, `lineCount` vaut 1 et la première ligne tient
+    dans sa boîte : seuls `didOverflowHeight` et `isLineEllipsized` voient la
+    coupe. La première version passait sur un libellé tronqué.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
