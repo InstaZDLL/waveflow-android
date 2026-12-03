@@ -30,12 +30,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -57,20 +59,21 @@ import app.waveflow.ui.home.HomeViewModel
 import app.waveflow.ui.library.LibraryScreen
 import app.waveflow.ui.library.LibraryViewModel
 import app.waveflow.ui.library.navigatingSongMenu
-import app.waveflow.ui.library.showsAppBar
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.navigation.LibraryTabs
 import app.waveflow.ui.navigation.PAGE_HEADER_ROUTES
 import app.waveflow.ui.navigation.Routes
-import app.waveflow.ui.navigation.WaveFlowBottomBar
+import app.waveflow.ui.navigation.WaveFlowShell
+import app.waveflow.ui.navigation.currentShellLayout
 import app.waveflow.ui.navigation.openTabAsState
 import app.waveflow.ui.navigation.rememberTabNavController
 import app.waveflow.ui.navigation.selectLibraryTab
 import app.waveflow.ui.navigation.selectTab
+import app.waveflow.ui.navigation.showsTopBar
 import app.waveflow.ui.navigation.topBarTitle
 import app.waveflow.ui.permission.AudioPermissionGate
 import app.waveflow.ui.permission.hasAudioPermission
-import app.waveflow.ui.player.MiniPlayerHost
+import app.waveflow.ui.player.MiniPlayerActions
 import app.waveflow.ui.player.NowPlayingScreen
 import app.waveflow.ui.player.PlayerViewModel
 import app.waveflow.ui.playlists.AddToPlaylistSheet
@@ -236,137 +239,161 @@ private fun WaveFlowRoot(
         ?.getLong(Routes.ARG_PLAYLIST_ID)
         ?.let { playlistsState.playlist(it) }
 
+    // Le panneau de lecture se masque ; le choix survit à une rotation et à la
+    // mort du processus.
+    var panelHidden by rememberSaveable { mutableStateOf(false) }
+    // Sans la permission audio, la porte remplace l'accueil : son salut, et
+    // l'entrée des réglages qu'il porte à côté du dock, ne sont pas composés.
+    // La barre du haut la reprend alors. Lu d'emblée sur la permission, pour
+    // qu'aucune barre ne passe au démarrage ; vrai dès que l'accueil se compose.
+    val context = LocalContext.current
+    var homeShown by remember { mutableStateOf(context.hasAudioPermission()) }
+    val shell = currentShellLayout(hasTrack = hasTrack, panelHidden = panelHidden)
+    // Les réglages s'ouvrent d'où qu'on vienne, mais pas deux fois de suite.
+    val openSettings: () -> Unit = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } }
+    val playerActions = MiniPlayerActions(
+        onExpand = { playerExpanded = true },
+        onTogglePlayPause = playerViewModel::togglePlayPause,
+        onSkipNext = playerViewModel::skipNext,
+        onSkipPrevious = playerViewModel::skipPrevious,
+    )
+
     Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = barreDuHaut@{
-                // Une page de Sonic porte son titre, son sélecteur, son champ et
-                // son retour : ni la barre ni les sous-onglets ne s'y dessinent.
-                if (!showsAppBar(currentRoute)) return@barreDuHaut
-                Column {
-                    TopAppBar(
-                        title = {
-                            if (searchActive) {
-                                SearchField(
-                                    query = searchQuery,
-                                    onQueryChange = searchViewModel::onQueryChange,
-                                )
-                            } else {
-                                topBarTitle(currentRoute)?.let { Text(it) }
-                            }
-                        },
-                        navigationIcon = {
-                            when {
-                                isDetailRoute -> IconButton(onClick = { navController.popBackStack() }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Retour",
+        WaveFlowShell(
+            layout = shell,
+            selectedTab = openTab?.destination,
+            onSelectTab = navController::selectTab,
+            onOpenSettings = openSettings,
+            onShowPanel = { panelHidden = false },
+            onHidePanel = { panelHidden = true },
+            player = playerState,
+            playerActions = playerActions,
+            // Inutile de le composer sous le lecteur plein écran, qui le
+            // recouvre entièrement.
+            showMiniPlayer = !playerExpanded,
+        ) { pageInsets ->
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                // La page s'arrête au-dessus du dock : la Snackbar aussi.
+                contentWindowInsets = pageInsets,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = barreDuHaut@{
+                    // Une page de Sonic porte son titre, son sélecteur, son champ et
+                    // son retour : ni la barre ni les sous-onglets ne s'y dessinent.
+                    // L'accueil non plus : son salut porte les réglages, sauf
+                    // quand la porte de la permission le remplace.
+                    val accueilSansSalut = currentRoute == Routes.HOME && !shell.rail && !homeShown
+                    if (!showsTopBar(currentRoute) && !accueilSansSalut) return@barreDuHaut
+                    Column {
+                        TopAppBar(
+                            windowInsets = pageInsets,
+                            title = {
+                                if (searchActive) {
+                                    SearchField(
+                                        query = searchQuery,
+                                        onQueryChange = searchViewModel::onQueryChange,
                                     )
+                                } else {
+                                    topBarTitle(currentRoute)?.let { Text(it) }
                                 }
-                            }
-                        },
-                        actions = {
-                            if (searchActive) {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = searchViewModel::clear) {
+                            },
+                            navigationIcon = {
+                                when {
+                                    isDetailRoute -> IconButton(onClick = { navController.popBackStack() }) {
                                         Icon(
-                                            imageVector = Icons.Filled.Close,
-                                            contentDescription = "Effacer la recherche",
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "Retour",
                                         )
                                     }
                                 }
-                            } else {
-                                // Les réglages s'ouvrent d'où qu'on vienne : ils
-                                // gouvernent l'application, ils n'appartiennent pas
-                                // à une section. Le compte du serveur s'y trouve
-                                // désormais, plutôt que dans l'en-tête d'un onglet.
-                                if (currentRoute != Routes.SETTINGS) {
-                                    IconButton(onClick = { navController.navigate(Routes.SETTINGS) }) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Settings,
-                                            contentDescription = "Réglages",
+                            },
+                            actions = {
+                                if (searchActive) {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = searchViewModel::clear) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Close,
+                                                contentDescription = "Effacer la recherche",
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    // Les réglages s'ouvrent d'où qu'on vienne : ils
+                                    // gouvernent l'application, ils n'appartiennent pas
+                                    // à une section. Le compte du serveur s'y trouve
+                                    // désormais, plutôt que dans l'en-tête d'un onglet.
+                                    // À côté du rail, c'est lui qui les porte.
+                                    if (!shell.rail && currentRoute != Routes.SETTINGS) {
+                                        IconButton(onClick = openSettings) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Settings,
+                                                contentDescription = "Réglages",
+                                            )
+                                        }
+                                    }
+
+                                    openPlaylist?.let { playlist ->
+                                        PlaylistMenu(
+                                            playlist = playlist,
+                                            onRename = { playlistsViewModel.rename(playlist.id, it) },
+                                            onDelete = {
+                                                playlistsViewModel.delete(playlist.id)
+                                                navController.popBackStack()
+                                            },
                                         )
                                     }
                                 }
-
-                                openPlaylist?.let { playlist ->
-                                    PlaylistMenu(
-                                        playlist = playlist,
-                                        onRename = { playlistsViewModel.rename(playlist.id, it) },
-                                        onDelete = {
-                                            playlistsViewModel.delete(playlist.id)
-                                            navController.popBackStack()
-                                        },
-                                    )
-                                }
-                            }
-                        },
-                    )
-
-                    // Sous la barre du haut, et seulement dans la bibliothèque :
-                    // ces onglets disent comment on la regarde, pas où l'on est.
-                    if (!searchActive) {
-                        LibraryTabs(
-                            openTab = openTab,
-                            currentRoute = currentRoute,
-                            onSelect = navController::selectLibraryTab,
+                            },
                         )
-                    }
-                }
-            },
-            bottomBar = {
-                WaveFlowBottomBar(
-                    selected = openTab?.destination,
-                    onSelect = navController::selectTab,
-                )
-            },
-        ) { innerPadding ->
-            /**
-             * Porte de permission audio, posée autour du seul contenu qui lit
-             * la bibliothèque de l'appareil.
-             *
-             * Elle enveloppe chaque écran concerné plutôt que le `NavHost` :
-             * l'onglet Serveur n'a besoin d'aucune permission, et sortir le
-             * `NavHost` de la porte le recomposerait dans un autre sous-arbre,
-             * lui faisant perdre sa pile de navigation.
-             *
-             * Sans modificateur : les marges du `Scaffold` sont déjà posées par
-             * le `Box` qui l'englobe, les redonner ici les doublerait sur le
-             * message de refus.
-             */
-            val gated: @Composable (@Composable () -> Unit) -> Unit = { content ->
-                AudioPermissionGate {
-                    // Ne démarre le scan et la connexion au service qu'une fois
-                    // la permission acquise. Les deux appels sont idempotents,
-                    // ce qui permet de les relancer à chaque écran gardé.
-                    LaunchedEffect(Unit) {
-                        libraryViewModel.onAudioAccessGranted()
-                        playerViewModel.connect()
-                    }
-                    content()
-                }
-            }
 
-            MiniPlayerHost(
-                state = playerState,
-                // Inutile de le composer sous le lecteur plein écran, qui le
-                // recouvre entièrement.
-                showMiniPlayer = !playerExpanded,
-                onExpand = { playerExpanded = true },
-                onTogglePlayPause = playerViewModel::togglePlayPause,
-                onSkipNext = playerViewModel::skipNext,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) { listBottomPadding ->
+                        // Sous la barre du haut, et seulement dans la bibliothèque :
+                        // ces onglets disent comment on la regarde, pas où l'on est.
+                        if (!searchActive) {
+                            LibraryTabs(
+                                openTab = openTab,
+                                currentRoute = currentRoute,
+                                onSelect = navController::selectLibraryTab,
+                            )
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                /**
+                 * Porte de permission audio, posée autour du seul contenu qui lit
+                 * la bibliothèque de l'appareil.
+                 *
+                 * Elle enveloppe chaque écran concerné plutôt que le `NavHost` :
+                 * l'onglet Serveur n'a besoin d'aucune permission, et sortir le
+                 * `NavHost` de la porte le recomposerait dans un autre sous-arbre,
+                 * lui faisant perdre sa pile de navigation.
+                 *
+                 * Sans modificateur : les marges du `Scaffold` sont déjà posées sur
+                 * le `NavHost` qui l'englobe, les redonner ici les doublerait sur
+                 * le message de refus.
+                 */
+                val gated: @Composable (@Composable () -> Unit) -> Unit = { content ->
+                    AudioPermissionGate {
+                        // Ne démarre le scan et la connexion au service qu'une fois
+                        // la permission acquise. Les deux appels sont idempotents,
+                        // ce qui permet de les relancer à chaque écran gardé.
+                        LaunchedEffect(Unit) {
+                            libraryViewModel.onAudioAccessGranted()
+                            playerViewModel.connect()
+                        }
+                        content()
+                    }
+                }
+
                 NavHost(
                     navController = navController,
                     startDestination = Routes.HOME,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
                 ) {
                     composable(Routes.HOME) {
                         gated {
+                            SideEffect { homeShown = true }
                             val homeViewModel: HomeViewModel =
                                 viewModel(factory = HomeViewModel.Factory)
                             val homeState by homeViewModel.state.collectAsStateWithLifecycle()
@@ -383,12 +410,13 @@ private fun WaveFlowRoot(
                                     onAnotherSuggestion = homeViewModel::anotherSuggestion,
                                     onExpandPlayer = { playerExpanded = true },
                                     onRetry = libraryViewModel::retry,
+                                    // Le rail porte les réglages ; avec le dock, le salut.
+                                    onSettings = openSettings.takeUnless { shell.rail },
                                 ),
                                 // Nul tant qu'il n'est pas lu, ou si la lecture a
                                 // échoué : pas un « 0 playlist » inventé.
                                 playlistCount = playlistsState.playlists.size
                                     .takeUnless { playlistsState.isLoading || playlistsState.errorMessage != null },
-                                bottomPadding = listBottomPadding,
                             )
                         }
                     }
@@ -404,7 +432,6 @@ private fun WaveFlowRoot(
                                 onOpenAlbum = { navController.navigate(Routes.albumDetail(it.id)) },
                                 onOpenArtist = { navController.navigate(Routes.artistDetail(it.id)) },
                                 songMenu = navigatingSongMenu(navController) { songToAdd = it },
-                                bottomPadding = listBottomPadding,
                                 // Proposé seulement quand un serveur est
                                 // connecté : sinon le bouton mènerait à un écran
                                 // de connexion, que l'utilisateur n'a pas demandé.
@@ -434,7 +461,6 @@ private fun WaveFlowRoot(
                                     onOpenArtist = { navController.navigate(Routes.artistDetail(it.id)) },
                                     songMenu = navigatingSongMenu(navController) { songToAdd = it },
                                     onRetry = libraryViewModel::retry,
-                                    bottomPadding = listBottomPadding,
                                 )
                             }
                         }
@@ -456,7 +482,6 @@ private fun WaveFlowRoot(
                                 onShuffle = playerViewModel::playShuffled,
                                 songMenu = navigatingSongMenu(navController) { songToAdd = it },
                                 onRetry = libraryViewModel::retry,
-                                bottomPadding = listBottomPadding,
                             )
                         }
                     }
@@ -477,7 +502,6 @@ private fun WaveFlowRoot(
                                 onShuffle = playerViewModel::playShuffled,
                                 songMenu = navigatingSongMenu(navController) { songToAdd = it },
                                 onRetry = libraryViewModel::retry,
-                                bottomPadding = listBottomPadding,
                             )
                         }
                     }
@@ -490,7 +514,6 @@ private fun WaveFlowRoot(
                             ServerSignInScreen(
                                 state = serverState,
                                 onConnect = serverViewModel::connect,
-                                bottomPadding = listBottomPadding,
                             )
                         } else {
                             val remoteAlbums by catalogViewModel.albums
@@ -518,7 +541,6 @@ private fun WaveFlowRoot(
                                 onLoadMoreArtists = catalogViewModel::loadMoreArtists,
                                 onRetryAlbums = catalogViewModel::retryAlbums,
                                 onRetryArtists = catalogViewModel::retryArtists,
-                                bottomPadding = listBottomPadding,
                             )
                         }
                     }
@@ -544,7 +566,6 @@ private fun WaveFlowRoot(
                                     },
                                 )
                             },
-                            bottomPadding = listBottomPadding,
                         )
                     }
 
@@ -571,7 +592,6 @@ private fun WaveFlowRoot(
                                 onChooseQualityOn = qualityViewModel::chooseOn,
                                 onClearCache = cacheViewModel::clear,
                                 onDismissCacheError = cacheViewModel::dismissError,
-                                bottomPadding = listBottomPadding,
                             )
                         }
                     }
@@ -602,7 +622,6 @@ private fun WaveFlowRoot(
                                 detail.value?.songs?.let(playerViewModel::playRemoteShuffled)
                             },
                             onRetry = { catalogViewModel.openAlbum(albumId) },
-                            bottomPadding = listBottomPadding,
                         )
                     }
 
@@ -621,7 +640,6 @@ private fun WaveFlowRoot(
                                 navController.navigate(Routes.serverAlbumDetail(it.id))
                             },
                             onRetry = { catalogViewModel.openArtist(artistId) },
-                            bottomPadding = listBottomPadding,
                         )
                     }
 
@@ -631,7 +649,6 @@ private fun WaveFlowRoot(
                                 state = playlistsState,
                                 onPlaylistClick = { navController.navigate(Routes.playlistDetail(it.id)) },
                                 onCreatePlaylist = playlistsViewModel::create,
-                                bottomPadding = listBottomPadding,
                             )
                         }
                     }
@@ -655,7 +672,6 @@ private fun WaveFlowRoot(
                                 },
                                 onPlay = { playerViewModel.playFirst(songs) },
                                 onShuffle = { playerViewModel.playShuffled(songs) },
-                                bottomPadding = listBottomPadding,
                             )
                         }
                     }
@@ -663,8 +679,9 @@ private fun WaveFlowRoot(
             }
         }
 
-        // Le lecteur plein écran est posé par-dessus le Scaffold (et donc
-        // par-dessus les barres), comme une feuille qui remonte.
+        // Le lecteur plein écran est posé par-dessus la coquille (et donc
+        // par-dessus le dock, le rail et le panneau), comme une feuille qui
+        // remonte.
         AnimatedVisibility(
             visible = playerExpanded,
             enter = slideInVertically(animationSpec = WaveFlowTheme.motion.shape()) { it },

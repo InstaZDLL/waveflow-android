@@ -1,0 +1,265 @@
+package app.waveflow.ui.navigation
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import app.waveflow.playback.PlayingTrack
+import app.waveflow.playback.TrackSource
+import app.waveflow.testing.texteEntier
+import app.waveflow.ui.player.MiniPlayerActions
+import app.waveflow.ui.player.PlayerUiState
+import app.waveflow.ui.theme.WaveFlowTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * La coquille dans la fenêtre où elle est posée : le dock du téléphone, le rail
+ * des fenêtres moyennes, le panneau de lecture des grandes, et ce que TalkBack
+ * en lit. La composition vient de [currentShellLayout] sur la taille réelle de
+ * la fenêtre de test, comme dans `MainActivity`.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
+class WaveFlowShellTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val appels = mutableListOf<String>()
+
+    private val actions = MiniPlayerActions(
+        onExpand = { appels += "ouvrir" },
+        onTogglePlayPause = { appels += "lecture" },
+        onSkipNext = { appels += "suivant" },
+        onSkipPrevious = { appels += "précédent" },
+    )
+
+    private val charge = PlayerUiState(
+        track = PlayingTrack(
+            mediaId = "local:1",
+            title = "Résonance",
+            artist = "Bruit de Fond",
+            album = "Écho",
+            artworkUri = null,
+            localSongId = 1L,
+            source = TrackSource.Local,
+        ),
+    )
+
+    private fun afficher(player: PlayerUiState = charge) {
+        compose.setContent { Coquille(player) }
+    }
+
+    @Composable
+    private fun Coquille(player: PlayerUiState) {
+        var masque by remember { mutableStateOf(false) }
+        WaveFlowTheme {
+            WaveFlowShell(
+                layout = currentShellLayout(hasTrack = player.track != null, panelHidden = masque),
+                selectedTab = TopLevelDestination.Home,
+                onSelectTab = { appels += "onglet ${it.label}" },
+                onOpenSettings = { appels += "réglages" },
+                onShowPanel = { masque = false },
+                onHidePanel = { masque = true },
+                player = player,
+                playerActions = actions,
+                showMiniPlayer = true,
+            ) { insets ->
+                Box(Modifier.fillMaxSize().windowInsetsPadding(insets).testTag(PAGE))
+            }
+        }
+    }
+
+    private val onglet = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+    private val groupe = SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)
+
+    /** Le mini-lecteur : le seul nœud que son appui ouvre et qui n'est pas la pochette du panneau. */
+    private fun miniLecteur(): SemanticsNodeInteraction = compose.onNode(
+        SemanticsMatcher("le mini-lecteur") { node ->
+            node.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "Ouvrir le lecteur" &&
+                node.config.getOrElseNullable(SemanticsActions.CustomActions) { null } != null
+        },
+    )
+
+    private fun miniLecteurs() = compose.onAllNodes(
+        SemanticsMatcher("le mini-lecteur") { node ->
+            node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }
+                ?.any { it.label == "Morceau précédent" } == true
+        },
+    )
+
+    private fun pageAuDessusDe(noeud: SemanticsNodeInteraction) {
+        val page = compose.onNodeWithTag(PAGE).getUnclippedBoundsInRoot()
+        val dessous = noeud.getUnclippedBoundsInRoot()
+        assertTrue("la page (${page.bottom}) passe sous le mini-lecteur (${dessous.top})", page.bottom <= dessous.top)
+    }
+
+    // --- Le dock ---
+
+    @Test
+    fun `sur un telephone, le dock porte trois onglets que TalkBack lit comme tels`() {
+        afficher()
+
+        compose.onAllNodes(onglet and hasParent(groupe)).assertCountEquals(3)
+        compose.onNodeWithText("Accueil").assert(onglet).assertIsSelected()
+        compose.onNodeWithText("Bibliothèque").assertIsNotSelected().performClick()
+
+        assertEquals(listOf("onglet Bibliothèque"), appels)
+    }
+
+    @Test
+    fun `sur un telephone, les reglages ne sont pas dans la coquille`() {
+        // Le salut de l'accueil les porte, à côté du dock.
+        afficher()
+
+        compose.onNodeWithContentDescription("Réglages").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Masquer le panneau").assertDoesNotExist()
+    }
+
+    @Test
+    fun `la page s'arrete au-dessus du dock`() {
+        afficher()
+
+        pageAuDessusDe(miniLecteur())
+    }
+
+    @Test
+    fun `sans morceau, le dock ne garde que la barre et la page s'arrete au-dessus`() {
+        afficher(PlayerUiState())
+
+        miniLecteurs().assertCountEquals(0)
+        pageAuDessusDe(compose.onNodeWithText("Accueil"))
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 2.0f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a police doublee, les etiquettes du dock tiennent entieres`() {
+        afficher()
+
+        TopLevelDestination.entries.forEach { destination ->
+            assertTrue(
+                destination.label,
+                compose.onNodeWithText(destination.label, useUnmergedTree = true).texteEntier(),
+            )
+        }
+        pageAuDessusDe(miniLecteur())
+    }
+
+    // --- Le rail ---
+
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp-xhdpi")
+    fun `une fenetre moyenne a le rail, les reglages a son pied, et le mini-lecteur sous la page`() {
+        afficher()
+
+        compose.onAllNodes(onglet and hasParent(groupe)).assertCountEquals(3)
+        compose.onNodeWithText("Accueil").assertIsSelected()
+        compose.onNodeWithContentDescription("Réglages").performClick()
+        assertEquals(listOf("réglages"), appels)
+        // Pas de panneau à cette largeur, rien à rouvrir.
+        compose.onNodeWithContentDescription("Masquer le panneau").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Afficher le panneau de lecture").assertDoesNotExist()
+        pageAuDessusDe(miniLecteur())
+    }
+
+    @Test
+    @Config(qualifiers = "w915dp-h411dp-xhdpi")
+    fun `un telephone en paysage a le rail, et pas de panneau, trop bas`() {
+        afficher()
+
+        compose.onNodeWithContentDescription("Réglages").assertExists()
+        compose.onNodeWithContentDescription("Masquer le panneau").assertDoesNotExist()
+        miniLecteurs().assertCountEquals(1)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp-xhdpi", fontScale = 2.0f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a police doublee, les etiquettes du rail tiennent entieres`() {
+        afficher()
+
+        TopLevelDestination.entries.forEach { destination ->
+            assertTrue(
+                destination.label,
+                compose.onNodeWithText(destination.label, useUnmergedTree = true).texteEntier(),
+            )
+        }
+        compose.onNodeWithContentDescription("Réglages").assertExists()
+    }
+
+    // --- Le panneau de lecture ---
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `une tablette en paysage a le panneau, et le mini-lecteur s'efface`() {
+        afficher()
+
+        compose.onNodeWithText("EN PAUSE").assert(isHeading())
+        compose.onNodeWithContentDescription("Pochette").performClick()
+        assertEquals(listOf("ouvrir"), appels)
+        miniLecteurs().assertCountEquals(0)
+        compose.onAllNodesWithText("Résonance").assertCountEquals(1)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `masque, le panneau rend le mini-lecteur, et le rail sait le rouvrir`() {
+        afficher()
+
+        compose.onNodeWithContentDescription("Masquer le panneau").performClick()
+
+        compose.onNodeWithContentDescription("Masquer le panneau").assertDoesNotExist()
+        miniLecteurs().assertCountEquals(1)
+        compose.onNodeWithContentDescription("Afficher le panneau de lecture").performClick()
+
+        compose.onNodeWithContentDescription("Masquer le panneau").assertExists()
+        miniLecteurs().assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `sans morceau, ni panneau ni rien a rouvrir`() {
+        afficher(PlayerUiState())
+
+        compose.onNodeWithContentDescription("Masquer le panneau").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Afficher le panneau de lecture").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("Morceau suivant").assertCountEquals(0)
+    }
+
+    private companion object {
+        const val PAGE = "page"
+    }
+}

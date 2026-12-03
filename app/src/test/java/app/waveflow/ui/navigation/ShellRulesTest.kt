@@ -1,0 +1,127 @@
+package app.waveflow.ui.navigation
+
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.window.core.layout.WindowSizeClass
+import androidx.window.core.layout.computeWindowSizeClass
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Les règles de la coquille sur les cas du tableau de la section 2.4 de
+ * `docs/design/integration-sonic-editorial.md`. La classe de fenêtre se calcule
+ * comme `currentWindowAdaptiveInfoV2` la calcule, sur les seuils V2.
+ */
+class ShellRulesTest {
+
+    private fun classe(largeur: Dp, hauteur: Dp): WindowSizeClass =
+        WindowSizeClass.BREAKPOINTS_V2.computeWindowSizeClass(widthDp = largeur.value, heightDp = hauteur.value)
+
+    private fun navigation(largeur: Dp, hauteur: Dp) = navigationSuiteTypeFor(classe(largeur, hauteur))
+
+    private fun panneau(
+        largeur: Dp,
+        hauteur: Dp,
+        morceau: Boolean = true,
+        masque: Boolean = false,
+        charnieres: List<VerticalHinge> = emptyList(),
+    ) = playbackPanel(classe(largeur, hauteur), DpSize(largeur, hauteur), morceau, masque, charnieres)
+
+    @Test
+    fun `un telephone en portrait a le dock, sans panneau`() {
+        assertEquals(NavigationSuiteType.NavigationBar, navigation(411.dp, 891.dp))
+        assertFalse(panneau(411.dp, 891.dp).possible)
+    }
+
+    @Test
+    fun `le rail commence a 600 dp de large, quelle que soit la hauteur`() {
+        assertEquals(NavigationSuiteType.NavigationBar, navigation(599.dp, 1_000.dp))
+        assertEquals(NavigationSuiteType.NavigationRail, navigation(600.dp, 1_000.dp))
+        assertEquals(NavigationSuiteType.NavigationRail, navigation(600.dp, 300.dp))
+    }
+
+    @Test
+    fun `une fenetre moyenne a le rail et pas de panneau`() {
+        // Une tablette en portrait.
+        assertEquals(NavigationSuiteType.NavigationRail, navigation(800.dp, 1_280.dp))
+        assertFalse(panneau(800.dp, 1_280.dp).possible)
+        assertFalse(panneau(839.dp, 1_280.dp).possible)
+    }
+
+    @Test
+    fun `un telephone en paysage a le rail, et pas de panneau, trop bas`() {
+        // La fenêtre que la règle de Material mettrait en barre du bas.
+        assertEquals(NavigationSuiteType.NavigationRail, navigation(915.dp, 411.dp))
+        assertFalse(panneau(915.dp, 411.dp).possible)
+    }
+
+    @Test
+    fun `le panneau demande 840 dp de large et 560 de haut`() {
+        assertFalse(panneau(840.dp, 559.dp).possible)
+        assertTrue(panneau(840.dp, 560.dp).possible)
+        assertFalse(panneau(839.dp, 560.dp).possible)
+    }
+
+    @Test
+    fun `une tablette en paysage a le rail et le panneau`() {
+        assertEquals(NavigationSuiteType.NavigationRail, navigation(1_280.dp, 800.dp))
+        assertEquals(PlaybackPanel(possible = true, width = PLAYBACK_PANEL_WIDTH), panneau(1_280.dp, 800.dp))
+        // Les grandes largeurs de la V2 restent des fenêtres étendues.
+        assertTrue(panneau(1_700.dp, 1_000.dp).shown)
+    }
+
+    @Test
+    fun `sans morceau charge, pas de panneau ni rien a rouvrir`() {
+        assertEquals(PlaybackPanel(possible = false, width = null), panneau(1_280.dp, 800.dp, morceau = false))
+    }
+
+    @Test
+    fun `masque, le panneau reste possible mais ne s'affiche pas`() {
+        assertEquals(PlaybackPanel(possible = true, width = null), panneau(1_280.dp, 800.dp, masque = true))
+    }
+
+    @Test
+    fun `une charniere qui separe l'ecran donne au panneau le volet qui la suit`() {
+        // Un pliable ouvert en livre, la charnière au milieu.
+        val charniere = VerticalHinge(start = 499.dp, end = 501.dp)
+
+        val vu = panneau(1_000.dp, 700.dp, charnieres = listOf(charniere))
+
+        assertEquals(499.dp, vu.width)
+    }
+
+    @Test
+    fun `un volet trop etroit pour le panneau ne le porte pas`() {
+        val charniere = VerticalHinge(start = 899.dp, end = 901.dp)
+
+        assertEquals(
+            PlaybackPanel(possible = false, width = null),
+            panneau(1_000.dp, 700.dp, charnieres = listOf(charniere)),
+        )
+    }
+
+    @Test
+    fun `sans charniere qui separe, le panneau garde sa largeur`() {
+        assertEquals(PLAYBACK_PANEL_WIDTH, panneau(1_000.dp, 700.dp).width)
+    }
+
+    @Test
+    fun `la posture ne change pas la navigation, seule la largeur decide`() {
+        // Posé « sur table », un pliable déplié garde la largeur de sa fenêtre :
+        // la règle ne lit ni la posture ni la hauteur.
+        assertEquals(navigation(673.dp, 841.dp), navigation(673.dp, 400.dp))
+        assertEquals(NavigationSuiteType.NavigationRail, navigation(673.dp, 400.dp))
+    }
+
+    @Test
+    fun `l'accueil perd sa barre du haut, les playlists et le serveur la gardent`() {
+        // Le salut de l'accueil porte l'entrée des réglages, le rail aussi.
+        assertFalse(showsTopBar(Routes.HOME))
+        assertTrue(showsTopBar(Routes.PLAYLISTS))
+        assertTrue(showsTopBar(Routes.SERVER))
+    }
+}

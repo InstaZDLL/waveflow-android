@@ -78,6 +78,7 @@ import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.SectionTitle
 import app.waveflow.ui.components.WaveMark
 import app.waveflow.ui.navigation.LibraryTab
+import app.waveflow.ui.navigation.SettingsButton
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.theme.WaveFlowTheme
 import app.waveflow.ui.trackCountLabel
@@ -106,8 +107,8 @@ import java.util.Locale
  * le dit. Rien n'y est demandé au réseau : l'écran s'affiche hors ligne comme
  * connecté.
  *
- * Les réglages restent dans la barre du haut, comme sur toutes les pages : le
- * salut ne les répète pas.
+ * Le salut porte l'entrée des réglages quand le dock est affiché
+ * ([HomeActions.onSettings]) ; à côté du rail, le rail la porte.
  *
  * @param playlistCount le nombre de playlists, `null` tant qu'il n'est pas lu.
  * @param bottomPadding la place du mini-lecteur, sous la dernière rangée.
@@ -159,7 +160,13 @@ fun HomeScreen(
                     songCount = state.songCount,
                     albumCount = state.albumCount,
                     now = now,
-                    modifier = Modifier.padding(horizontal = gouttiere),
+                    onSettings = actions.onSettings,
+                    // Le bouton porte déjà sa marge autour de l'icône : l'icône, et
+                    // non le bouton, s'aligne sur la gouttière.
+                    modifier = Modifier.padding(
+                        start = gouttiere,
+                        end = if (actions.onSettings != null) gouttiere - SETTINGS_ICON_INSET else gouttiere,
+                    ),
                 )
             }
             when {
@@ -382,7 +389,13 @@ internal fun Modifier.playSemantics(label: String, onPlay: () -> Unit): Modifier
  * ([nextGreetingChange]).
  */
 @Composable
-private fun Greeting(songCount: Int, albumCount: Int, now: () -> LocalDateTime, modifier: Modifier = Modifier) {
+private fun Greeting(
+    songCount: Int,
+    albumCount: Int,
+    now: () -> LocalDateTime,
+    onSettings: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     // Relue à chaque retour au premier plan, et pas seulement à l'arrivée sur
     // la page : une application laissée en arrière-plan la veille au soir
     // dirait sinon « Bonsoir » en revenant au matin.
@@ -401,23 +414,27 @@ private fun Greeting(songCount: Int, albumCount: Int, now: () -> LocalDateTime, 
         maintenant = apres
     }
     val colors = WaveFlowTheme.colors
-    Column(modifier.fillMaxWidth().padding(top = 20.dp, bottom = 16.dp)) {
-        Text(
-            text = greetingFor(maintenant.hour) + ".",
-            style = WaveFlowTheme.greeting,
-            color = colors.ink,
-            modifier = Modifier.semantics { heading() },
-        )
-        Spacer(Modifier.height(6.dp))
-        WaveMark(modifier = Modifier.size(GREETING_MARK_WIDTH, GREETING_MARK_HEIGHT), color = colors.accent)
-        if (songCount > 0) {
-            Spacer(Modifier.height(8.dp))
+    Row(verticalAlignment = Alignment.Top, modifier = modifier.fillMaxWidth().padding(top = 20.dp, bottom = 16.dp)) {
+        Column(Modifier.weight(1f)) {
             Text(
-                text = "${trackCountLabel(songCount)} · ${albumCountLabel(albumCount)} sur l'appareil",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.ink3,
+                text = greetingFor(maintenant.hour) + ".",
+                style = WaveFlowTheme.greeting,
+                color = colors.ink,
+                modifier = Modifier.semantics { heading() },
             )
+            Spacer(Modifier.height(6.dp))
+            WaveMark(modifier = Modifier.size(GREETING_MARK_WIDTH, GREETING_MARK_HEIGHT), color = colors.accent)
+            if (songCount > 0) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "${trackCountLabel(songCount)} · ${albumCountLabel(albumCount)} sur l'appareil",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.ink3,
+                )
+            }
         }
+        // À sa droite, les réglages, quand le dock est affiché.
+        onSettings?.let { SettingsButton(it) }
     }
 }
 
@@ -723,6 +740,9 @@ private val SHELF_OVERLAP = 14.dp
 private const val SHELF_PREVIEW = 3
 private val GREETING_MARK_WIDTH = 36.dp
 private val GREETING_MARK_HEIGHT = 9.dp
+
+/** La marge d'un bouton d'icône autour de son icône (48 dp pour 24). */
+private val SETTINGS_ICON_INSET = 12.dp
 
 /** La colonne de l'accueil, au plus. */
 private val HOME_MAX_WIDTH = 840.dp

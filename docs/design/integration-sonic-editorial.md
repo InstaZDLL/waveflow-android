@@ -465,6 +465,49 @@ Il ne touche aucun écran.
   - la vraie mort du processus, scénario à part (voir 4) ;
   - démarrage à froid et redessin pendant la lecture, au macrobenchmark, avant
     et après.
+- **Fait au lot 2** :
+  - **La coquille est un composant à elle** (`ui/navigation/WaveFlowShell.kt`) :
+    `NavigationSuiteScaffoldLayout` place le dock ou le rail, la page à côté,
+    le panneau au bord de fin. `MainActivity` lui passe sa page (le
+    `Scaffold`, sa barre du haut, sa Snackbar et le `NavHost`) ; Now Playing
+    reste posé par-dessus. La page reçoit les bords du système qu'elle doit
+    encore éviter : le dock, le rail et le panneau prennent les leurs. **Elle
+    s'arrête au-dessus du dock** : les écrans ne reçoivent plus de marge
+    basse (`bottomPadding` vaut 0 partout).
+  - **Les règles sont pures et testées** (`ShellRules.kt`) :
+    `navigationSuiteTypeFor` (le rail dès 600 dp de large, la hauteur et la
+    posture n'y entrent pas) et `playbackPanel`, appuyée sur
+    `showsPlaybackPanel` (840 dp de large, 560 dp de haut sur la taille réelle
+    de la fenêtre, un morceau chargé, le panneau pas masqué). Le panneau prend
+    360 dp ; une charnière verticale qui sépare l'écran lui donne le volet qui
+    la suit, et un volet de moins de 360 dp ne le porte pas.
+  - **Le panneau de lecture montre ce que la production a aujourd'hui** : la
+    pochette (qui ouvre le lecteur), le titre, l'artiste et l'album, le
+    sillage compact, le précédent, le disque et le suivant. La file et les
+    paroles viennent au lot 3. Masqué, il rend le mini-lecteur au pied de la
+    page, et le rail porte de quoi le rouvrir ; l'état masqué survit à la
+    rotation (`rememberSaveable`).
+  - **Le mini-lecteur** est celui du prototype : le sillage au bord haut, la
+    vignette, le titre, le disque de Sonic (l'attente en anneau autour, comme
+    partout depuis le lot 0) et le suivant. Un appui ou un balayage vers le
+    haut ouvre le lecteur, un balayage horizontal change de morceau ; le
+    précédent, que rien ne montre, est une action de TalkBack. Le panneau
+    affiché, il s'efface.
+  - **L'entrée des réglages** : au pied du rail, ou à droite du salut de
+    l'accueil quand le dock est affiché (`SettingsButton`). L'accueil perd sa
+    barre du haut (`showsTopBar`), sauf quand la porte de la permission audio
+    remplace la page et son salut : la barre reprend alors l'engrenage, seule
+    entrée des réglages (et du compte du serveur) sans la permission. Les
+    playlists et le serveur gardent leur barre, avec l'engrenage quand le dock
+    est affiché.
+  - **Le rail s'élargit à police agrandie** : à police doublée, « Bibliothèque »
+    ne tient pas dans 88 dp, même rétrécie à 9 sp. Le rail prend la largeur de
+    l'étiquette la plus longue à sa plus petite taille. Le prototype la
+    coupait.
+  - **La posture « sur table » n'est pas lue** : seules les charnières le
+    sont (`windowPosture.hingeList`). Rien d'autre n'en dépendait.
+  - Retirés : `WaveFlowBottomBar` (Fluid/Liquid) et `MiniPlayerHost`, avec
+    `MiniPlayerHostTest`.
 
 ### Lot 3 — Lecture : Now Playing, sillage, file, paroles
 
