@@ -4,18 +4,22 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-01**, lot 0 (fondations de Sonic Editorial)
-fusionné, sur `main` = `cc495df`.
+Dernière mise à jour : **2026-12-03**, lot 1 (l'ordre réel de lecture)
+fusionné, sur `main` = `4db60ea`.
 
 ## État du dépôt
 
-- `main` = `cc495df`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `4db60ea`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
-  (#114) et le lot 0 (#116)** ; aucune PR ouverte. **Les six lots de la refonte
+  (#114), le lot 0 (#116) et le lot 1 (#120)**. **Les six lots de la refonte
   v2 sont livrés.** L'intégration de Sonic Editorial en production est en
-  cours : viennent ensuite les lots parallèles (voir plus bas).
-- **1043 tests verts** sur `main` (938 dans `src/test`, 105 du prototype dans
-  `src/testDebug`), CI verte (workflow `Build & test`, ~4 min).
+  cours : le lot 4 (#121) est en revue, le lot 5 en relecture.
+- **1067 tests verts** sur `main` (962 dans `src/test`, 105 du prototype dans
+  `src/testDebug`), CI verte (workflow `Build & test`, ~4 min). **Les tests
+  sur la vraie chaîne Media3 dépassent parfois leur délai sur les runners
+  partagés** (`TranscodeRelaunchChainTest` le 30/11, `PlaybackServiceHistoryTest`
+  le 02/12, sur une branche qui ne touchait pas la lecture) : relancer le job
+  avant de chercher dans le lot.
 - **Zéro avertissement de compilation**, la propriété du dépôt, tenue depuis
   #94. **Un avertissement ne se voit pas sur un build tiède** :
   `checks.sh avertissements` de la skill `wa-worker` recompile Kotlin, avec un
@@ -186,11 +190,13 @@ deux expressions.
      **fait le 30/11 (#114)**, voir plus bas ;
   2. ~~L0, le thème et les composants partagés~~ — **fait le 01/12 (#116)**,
      voir plus bas ;
-  3. **les prochains**, en parallèle (trois ouvriers au plus à la fois) : L1 (l'ordre réel de lecture), L2 (dock, rail et panneau,
-     avec `material3-adaptive`), L4 (accueil), L5 (bibliothèque et recherche)
-     et L8 (réglages) ;
-  4. L3 (lecture) après L1, L6 (playlists) et L7 (serveur) après L5 ;
-  5. L9, le nettoyage et le retrait du prototype.
+  3. ~~L1, l'ordre réel de lecture~~ — **fait le 03/12 (#120)**, voir plus
+     bas ;
+  4. **en cours** : L4 (accueil, #121) et L5 (bibliothèque et recherche) ;
+     **ensuite** L2 (dock, rail et panneau, avec `material3-adaptive`) seul,
+     puis L8 (réglages) ;
+  5. L3 (lecture), que L1 débloque, L6 (playlists) et L7 (serveur) après L5 ;
+  6. L9, le nettoyage et le retrait du prototype.
 
   NavHost reste.
 - **Décisions de l'utilisateur, le 29/11 :**
@@ -261,6 +267,28 @@ deux expressions.
 - **La mesure** : seul le démarrage à froid, en séries alternées. La médiane
   du lot est plus basse de 4 à 6 %, sans que rien ne conclue (voir l'ordre
   contrebalancé plus haut). Section « Lot 0 » de `mesures-sonic-editorial.md`.
+
+**Le lot 1 (#120, le 03/12) : l'ordre réel de lecture.**
+- **`PlayerUiState.playOrder`** porte l'ordre de lecture, aléatoire compris,
+  lu par `Media3PlaybackController.syncFrom` (`playOrderOf` : premier rang
+  puis suivants, en `REPEAT_MODE_OFF`). Il est relu au changement de timeline
+  **et** à `EVENT_SHUFFLE_MODE_ENABLED_CHANGED`. Aucun écran ne change.
+- **Les règles de la file** sont prêtes pour le lot 3 :
+  `ui/player/QueueSections.kt` (`queueSections`, `nextUp`), en fonctions
+  pures.
+- **Le piège qu'il contourne** : après `moveMediaItem` ou `removeMediaItem` en
+  aléatoire, le `MediaController` publie d'abord une timeline de masquage dans
+  l'ordre de la liste (media3-session 1.11.1). Le contrôleur prévoit l'ordre
+  (`ordreAttendu`) et le tient jusqu'à la confirmation de la session. **Toute
+  nouvelle file l'oublie** (`oublierOrdreAttendu`, dans `playShuffled`,
+  `playRemoteShuffled` et la demande vocale) : sinon une relance pouvait
+  afficher l'ordre prévu pour l'ancienne file. La garde de la demande vocale
+  n'est pas éprouvée.
+- **Laissé au lot 3** : `upNextCount` compte encore dans l'ordre de la liste
+  (faux en aléatoire, `NowPlayingScreen` l'affiche) ; en aléatoire, un
+  `moveMediaItem` donne au morceau la place de lecture de son nouveau rang ;
+  `playShuffled` démarre sur un rang tiré, pas forcément le premier de
+  l'ordre.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
