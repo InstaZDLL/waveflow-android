@@ -1,10 +1,17 @@
 package app.waveflow.ui.browse
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.ExperimentalComposeRuntimeApi
+import androidx.compose.runtime.RecomposeScope
+import androidx.compose.runtime.currentComposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.tooling.CompositionObserver
+import androidx.compose.runtime.tooling.ObservableComposition
+import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performSemanticsAction
 import app.waveflow.model.Library
 import app.waveflow.model.Song
 import app.waveflow.model.ThemeChoice
@@ -108,6 +116,50 @@ class CollectionScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("Piste 70").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalComposeRuntimeApi::class)
+    @Test
+    fun `replier l'en-tete ne recompose rien, la barre suit au dessin`() {
+        val long = Library(
+            isLoading = false,
+            songs = (10L..89L).map { song(id = it, title = "Piste $it", album = "Long", albumId = 500L) },
+        )
+        // Chaque portée recomposée, dans la page et les compositions qui en
+        // descendent.
+        var recompositions = 0
+        val compteur = object : CompositionObserver {
+            override fun onBeginComposition(composition: ObservableComposition) = Unit
+            override fun onScopeEnter(scope: RecomposeScope) {
+                recompositions++
+            }
+            override fun onReadInScope(scope: RecomposeScope, value: Any) = Unit
+            override fun onScopeExit(scope: RecomposeScope) = Unit
+            override fun onEndComposition(composition: ObservableComposition) = Unit
+            override fun onScopeInvalidated(scope: RecomposeScope, value: Any?) = Unit
+            override fun onScopeDisposed(scope: RecomposeScope) = Unit
+        }
+        var racine: Composition? = null
+        compose.setContent {
+            racine = currentComposer.composition
+            Album(500L, long)
+        }
+        // Posé sur la composition racine, l'observateur vaut aussi pour celles
+        // qui en descendent : le corps de la page, sa liste, ses lignes.
+        val inscription = compose.runOnIdle { racine!!.setObserver(compteur) }
+        val liste = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+        val premierPas = recompositions
+
+        // Douze pas de 20 px : l'en-tête se replie en partie, et le fond de la
+        // barre change à chaque pas. Lue en composition, cette progression
+        // recomposait la page à chaque pas.
+        repeat(12) {
+            liste.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 20f) }
+            compose.waitForIdle()
+        }
+        inscription?.dispose()
+
+        assertEquals(premierPas, recompositions)
     }
 
     @Test

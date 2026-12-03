@@ -1,7 +1,6 @@
 package app.waveflow.ui.browse
 
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -145,12 +143,12 @@ fun CollectionScreen(
         val cote = coverSideFor(maxWidth, maxHeight, large)
         val repli = with(density) { cote.toPx() }
         // Relu à chaque nouvelle mesure : après un redimensionnement, le titre et
-        // la pochette se replient au même seuil.
+        // la pochette se replient au même seuil. Lu seulement au dessin de la
+        // barre, jamais ici : lu en composition, il recomposait toute la page à
+        // chaque pixel du repli.
         val barre by remember(liste, repli) {
             derivedStateOf { collapseProgress(liste.firstVisibleItemIndex, liste.firstVisibleItemScrollOffset, repli) }
         }
-        val fondBarre = barBackgroundAlpha(barre)
-        val titreVisible = barTitleAlpha(barre)
 
         LazyColumn(
             state = liste,
@@ -260,7 +258,7 @@ fun CollectionScreen(
                     traversalIndex = -1f
                 }
                 .fillMaxWidth()
-                .background(colors.canvas.copy(alpha = fondBarre))
+                .drawBehind { drawRect(colors.canvas.copy(alpha = barBackgroundAlpha(barre))) }
                 .heightIn(min = BAR_HEIGHT)
                 .padding(horizontal = 4.dp),
         ) {
@@ -270,7 +268,9 @@ fun CollectionScreen(
             IconButton(
                 onClick = onBack,
                 modifier = if (large) {
-                    Modifier.background(colors.canvas.copy(alpha = BACK_SCRIM * (1f - fondBarre)), CircleShape)
+                    Modifier.drawBehind {
+                        drawCircle(colors.canvas.copy(alpha = BACK_SCRIM * (1f - barBackgroundAlpha(barre))))
+                    }
                 } else {
                     Modifier
                 },
@@ -280,13 +280,14 @@ fun CollectionScreen(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = colors.ink.copy(alpha = titreVisible),
+                color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 // Le titre de la page le dit déjà : le lecteur d'écran ne le lit
                 // pas deux fois.
                 modifier = Modifier
                     .weight(1f)
+                    .graphicsLayer { alpha = barTitleAlpha(barre) }
                     .semantics { hideFromAccessibility() },
             )
         }
