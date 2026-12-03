@@ -11,7 +11,7 @@ import app.waveflow.ui.navigation.Routes
  *
  * Ce sont les écrans du lot 5, et les réglages depuis le lot 8. Les playlists
  * et le serveur gardent la barre et ses sous-onglets jusqu'aux lots 6 et 7 ;
- * l'accueil, jusqu'au lot 4.
+ * l'accueil, jusqu'au lot 2.
  */
 val SONIC_PAGE_ROUTES: Set<String> = setOf(
     Routes.SONGS,
