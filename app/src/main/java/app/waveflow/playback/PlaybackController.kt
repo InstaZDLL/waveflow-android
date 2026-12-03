@@ -61,6 +61,11 @@ enum class PlaybackFailure {
  *   pas la liste — c'est pourquoi la désactiver rend la suite intacte.
  * @property queueIndex rang du morceau courant dans [queue], `-1` si la file
  *   est vide.
+ * @property playOrder les rangs de [queue] dans l'ordre où ils seront joués,
+ *   du premier au dernier, chacun une fois : l'ordre de la file sans
+ *   l'aléatoire, l'ordre tiré avec. Il ne boucle pas : la répétition se dit à
+ *   part, par [repeatMode]. Lu sur la même timeline que [queue], il en a
+ *   toujours la taille.
  */
 data class PlaybackState(
     val isConnected: Boolean = false,
@@ -74,6 +79,7 @@ data class PlaybackState(
     val failure: PlaybackFailure? = null,
     val queue: List<PlayingTrack> = emptyList(),
     val queueIndex: Int = -1,
+    val playOrder: List<Int> = emptyList(),
 )
 
 /**

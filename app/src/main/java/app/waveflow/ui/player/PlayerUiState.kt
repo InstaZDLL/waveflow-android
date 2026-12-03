@@ -11,6 +11,10 @@ import app.waveflow.playback.RepeatMode
  * @property track morceau courant, `null` quand rien n'est chargé — dans ce cas
  *   le lecteur ne s'affiche pas du tout. Décrit par le lecteur lui-même et non
  *   résolu dans la bibliothèque : il peut venir d'un serveur.
+ * @property playOrder les rangs de [queue] dans l'ordre réel de lecture,
+ *   aléatoire compris, sans boucler (voir `PlaybackState.playOrder`). [queue]
+ *   reste dans l'ordre où elle a été posée ; c'est cet ordre-ci qui dit ce qui
+ *   précède le morceau courant et ce qui vient ([queueSections], [nextUp]).
  * @property sleepTimerActive une minuterie de veille court. Un booléen et non le
  *   temps restant : l'état n'est reconstruit qu'aux tics de position, donc plus
  *   du tout quand la lecture est en pause, alors que la minuterie continue de
@@ -35,6 +39,7 @@ data class PlayerUiState(
     val repeatMode: RepeatMode = RepeatMode.Off,
     val queue: List<PlayingTrack> = emptyList(),
     val queueIndex: Int = -1,
+    val playOrder: List<Int> = emptyList(),
     val sleepTimerActive: Boolean = false,
     val playbackSpeed: Float = PlaybackSpeed.NORMALE,
     val abLoop: AbLoopState = AbLoopState.Off,

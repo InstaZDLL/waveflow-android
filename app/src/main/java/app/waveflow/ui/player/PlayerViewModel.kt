@@ -74,6 +74,7 @@ class PlayerViewModel(
             repeatMode = playback.repeatMode,
             queue = playback.queue,
             queueIndex = playback.queueIndex,
+            playOrder = playback.playOrder,
             sleepTimerActive = endsAt != null,
             playbackSpeed = speed,
             abLoop = boucle,
