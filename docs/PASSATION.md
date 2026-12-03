@@ -4,17 +4,17 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-03**, lot 1 (l'ordre réel de lecture)
-fusionné, sur `main` = `4db60ea`.
+Dernière mise à jour : **2026-12-03**, lot 4 (l'accueil de Sonic Editorial)
+fusionné, sur `main` = `dfbff99`.
 
 ## État du dépôt
 
-- `main` = `4db60ea`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `dfbff99`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
-  (#114), le lot 0 (#116) et le lot 1 (#120)**. **Les six lots de la refonte
-  v2 sont livrés.** L'intégration de Sonic Editorial en production est en
-  cours : le lot 4 (#121) est en revue, le lot 5 en relecture.
-- **1067 tests verts** sur `main` (962 dans `src/test`, 105 du prototype dans
+  (#114), le lot 0 (#116), le lot 1 (#120) et le lot 4 (#121)**. **Les six
+  lots de la refonte v2 sont livrés.** L'intégration de Sonic Editorial en
+  production est en cours : le lot 5 (#124) est en revue sur GitHub.
+- **1101 tests verts** sur `main` (996 dans `src/test`, 105 du prototype dans
   `src/testDebug`), CI verte (workflow `Build & test`, ~4 min). **Les tests
   sur la vraie chaîne Media3 dépassent parfois leur délai sur les runners
   partagés** (`TranscodeRelaunchChainTest` le 30/11, `PlaybackServiceHistoryTest`
@@ -105,7 +105,11 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les MR et les PR.
   (**#107**) ; « <unknown> » dans la file (**#108**) ; les icônes des barres
   système qui ignorent le thème choisi (**#109**) ;
 - Android Auto en grille de pochettes pour les albums et les artistes
-  (**#111**, le 29/11).
+  (**#111**, le 29/11) ;
+- relevés par la revue du lot 4, le 03/12 : l'accueil se fie à la position
+  pour dire « Écoute terminée », faute d'état de fin exposé par le lecteur
+  (**#122**, à prendre avec le lot 3) ; la lumière du lecteur garde l'ancienne
+  pochette au changement de morceau (`ArtworkAccent.kt`, **#123**).
 
 Les lots de Sonic Editorial passent avant. Une vague se trace à la demande de
 l'utilisateur.
@@ -192,8 +196,8 @@ deux expressions.
      voir plus bas ;
   3. ~~L1, l'ordre réel de lecture~~ — **fait le 03/12 (#120)**, voir plus
      bas ;
-  4. **en cours** : L4 (accueil, #121) et L5 (bibliothèque et recherche) ;
-     **ensuite** L2 (dock, rail et panneau, avec `material3-adaptive`) seul,
+  4. ~~L4, l'accueil~~ — **fait le 03/12 (#121)**, voir plus bas ;
+     **en cours** : L5 (bibliothèque et recherche, #124) ; **ensuite** L2 (dock, rail et panneau, avec `material3-adaptive`) seul,
      puis L8 (réglages) ;
   5. L3 (lecture), que L1 débloque, L6 (playlists) et L7 (serveur) après L5 ;
   6. L9, le nettoyage et le retrait du prototype.
@@ -284,11 +288,48 @@ deux expressions.
   `playRemoteShuffled` et la demande vocale) : sinon une relance pouvait
   afficher l'ordre prévu pour l'ancienne file. La garde de la demande vocale
   n'est pas éprouvée.
-- **Laissé au lot 3** : `upNextCount` compte encore dans l'ordre de la liste
+- **Laissé au lot 3** (voir aussi le lot 4, plus bas) : `upNextCount` compte encore dans l'ordre de la liste
   (faux en aléatoire, `NowPlayingScreen` l'affiche) ; en aléatoire, un
   `moveMediaItem` donne au morceau la place de lecture de son nouveau rang ;
   `playShuffled` démarre sur un rang tiré, pas forcément le premier de
   l'ordre.
+
+**Le lot 4 (#121, le 03/12) : l'accueil.**
+- **`ui/home/HomeScreen.kt` est réécrit** sur le modèle de `PocketHome` :
+  - le salut ;
+  - une carte d'écoute à quatre états : en écoute, en pause, écoute terminée,
+    reprendre (et « Au hasard » sans reprise) ;
+  - les étagères, la suggestion du jour, les ajouts récents et les écoutes
+    récentes.
+- **Les règles sont des fonctions pures** dans `HomeRules.kt`, et les actions
+  passent par `HomeActions`.
+- **« Écoute terminée » suit l'ordre réel de lecture** (`playOrder`, lot 1) en
+  aléatoire. Elle repose encore sur la position, avec une marge d'une seconde
+  (#122).
+- **L'état de l'accueil et la bibliothèque arrivent par deux chemins.**
+  `HomeUiState` passe par le `stateIn` du ViewModel, `Library` est collectée à
+  part, et les deux peuvent se décaler juste après un rechargement. La reprise,
+  son album et la suggestion sont donc relus dans `library` (`ResolvedResume`).
+  Un morceau chargé garde sa carte même sur une bibliothèque vide ou illisible :
+  c'est le cas d'un morceau du serveur sans musique locale.
+- **`SuggestionBand.reasonAddedAtMs`** porte la date d'ajout quand la raison
+  tirée est celle de la date (`raisonParAjout`, dans `suggestion/Libelles.kt`).
+  L'accueil l'écrit en court ; la raison « artiste déjà écouté » reste entière.
+- **Copies provisoires** : `HomeParts.kt` et `HomeAtmosphere.kt` gardent en
+  `internal` des copies du prototype (`PrimaryPill`, `TileCarousel`,
+  `ArtistPortrait`, la nappe). Celles de `PrimaryPill`, `TileCarousel` et
+  `ArtistPortrait` sont à remplacer par les composants du lot 5, qui ont les
+  mêmes signatures, une fois #124 fusionnée. La nappe attend le lot 3.
+- **La mesure** : le démarrage à froid en ordre contrebalancé. Aucun
+  ralentissement, sans pouvoir conclure à une accélération (section « Lot 4 »
+  de `mesures-sonic-editorial.md`).
+- **Trois passes de revue GitHub après la MR** : 3, puis 7, puis 5 remarques
+  justes. Deux ont été écartées, et la seconde passe en contredisait une de la
+  première.
+- **Deux pièges de test** :
+  - Robolectric ne mesure le texte qu'avec `@GraphicsMode(NATIVE)`. En mode par
+    défaut, une ligne fait 56 px et ne déborde jamais.
+  - Un `Surface(onClick)` de Material 3 ne pose pas de rôle de bouton.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
