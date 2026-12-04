@@ -3,6 +3,7 @@ package app.waveflow.ui.player
 import android.content.Context
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -41,13 +42,36 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun rememberPlayerLight(artworkUri: Uri?): PlayerLight {
+    val material = WaveFlowTheme.material
+    val cible = rememberPlayerLightTarget(artworkUri)
+    val accent by animateColorAsState(cible.accent, WaveFlowTheme.motion.light(), label = "accentPochette")
+    val glow by animateColorAsState(cible.glow, WaveFlowTheme.motion.light(), label = "lumierePochette")
+    val glowDeep by animateColorAsState(cible.glowDeep, WaveFlowTheme.motion.light(), label = "lumiereProfonde")
+
+    return PlayerLight(
+        accent = garantirContraste(accent, material),
+        onAccent = cible.onAccent,
+        glow = glow,
+        glowDeep = glowDeep,
+    )
+}
+
+/**
+ * La lumière vers laquelle [rememberPlayerLight] tend pour [artworkUri] :
+ * celle de l'échantillon en cache, sinon celle du thème jusqu'à ce que la
+ * pochette soit lue — jamais celle de la pochette d'avant.
+ */
+@Composable
+internal fun rememberPlayerLightTarget(artworkUri: Uri?): PlayerLight {
     val context = LocalContext.current
     val material = WaveFlowTheme.material
 
     // Un échantillon déjà lu sert de valeur initiale : en passant du
     // mini-lecteur au plein écran, la lumière est bonne dès la première image
-    // au lieu de repartir de celle du thème.
-    var sample by remember { mutableStateOf(artworkUri?.let { sampleCache[it] }) }
+    // au lieu de repartir de celle du thème. Retenu par pochette (#123) : une
+    // nouvelle pochette hors du cache repart de la lumière du thème, et non de
+    // l'échantillon de la précédente, le temps qu'elle soit lue.
+    var sample by remember(artworkUri) { mutableStateOf(artworkUri?.let { sampleCache[it] }) }
 
     LaunchedEffect(artworkUri) {
         sample = if (artworkUri == null) {
@@ -59,18 +83,8 @@ fun rememberPlayerLight(artworkUri: Uri?): PlayerLight {
     }
 
     // La cible ne change qu'avec la pochette ou la matière : pas à chaque
-    // image du fondu, qui recompose cette fonction.
-    val cible = remember(sample, material) { playerLightFor(sample, material) }
-    val accent by animateColorAsState(cible.accent, WaveFlowTheme.motion.light(), label = "accentPochette")
-    val glow by animateColorAsState(cible.glow, WaveFlowTheme.motion.light(), label = "lumierePochette")
-    val glowDeep by animateColorAsState(cible.glowDeep, WaveFlowTheme.motion.light(), label = "lumiereProfonde")
-
-    return PlayerLight(
-        accent = garantirContraste(accent, material),
-        onAccent = cible.onAccent,
-        glow = glow,
-        glowDeep = glowDeep,
-    )
+    // image du fondu, qui recompose la fonction appelante.
+    return remember(sample, material) { playerLightFor(sample, material) }
 }
 
 /**
@@ -183,7 +197,8 @@ private suspend fun sampleCover(context: Context, artworkUri: Uri): CoverSample?
  * thread principal : aucune synchronisation nécessaire. Borné en taille (ordre
  * d'accès) pour ne pas retenir les URI d'une bibliothèque entière.
  */
-private val sampleCache = object : LinkedHashMap<Uri, CoverSample>(SAMPLE_CACHE_SIZE, 0.75f, true) {
+@VisibleForTesting
+internal val sampleCache = object : LinkedHashMap<Uri, CoverSample>(SAMPLE_CACHE_SIZE, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, CoverSample>): Boolean =
         size > SAMPLE_CACHE_SIZE
 }
