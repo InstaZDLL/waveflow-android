@@ -221,6 +221,22 @@ class PlaylistDetailScreenTest {
     }
 
     @Test
+    fun `apres une premiere ecriture, un glisser deplace encore la ligne a l'ecran`() {
+        afficher()
+        compose.deplacer("Alpha", "Descendre")
+        // La base confirme : son nouvel ordre remplace l'ordre affiché.
+        compose.runOnUiThread { state = etat(listOf(songs[1], songs[0], songs[2])) }
+        compose.waitForIdle()
+
+        // Le geste de Charlie date de la première composition. Lâché, il doit
+        // laisser à l'écran l'ordre qu'il a fait, sans attendre la base.
+        compose.glisserPoignee("Charlie", rangs = -1.3f)
+
+        assertEquals(listOf(2L, 3L, 1L), ordersSent.last().map { it.id })
+        assertEquals(listOf("Bravo", "Charlie", "Alpha"), compose.titresAffiches())
+    }
+
+    @Test
     fun `une playlist d'un titre n'a pas de poignee`() {
         afficher(etat(songs.take(1)))
         val sans = compose.largeurLigne("Alpha")

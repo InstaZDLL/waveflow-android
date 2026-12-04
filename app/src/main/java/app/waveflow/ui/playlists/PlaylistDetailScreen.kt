@@ -134,9 +134,15 @@ fun PlaylistDetailScreen(
 
     // Ordre affiché pendant le geste. Room ne répond qu'au relâchement : la
     // liste doit suivre le doigt sans attendre l'aller-retour. La clé [songs]
-    // la ramène à l'ordre stocké dès que la base a parlé — y compris quand
-    // l'écriture a échoué.
-    var working by remember(songs) { mutableStateOf(songs) }
+    // la ramène à l'ordre stocké dès que la base a parlé, dans la composition
+    // même : une liste composée une fois sur l'ancien ordre perdrait sa
+    // position restaurée.
+    val ordre = remember(songs) { mutableStateOf(songs) }
+    var working by ordre
+    // L'état du moment, pour le geste d'une ligne : il n'est pas relancé quand
+    // la base répond, et lirait et écrirait sinon l'état d'avant, que plus
+    // rien n'affiche — les voisines ne s'écarteraient plus sous le doigt.
+    val ordreDuMoment by rememberUpdatedState(ordre)
     var drag by remember { mutableStateOf<DragState?>(null) }
     // Le geste change à chaque pixel ; les lignes ne lisent que la saisie, qui
     // ne change qu'à la prise et au lâcher.
@@ -256,8 +262,8 @@ fun PlaylistDetailScreen(
                         handle = Modifier.dragHandle(
                             songId = song.id,
                             liste = liste,
-                            working = { working },
-                            onWorking = { working = it },
+                            working = { ordreDuMoment.value },
+                            onWorking = { ordreDuMoment.value = it },
                             drag = { drag },
                             onDrag = { drag = it },
                             onDrop = { ordre ->
