@@ -106,7 +106,7 @@ fun PlayQueue(
     // Une ligne est un morceau, pas une place : après « Monter », le lecteur
     // d'écran suit le morceau déplacé au lieu de rester sur la place.
     val cles = remember(state.queue) { queueKeys(state.queue) }
-    val glissement = remember(sections.upcoming, state.queue) { QueueDrag(sections.upcoming, cles) }
+    val glissement = remember(sections.upcoming, state.queue) { QueueDrag(sections.upcoming, cles, state.queue) }
     val aVenir = glissement.order
 
     ScrollAtEdges(glissement, liste)
@@ -124,7 +124,9 @@ fun PlayQueue(
                 )
             }
             if (passesOuverts) {
-                items(sections.played, key = { "passe-$it" }) { rang ->
+                // Par morceau, comme « À suivre » : un menu ouvert reste à son morceau
+                // quand la file change sous lui.
+                items(sections.played, key = { "passe-" + cles[it] }) { rang ->
                     QueueRow(
                         track = state.queue[rang],
                         played = true,
@@ -138,7 +140,7 @@ fun PlayQueue(
         if (sections.current >= 0) {
             item(key = "en-cours") {
                 SectionLabel("EN COURS", accent = true)
-                CurrentRow(track = state.queue[sections.current], playing = state.isPlaying)
+                CurrentRow(track = state.queue[sections.current], status = currentRowStatus(state))
                 HorizontalDivider(
                     color = WaveFlowTheme.colors.hairline,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -223,7 +225,11 @@ private const val QUEUE_SHEET_SHARE = 0.85f
  * qu'au lâcher, d'un seul déplacement.
  */
 @Stable
-private class QueueDrag(private val upcoming: List<Int>, private val keys: List<String>) {
+private class QueueDrag(
+    private val upcoming: List<Int>,
+    private val keys: List<String>,
+    private val queue: List<PlayingTrack>,
+) {
     /** Le rang de chaque ligne à suivre, par sa clé : une fois par glissement, pas à chaque mouvement. */
     private val rangs = upcoming.associateBy { "suite-" + keys[it] }
 
@@ -287,11 +293,22 @@ private class QueueDrag(private val upcoming: List<Int>, private val keys: List<
         }
     }
 
-    /** Lâchée à une autre place : le déplacement à envoyer au lecteur. */
+    /**
+     * Lâchée à une autre place : le déplacement à envoyer au lecteur. L'ordre
+     * affiché tient jusqu'à ce que le lecteur publie la file déplacée, qui le
+     * remplace — sauf quand le déplacement ne change pas la file (un titre
+     * passé par-dessus une autre occurrence de lui-même) : aucune file nouvelle
+     * ne viendrait, et les lignes garderaient les rangs d'avant. L'ordre revient
+     * alors à celui de la file, qui se lit à l'identique.
+     */
     fun end(rang: Int, onMove: (Int, Int) -> Unit) {
         val depart = upcoming.indexOf(rang)
         val arrivee = order.indexOf(rang)
-        if (depart >= 0 && arrivee >= 0 && depart != arrivee) onMove(rang, upcoming[arrivee])
+        if (depart >= 0 && arrivee >= 0 && depart != arrivee) {
+            val vers = upcoming[arrivee]
+            if (queue.indices.toList().moved(rang, vers).map { queue[it] } == queue) order = upcoming
+            onMove(rang, vers)
+        }
         held = null
         offset = 0f
     }
@@ -469,9 +486,20 @@ private fun SectionLabel(text: String, accent: Boolean = false, supporting: Stri
     }
 }
 
+/**
+ * Ce que la ligne du morceau en cours dit de lui : en lecture (ou en
+ * chargement), écoute terminée au bout de la file, en pause sinon — les mots
+ * de [playbackLabel].
+ */
+internal fun currentRowStatus(state: PlayerUiState): String = when {
+    state.isPlaying || state.isBuffering -> "En lecture"
+    playbackFinished(state) -> "Écoute terminée"
+    else -> "En pause"
+}
+
 /** Ce qui joue : la pochette sous l'onde de WaveFlow, le titre à l'accent. */
 @Composable
-private fun CurrentRow(track: PlayingTrack, playing: Boolean) {
+private fun CurrentRow(track: PlayingTrack, status: String) {
     val colors = WaveFlowTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -479,7 +507,7 @@ private fun CurrentRow(track: PlayingTrack, playing: Boolean) {
             .fillMaxWidth()
             .heightIn(min = ROW_HEIGHT)
             // Fusionnée : le titre et son état se lisent ensemble, sur la ligne.
-            .semantics(mergeDescendants = true) { stateDescription = if (playing) "En lecture" else "En pause" }
+            .semantics(mergeDescendants = true) { stateDescription = status }
             .padding(horizontal = 20.dp, vertical = 6.dp),
     ) {
         Box(Modifier.size(ROW_THUMB).clip(WaveFlowTheme.shapes.thumbnail), contentAlignment = Alignment.Center) {

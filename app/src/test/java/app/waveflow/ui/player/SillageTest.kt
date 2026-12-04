@@ -121,6 +121,22 @@ class SillageTest {
     }
 
     @Test
+    fun `pendant un glissement le lecteur d'ecran lit la position du doigt`() {
+        afficher()
+
+        barre().performTouchInput {
+            down(centerLeft + Offset(width * 0.1f, 0f))
+            moveTo(centerLeft + Offset(width * 0.75f, 0f))
+        }
+
+        // La description et la progression disent la même position : celle du
+        // doigt, pas celle du lecteur restée à 0:30.
+        val progression = barre().fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        assertTrue("progression $progression", progression in 0.7f..0.8f)
+        barre().performTouchInput { up() }
+    }
+
+    @Test
     fun `sans duree, la barre ne se regle pas`() {
         afficher(durationMs = 0L)
 

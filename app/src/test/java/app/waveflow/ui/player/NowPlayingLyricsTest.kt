@@ -90,6 +90,18 @@ class NowPlayingLyricsTest {
     }
 
     @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun `quand les paroles ont leur volet la pochette annonce qu'elle les cache`() {
+        paroles = LyricsUiState(shown = true, mediaId = "remote:a")
+        afficher()
+
+        // Trois volets : la pochette reste à côté des paroles, et l'appui les masque.
+        val appui = compose.onNodeWithContentDescription("Pochette").fetchSemanticsNode()
+            .config[SemanticsActions.OnClick]
+        assertEquals("Masquer les paroles", appui.label)
+    }
+
+    @Test
     fun `revenir a la pochette depuis les paroles passe par la meme bascule`() {
         afficher()
         compose.onNodeWithContentDescription("Pochette").performClick()

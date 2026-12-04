@@ -143,7 +143,7 @@ fun Sillage(
                     cible != null
                 }
                 .focusable(enabled = hasDuration, interactionSource = interactions)
-                .sillageSemantics(positionMs, affichee, durationMs) { chercher(it) },
+                .sillageSemantics(affichee, durationMs) { chercher(it) },
         ) {
             drawSillage(
                 frame = SillageFrame(scrub ?: glisse, amplitude, WAKE_STILL_PHASE, tete),
@@ -316,9 +316,9 @@ internal data class SillageLook(val accent: Color, val track: Color, val compact
  * l'action qui la déplace. Sans durée, la ligne se dit désactivée.
  *
  * @param displayedMs la position affichée — celle du doigt pendant un
- *   glissement.
+ *   glissement —, que la description et la progression disent toutes deux.
  */
-private fun Modifier.sillageSemantics(positionMs: Long, displayedMs: Long, durationMs: Long, onSeek: (Long) -> Unit) =
+private fun Modifier.sillageSemantics(displayedMs: Long, durationMs: Long, onSeek: (Long) -> Unit) =
     semantics {
         val hasDuration = durationMs > 0L
         contentDescription = "Position dans le morceau"
@@ -328,7 +328,7 @@ private fun Modifier.sillageSemantics(positionMs: Long, displayedMs: Long, durat
             "Durée inconnue"
         }
         progressBarRangeInfo = ProgressBarRangeInfo(
-            current = if (hasDuration) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
+            current = if (hasDuration) (displayedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
             range = 0f..1f,
         )
         if (hasDuration) {

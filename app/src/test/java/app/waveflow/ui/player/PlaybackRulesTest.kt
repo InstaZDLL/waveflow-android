@@ -109,6 +109,15 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun `en aleatoire un ordre de la bonne taille mais qui oublie un rang ne dit pas la place`() {
+        val pistes = (1..3).map { piste("p$it", album = "Doughnut") }
+        val etat = PlayerUiState(track = pistes[1], queue = pistes, queueIndex = 1, shuffleEnabled = true)
+
+        // Le rang 0 manque, le 1 paraît deux fois : l'ordre ne décrit pas la file.
+        assertEquals("Doughnut", playbackContext(etat.copy(playOrder = listOf(1, 1, 2)), pistes[1]))
+    }
+
+    @Test
     fun `a suivre dit ce que l'aleatoire et la repetition changent`() {
         assertEquals("3 morceaux", upcomingNote(PlayerUiState(), 3))
         assertEquals("1 morceau · ordre aléatoire", upcomingNote(PlayerUiState(shuffleEnabled = true), 1))

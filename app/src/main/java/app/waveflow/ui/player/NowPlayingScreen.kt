@@ -201,6 +201,7 @@ fun NowPlayingScreen(
                         seed = track.album ?: track.title,
                         playing = state.isPlaying,
                         glow = nappe,
+                        lyricsShown = lyrics.shown,
                         onTap = actions.onToggleLyrics,
                         onNext = actions.onSkipNext,
                         onPrevious = actions.onSkipPrevious,
@@ -403,12 +404,11 @@ private fun TwoPanes(
 /** Le volet des détails : il défile, à police agrandie sur une fenêtre basse. */
 @Composable
 private fun RowScope.TwoPanesDetails(details: @Composable () -> Unit) {
-    Box(
-        Modifier
-            .weight(1f)
-            .widthIn(max = 480.dp)
-            .verticalScroll(rememberScrollState()),
-    ) { details() }
+    // Le poids donne au volet sa largeur, imposée : le plafond de 480 dp ne
+    // tient que sur ce qu'il contient, centré dans le volet.
+    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        Box(Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState())) { details() }
+    }
 }
 
 @Composable
@@ -458,7 +458,8 @@ private fun TopBar(state: PlayerUiState, track: PlayingTrack, onCollapse: () -> 
 /**
  * La grande pochette. Elle recule à 92 % en pause et revient à la lecture —
  * le seul mouvement de taille de l'écran, qui dit l'état d'un regard. Un
- * appui montre les paroles ; un balayage horizontal change de morceau,
+ * appui montre les paroles (ou les cache, quand elles ont leur volet à côté
+ * d'elle) ; un balayage horizontal change de morceau,
  * passé [SWIPE_THRESHOLD], et la pochette suit le doigt, amortie.
  *
  * Son ombre est teintée de la nappe : la seule ombre de la direction.
@@ -470,6 +471,7 @@ private fun CoverStage(
     seed: String,
     playing: Boolean,
     glow: Color,
+    lyricsShown: Boolean,
     onTap: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -527,7 +529,11 @@ private fun CoverStage(
                     portee.launch { decalage.snapTo(course) }
                 }
             }
-            .clickable(onClickLabel = "Afficher les paroles", role = Role.Button, onClick = onTap)
+            .clickable(
+                onClickLabel = if (lyricsShown) "Masquer les paroles" else "Afficher les paroles",
+                role = Role.Button,
+                onClick = onTap,
+            )
             .semantics {
                 contentDescription = "Pochette"
                 customActions = listOf(

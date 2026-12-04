@@ -73,10 +73,16 @@ fun playbackLabel(state: PlayerUiState): String = when {
  * l'ordre de lecture** — « Piste 3 sur 12 » — quand la file en a plusieurs ;
  * sinon l'album, ou la source quand l'album est inconnu. En aléatoire, sans
  * ordre tiré qui couvre la file, la place ne dit rien : l'album, là aussi.
+ * Un rang courant hors de la file non plus.
  */
 fun playbackContext(state: PlayerUiState, track: PlayingTrack): String {
-    val ordreConnu = !state.shuffleEnabled || state.playOrder.size == state.queue.size
-    return if (ordreConnu && state.queue.size > 1 && state.queueIndex >= 0) {
+    val ordreConnu = if (state.shuffleEnabled) {
+        playOrderDescribesQueue(state)
+    } else {
+        state.queueIndex in
+            state.queue.indices
+    }
+    return if (ordreConnu && state.queue.size > 1) {
         "Piste ${queueSections(state).played.size + 1} sur ${state.queue.size}"
     } else {
         track.album ?: track.source.label

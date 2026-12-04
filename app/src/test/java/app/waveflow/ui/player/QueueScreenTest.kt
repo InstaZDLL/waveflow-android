@@ -1,6 +1,9 @@
 package app.waveflow.ui.player
 
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -11,6 +14,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -85,6 +89,44 @@ class QueueScreenTest {
         )
 
         compose.onNodeWithText("Bravo").assert(etatAnnonce("En lecture"))
+    }
+
+    @Test
+    fun `le morceau en cours dit le chargement et la fin, pas une pause`() {
+        val etat = PlayerUiState(track = file[3], queue = file, playOrder = file.indices.toList(), queueIndex = 3)
+
+        assertEquals("En lecture", currentRowStatus(etat.copy(isBuffering = true)))
+        assertEquals("Écoute terminée", currentRowStatus(etat.copy(isEnded = true)))
+        assertEquals("En pause", currentRowStatus(etat))
+    }
+
+    @Test
+    fun `un menu ouvert sur un morceau deja joue le suit quand la file change`() {
+        val retraits = mutableListOf<Int>()
+        var etat by mutableStateOf(
+            PlayerUiState(track = file[3], queue = file, playOrder = file.indices.toList(), queueIndex = 3),
+        )
+        compose.setContent {
+            WaveFlowTheme {
+                PlayQueue(
+                    state = etat,
+                    actions = NowPlayingScreenTest.ACTIONS.copy(onRemoveQueueItem = {
+                        retraits += it
+                    }),
+                )
+            }
+        }
+        compose.onNodeWithText("DÉJÀ JOUÉS · 3").performClick()
+        compose.onNodeWithText("Bravo").performTouchInput { longClick() }
+
+        // Un autre contrôleur retire Alpha : Bravo passe au rang 0, et Charlie
+        // prend le rang 1 où était Bravo.
+        val reste = file.drop(1)
+        etat = PlayerUiState(track = file[3], queue = reste, playOrder = reste.indices.toList(), queueIndex = 2)
+        compose.waitForIdle()
+        compose.onNodeWithText("Retirer de la file").performClick()
+
+        assertEquals(listOf(0), retraits)
     }
 
     @Test
@@ -221,6 +263,39 @@ class QueueScreenTest {
 
         // T02 (rang 2) prend la place de T04 : le rang 4 de la file.
         assertEquals(listOf(2 to 4), deplacements)
+    }
+
+    @Test
+    fun `une ligne passee par-dessus une autre occurrence d'elle-meme garde son rang`() {
+        // Deux fois le même titre : le déplacement ne change pas la file, et le
+        // lecteur n'en publie pas de nouvelle.
+        val x = piste("x", "Xénon")
+        val dupliquee = listOf(file[0], x, x, file[3])
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = file[0], queue = dupliquee, playOrder = dupliquee.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+        val lignes = compose.onAllNodesWithText("Xénon")
+        val depart = lignes[0].getUnclippedBoundsInRoot()
+        val cible = lignes[1].getUnclippedBoundsInRoot()
+        val course = with(compose.density) { (cible.top - depart.top).toPx() }
+        lignes[0].performTouchInput { down(Offset(width - 24.dp.toPx(), height / 2f)) }
+        repeat(10) {
+            compose.onAllNodesWithText("Xénon")[0].performTouchInput { moveBy(Offset(0f, course / 10f)) }
+            compose.waitForIdle()
+        }
+        compose.onAllNodesWithText("Xénon")[0].performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(listOf(1 to 2), deplacements)
+
+        // La première ligne affichée est de nouveau le rang 1 : la descendre
+        // l'échange avec l'autre occurrence, sans glisser Delta entre les deux.
+        val noeud = compose.onAllNodes(actionNommee("Descendre"))[0]
+        val action = noeud.fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Descendre" }
+        compose.runOnIdle { action.action() }
+
+        assertEquals(listOf(1 to 2, 1 to 2), deplacements)
     }
 
     @Test

@@ -97,6 +97,16 @@ class NowPlayingScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun `sur une tablette en paysage le volet des details reste a 480 dp`() {
+        afficher()
+
+        // Le volet, lui, reçoit sa part de la largeur : plus de 600 dp ici.
+        val sillage = compose.onNodeWithContentDescription("Position dans le morceau").getUnclippedBoundsInRoot()
+        assertTrue("$sillage", sillage.right - sillage.left <= 480.dp)
+    }
+
+    @Test
     @Config(qualifiers = "w560dp-h320dp-xhdpi")
     fun `dans un volet etroit les cinq commandes restent atteignables`() {
         var repetitions = 0
