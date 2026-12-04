@@ -4,18 +4,18 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-04**, lot 8 (la page des réglages de Sonic
-Editorial) fusionné, sur `main` = `9adf749`.
+Dernière mise à jour : **2026-12-04**, lot 2 (la coquille de Sonic Editorial :
+le dock, le rail et le panneau de lecture) fusionné, sur `main` = `8709ffb`.
 
 ## État du dépôt
 
-- `main` = `9adf749`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `8709ffb`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
-  (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124)
-  et le lot 8 (#127)**. **Les six lots de la refonte v2 sont livrés.**
-  L'intégration de Sonic Editorial en production est en cours : **le lot 2 est
-  en revue (#128)**, à rebaser sur le lot 8.
-- **1173 tests verts** sur `main` (1068 dans `src/test`, 105 du prototype dans
+  (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
+  le lot 8 (#127) et le lot 2 (#128)**. **Les six lots de la refonte v2 sont
+  livrés.** L'intégration de Sonic Editorial en production est en cours :
+  aucun lot n'est en revue.
+- **1221 tests verts** sur `main` (1116 dans `src/test`, 105 du prototype dans
   `src/testDebug`), CI verte (workflow `Build & test`, ~4 min). **Les tests
   sur la vraie chaîne Media3 dépassent parfois leur délai sur les runners
   partagés** (`TranscodeRelaunchChainTest` le 30/11, `PlaybackServiceHistoryTest`
@@ -200,15 +200,17 @@ deux expressions.
   4. ~~L4, l'accueil~~ — **fait le 03/12 (#121)**, voir plus bas ;
   5. ~~L5, la bibliothèque et la recherche~~ — **fait le 03/12 (#124)**, voir
      plus bas ;
-  6. **en revue** : L2 (dock, rail et panneau, avec `material3-adaptive`),
-     #128. Il rend les réglages atteignables depuis les routes de Sonic, ce
-     que L5 a coupé. ~~L8, les réglages~~ — **fait le 04/12 (#127)**, voir
-     plus bas. Les deux lots ont tourné en même temps sur des fichiers
-     disjoints : L8 n'a ajouté qu'une ligne dans `MainActivity` ;
-  7. L3 (lecture, avec #122), L6 (playlists) et L7 (serveur), tous débloqués.
-     L6 et L7 vont en parallèle entre eux. L2 et L3 touchent tous les deux
-     `ui/player/` (`MiniPlayer*` pour L2, Now Playing et la file pour L3) :
-     vérifier la frontière avant de les lancer ensemble ;
+  6. ~~L2, la coquille~~ et ~~L8, les réglages~~ — **faits le 04/12 (#128
+     et #127)**, voir plus bas. Les deux lots ont tourné en même temps sur
+     des fichiers disjoints : L8 n'a ajouté qu'une ligne dans `MainActivity`,
+     et L2, fusionné en second, a rebasé sans conflit ;
+  7. **ensuite** : L3 (lecture, avec #122), L6 (playlists) et L7 (serveur),
+     tous débloqués. L6 et L7 vont en parallèle entre eux. L3 reprend
+     `ui/player/` après L2 : le mini-lecteur du dock (`MiniPlayer.kt`) et le
+     panneau de lecture (`ui/navigation/PlaybackPanel.kt`) montrent ce que la
+     production a aujourd'hui, et L3 les nourrit (Now Playing, la file, les
+     paroles). Il doit aussi repasser le scénario de mesure
+     `lectureSurNowPlaying`, pas éprouvé sur le dock ;
   8. L9, le nettoyage et le retrait du prototype.
 
   NavHost reste.
@@ -410,6 +412,60 @@ deux expressions.
 - **L'AVD démarre en lecture seule** (`emu.sh` : `-read-only
   -no-snapshot-load`) : rien de ce qu'une séance change (réglages, thème,
   police, APK) ne survit à l'arrêt. Chaque ouvrier installe son propre APK.
+
+**Le lot 2 (#128, le 04/12) : la coquille, le dock, le rail et le panneau.**
+- **Le dock** : le mini-lecteur et les onglets d'un seul tenant, à la place
+  de la barre Fluid/Liquid et de `MiniPlayerHost`, retirés. **Le rail** dès
+  600 dp de large, avec le mini-lecteur seul à son pied. **Le panneau de
+  lecture**, masquable, à partir de 840 × 560 dp, avec un morceau chargé.
+  `NavHost`, les routes et `OpenTab` ne changent pas.
+- **Les règles sont à nous et pures** (`ui/navigation/ShellRules.kt`) : le
+  type de navigation sur la largeur seule, et `playbackPanel`. Le panneau
+  se pose hors de la charnière d'un pliable, et **chaque volet doit avoir sa
+  place** : au moins 360 dp après la charnière pour le panneau, et avant
+  elle le rail à sa largeur réelle plus 320 dp de page
+  (`PAGE_BESIDE_PANEL_MIN_WIDTH`). L'épaisseur d'une charnière
+  (`hingeWidth`) reste vide entre la page et le panneau.
+- **Une seule source pour la largeur du rail** : `railOuterWidth()` (la
+  largeur à la police courante, plus l'encart de début). `SonicRail` la
+  prend, et la coquille la passe à la règle.
+- **Les réglages** : l'engrenage dans le rail, et dans le salut de l'accueil
+  quand le dock est affiché (`HomeActions.onSettings`). Les deux restes du
+  lot 8 sont retirés de `MainActivity`.
+- **`material3-adaptive`** et `material3-adaptive-navigation-suite` entrent
+  sans version : le BOM Compose la fixe.
+- **La mesure** (section « Lot 2 » de `mesures-sonic-editorial.md`) : pendant
+  la lecture, le mini-lecteur dessine 19 images en 10 s au lieu de 344, car
+  il ne redessine plus qu'aux tics de position. Le démarrage à froid ne
+  conclut rien : −8,7 % dans une paire, +6,7 % dans l'autre.
+- **Revues** : deux remarques justes sur la MR GitLab (la page sous une
+  charnière épaisse, les gestes du mini-lecteur sans test tactile), deux sur
+  la PR GitHub (le volet avant la charnière, juste ; la cible tactile de
+  `PlayButton`, non reproduite), puis une réponse juste de CodeRabbit sur le
+  même fil (le rail compté à 88 dp au lieu de sa largeur réelle).
+- **Pas vérifié** : le scénario `lectureSurNowPlaying` (laissé au lot 3) ;
+  l'encart d'une barre du système latérale dans `railOuterWidth()`, que
+  Robolectric n'a pas. À police doublée sur la tablette, la rangée de cartes
+  de l'accueil (lot 4) est coupée au bord du panneau.
+- **AVD créés pour ce lot**, sur C: : `Pixel_Tablet_L2` (2560 × 1600) et
+  `Pixel_Fold_L2` (charnière, postures 1, 2, 3), image android-37.1.
+- **Cinq pièges** :
+  - **Compose étend déjà la zone de toucher** d'un élément cliquable plus
+    petit que 48 dp, tant qu'aucun voisin ne la recouvre. Une remarque de
+    revue sur une cible de 40 dp se vérifie par un appui hors du disque
+    avant de corriger.
+  - **Sans `@GraphicsMode(NATIVE)`, Robolectric ne mesure pas le texte** :
+    `railWidth()` rend 88 dp même à police 2,0, et un test de police
+    doublée passe à vide.
+  - **Robolectric ne donne aucune charnière** sans `window-testing` : la
+    coquille passe par `shellLayout(window, …)`, où une charnière s'injecte.
+  - **Sur le pliable, `screencap` exige `-d <id>`** (deux écrans) ; sans
+    lui, il écrit un avertissement dans le `.png`. Le pliable se met à
+    moitié ouvert par `adb emu sensor set hinge-angle0 90`.
+  - **« Ne pas conserver les activités » ne prend effet qu'activé depuis
+    l'interface** des options pour les développeurs. La mort réelle du
+    processus s'éprouve par `am kill`, en comparant le PID, puis en rouvrant
+    depuis les Récents.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
