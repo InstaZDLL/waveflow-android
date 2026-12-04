@@ -159,6 +159,28 @@ class CatalogViewModelTest {
         }
 
     @Test
+    fun `reprendre une page suivante qui a echoue ne relit pas les precedentes`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // C'est ce que fait « Réessayer » au pied de la grille : la page
+            // manquante seule, à la suite de celles déjà lues.
+            val catalog = PagingCatalogApi(albums = albums(CATALOG_PAGE_SIZE + 3), failFromCall = 2)
+            val viewModel = viewModel(catalog)
+            advanceUntilIdle()
+            viewModel.loadMoreAlbums()
+            advanceUntilIdle()
+            assertTrue(viewModel.albums.value.errorMessage != null)
+
+            catalog.stopFailing()
+            viewModel.loadMoreAlbums()
+            advanceUntilIdle()
+
+            val state = viewModel.albums.value
+            assertEquals(CATALOG_PAGE_SIZE + 3, state.items.size)
+            assertNull(state.errorMessage)
+            assertEquals("la première page n'est pas relue", 3, catalog.albumCalls)
+        }
+
+    @Test
     fun `reessayer repart de la premiere page`() =
         runTest(mainDispatcherRule.dispatcher) {
             val catalog = PagingCatalogApi(albums = albums(3), failFromCall = 1)
@@ -225,6 +247,29 @@ class CatalogViewModelTest {
             assertFalse(viewModel.artistDetail.value.isLoading)
             assertEquals("id-1", viewModel.artistDetail.value.value?.artist?.id)
             assertEquals("id-1", viewModel.albumDetail.value.value?.album?.id)
+        }
+
+    @Test
+    fun `un detail dit pour quelle page il vaut, du chargement au resultat`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // Un seul détail d'album pour toute la pile : sans l'identifiant,
+            // la page de l'album A ne saurait pas que l'état est celui de B.
+            val portail = CompletableDeferred<Unit>()
+            val viewModel = viewModel(PagingCatalogApi(albums = albums(2), detailGate = portail))
+            advanceUntilIdle()
+
+            viewModel.openAlbum("id-2")
+            runCurrent()
+            assertEquals("id-2", viewModel.albumDetail.value.id)
+            assertTrue(viewModel.albumDetail.value.isLoading)
+
+            portail.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("id-2", viewModel.albumDetail.value.id)
+
+            viewModel.openArtist("id-1")
+            advanceUntilIdle()
+            assertEquals("id-1", viewModel.artistDetail.value.id)
         }
 
     @Test

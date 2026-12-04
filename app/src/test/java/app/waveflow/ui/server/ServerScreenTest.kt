@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -23,6 +24,7 @@ import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamNetwork
 import app.waveflow.model.StreamQuality
 import app.waveflow.ui.cache.CacheUiState
+import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.quality.StreamQualityUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,7 +34,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** L'écran de connexion, du point de vue de ce qui est affiché et cliquable. */
+/**
+ * La vue Serveur sans session et le compte, du point de vue de ce qui est
+ * affiché et cliquable.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp-xhdpi")
 class ServerScreenTest {
@@ -43,6 +48,8 @@ class ServerScreenTest {
     private val connexions = mutableListOf<Triple<String, String, String>>()
     private var deconnexions = 0
     private var vidages = 0
+    private var retours = 0
+    private val onglets = mutableListOf<LibraryTab>()
 
     private val session = ServerSession.Connected(
         serverUrl = "https://musique.test",
@@ -53,17 +60,18 @@ class ServerScreenTest {
         accessExpiresAtMs = 0L,
     )
 
-    /** Formulaire de connexion : l'écran affiché tant qu'aucune session n'existe. */
+    /** Formulaire de connexion : la vue Serveur tant qu'aucune session n'existe. */
     private fun afficher(state: ServerUiState) {
         compose.setContent {
             ServerSignInScreen(
                 state = state,
                 onConnect = { url, user, password -> connexions += Triple(url, user, password) },
+                onSelectTab = { onglets += it },
             )
         }
     }
 
-    /** Écran de compte : atteint depuis la barre du haut, une fois connecté. */
+    /** La page du compte : ouverte depuis le catalogue ou les réglages, une fois connecté. */
     private fun afficherCompte(
         cache: CacheUiState = CacheUiState(usedBytes = 0L),
         quality: StreamQualityUiState = StreamQualityUiState(),
@@ -76,6 +84,7 @@ class ServerScreenTest {
                 session = session,
                 quality = quality,
                 cache = cache,
+                onBack = { retours++ },
                 onDisconnect = { deconnexions++ },
                 onChooseQuality = onChooseQuality,
                 onChooseAutomaticQuality = onChooseAutomaticQuality,
@@ -211,10 +220,28 @@ class ServerScreenTest {
     }
 
     @Test
-    fun `pendant la connexion le bouton est inactif`() {
+    fun `pendant la connexion, plus de bouton a toucher et les champs sont inactifs`() {
         afficher(ServerUiState(isConnecting = true))
 
-        compose.onNodeWithText("Connexion…").assertIsNotEnabled()
+        compose.onNodeWithText("Connexion…").assertIsDisplayed()
+        assertEquals(0, boutonsSeConnecter())
+        compose.onNodeWithText("Adresse du serveur").assertIsNotEnabled()
+        compose.onNodeWithText("Mot de passe").assertIsNotEnabled()
+    }
+
+    /** Les nœuds dont le texte est exactement « Se connecter » : le bouton. */
+    private fun boutonsSeConnecter(): Int =
+        compose.onAllNodesWithText("Se connecter").fetchSemanticsNodes().size
+
+    @Test
+    fun `sans session, la vue garde l'en-tete de la bibliotheque, Serveur ouvert`() {
+        afficher(ServerUiState())
+
+        compose.onNodeWithText("Bibliothèque").assertIsDisplayed()
+        compose.onNodeWithText("Serveur").assertIsSelected()
+        compose.onNodeWithText("Albums").performClick()
+
+        assertEquals(listOf(LibraryTab.Albums), onglets)
     }
 
     @Test
@@ -249,6 +276,16 @@ class ServerScreenTest {
 
         assertEquals(0, compose.occurrencesDe("wfa_1"))
         assertEquals(0, compose.occurrencesDe("wfr_1"))
+    }
+
+    @Test
+    fun `le retour du compte revient en arriere`() {
+        afficherCompte()
+
+        compose.onNodeWithText("Compte").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Retour").performClick()
+
+        assertEquals(1, retours)
     }
 
     @Test

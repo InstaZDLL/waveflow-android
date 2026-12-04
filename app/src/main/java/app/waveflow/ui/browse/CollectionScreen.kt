@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -110,6 +111,105 @@ fun CollectionScreen(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
 ) {
+    // Sans piste, ni « Album · 0 titre » ni Lire : l'état vide dessous le dit.
+    val avecPistes = songs.isNotEmpty()
+    CollectionPage(
+        kind = kind,
+        title = title,
+        subtitle = subtitle,
+        artworkUri = artworkUri,
+        meta = if (avecPistes) collectionMetaLine(kind, songs) else null,
+        onPlay = if (avecPistes) ({ onPlay(songs, songs.first()) }) else null,
+        onShuffle = if (avecPistes) ({ onShuffle(songs) }) else null,
+        waiting = if (body == CollectionBody.Waiting) LIBRARY_WAIT else null,
+        onBack = onBack,
+        modifier = modifier,
+        bottomPadding = bottomPadding,
+    ) { gouttiere, _ ->
+        when (body) {
+            CollectionBody.Failed -> item(key = "erreur") {
+                EmptyState(
+                    "Cette page n'a pas pu être lue.",
+                    errorMessage.orEmpty(),
+                    action = retryAction(onRetry),
+                    horizontalPadding = gouttiere,
+                )
+            }
+            // Rendue par la page, sans liste.
+            CollectionBody.Waiting -> Unit
+            CollectionBody.Missing -> item(key = "introuvable") {
+                EmptyState(
+                    title = "Rien à écouter ici.",
+                    detail = "Ces titres ne sont plus sur l'appareil.",
+                    horizontalPadding = gouttiere,
+                )
+            }
+            CollectionBody.Songs -> items(songs, key = { it.id }) { song ->
+                TrackRow(
+                    title = song.title,
+                    subtitle = if (kind == CollectionKind.Album) {
+                        // L'artiste seulement s'il n'est pas celui de l'album.
+                        song.displayArtist.takeIf { it != subtitle }
+                    } else {
+                        "${song.displayArtist} · ${song.displayAlbum}"
+                    },
+                    durationMs = song.durationMs,
+                    current = song.id == nowPlayingId,
+                    artworkUri = song.artworkUri,
+                    coverSeed = song.album ?: song.title,
+                    showArtwork = kind != CollectionKind.Album,
+                    onClick = { onPlay(songs, song) },
+                    menu = songMenu.actionsFor(song),
+                    horizontalPadding = gouttiere,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Ce que dit une page qui attend sa source : son titre et son détail.
+ * Tant qu'elle attend, la page ne compose pas sa liste (voir [CollectionPage]).
+ */
+class CollectionWait(val title: String, val detail: String)
+
+private val LIBRARY_WAIT = CollectionWait(
+    "Lecture de la bibliothèque…",
+    "Un instant : l'appareil compte ses morceaux.",
+)
+
+/**
+ * Le cadre d'une page de collection, quelle que soit sa source : l'en-tête
+ * (la pochette sur sa nappe, le nom, la ligne, Lire et Aléatoire), la barre
+ * qui se replie, et sous l'en-tête ce que [body] y pose. C'est la page de
+ * [CollectionScreen] pour l'appareil ; le catalogue du serveur la reprend pour
+ * ses albums et ses artistes.
+ *
+ * @param meta la ligne sous le nom (« Album · 9 titres · 42 min ») ; rien
+ *   tant que la page n'a pas de quoi la dire.
+ * @param onPlay lance la collection ; avec [onShuffle], les deux pastilles ne
+ *   paraissent que si les deux sont donnés.
+ * @param waiting non nul tant que la source se lit : la page montre son retour
+ *   et ce message, sans liste. Composée plus tôt, la liste perdait la position
+ *   de défilement restaurée après la mort du processus.
+ * @param body les éléments sous l'en-tête, avec la gouttière de la page et sa
+ *   largeur.
+ */
+@Composable
+internal fun CollectionPage(
+    kind: CollectionKind,
+    title: String,
+    subtitle: String?,
+    artworkUri: Uri?,
+    meta: String?,
+    onPlay: (() -> Unit)?,
+    onShuffle: (() -> Unit)?,
+    waiting: CollectionWait?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    bottomPadding: Dp = 0.dp,
+    body: LazyListScope.(gutter: Dp, width: Dp) -> Unit,
+) {
     val colors = WaveFlowTheme.colors
     val reduit = WaveFlowTheme.motion.reduced
     val nappe = rememberAtmosphere(artworkUri)
@@ -117,23 +217,19 @@ fun CollectionScreen(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gouttiere = gutterFor(maxWidth)
-        // Tant que la bibliothèque se lit, pas de liste : une page restaurée
-        // après la mort du processus s'ouvre avant que le MediaStore soit
-        // relu. Composée sur son seul en-tête, la liste ramenait la position
-        // de défilement restaurée en haut. Composée seulement une fois les
-        // pistes là, son état sauvé est relu au bon moment.
-        if (body == CollectionBody.Waiting) {
+        // Tant que la source se lit, pas de liste : une page restaurée après la
+        // mort du processus s'ouvre avant que sa source soit relue. Composée
+        // sur son seul en-tête, la liste ramenait la position de défilement
+        // restaurée en haut. Composée seulement une fois les pistes là, son
+        // état sauvé est relu au bon moment.
+        if (waiting != null) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.heightIn(min = BAR_HEIGHT).padding(horizontal = 4.dp)) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = colors.ink)
                     }
                 }
-                EmptyState(
-                    "Lecture de la bibliothèque…",
-                    "Un instant : l'appareil compte ses morceaux.",
-                    horizontalPadding = gouttiere,
-                )
+                EmptyState(waiting.title, waiting.detail, horizontalPadding = gouttiere)
             }
             return@BoxWithConstraints
         }
@@ -142,6 +238,7 @@ fun CollectionScreen(
         val large = maxWidth >= SIDE_BY_SIDE
         val cote = coverSideFor(maxWidth, maxHeight, large)
         val repli = with(density) { cote.toPx() }
+        val largeur = maxWidth
         // Relu à chaque nouvelle mesure : après un redimensionnement, le titre et
         // la pochette se replient au même seuil. Lu seulement au dessin de la
         // barre, jamais ici : lu en composition, il recomposait toute la page à
@@ -190,60 +287,24 @@ fun CollectionScreen(
                             // sans jamais mordre sur le titre qui la suit.
                             transformOrigin = TransformOrigin(0.5f, 1f)
                         }
+                    val texte = HeaderContent(title, subtitle, meta, onPlay, onShuffle)
                     if (large) {
                         Row(verticalAlignment = Alignment.Bottom) {
                             Cover(kind, title, artworkUri, nappe, cote, pochette)
                             Spacer(Modifier.width(32.dp))
-                            HeaderText(kind, title, subtitle, songs, onPlay, onShuffle, Modifier.weight(1f))
+                            HeaderText(texte, Modifier.weight(1f))
                         }
                     } else {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Cover(kind, title, artworkUri, nappe, cote, pochette)
                         }
                         Spacer(Modifier.height(14.dp))
-                        HeaderText(kind, title, subtitle, songs, onPlay, onShuffle)
+                        HeaderText(texte)
                     }
                     Spacer(Modifier.height(8.dp))
                 }
             }
-            when (body) {
-                CollectionBody.Failed -> item(key = "erreur") {
-                    EmptyState(
-                        "Cette page n'a pas pu être lue.",
-                        errorMessage.orEmpty(),
-                        action = retryAction(onRetry),
-                        horizontalPadding = gouttiere,
-                    )
-                }
-                // Rendue plus haut, sans liste.
-                CollectionBody.Waiting -> Unit
-                CollectionBody.Missing -> item(key = "introuvable") {
-                    EmptyState(
-                        title = "Rien à écouter ici.",
-                        detail = "Ces titres ne sont plus sur l'appareil.",
-                        horizontalPadding = gouttiere,
-                    )
-                }
-                CollectionBody.Songs -> items(songs, key = { it.id }) { song ->
-                    TrackRow(
-                        title = song.title,
-                        subtitle = if (kind == CollectionKind.Album) {
-                            // L'artiste seulement s'il n'est pas celui de l'album.
-                            song.displayArtist.takeIf { it != subtitle }
-                        } else {
-                            "${song.displayArtist} · ${song.displayAlbum}"
-                        },
-                        durationMs = song.durationMs,
-                        current = song.id == nowPlayingId,
-                        artworkUri = song.artworkUri,
-                        coverSeed = song.album ?: song.title,
-                        showArtwork = kind != CollectionKind.Album,
-                        onClick = { onPlay(songs, song) },
-                        menu = songMenu.actionsFor(song),
-                        horizontalPadding = gouttiere,
-                    )
-                }
-            }
+            body(gouttiere, largeur)
         }
 
         // La barre du haut : le retour, toujours ; le nom et un fond, une fois
@@ -343,23 +404,24 @@ private fun Cover(kind: CollectionKind, title: String, artworkUri: Uri?, glow: C
     }
 }
 
+/** Ce que l'en-tête dit à côté de la pochette. */
+private class HeaderContent(
+    val title: String,
+    val subtitle: String?,
+    val meta: String?,
+    val onPlay: (() -> Unit)?,
+    val onShuffle: (() -> Unit)?,
+)
+
 @Composable
-private fun HeaderText(
-    kind: CollectionKind,
-    title: String,
-    subtitle: String?,
-    songs: List<Song>,
-    onPlay: (List<Song>, Song) -> Unit,
-    onShuffle: (List<Song>) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun HeaderText(content: HeaderContent, modifier: Modifier = Modifier) {
     val colors = WaveFlowTheme.colors
     Column(modifier) {
-        // Sans nom (la bibliothèque n'a pas pu être lue), pas de titre vide
-        // que le lecteur d'écran annoncerait comme un en-tête.
-        if (title.isNotBlank()) {
+        // Sans nom (la source n'a pas pu être lue), pas de titre vide que le
+        // lecteur d'écran annoncerait comme un en-tête.
+        if (content.title.isNotBlank()) {
             Text(
-                title,
+                content.title,
                 style = MaterialTheme.typography.displaySmall,
                 color = colors.ink,
                 maxLines = 3,
@@ -367,7 +429,7 @@ private fun HeaderText(
                 modifier = Modifier.semantics { heading() },
             )
         }
-        subtitle?.let {
+        content.subtitle?.let {
             Spacer(Modifier.height(2.dp))
             Text(
                 it,
@@ -377,18 +439,17 @@ private fun HeaderText(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        // « Album · 0 titre » ne dirait rien de plus que l'état vide dessous.
-        if (songs.isNotEmpty()) {
+        content.meta?.let {
             Spacer(Modifier.height(4.dp))
-            Text(
-                collectionMetaLine(kind, songs),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.ink3,
-            )
+            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.ink3)
+        }
+        val lire = content.onPlay
+        val melanger = content.onShuffle
+        if (lire != null && melanger != null) {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PrimaryPill(text = "Lire", icon = Icons.Rounded.PlayArrow, onClick = { onPlay(songs, songs.first()) })
-                PocketPill(text = "Aléatoire", icon = Icons.Rounded.Shuffle, onClick = { onShuffle(songs) })
+                PrimaryPill(text = "Lire", icon = Icons.Rounded.PlayArrow, onClick = lire)
+                PocketPill(text = "Aléatoire", icon = Icons.Rounded.Shuffle, onClick = melanger)
             }
         }
     }

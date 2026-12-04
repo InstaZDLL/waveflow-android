@@ -1,0 +1,203 @@
+package app.waveflow.ui.server.catalog
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.waveflow.model.RemoteAlbum
+import app.waveflow.model.RemoteAlbumDetail
+import app.waveflow.model.RemoteArtistDetail
+import app.waveflow.model.RemoteSong
+import app.waveflow.model.orUnknownArtist
+import app.waveflow.playback.mediaId
+import app.waveflow.ui.albumCountLabel
+import app.waveflow.ui.browse.CollectionKind
+import app.waveflow.ui.browse.CollectionPage
+import app.waveflow.ui.browse.CollectionWait
+import app.waveflow.ui.components.AlbumTile
+import app.waveflow.ui.components.CAROUSEL_SPACING
+import app.waveflow.ui.components.EmptyState
+import app.waveflow.ui.components.TrackRow
+import app.waveflow.ui.library.retryAction
+
+/**
+ * La page d'un album du serveur : la page de collection du lot 5
+ * ([CollectionPage]), sur un détail chargé par le réseau.
+ *
+ * Elle ne lit l'état du détail que s'il est le sien ([remotePageOf]) : le
+ * ViewModel n'en tient qu'un, que l'ouverture d'un autre album remplace.
+ *
+ * @param albumId l'album de la route, que `NavHost` restaure après la mort du
+ *   processus ; la page attend que son détail soit rechargé avant de composer
+ *   sa liste, qui retrouve alors sa position.
+ * @param nowPlayingMediaId la piste en lecture, qui prend l'accent.
+ * @param onPlay lance la file [queue] — l'album, dans son ordre — à [song].
+ */
+@Composable
+fun RemoteAlbumScreen(
+    albumId: String,
+    state: AlbumDetailState,
+    nowPlayingMediaId: String?,
+    onBack: () -> Unit,
+    onPlay: (queue: List<RemoteSong>, song: RemoteSong) -> Unit,
+    onShuffle: (List<RemoteSong>) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    bottomPadding: Dp = 0.dp,
+) {
+    val page = remotePageOf(state, albumId)
+    val detail = (page as? RemotePage.Ready<RemoteAlbumDetail>)?.value
+    val songs = detail?.songs.orEmpty()
+    val artiste = detail?.album?.artist.orUnknownArtist()
+    CollectionPage(
+        kind = CollectionKind.Album,
+        title = detail?.album?.title.orEmpty(),
+        subtitle = detail?.let { artiste },
+        artworkUri = detail?.album?.artworkUri,
+        meta = remoteMetaLine(songs),
+        onPlay = songs.firstOrNull()?.let { premier -> { onPlay(songs, premier) } },
+        onShuffle = songs.takeIf { it.isNotEmpty() }?.let { { onShuffle(it) } },
+        waiting = if (page == RemotePage.Waiting) ALBUM_WAIT else null,
+        onBack = onBack,
+        modifier = modifier,
+        bottomPadding = bottomPadding,
+    ) { gouttiere, _ ->
+        when (page) {
+            is RemotePage.Failed -> failed(page.message, gouttiere, onRetry)
+            RemotePage.Waiting -> Unit
+            is RemotePage.Ready -> if (songs.isEmpty()) {
+                item(key = "vide") {
+                    EmptyState(
+                        title = "Rien à écouter ici.",
+                        detail = "Le serveur ne connaît aucune piste de cet album.",
+                        horizontalPadding = gouttiere,
+                    )
+                }
+            } else {
+                items(songs, key = { it.id }) { song ->
+                    TrackRow(
+                        title = song.title,
+                        // L'artiste seulement s'il n'est pas celui de l'album.
+                        subtitle = song.artist?.orUnknownArtist()?.takeIf { it != artiste },
+                        durationMs = song.durationMs,
+                        current = song.mediaId == nowPlayingMediaId,
+                        showArtwork = false,
+                        onClick = { onPlay(songs, song) },
+                        horizontalPadding = gouttiere,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * La page d'un artiste du serveur : son disque, son nom, puis ses albums en
+ * tuiles, comme la grille de la bibliothèque.
+ *
+ * Sans Lire ni Aléatoire, contrairement à la page d'un artiste de l'appareil :
+ * le serveur rend ses albums, pas ses pistes, et lancer l'artiste demanderait
+ * de charger chacun d'eux d'abord.
+ */
+@Composable
+fun RemoteArtistScreen(
+    artistId: String,
+    state: ArtistDetailState,
+    onBack: () -> Unit,
+    onOpenAlbum: (RemoteAlbum) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    bottomPadding: Dp = 0.dp,
+) {
+    val page = remotePageOf(state, artistId)
+    val detail = (page as? RemotePage.Ready<RemoteArtistDetail>)?.value
+    CollectionPage(
+        kind = CollectionKind.Artiste,
+        title = detail?.artist?.name.orEmpty(),
+        subtitle = null,
+        artworkUri = detail?.artist?.artworkUri,
+        meta = detail?.let {
+            "${CollectionKind.Artiste.label} · ${albumCountLabel(it.artist.albumCount ?: it.albums.size)}"
+        },
+        onPlay = null,
+        onShuffle = null,
+        waiting = if (page == RemotePage.Waiting) ARTIST_WAIT else null,
+        onBack = onBack,
+        modifier = modifier,
+        bottomPadding = bottomPadding,
+    ) { gouttiere, largeur ->
+        when (page) {
+            is RemotePage.Failed -> failed(page.message, gouttiere, onRetry)
+            RemotePage.Waiting -> Unit
+            is RemotePage.Ready -> if (page.value.albums.isEmpty()) {
+                item(key = "vide") {
+                    EmptyState(
+                        title = "Aucun album ici.",
+                        detail = "Le serveur ne connaît aucun album de cet artiste.",
+                        horizontalPadding = gouttiere,
+                    )
+                }
+            } else {
+                albumRows(page.value.albums, albumColumnsFor(largeur, gouttiere), gouttiere, onOpenAlbum)
+            }
+        }
+    }
+}
+
+/**
+ * Les albums d'un artiste en rangées de tuiles. La page est une liste, pas
+ * une grille : chaque rangée en est un élément, clé tirée de son premier
+ * album.
+ */
+private fun LazyListScope.albumRows(
+    albums: List<RemoteAlbum>,
+    columns: Int,
+    gouttiere: Dp,
+    onOpenAlbum: (RemoteAlbum) -> Unit,
+) {
+    val rangees = albums.chunked(columns)
+    items(rangees, key = { "albums-${it.first().id}" }) { rangee ->
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(CAROUSEL_SPACING),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = gouttiere),
+        ) {
+            rangee.forEach { album ->
+                AlbumTile(
+                    title = album.title,
+                    subtitle = album.year?.toString().orEmpty(),
+                    artworkUri = album.artworkUri,
+                    onClick = { onOpenAlbum(album) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = 16.dp),
+                )
+            }
+            // La dernière rangée garde la largeur de tuile des autres.
+            repeat(columns - rangee.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+private fun LazyListScope.failed(message: String, gouttiere: Dp, onRetry: () -> Unit) {
+    item(key = "erreur") {
+        EmptyState(
+            "Cette page n'a pas pu être lue.",
+            message,
+            action = retryAction(onRetry),
+            horizontalPadding = gouttiere,
+        )
+    }
+}
+
+private val ALBUM_WAIT = CollectionWait("Chargement de l'album…", "Le serveur envoie ses pistes.")
+
+private val ARTIST_WAIT = CollectionWait("Chargement de l'artiste…", "Le serveur envoie ses albums.")

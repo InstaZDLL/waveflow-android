@@ -181,7 +181,11 @@ class CatalogViewModel(
         }
     }
 
-    /** Repart de zéro : après une erreur, ou sur demande explicite. */
+    /**
+     * Repart de zéro : après l'échec de la première page, quand il n'y a rien
+     * à garder. L'échec d'une page suivante se reprend par [loadMoreAlbums],
+     * qui redemande la seule page manquante sans effacer celles déjà lues.
+     */
     fun retryAlbums() {
         albumsJob?.cancel()
         _albums.value = PagedList()
@@ -196,28 +200,28 @@ class CatalogViewModel(
 
     fun openAlbum(albumId: String) {
         albumDetailJob?.cancel()
-        _albumDetail.value = AlbumDetailState(isLoading = true)
+        _albumDetail.value = AlbumDetailState(id = albumId, isLoading = true)
         albumDetailJob = viewModelScope.launch {
             try {
-                _albumDetail.value = AlbumDetailState(value = catalogRepository.album(albumId))
+                _albumDetail.value = AlbumDetailState(id = albumId, value = catalogRepository.album(albumId))
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _albumDetail.value = AlbumDetailState(errorMessage = error.toMessage())
+                _albumDetail.value = AlbumDetailState(id = albumId, errorMessage = error.toMessage())
             }
         }
     }
 
     fun openArtist(artistId: String) {
         artistDetailJob?.cancel()
-        _artistDetail.value = ArtistDetailState(isLoading = true)
+        _artistDetail.value = ArtistDetailState(id = artistId, isLoading = true)
         artistDetailJob = viewModelScope.launch {
             try {
-                _artistDetail.value = ArtistDetailState(value = catalogRepository.artist(artistId))
+                _artistDetail.value = ArtistDetailState(id = artistId, value = catalogRepository.artist(artistId))
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _artistDetail.value = ArtistDetailState(errorMessage = error.toMessage())
+                _artistDetail.value = ArtistDetailState(id = artistId, errorMessage = error.toMessage())
             }
         }
     }

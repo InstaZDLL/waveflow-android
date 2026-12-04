@@ -19,8 +19,6 @@ class TopBarTitleTest {
             Routes.ALBUM_DETAIL,
             Routes.ARTIST_DETAIL,
             Routes.PLAYLIST_DETAIL,
-            Routes.SERVER_ALBUM_DETAIL,
-            Routes.SERVER_ARTIST_DETAIL,
         ).forEach { route ->
             assertNull("$route ne devrait pas avoir de titre", topBarTitle(route))
         }
@@ -28,10 +26,10 @@ class TopBarTitleTest {
 
     @Test
     fun `une page sans en-tete garde son titre`() {
-        // Ni les réglages ni le compte n'ont d'en-tête de page : sans titre, la
-        // barre ne dirait plus où l'on est.
+        // Sans titre, la barre ne dirait plus où l'on est. Les pages du
+        // serveur portent le leur depuis le lot 7, et la barre ne s'y dessine
+        // plus (`SONIC_PAGE_ROUTES`).
         assertEquals("Réglages", topBarTitle(Routes.SETTINGS))
-        assertEquals("Compte", topBarTitle(Routes.SERVER_ACCOUNT))
         assertEquals("Albums", topBarTitle(Routes.ALBUMS))
     }
 }

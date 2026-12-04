@@ -224,10 +224,12 @@ class ShellRulesTest {
     }
 
     @Test
-    fun `l'accueil et les playlists perdent leur barre du haut, le serveur la garde`() {
-        // Le salut de l'accueil porte l'entrée des réglages, le rail aussi.
+    fun `l'accueil, les playlists et le serveur perdent leur barre du haut`() {
+        // Le salut de l'accueil porte l'entrée des réglages, le rail aussi ;
+        // les playlists (lot 6) et la vue Serveur (lot 7) portent l'en-tête de
+        // la bibliothèque.
         assertFalse(showsTopBar(Routes.HOME))
         assertFalse(showsTopBar(Routes.PLAYLISTS))
-        assertTrue(showsTopBar(Routes.SERVER))
+        assertFalse(showsTopBar(Routes.SERVER))
     }
 }

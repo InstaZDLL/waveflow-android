@@ -26,8 +26,18 @@ data class PagedList<T>(
     val hasContent: Boolean get() = items.isNotEmpty()
 }
 
-/** Un détail chargé à la demande : album ou artiste. */
+/**
+ * Un détail chargé à la demande : album ou artiste.
+ *
+ * Le ViewModel n'en tient qu'un par sorte : ouvrir l'album B depuis la page
+ * d'un artiste remplace celui de l'album A, toujours dans la pile. [id] dit
+ * pour quelle page vaut l'état ; une page qui n'est pas la sienne attend son
+ * propre chargement au lieu de montrer l'album d'une autre.
+ *
+ * @property id l'identifiant demandé ; nul tant que rien ne l'a été.
+ */
 data class DetailState<T>(
+    val id: String? = null,
     val value: T? = null,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
