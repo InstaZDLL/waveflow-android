@@ -30,7 +30,13 @@ class ShellRulesTest {
         morceau: Boolean = true,
         masque: Boolean = false,
         charnieres: List<VerticalHinge> = emptyList(),
-    ) = playbackPanel(classe(largeur, hauteur), DpSize(largeur, hauteur), morceau, masque, charnieres)
+        rail: Dp = RAIL_MIN_WIDTH,
+    ) = playbackPanel(
+        ShellWindow(classe(largeur, hauteur), DpSize(largeur, hauteur), charnieres),
+        hasTrack = morceau,
+        hidden = masque,
+        railWidth = rail,
+    )
 
     @Test
     fun `un telephone en portrait a le dock, sans panneau`() {
@@ -159,6 +165,20 @@ class ShellRulesTest {
         )
 
         assertTrue(panneau(1_000.dp, 700.dp, charnieres = listOf(charniere)).possible)
+    }
+
+    @Test
+    fun `le volet de debut compte le rail a sa largeur reelle`() {
+        // 408 dp : la place d'un rail de 88 dp et d'une page de 320 dp. Un
+        // rail élargi à 100 dp (police agrandie, barre du système au bord de
+        // début) ne laisse plus que 308 dp à la page.
+        val charniere = VerticalHinge(start = 408.dp, end = 408.dp)
+
+        assertTrue(panneau(1_000.dp, 700.dp, charnieres = listOf(charniere), rail = 88.dp).possible)
+        assertEquals(
+            PlaybackPanel(possible = false, width = null, hingeWidth = 0.dp),
+            panneau(1_000.dp, 700.dp, charnieres = listOf(charniere), rail = 100.dp),
+        )
     }
 
     @Test

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldLayout
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -53,15 +54,22 @@ fun currentShellLayout(hasTrack: Boolean, panelHidden: Boolean): ShellLayout {
             val droite = with(density) { charniere.bounds.right.toDp() }
             verticalHingeFromLeft(left = gauche, right = droite, windowWidth = fenetre.width, layoutDirection = sens)
         }
+    return shellLayout(ShellWindow(adaptatif.windowSizeClass, fenetre, charnieres), hasTrack, panelHidden)
+}
+
+/**
+ * La composition de la coquille dans [window] : la navigation, puis le
+ * panneau, que la règle place en connaissant la largeur réelle du rail
+ * ([railOuterWidth] : la police courante et le bord du système qu'il évite).
+ * Sans rail, le panneau n'a pas sa place : la largeur passée ne compte pas.
+ */
+@Composable
+internal fun shellLayout(window: ShellWindow, hasTrack: Boolean, panelHidden: Boolean): ShellLayout {
+    val navigation = navigationSuiteTypeFor(window.sizeClass)
+    val rail = if (navigation == NavigationSuiteType.NavigationRail) railOuterWidth() else RAIL_MIN_WIDTH
     return ShellLayout(
-        navigation = navigationSuiteTypeFor(adaptatif.windowSizeClass),
-        panel = playbackPanel(
-            windowSizeClass = adaptatif.windowSizeClass,
-            windowSize = fenetre,
-            hasTrack = hasTrack,
-            hidden = panelHidden,
-            hinges = charnieres,
-        ),
+        navigation = navigation,
+        panel = playbackPanel(window, hasTrack = hasTrack, hidden = panelHidden, railWidth = rail),
     )
 }
 

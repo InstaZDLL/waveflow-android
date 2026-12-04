@@ -481,9 +481,12 @@ Il ne touche aucun écran.
     de la fenêtre, un morceau chargé, le panneau pas masqué). Le panneau prend
     360 dp ; une charnière verticale qui sépare l'écran lui donne le volet qui
     la suit, et un volet de moins de 360 dp ne le porte pas. Le volet de
-    début doit aussi tenir le rail et une page d'au moins 320 dp (408 dp en
-    tout) : rien ne garantit une charnière au milieu (fenêtre partagée,
-    écran double). Le Pixel Fold déplié en laisse 420. L'épaisseur
+    début doit aussi tenir le rail et une page d'au moins 320 dp : rien ne
+    garantit une charnière au milieu (fenêtre partagée, écran double). Le
+    rail y compte pour sa largeur réelle (`railOuterWidth`, la même que
+    `SonicRail` prend) : 88 dp à la police par défaut, plus à police
+    agrandie ou avec une barre du système au bord de début. Le Pixel Fold
+    déplié laisse 420 dp, et garde son panneau à police normale. L'épaisseur
     d'une charnière (celle d'un écran double, qui n'a pas de pixels) reste
     vide, à fond nu : la page s'arrête à son bord de début, le panneau
     commence à son bord de fin.

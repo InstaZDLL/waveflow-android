@@ -91,9 +91,23 @@ fun verticalHingeFromLeft(left: Dp, right: Dp, windowWidth: Dp, layoutDirection:
     }
 
 /**
+ * La fenêtre où se pose la coquille.
+ *
+ * @property sizeClass sa classe, sur les seuils V2.
+ * @property size sa taille réelle, en dp.
+ * @property hinges les charnières verticales qui séparent l'écran ; les autres
+ *   (un pliable posé à plat, une charnière horizontale « sur table ») ne
+ *   comptent pas.
+ */
+data class ShellWindow(
+    val sizeClass: WindowSizeClass,
+    val size: DpSize,
+    val hinges: List<VerticalHinge> = emptyList(),
+)
+
+/**
  * La règle du panneau (`playbackPanel` du plan) : [showsPlaybackPanel], un
  * morceau chargé, et le panneau pas masqué.
- * [windowSize] est la taille réelle de la fenêtre, en dp.
  *
  * Il se place **hors de la charnière**. Une charnière verticale qui sépare
  * l'écran dans la fenêtre : le panneau prend tout le volet qui la suit, de la
@@ -104,28 +118,27 @@ fun verticalHingeFromLeft(left: Dp, right: Dp, windowWidth: Dp, layoutDirection:
  * **Chaque volet doit avoir sa place**, car rien ne garantit une charnière au
  * milieu (une fenêtre partagée sur un pliable, un écran double) : le volet de
  * fin, au moins [PLAYBACK_PANEL_WIDTH] pour le panneau ; le volet de début,
- * au moins [RAIL_MIN_WIDTH] pour le rail et [PAGE_BESIDE_PANEL_MIN_WIDTH]
- * pour la page. Sinon, pas de panneau : le mini-lecteur au pied de la page.
- * Sans charnière, une fenêtre de 840 dp laisse toujours les deux.
+ * au moins [railWidth] pour le rail et [PAGE_BESIDE_PANEL_MIN_WIDTH] pour la
+ * page. Sinon, pas de panneau : le mini-lecteur au pied de la page. Sans
+ * charnière, une fenêtre de 840 dp laisse toujours les deux.
  *
- * @param hinges les charnières verticales qui séparent l'écran ; les autres
- *   (un pliable posé à plat, une charnière horizontale « sur table ») ne
- *   comptent pas.
+ * @param railWidth la largeur que le rail prend réellement dans la fenêtre,
+ *   bord du système compris : la coquille la mesure (`railOuterWidth`), à la
+ *   police courante. Par défaut, la plus petite, [RAIL_MIN_WIDTH].
  */
 fun playbackPanel(
-    windowSizeClass: WindowSizeClass,
-    windowSize: DpSize,
+    window: ShellWindow,
     hasTrack: Boolean,
     hidden: Boolean,
-    hinges: List<VerticalHinge> = emptyList(),
+    railWidth: Dp = RAIL_MIN_WIDTH,
 ): PlaybackPanel {
-    val windowWidth = windowSize.width
-    val charniere = hinges.filter { it.end > 0.dp && it.end < windowWidth }.maxByOrNull { it.end }
+    val windowWidth = window.size.width
+    val charniere = window.hinges.filter { it.end > 0.dp && it.end < windowWidth }.maxByOrNull { it.end }
     val largeur = charniere?.let { windowWidth - it.end } ?: PLAYBACK_PANEL_WIDTH
-    val possible = showsPlaybackPanel(windowSizeClass, windowSize.height) &&
+    val possible = showsPlaybackPanel(window.sizeClass, window.size.height) &&
         hasTrack &&
         largeur >= PLAYBACK_PANEL_WIDTH &&
-        (charniere == null || charniere.start >= RAIL_MIN_WIDTH + PAGE_BESIDE_PANEL_MIN_WIDTH)
+        (charniere == null || charniere.start >= railWidth + PAGE_BESIDE_PANEL_MIN_WIDTH)
     val affiche = possible && !hidden
     return PlaybackPanel(
         possible = possible,
@@ -140,7 +153,12 @@ val PLAYBACK_PANEL_MIN_HEIGHT = 560.dp
 /** La largeur du panneau de lecture, hors charnière. */
 val PLAYBACK_PANEL_WIDTH = 360.dp
 
-/** La largeur du rail à la police courante ; agrandie, elle s'élargit (voir `SonicRail`). */
+/**
+ * La plus petite largeur du rail : à la police par défaut, sans bord du
+ * système à éviter. Une police agrandie l'élargit, une barre du système posée
+ * au bord de début aussi : la coquille passe sa largeur réelle à
+ * [playbackPanel].
+ */
 val RAIL_MIN_WIDTH = 88.dp
 
 /**
@@ -150,9 +168,7 @@ val RAIL_MIN_WIDTH = 88.dp
  * Pixel Fold déplié (841 dp, la charnière à 420 dp) ne laisse que 332 dp à la
  * page à côté du rail, et garde le panneau.
  *
- * Le rail y compte pour [RAIL_MIN_WIDTH], sa largeur la plus petite : la règle
- * est pure et ne connaît ni la police ni les bords du système. Une police
- * agrandie ou une barre du système posée au bord de début élargissent le rail,
- * et la page a alors un peu moins que ce seuil.
+ * Le rail y compte pour sa largeur réelle (le `railWidth` de [playbackPanel]) :
+ * élargi par la police ou par un bord du système, il ne mord pas sur ce seuil.
  */
 val PAGE_BESIDE_PANEL_MIN_WIDTH = 320.dp

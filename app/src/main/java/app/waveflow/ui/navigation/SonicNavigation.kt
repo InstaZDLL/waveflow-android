@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -115,14 +118,12 @@ fun SonicRail(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxHeight()
-            .windowInsetsPadding(
-                // Les barres du système, et la barre de titre d'une fenêtre de
-                // bureau : la page, à côté, évite les mêmes.
-                WindowInsets.systemBars
-                    .union(WindowInsets.displayCutout)
-                    .only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
-            )
-            .width(largeur),
+            // La largeur que voit la règle du panneau : la sienne et le bord du
+            // système qu'il évite, d'une seule source.
+            .width(railOuterWidth())
+            // Les barres du système, et la barre de titre d'une fenêtre de
+            // bureau : la page, à côté, évite les mêmes.
+            .windowInsetsPadding(railInsets().only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)),
     ) {
         // Les réglages au pied du rail quand il a la hauteur ; dans une fenêtre
         // trop basse, ou à police agrandie, le rail défile plutôt que de les
@@ -220,6 +221,22 @@ private val LABEL_PADDING = 4.dp
 
 /** Un peu de jeu, pour qu'un arrondi de pixel ne coupe pas l'étiquette à sa plus petite taille. */
 private val LABEL_SLACK = 2.dp
+
+/** Les bords du système que le rail évite : les barres et l'encoche. */
+@Composable
+private fun railInsets(): WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
+/**
+ * La largeur que le rail prend dans la fenêtre : la sienne ([railWidth]), plus
+ * le bord du système qu'il évite à son bord de début. [SonicRail] la prend, et
+ * la coquille la donne à la règle du panneau : les deux ne peuvent pas
+ * diverger.
+ */
+@Composable
+internal fun railOuterWidth(): Dp {
+    val debut = railInsets().only(WindowInsetsSides.Start).asPaddingValues()
+    return railWidth() + debut.calculateStartPadding(LocalLayoutDirection.current)
+}
 
 /**
  * La largeur du rail : [RAIL_MIN_WIDTH], ou ce qu'il faut pour que l'étiquette la plus

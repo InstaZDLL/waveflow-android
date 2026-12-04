@@ -30,7 +30,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.window.core.layout.WindowSizeClass
+import androidx.window.core.layout.computeWindowSizeClass
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.TrackSource
 import app.waveflow.testing.texteEntier
@@ -38,6 +42,7 @@ import app.waveflow.ui.player.MiniPlayerActions
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -301,6 +306,45 @@ class WaveFlowShellTest {
         }
 
         assertEquals(620.dp, compose.onNodeWithTag(PAGE).getUnclippedBoundsInRoot().right)
+    }
+
+    /** La composition que la coquille tire de [window], dans une vraie composition : le rail y est mesuré. */
+    private fun composition(window: ShellWindow): ShellLayout {
+        var vu: ShellLayout? = null
+        compose.setContent { WaveFlowTheme { vu = shellLayout(window, hasTrack = true, panelHidden = false) } }
+        compose.waitForIdle()
+        return checkNotNull(vu)
+    }
+
+    private fun fenetreAvecCharniere(largeur: Dp, hauteur: Dp, charniere: Dp) = ShellWindow(
+        sizeClass = WindowSizeClass.BREAKPOINTS_V2.computeWindowSizeClass(
+            widthDp = largeur.value,
+            heightDp = hauteur.value,
+        ),
+        size = DpSize(largeur, hauteur),
+        hinges = listOf(VerticalHinge(start = charniere, end = charniere)),
+    )
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi", fontScale = 2.0f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a police doublee, le rail elargi ne laisse plus sa place a la page avant la charniere`() {
+        // 408 dp suffisent à un rail de 88 dp et une page de 320 ; à police
+        // doublée, « Bibliothèque » élargit le rail, et la page n'aurait plus
+        // ses 320 dp.
+        val vu = composition(fenetreAvecCharniere(1_280.dp, 800.dp, charniere = 408.dp))
+
+        assertFalse(vu.panel.possible)
+    }
+
+    @Test
+    @Config(qualifiers = "w841dp-h701dp-xhdpi")
+    fun `un pliable deplie, a police normale, garde son panneau a cote du rail`() {
+        // Un Pixel Fold déplié : la charnière à 420 dp, 332 dp de page à côté
+        // d'un rail de 88 dp.
+        val vu = composition(fenetreAvecCharniere(841.dp, 701.dp, charniere = 420.dp))
+
+        assertEquals(PlaybackPanel(possible = true, width = 421.dp, hingeWidth = 0.dp), vu.panel)
     }
 
     private companion object {
