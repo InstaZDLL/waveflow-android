@@ -7,9 +7,9 @@ import org.junit.Test
 /**
  * Arithmétique du glisser-déposer.
  *
- * Le geste lui-même demanderait un appareil ; le calcul de destination et de
- * décalage visuel, non. C'est aussi la partie où une erreur se verrait le
- * moins à la relecture.
+ * Le geste lui-même se pilote sur la page (`PlaylistDetailScreenTest`) ; le
+ * calcul de destination et de décalage visuel s'éprouve ici, cas par cas.
+ * C'est aussi la partie où une erreur se verrait le moins à la relecture.
  */
 class DragStateTest {
 

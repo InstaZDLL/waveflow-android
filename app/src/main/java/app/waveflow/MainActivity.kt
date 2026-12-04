@@ -78,7 +78,6 @@ import app.waveflow.ui.player.NowPlayingScreen
 import app.waveflow.ui.player.PlayerViewModel
 import app.waveflow.ui.playlists.AddToPlaylistSheet
 import app.waveflow.ui.playlists.PlaylistDetailScreen
-import app.waveflow.ui.playlists.PlaylistMenu
 import app.waveflow.ui.playlists.PlaylistsScreen
 import app.waveflow.ui.playlists.PlaylistsViewModel
 import app.waveflow.ui.quality.StreamQualityViewModel
@@ -232,11 +231,6 @@ private fun WaveFlowRoot(
     BackHandler(enabled = playerExpanded) { playerExpanded = false }
 
     val isDetailRoute = currentRoute in DETAIL_ROUTES
-    val openPlaylist = backStackEntry
-        ?.takeIf { currentRoute == Routes.PLAYLIST_DETAIL }
-        ?.arguments
-        ?.getLong(Routes.ARG_PLAYLIST_ID)
-        ?.let { playlistsState.playlist(it) }
 
     // Le panneau de lecture se masque ; le choix survit à une rotation et à la
     // mort du processus.
@@ -329,17 +323,6 @@ private fun WaveFlowRoot(
                                                 contentDescription = "Réglages",
                                             )
                                         }
-                                    }
-
-                                    openPlaylist?.let { playlist ->
-                                        PlaylistMenu(
-                                            playlist = playlist,
-                                            onRename = { playlistsViewModel.rename(playlist.id, it) },
-                                            onDelete = {
-                                                playlistsViewModel.delete(playlist.id)
-                                                navController.popBackStack()
-                                            },
-                                        )
                                     }
                                 }
                             },
@@ -446,7 +429,7 @@ private fun WaveFlowRoot(
 
                     // Les trois vues de la bibliothèque qu'a remplacées Sonic :
                     // un même écran, la vue donnée par la route. Les playlists
-                    // et le serveur gardent leurs écrans jusqu'aux lots 6 et 7.
+                    // ont le leur (lot 6) ; le serveur garde le sien jusqu'au lot 7.
                     for (tab in listOf(LibraryTab.Songs, LibraryTab.Albums, LibraryTab.Artists)) {
                         composable(tab.route) {
                             gated {
@@ -646,6 +629,7 @@ private fun WaveFlowRoot(
                         gated {
                             PlaylistsScreen(
                                 state = playlistsState,
+                                onSelectTab = navController::selectLibraryTab,
                                 onPlaylistClick = { navController.navigate(Routes.playlistDetail(it.id)) },
                                 onCreatePlaylist = playlistsViewModel::create,
                             )
@@ -657,20 +641,29 @@ private fun WaveFlowRoot(
                         arguments = listOf(navArgument(Routes.ARG_PLAYLIST_ID) { type = NavType.LongType }),
                     ) { entry ->
                         val playlistId = entry.arguments?.getLong(Routes.ARG_PLAYLIST_ID) ?: return@composable
-                        val songs = playlistsState.songs(playlistId)
 
                         gated {
                             PlaylistDetailScreen(
-                                playlist = playlistsState.playlist(playlistId),
-                                songs = songs,
+                                state = playlistsState,
+                                playlistId = playlistId,
+                                libraryError = library.errorMessage,
                                 nowPlayingId = nowPlayingId,
-                                onSongClick = { playerViewModel.playFrom(songs, it) },
+                                onBack = { navController.popBackStack() },
+                                onPlay = playerViewModel::playFrom,
+                                onShuffle = playerViewModel::playShuffled,
+                                onRename = { playlistsViewModel.rename(playlistId, it) },
+                                onDelete = {
+                                    playlistsViewModel.delete(playlistId)
+                                    navController.popBackStack()
+                                },
                                 onRemoveSong = { playlistsViewModel.removeSong(playlistId, it) },
                                 onReorder = { order, onFailure ->
                                     playlistsViewModel.reorder(playlistId, order, onFailure)
                                 },
-                                onPlay = { playerViewModel.playFirst(songs) },
-                                onShuffle = { playerViewModel.playShuffled(songs) },
+                                songMenu = navigatingSongMenu(navController) { songToAdd = it },
+                                // Seule la bibliothèque se relit : un échec des
+                                // playlists n'a pas de relance.
+                                onRetry = libraryViewModel::retry.takeIf { playlistsState.errorMessage == null },
                             )
                         }
                     }

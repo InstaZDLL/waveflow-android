@@ -1,164 +1,202 @@
 package app.waveflow.ui.playlists
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Playlist
-import app.waveflow.model.Song
-import app.waveflow.ui.components.Artwork
-import app.waveflow.ui.components.CenteredMessage
+import app.waveflow.ui.components.CategorySelector
+import app.waveflow.ui.components.EmptyState
+import app.waveflow.ui.components.PocketPill
+import app.waveflow.ui.components.TrackRow
+import app.waveflow.ui.library.LIBRARY_SELECTOR
+import app.waveflow.ui.library.gutterFor
+import app.waveflow.ui.navigation.LibraryTab
+import app.waveflow.ui.theme.WaveFlowTheme
 import app.waveflow.ui.trackCountLabel
 
-/** Onglet Playlists : création et accès aux playlists locales. */
+/**
+ * Les playlists, une vue de la bibliothèque de Sonic Editorial
+ * (`docs/design/sonic-editorial.md`, « Bibliothèque »), sur le modèle de
+ * `PocketLibrary` du prototype.
+ *
+ * Le même en-tête que les autres vues — le titre d'écran, le sélecteur de
+ * catégorie, la pastille « Playlists » ouverte —, puis la rangée du compte, où
+ * « Nouvelle playlist » tient la place du tri : l'utilisateur range lui-même
+ * ses playlists, il n'y a rien à trier. Puis une ligne par playlist, sur deux
+ * colonnes dès qu'une ligne a la place, la pochette de son premier titre en
+ * vignette.
+ *
+ * Les playlists vivent dans la base de l'application, pas dans le MediaStore :
+ * elles se montrent même sans morceau sur l'appareil.
+ *
+ * @param onSelectTab ouvre une autre vue de la bibliothèque, par sa route.
+ * @param bottomPadding dégage le mini-lecteur sous la dernière ligne.
+ */
 @Composable
 fun PlaylistsScreen(
     state: PlaylistsUiState,
+    onSelectTab: (LibraryTab) -> Unit,
     onPlaylistClick: (Playlist) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
 ) {
-    var showCreateDialog by remember { mutableStateOf(false) }
+    // Gardée avec l'état sauvé de la route : une rotation ne ferme pas la
+    // boîte en pleine saisie. Le nom tapé, lui, repart de zéro.
+    var creer by rememberSaveable { mutableStateOf(false) }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        if (state.errorMessage != null) {
-            CenteredMessage(
-                message = state.errorMessage,
-                modifier = Modifier.align(Alignment.Center),
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val gouttiere = gutterFor(maxWidth)
+        val entete: @Composable () -> Unit = {
+            PlaylistsHeader(
+                count = playlistCountLabel(state),
+                // Rien à créer tant que la base n'a pas répondu, ni quand
+                // elle a échoué : l'écriture échouerait de même.
+                onCreate = { creer = true }.takeUnless { state.isLoading || state.errorMessage != null },
+                onSelectTab = onSelectTab,
+                gouttiere = gouttiere,
             )
-        } else if (state.isLoading) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = bottomPadding),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                item(key = "create") {
-                    CreatePlaylistRow(onClick = { showCreateDialog = true })
-                }
+        }
 
-                if (state.playlists.isEmpty()) {
-                    item(key = "empty") {
-                        CenteredMessage(
-                            message = "Aucune playlist. Créez-en une, puis appuyez longuement " +
-                                "sur un morceau pour l'y ajouter.",
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
+        // Tant que la bibliothèque se lit, pas de grille : comme les autres
+        // vues, une page restaurée après la mort du processus ne compose sa
+        // liste qu'une fois ses éléments là, pour retrouver sa position.
+        if (state.isLoading) {
+            Column(Modifier.fillMaxSize()) {
+                entete()
+                EmptyState(
+                    "Lecture de la bibliothèque…",
+                    "Un instant : l'appareil compte ses morceaux.",
+                    horizontalPadding = gouttiere,
+                )
+            }
+            return@BoxWithConstraints
+        }
 
-                items(state.playlists, key = { it.id }) { playlist ->
-                    PlaylistRow(
-                        playlist = playlist,
-                        songs = state.songs(playlist.id),
-                        onClick = { onPlaylistClick(playlist) },
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(ROW_MIN_WIDTH),
+            contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(key = "entete", span = { GridItemSpan(maxLineSpan) }) { entete() }
+            val erreur = state.errorMessage
+            when {
+                erreur != null -> item(key = "message", span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyState("Les playlists n'ont pas pu être lues.", erreur, horizontalPadding = gouttiere)
+                }
+                state.playlists.isEmpty() -> item(key = "message", span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyState(
+                        "Aucune playlist.",
+                        "Créez-en une, ou ajoutez un titre à une playlist depuis son menu : " +
+                            "elle se crée au passage.",
+                        horizontalPadding = gouttiere,
                     )
+                }
+                else -> items(state.playlists, key = { "playlist-${it.id}" }, contentType = { "playlist" }) {
+                    PlaylistRow(it, state, gouttiere, onClick = { onPlaylistClick(it) })
                 }
             }
         }
     }
 
-    if (showCreateDialog) {
+    if (creer) {
         PlaylistNameDialog(
             title = "Nouvelle playlist",
             confirmLabel = "Créer",
             onConfirm = onCreatePlaylist,
-            onDismiss = { showCreateDialog = false },
+            onDismiss = { creer = false },
         )
     }
 }
 
 /**
- * La rangée d'action en tête de la liste : une icône nue et son libellé, dans
- * l'encre du texte.
- *
- * Plus de boîte d'icône colorée ni d'accent : la direction les retire des
- * rangées, l'accent ne marquant qu'un état. L'icône garde la place d'une
- * pochette, pour que son libellé s'aligne sur les noms des playlists dessous.
+ * L'en-tête des playlists : celui de toute vue de la bibliothèque (le titre
+ * d'écran, le sélecteur), et la rangée du compte avec « Nouvelle playlist ».
  */
 @Composable
-private fun CreatePlaylistRow(onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-            Icon(
-                imageVector = Icons.Filled.Add,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
+private fun PlaylistsHeader(
+    count: String?,
+    onCreate: (() -> Unit)?,
+    onSelectTab: (LibraryTab) -> Unit,
+    gouttiere: Dp,
+) {
+    val colors = WaveFlowTheme.colors
+    Column {
         Text(
-            text = "Nouvelle playlist",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            "Bibliothèque",
+            style = MaterialTheme.typography.displaySmall,
+            color = colors.ink,
+            modifier = Modifier
+                .padding(start = gouttiere, top = 20.dp)
+                .semantics { heading() },
         )
+        CategorySelector(
+            entries = LIBRARY_SELECTOR,
+            selected = LibraryTab.Playlists,
+            label = { it.label },
+            onSelect = onSelectTab,
+            gutter = gouttiere,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 40.dp)
+                .padding(horizontal = gouttiere),
+        ) {
+            Text(
+                count.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.ink3,
+                modifier = Modifier.weight(1f),
+            )
+            onCreate?.let { PocketPill(text = "Nouvelle playlist", icon = Icons.Rounded.Add, onClick = it) }
+        }
     }
 }
 
+/** Une playlist : la pochette de son premier titre, son nom, son compte. */
 @Composable
-private fun PlaylistRow(
-    playlist: Playlist,
-    songs: List<Song>,
-    onClick: () -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        // La pochette du premier morceau tient lieu de visuel de playlist.
-        Artwork(
-            artworkUri = songs.firstOrNull()?.artworkUri,
-            modifier = Modifier.size(48.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = playlist.name,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = trackCountLabel(songs.size),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+private fun PlaylistRow(playlist: Playlist, state: PlaylistsUiState, gouttiere: Dp, onClick: () -> Unit) {
+    val titres = state.songs(playlist.id)
+    TrackRow(
+        title = playlist.name,
+        subtitle = trackCountLabel(titres.size),
+        durationMs = 0L,
+        current = false,
+        onClick = onClick,
+        artworkUri = titres.firstOrNull()?.artworkUri,
+        // Le nom en graine : une playlist garde sa teinte quand ses titres changent.
+        coverSeed = playlist.name,
+        showDuration = false,
+        horizontalPadding = gouttiere,
+    )
 }
+
+/** Une ligne a besoin de cette largeur : deux colonnes dès 680 dp, comme les titres. */
+private val ROW_MIN_WIDTH = 340.dp

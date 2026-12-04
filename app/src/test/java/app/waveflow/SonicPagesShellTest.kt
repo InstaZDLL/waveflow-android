@@ -24,6 +24,7 @@ import app.waveflow.testing.song
 import app.waveflow.ui.library.SONIC_PAGE_ROUTES
 import app.waveflow.ui.library.showsAppBar
 import app.waveflow.ui.navigation.Routes
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,11 +41,11 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 
 /**
- * Les pages du lot 5 et celle des réglages (lot 8) dans la vraie coquille de
- * [MainActivity] : chacune porte son en-tête, et la barre de l'application ne
- * s'y ajoute pas. Sans cette règle, la recherche avait deux champs, la page
- * d'un album et celle des réglages deux flèches de retour, et la bibliothèque
- * deux sélecteurs.
+ * Les pages du lot 5, celle des réglages (lot 8) et celles des playlists
+ * (lot 6) dans la vraie coquille de [MainActivity] : chacune porte son
+ * en-tête, et la barre de l'application ne s'y ajoute pas. Sans cette règle,
+ * la recherche avait deux champs, la page d'un album et celle des réglages
+ * deux flèches de retour, et la bibliothèque deux sélecteurs.
  *
  * La bibliothèque vient de [FauxMediaStore] ; le service de lecture est lié
  * comme le fait `PlaybackServiceVoiceSearchTest`, pour que l'application s'y
@@ -126,14 +127,26 @@ class SonicPagesShellTest {
     }
 
     @Test
-    fun `les playlists gardent la barre et ses sous-onglets`() {
+    fun `les playlists n'ont qu'un selecteur, et la page d'une playlist qu'un retour et qu'un menu`() {
+        // Posée par le dépôt : saisir un nom dans une boîte ne rend jamais la
+        // main sous Robolectric.
+        runBlocking { (app as WaveFlowApp).container.playlistRepository.create("Route") }
         toucher("Bibliothèque")
         attendre(hasText("Playlists") and estUnOnglet)
-        compose.onAllNodes(hasText("Playlists") and estUnOnglet)[0].performClick()
-        attendre(hasContentDescription("Réglages"))
-
-        // Les sous-onglets de la barre, jusqu'au lot 6 : « Titres » y est un onglet.
+        compose.onNode(hasText("Playlists") and estUnOnglet).performClick()
+        attendre(hasText("Route"))
+        compose.waitForIdle()
+        // Les sous-onglets de la barre portaient aussi « Titres » en onglet.
         assertEquals(1, compose.onAllNodes(hasText("Titres") and estUnOnglet).fetchSemanticsNodes().size)
+
+        compose.onNode(hasText("Route")).performClick()
+        attendre(hasText("Route") and isHeading())
+        compose.waitForIdle()
+
+        assertEquals(1, compose.onAllNodes(hasContentDescription("Retour")).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodes(hasContentDescription("Options de la playlist")).fetchSemanticsNodes().size)
+        // Le titre de la page, et non celui d'une barre au-dessus d'elle.
+        assertEquals(0, compose.onAllNodes(hasText("Playlists") and isHeading()).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -188,7 +201,7 @@ class SonicPagesShellTest {
     @Test
     fun `seules les pages de Sonic se passent de la barre`() {
         SONIC_PAGE_ROUTES.forEach { assertFalse(it, showsAppBar(it)) }
-        listOf(Routes.HOME, Routes.PLAYLISTS, Routes.PLAYLIST_DETAIL, Routes.SERVER, null)
+        listOf(Routes.HOME, Routes.SERVER, null)
             .forEach { assertTrue("$it", showsAppBar(it)) }
     }
 

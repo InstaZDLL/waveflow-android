@@ -607,6 +607,51 @@ Il ne touche aucun écran.
 - **Fichiers** : `ui/playlists/*`.
 - **Retire** : les anciens écrans de playlists.
 - **Vérifications** : `PlaylistDetailScreenTest`, `DragStateTest` adaptés.
+- **Fait au lot 6** :
+  - **La liste des playlists est une vue de la bibliothèque**, comme dans le
+    prototype : le titre « Bibliothèque », le sélecteur à pastilles
+    (« Playlists » ouverte), la rangée du compte, puis une ligne par
+    playlist (`TrackRow` : la pochette de son premier titre, son nom, son
+    compte), sur deux colonnes dès 680 dp. **« Nouvelle playlist » tient la
+    place du tri** : l'utilisateur range lui-même ses playlists. Elle n'est
+    pas proposée tant que la base n'a pas répondu, ni quand elle a échoué.
+  - **La page d'une playlist suit celle d'un album** : la pochette du premier
+    titre sur sa nappe, le nom, « Playlist · 9 titres · 42 min », Lire et
+    Aléatoire, l'en-tête qui se replie. Elle n'emprunte pas
+    `CollectionScreen` (au lot 7 en même temps, et sans menu de barre ni
+    poignée) : elle reprend ses règles publiques (`coverSideFor`,
+    `collapseProgress`, la nappe) dans `ui/playlists/`. Les deux pages se
+    replient de même ; les réunir revient au lot 9.
+  - **Rien de ce que savait faire la production n'est perdu** : renommer et
+    supprimer par le menu ⋮ de la barre de la page (`PlaylistMenu`, qui
+    quitte la barre de l'application) ; retirer un titre par le menu de sa
+    ligne, après confirmation, l'appui long n'existant plus ; réordonner par
+    la poignée de chaque ligne (`DragState`), et par « Monter » et
+    « Descendre » pour le lecteur d'écran. La poignée n'a pas de libellé,
+    comme dans la file du prototype : elle ne fait rien que TalkBack
+    puisse déclencher. Une playlist d'un titre n'en a pas.
+  - **Le menu d'une ligne** est celui de toute ligne de titre (« Ajouter à
+    une playlist », « Voir l'album », « Voir l'artiste »), suivi de
+    « Retirer de la playlist ».
+  - **Une page restaurée attend** que les playlists et la bibliothèque
+    soient relues, au lieu de dire « Cette playlist n'existe plus », ce que
+    faisait l'ancien écran, et retrouve sa position de défilement. Une
+    bibliothèque illisible se dit, avec « Réessayer » : sans elle, une
+    playlist pleine se serait dite vide. Une base de playlists illisible se
+    dit sans relance, aucune ne la reprenant.
+  - **Le geste de la poignée lit l'ordre stocké du moment**
+    (`rememberUpdatedState`) : son `pointerInput` n'est pas relancé quand la
+    base répond, et l'ancien écran ramenait, sur un geste annulé ou une
+    écriture ratée, l'ordre d'avant le déplacement précédent.
+  - **Les routes des playlists rejoignent `SONIC_PAGE_ROUTES`** : la barre
+    de l'application et ses sous-onglets ne s'y dessinent plus.
+    `PAGE_HEADER_ROUTES` et `topBarTitle` gardent leurs entrées des
+    playlists, comme celles de l'album après le lot 5 : elles ne servent
+    plus, et partent au lot 9.
+  - **Laissés en place** : `PlayerViewModel.playFirst`, que plus rien
+    n'appelle (« Lire » passe par `playFrom`, comme sur la page d'un album) ;
+    le défilement automatique aux bords pendant un glisser, que l'ancien
+    écran n'avait pas.
 
 ### Lot 7 — Le serveur
 
