@@ -9,7 +9,7 @@ pour la stratégie de validation).
 
 ## Ce qui est mesuré
 
-Quatre scénarios, chacun en `CompilationMode.Partial()` et dix itérations. Le
+Cinq scénarios, chacun en `CompilationMode.Partial()` et dix itérations. Le
 code des scénarios est dans `benchmark/src/main/java/app/waveflow/benchmark/`.
 
 | Scénario | Test | Ce que fait l'itération | Métriques |
@@ -20,6 +20,7 @@ code des scénarios est dans `benchmark/src/main/java/app/waveflow/benchmark/`.
 | 3. Défilement de la file | `DefilementFileBenchmark.defilementDeLaFile` | les mêmes lancers sur la file de toute la bibliothèque, lecture en pause | idem |
 | 4a. Lecture, mini-lecteur | `LectureBenchmark.lectureSurLeMiniLecteur` | 10 s de lecture sur la liste des titres, sans toucher l'écran | idem ; `frameCount` compte autant que la durée |
 | 4b. Lecture, Now Playing | `LectureBenchmark.lectureSurNowPlaying` | 10 s de lecture, le lecteur déplié, sans toucher l'écran | idem |
+| 5. Défilement d'une playlist (lot 6) | `DefilementPlaylistBenchmark.defilementDUnePlaylist` | les mêmes lancers sur une playlist de toute la bibliothèque | `frameDurationCpuMs`, `frameOverrunMs`, `frameCount` |
 
 Ce qu'il faut savoir pour lire les chiffres :
 
@@ -73,6 +74,14 @@ Ce qu'il faut savoir pour lire les chiffres :
   premier titre de la liste, dans l'ordre de la liste. La lecture est mise en
   pause avant la mesure : chaque lancer attend la fin du défilement plusieurs
   secondes, et une lecture en cours y ajouterait son propre redessin.
+- **La playlist du scénario 5** se remplit avant la mesure, une fois par
+  scénario, par les gestes de l'utilisateur : le menu de chaque ligne de la
+  liste des titres, « Ajouter à une playlist », puis « Nouvelle playlist »
+  pour le premier titre et le nom de la playlist pour les suivants. La
+  variante mesurée n'est pas déboguable : le banc n'atteint pas la base
+  autrement. Ces gestes n'ont pas changé au lot 6 : `main` et le lot
+  mesurent la même playlist, dans l'ordre de la liste des titres. Le
+  remplissage prend quelques minutes par passe, hors mesure.
 - **Les attentes après un lancer** : `fling` attend jusqu'à 5 s un événement de
   fin de défilement que Compose n'émet pas. Ces secondes ne dessinent rien
   quand rien ne joue ; elles allongent la séance, pas les chiffres.
