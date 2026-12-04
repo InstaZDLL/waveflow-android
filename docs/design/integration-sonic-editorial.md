@@ -639,10 +639,14 @@ Il ne touche aucun écran.
     bibliothèque illisible se dit, avec « Réessayer » : sans elle, une
     playlist pleine se serait dite vide. Une base de playlists illisible se
     dit sans relance, aucune ne la reprenant.
-  - **Le geste de la poignée lit l'ordre stocké du moment**
-    (`rememberUpdatedState`) : son `pointerInput` n'est pas relancé quand la
-    base répond, et l'ancien écran ramenait, sur un geste annulé ou une
-    écriture ratée, l'ordre d'avant le déplacement précédent.
+  - **Le geste de la poignée suit l'état du moment** : son `pointerInput`,
+    dont la clé est le titre, n'est pas relancé quand la base répond.
+    L'ancien écran y gardait l'ordre affiché de la première composition,
+    recréé depuis à chaque réponse : après un premier déplacement écrit, un
+    glisser écrivait dans un état que plus rien n'affichait, et la ligne
+    revenait à sa place au lâcher jusqu'à la réponse de la base. Le geste
+    lit désormais l'ordre affiché, l'ordre stocké et l'écriture du moment
+    (`rememberUpdatedState`).
   - **Les routes des playlists rejoignent `SONIC_PAGE_ROUTES`** : la barre
     de l'application et ses sous-onglets ne s'y dessinent plus.
     `PAGE_HEADER_ROUTES` et `topBarTitle` gardent leurs entrées des
