@@ -536,6 +536,48 @@ Il ne touche aucun écran.
     avant et après (environ 2 images par seconde attendues en lecture) ;
   - TalkBack sur la file ;
   - des paroles synchronisées réelles.
+- **Fait au lot 3** :
+  - **Le lecteur plein écran est celui du prototype** (`NowPlayingScreen`) :
+    la nappe de la pochette et le lavis sous les commandes, la pochette qui
+    prend ce que le reste lui laisse (`fitCover`, une vignette sous 120 dp,
+    deux volets en paysage large), le sillage, les pastilles d'état (vitesse,
+    minuterie) entre les durées, le pied *Paroles* / *Ensuite · …*, et le
+    menu ⋮ (vitesse, minuterie, boucle A-B). Ses actions tiennent dans
+    `NowPlayingActions`. L'accent est le vert de Sonic partout : la lumière
+    de la pochette ne teinte plus aucun bouton.
+  - **Le sillage remplace la barre et la ligne de progression**
+    (`PlayerSeekBar`, `PlayerProgress`, retirés) : il ne se redessine
+    qu'aux tics de position, garde les gestes de la barre (appui, glissement
+    appliqué au lâcher, clavier, lecteur d'écran) et oublie un geste commencé
+    sur une autre occurrence du morceau.
+  - **La file en trois parties** (déjà joués repliés, en cours, à suivre),
+    dans l'ordre réel de lecture du lot 1, s'ouvre en feuille
+    (`QueueSheet`). Hors aléatoire, une poignée déplace une ligne ; la
+    liste défile d'elle-même au bord, et **un seul** `moveMediaItem` part au
+    lâcher. Monter, Descendre et Retirer sont aussi des actions de TalkBack. En
+    aléatoire, la file ne se réorganise pas (voir 2.1) : ni poignée ni action
+    de déplacement, le retrait reste.
+  - **Les paroles de Sonic** (`LyricsPane`) : `docs/paroles.md`, P6, P11 et
+    P18, dit ce qui a changé.
+  - **Le panneau de lecture** porte maintenant le sillage où l'on se déplace,
+    le transport du lecteur (aléatoire et répétition compris), et deux
+    onglets : *À suivre*, la suite de la file avec « Tout voir » qui ouvre la
+    feuille, et *Paroles*. La coquille ne change pas : ce dont il a besoin
+    passe par `MiniPlayerActions.panel` (`PanelPlayback`), que
+    `MainActivity` remplit.
+  - **La fin réelle (#122)** : `PlayerUiState.isEnded` porte
+    `Player.STATE_ENDED`. « TERMINÉ », et « Écoute terminée » sur l'accueil,
+    ne se disent qu'au bout de la file ; une pause dans la dernière seconde
+    reste une pause.
+  - **La lumière du lecteur (#123)** suit la pochette : la teinte de la
+    précédente n'est plus reprise quand la nouvelle n'est pas encore lue.
+  - **La nappe** de l'accueil et du lecteur est une seule recette
+    (`ui/player/Atmosphere.kt`) ; les copies de l'accueil (`HomeParts.kt`,
+    `HomeAtmosphere.kt`) laissent place aux composants partagés.
+  - **Restent pour le lot 9** : `PlayerAccent` et `playerLight`, que plus
+    aucun écran du lecteur ne lit (`DetailHeader` garde
+    `rememberPlayerLight`) ; la nappe de `ui/browse/`, seconde copie de la
+    même recette ; le `DragState` des playlists, distinct de celui de la file.
 
 ### Lot 4 — L'accueil
 

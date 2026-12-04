@@ -93,8 +93,13 @@ et le ViewModel demande au `LyricsRepository`. **Rien n'est cherché tant que le
 paroles ne sont pas affichées** : un morceau dont on ne regarde pas les paroles
 ne coûte ni requête ni lecture de fichier. Une fois affichées, les paroles du
 morceau suivant se cherchent à son arrivée. Le choix d'afficher les paroles
-(P11) n'y suffit pas : la zone doit être à l'écran. La file ouverte à sa place,
-ou le lecteur replié, suspendent la recherche sans changer le choix.
+(P11) n'y suffit pas : la zone doit être à l'écran — dans le lecteur plein
+écran ou dans le panneau de lecture d'une fenêtre étendue. Le lecteur replié
+sans panneau, ou le panneau sur « À suivre », suspendent la recherche sans
+changer le choix. Les deux écrans signalent chacun leurs paroles
+(`LyricsVisibility`) ; le ViewModel ne reçoit que les passages de « nulle
+part » à « quelque part » et retour, quel que soit l'ordre dans lequel le
+lecteur s'ouvre par-dessus le panneau, ou se retire.
 
 Le décodage des paroles embarquées ne se fait jamais sur le fil de l'écran.
 
@@ -135,10 +140,13 @@ nombre d'horodatages d'une ligne ou de syllabes d'un `SYLT`.
 ### L'affichage
 
 **P11. Un appui sur la pochette la remplace par les paroles ; un appui sur les
-paroles, hors d'une ligne synchronisée, ramène la pochette.** Rien de plus dans
-l'en-tête, qui garde ses quatre boutons. La file d'attente, ouverte, prend la
-place des deux. Le choix tient d'un morceau à l'autre et quand on replie le
-lecteur : celui qui lit les paroles veut lire celles du suivant.
+paroles, hors d'une ligne synchronisée, ramène la pochette.** La pastille
+*Paroles*, au pied du lecteur, fait la même bascule ; l'en-tête ne change pas.
+La file d'attente s'ouvre en feuille par-dessus, sans retirer les paroles de
+l'écran. Dans le panneau de lecture, les onglets *À suivre* et *Paroles*
+choisissent entre la suite de la file et les paroles. Le choix tient d'un
+morceau à l'autre, d'un écran à l'autre et quand on replie le lecteur :
+celui qui lit les paroles veut lire celles du suivant.
 
 **P12. La ligne chantée est la dernière dont le début est atteint.** Avant le
 premier début, aucune ligne n'est chantée et les paroles restent en tête.
@@ -175,22 +183,17 @@ sans ligne chantée ni déplacement ; un appui n'importe où ramène la pochette
 - *paroles indisponibles* : le serveur n'a pas pu répondre. Un bouton
   *Réessayer* relance la demande, par le dépôt.
 
-**P18. Le dessin suit la matière du thème, et l'accent est celui du lecteur.**
-- **Fluid Editorial (sombre)** : les lignes au repos en deuxième encre, estompées
-  et floutées avec leur distance à la ligne chantée (voisines à 80 %, deux lignes
-  plus loin à 65 %, au-delà à 50 %) ; la ligne chantée nette, en première encre,
-  un peu plus grande.
-- **Liquid Aurora Glass (clair)** : jamais de flou sur une colonne de texte ;
-  l'opacité seule (voisines à 90 %, au-delà à 72 %), et la lumière de la
-  pochette sous la ligne chantée.
-- **Pendant un parcours (P15)** : toutes les lignes nettes, à 75 %, la ligne
-  chantée toujours la plus vive.
-- **L'accent** — celui de la pochette (`PlayerAccent`) — va au bouton *Revenir à
-  la ligne* et à l'indicateur d'attente : nulle part de décoratif.
-- **Mouvement réduit** : ni défilement animé, ni flou ; l'opacité seule.
-
-Le flou n'existe qu'à partir d'Android 12 ; en deçà, l'opacité porte seule la
-distance.
+**P18. La ligne chantée est pleine, les autres s'effacent avec la distance.**
+- **Au repos** : la ligne chantée en première encre, un peu plus grande ; celles
+  à venir s'estompent avec leur distance (voisine à 74 %, la suivante à 54 %,
+  38 % au-delà), car on les lit d'avance ; la ligne tout juste chantée reste à
+  50 %, les plus anciennes à 30 %. Ni flou ni lumière : l'opacité seule porte
+  la distance, dans les deux apparences.
+- **Pendant un parcours (P15)** : toutes les lignes à 70 %, la ligne chantée
+  toujours pleine.
+- **Pas d'accent** : le bouton *Revenir à la ligne* est une pastille
+  ordinaire, en deuxième encre ; la pochette ne teinte plus rien.
+- **Mouvement réduit** : ni défilement animé ; l'opacité seule.
 
 **P19. Tout se lit et se règle au lecteur d'écran.** Une ligne synchronisée est
 un bouton qui annonce son instant ; la zone des paroles porte l'action *Revenir à
