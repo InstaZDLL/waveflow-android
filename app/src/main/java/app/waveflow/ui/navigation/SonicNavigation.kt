@@ -213,7 +213,6 @@ private fun NavItem(destination: TopLevelDestination, selected: Boolean, onSelec
 
 /** La barre du bas : assez pour l'icône, l'étiquette et l'onde, sans plus. */
 private val BAR_HEIGHT = 56.dp
-private val RAIL_WIDTH = 88.dp
 private val RAIL_ITEM_HEIGHT = 64.dp
 private val LABEL_SIZE = 12.sp
 private val LABEL_MIN_SIZE = 9.sp
@@ -223,7 +222,7 @@ private val LABEL_PADDING = 4.dp
 private val LABEL_SLACK = 2.dp
 
 /**
- * La largeur du rail : 88 dp, ou ce qu'il faut pour que l'étiquette la plus
+ * La largeur du rail : [RAIL_MIN_WIDTH], ou ce qu'il faut pour que l'étiquette la plus
  * longue tienne sur une ligne à la plus petite taille où elle peut rétrécir.
  * Mesurée avec le style de [NavItem], à la densité et à la police courantes.
  */
@@ -236,6 +235,6 @@ private fun railWidth(): Dp {
         val plusLongue = TopLevelDestination.entries.maxOf { destination ->
             mesureur.measure(destination.label, style, maxLines = 1, softWrap = false).size.width
         }
-        maxOf(RAIL_WIDTH, with(density) { plusLongue.toDp() } + LABEL_PADDING * 2 + LABEL_SLACK)
+        maxOf(RAIL_MIN_WIDTH, with(density) { plusLongue.toDp() } + LABEL_PADDING * 2 + LABEL_SLACK)
     }
 }

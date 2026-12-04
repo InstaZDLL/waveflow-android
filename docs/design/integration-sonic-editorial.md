@@ -480,7 +480,10 @@ Il ne touche aucun écran.
     `showsPlaybackPanel` (840 dp de large, 560 dp de haut sur la taille réelle
     de la fenêtre, un morceau chargé, le panneau pas masqué). Le panneau prend
     360 dp ; une charnière verticale qui sépare l'écran lui donne le volet qui
-    la suit, et un volet de moins de 360 dp ne le porte pas. L'épaisseur
+    la suit, et un volet de moins de 360 dp ne le porte pas. Le volet de
+    début doit aussi tenir le rail et une page d'au moins 320 dp (408 dp en
+    tout) : rien ne garantit une charnière au milieu (fenêtre partagée,
+    écran double). Le Pixel Fold déplié en laisse 420. L'épaisseur
     d'une charnière (celle d'un écran double, qui n'a pas de pixels) reste
     vide, à fond nu : la page s'arrête à son bord de début, le panneau
     commence à son bord de fin.

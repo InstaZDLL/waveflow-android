@@ -128,6 +128,40 @@ class ShellRulesTest {
     }
 
     @Test
+    fun `une charniere trop pres du bord de debut ne laisse pas sa place a la page`() {
+        // Une fenêtre partagée : le volet de fin porterait le panneau, mais
+        // celui de début n'aurait que 150 dp pour le rail et la page.
+        val charniere = VerticalHinge(start = 150.dp, end = 150.dp)
+
+        assertEquals(
+            PlaybackPanel(possible = false, width = null, hingeWidth = 0.dp),
+            panneau(900.dp, 700.dp, charnieres = listOf(charniere)),
+        )
+    }
+
+    @Test
+    fun `un pliable deplie, la charniere au milieu, garde le panneau`() {
+        // Un Pixel Fold déplié : 841 dp, la charnière à 420 dp ; la page a
+        // 332 dp à côté du rail.
+        val charniere = VerticalHinge(start = 420.dp, end = 420.dp)
+
+        assertEquals(
+            PlaybackPanel(possible = true, width = 421.dp, hingeWidth = 0.dp),
+            panneau(841.dp, 701.dp, charnieres = listOf(charniere)),
+        )
+    }
+
+    @Test
+    fun `le volet de debut suffit des qu'il tient le rail et la page`() {
+        val charniere = VerticalHinge(
+            start = RAIL_MIN_WIDTH + PAGE_BESIDE_PANEL_MIN_WIDTH,
+            end = RAIL_MIN_WIDTH + PAGE_BESIDE_PANEL_MIN_WIDTH,
+        )
+
+        assertTrue(panneau(1_000.dp, 700.dp, charnieres = listOf(charniere)).possible)
+    }
+
+    @Test
     fun `un volet trop etroit pour le panneau ne le porte pas`() {
         val charniere = VerticalHinge(start = 899.dp, end = 901.dp)
 

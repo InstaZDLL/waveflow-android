@@ -100,10 +100,13 @@ fun verticalHingeFromLeft(left: Dp, right: Dp, windowWidth: Dp, layoutDirection:
  * charnière au bord de fin, plutôt que de se poser à cheval sur elle, et la
  * page garde l'autre volet, jusqu'au bord de début de la charnière : son
  * épaisseur ([PlaybackPanel.hingeWidth]) n'est ni à la page ni au panneau.
- * Un volet plus étroit que [PLAYBACK_PANEL_WIDTH] ne le porte pas : pas de
- * panneau, le mini-lecteur au pied de la page. Sur un
- * pliable, la charnière tombe au milieu d'une fenêtre d'au moins 840 dp : ce
- * second cas ne s'y présente pas.
+ *
+ * **Chaque volet doit avoir sa place**, car rien ne garantit une charnière au
+ * milieu (une fenêtre partagée sur un pliable, un écran double) : le volet de
+ * fin, au moins [PLAYBACK_PANEL_WIDTH] pour le panneau ; le volet de début,
+ * au moins [RAIL_MIN_WIDTH] pour le rail et [PAGE_BESIDE_PANEL_MIN_WIDTH]
+ * pour la page. Sinon, pas de panneau : le mini-lecteur au pied de la page.
+ * Sans charnière, une fenêtre de 840 dp laisse toujours les deux.
  *
  * @param hinges les charnières verticales qui séparent l'écran ; les autres
  *   (un pliable posé à plat, une charnière horizontale « sur table ») ne
@@ -121,7 +124,8 @@ fun playbackPanel(
     val largeur = charniere?.let { windowWidth - it.end } ?: PLAYBACK_PANEL_WIDTH
     val possible = showsPlaybackPanel(windowSizeClass, windowSize.height) &&
         hasTrack &&
-        largeur >= PLAYBACK_PANEL_WIDTH
+        largeur >= PLAYBACK_PANEL_WIDTH &&
+        (charniere == null || charniere.start >= RAIL_MIN_WIDTH + PAGE_BESIDE_PANEL_MIN_WIDTH)
     val affiche = possible && !hidden
     return PlaybackPanel(
         possible = possible,
@@ -135,3 +139,15 @@ val PLAYBACK_PANEL_MIN_HEIGHT = 560.dp
 
 /** La largeur du panneau de lecture, hors charnière. */
 val PLAYBACK_PANEL_WIDTH = 360.dp
+
+/** La largeur du rail à la police courante ; agrandie, elle s'élargit (voir `SonicRail`). */
+val RAIL_MIN_WIDTH = 88.dp
+
+/**
+ * La page la plus étroite que le panneau laisse avant une charnière : 320 dp,
+ * celle du plus étroit des téléphones que prend Android, où une page de Sonic
+ * se compose déjà. Un seuil à nous, plus bas que [PLAYBACK_PANEL_WIDTH] : un
+ * Pixel Fold déplié (841 dp, la charnière à 420 dp) ne laisse que 332 dp à la
+ * page à côté du rail, et garde le panneau.
+ */
+val PAGE_BESIDE_PANEL_MIN_WIDTH = 320.dp
