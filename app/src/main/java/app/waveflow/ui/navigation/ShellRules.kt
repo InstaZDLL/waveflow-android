@@ -62,8 +62,12 @@ data class ShellLayout(val navigation: NavigationSuiteType, val panel: PlaybackP
  *   propose de le rouvrir quand il est masqué.
  * @property width sa largeur s'il est affiché, `null` sinon (fenêtre trop
  *   étroite ou trop basse, rien de chargé, panneau masqué).
+ * @property hingeWidth l'épaisseur de la charnière qu'il suit, quand il est
+ *   affiché à côté d'une charnière qui en a une (celle d'un écran double, qui
+ *   n'a pas de pixels) ; `0.dp` sinon. La coquille la laisse vide entre la
+ *   page et le panneau : la page s'arrête au bord de début de la charnière.
  */
-data class PlaybackPanel(val possible: Boolean, val width: Dp?) {
+data class PlaybackPanel(val possible: Boolean, val width: Dp?, val hingeWidth: Dp = 0.dp) {
     val shown: Boolean get() = width != null
 }
 
@@ -94,8 +98,10 @@ fun verticalHingeFromLeft(left: Dp, right: Dp, windowWidth: Dp, layoutDirection:
  * Il se place **hors de la charnière**. Une charnière verticale qui sépare
  * l'écran dans la fenêtre : le panneau prend tout le volet qui la suit, de la
  * charnière au bord de fin, plutôt que de se poser à cheval sur elle, et la
- * page garde l'autre volet. Un volet plus étroit que [PLAYBACK_PANEL_WIDTH] ne
- * le porte pas : pas de panneau, le mini-lecteur au pied de la page. Sur un
+ * page garde l'autre volet, jusqu'au bord de début de la charnière : son
+ * épaisseur ([PlaybackPanel.hingeWidth]) n'est ni à la page ni au panneau.
+ * Un volet plus étroit que [PLAYBACK_PANEL_WIDTH] ne le porte pas : pas de
+ * panneau, le mini-lecteur au pied de la page. Sur un
  * pliable, la charnière tombe au milieu d'une fenêtre d'au moins 840 dp : ce
  * second cas ne s'y présente pas.
  *
@@ -116,7 +122,12 @@ fun playbackPanel(
     val possible = showsPlaybackPanel(windowSizeClass, windowSize.height) &&
         hasTrack &&
         largeur >= PLAYBACK_PANEL_WIDTH
-    return PlaybackPanel(possible = possible, width = largeur.takeIf { possible && !hidden })
+    val affiche = possible && !hidden
+    return PlaybackPanel(
+        possible = possible,
+        width = largeur.takeIf { affiche },
+        hingeWidth = charniere?.takeIf { affiche }?.let { it.end - it.start } ?: 0.dp,
+    )
 }
 
 /** La hauteur que demande le panneau : une pochette, un titre et des commandes. Un seuil à nous. */

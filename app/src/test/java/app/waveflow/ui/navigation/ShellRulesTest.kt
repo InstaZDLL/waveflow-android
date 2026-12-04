@@ -96,6 +96,38 @@ class ShellRulesTest {
     }
 
     @Test
+    fun `une charniere epaisse de 20 dp n'est ni a la page ni au panneau`() {
+        // Un écran double : la charnière n'a pas de pixels, elle a une épaisseur.
+        val charniere = VerticalHinge(start = 490.dp, end = 510.dp)
+
+        assertEquals(
+            PlaybackPanel(possible = true, width = 490.dp, hingeWidth = 20.dp),
+            panneau(1_000.dp, 700.dp, charnieres = listOf(charniere)),
+        )
+    }
+
+    @Test
+    fun `une charniere sans epaisseur ne reserve rien`() {
+        val charniere = VerticalHinge(start = 500.dp, end = 500.dp)
+
+        assertEquals(
+            PlaybackPanel(possible = true, width = 500.dp, hingeWidth = 0.dp),
+            panneau(1_000.dp, 700.dp, charnieres = listOf(charniere)),
+        )
+    }
+
+    @Test
+    fun `masque, le panneau ne reserve pas la charniere`() {
+        // La page reprend toute la fenêtre, charnière comprise, comme sans panneau.
+        val charniere = VerticalHinge(start = 490.dp, end = 510.dp)
+
+        assertEquals(
+            PlaybackPanel(possible = true, width = null, hingeWidth = 0.dp),
+            panneau(1_000.dp, 700.dp, masque = true, charnieres = listOf(charniere)),
+        )
+    }
+
+    @Test
     fun `un volet trop etroit pour le panneau ne le porte pas`() {
         val charniere = VerticalHinge(start = 899.dp, end = 901.dp)
 

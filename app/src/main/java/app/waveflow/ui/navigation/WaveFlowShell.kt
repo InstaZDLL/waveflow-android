@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.dp
 import app.waveflow.ui.player.MiniPlayer
 import app.waveflow.ui.player.MiniPlayerActions
 import app.waveflow.ui.player.PlayerUiState
@@ -130,6 +131,9 @@ fun WaveFlowShell(
                     if (layout.rail) Dock(player = lecteur, actions = playerActions, navigationBar = null)
                 }
                 panneau.width?.let { largeur ->
+                    // L'épaisseur de la charnière, à fond nu : ni la page ni le
+                    // panneau ne passent dessous.
+                    if (panneau.hingeWidth > 0.dp) Spacer(Modifier.width(panneau.hingeWidth))
                     if (showPlayback) {
                         PlaybackPanel(
                             state = player,

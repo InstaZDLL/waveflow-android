@@ -480,7 +480,10 @@ Il ne touche aucun écran.
     `showsPlaybackPanel` (840 dp de large, 560 dp de haut sur la taille réelle
     de la fenêtre, un morceau chargé, le panneau pas masqué). Le panneau prend
     360 dp ; une charnière verticale qui sépare l'écran lui donne le volet qui
-    la suit, et un volet de moins de 360 dp ne le porte pas.
+    la suit, et un volet de moins de 360 dp ne le porte pas. L'épaisseur
+    d'une charnière (celle d'un écran double, qui n'a pas de pixels) reste
+    vide, à fond nu : la page s'arrête à son bord de début, le panneau
+    commence à son bord de fin.
   - **Le panneau de lecture montre ce que la production a aujourd'hui** : la
     pochette (qui ouvre le lecteur), le titre, l'artiste et l'album, le
     sillage compact, le précédent, le disque et le suivant. La file et les

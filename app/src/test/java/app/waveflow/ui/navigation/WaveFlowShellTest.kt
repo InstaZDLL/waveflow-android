@@ -3,6 +3,7 @@ package app.waveflow.ui.navigation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.TrackSource
 import app.waveflow.testing.texteEntier
@@ -268,6 +270,37 @@ class WaveFlowShellTest {
         compose.onNodeWithContentDescription("Masquer le panneau").assertDoesNotExist()
         compose.onNodeWithContentDescription("Afficher le panneau de lecture").assertDoesNotExist()
         compose.onAllNodesWithContentDescription("Morceau suivant").assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `a cote d'une charniere epaisse, la page s'arrete a son bord de debut`() {
+        // Un écran double déplié : la charnière de 620 à 640 dp, le panneau
+        // sur le volet qui la suit. La composition est donnée telle que
+        // `playbackPanel` la rend pour cette charnière.
+        val layout = ShellLayout(
+            navigation = NavigationSuiteType.NavigationRail,
+            panel = PlaybackPanel(possible = true, width = 640.dp, hingeWidth = 20.dp),
+        )
+        compose.setContent {
+            WaveFlowTheme {
+                WaveFlowShell(
+                    layout = layout,
+                    selectedTab = TopLevelDestination.Home,
+                    onSelectTab = {},
+                    onOpenSettings = {},
+                    onShowPanel = {},
+                    onHidePanel = {},
+                    player = charge,
+                    playerActions = actions,
+                    showPlayback = true,
+                ) { insets ->
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(insets).testTag(PAGE))
+                }
+            }
+        }
+
+        assertEquals(620.dp, compose.onNodeWithTag(PAGE).getUnclippedBoundsInRoot().right)
     }
 
     private companion object {
