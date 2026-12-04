@@ -675,6 +675,45 @@ Il ne touche aucun écran.
 - **Risques** : pagination, erreurs réseau, grand catalogue. Les identifiants
   du serveur, c'est l'utilisateur qui les tape.
 - **Vérifications** : avec l'agent serveur, sur un grand catalogue.
+- **Fait au lot 7** :
+  - **Le serveur reste la cinquième pastille de la bibliothèque** (2.3) :
+    sa vue garde « Bibliothèque » et le sélecteur, Serveur ouvert, et l'on
+    en sort par une autre pastille. Sans session, la vue porte le
+    formulaire de connexion ; avec, le catalogue. Depuis les réglages, la
+    ligne du serveur mène au compte une fois connecté, sinon à cette vue.
+  - **Le catalogue tient dans une seule grille** : l'en-tête, le champ qui
+    cherche sur le serveur, deux pastilles serrées pour ses albums et ses
+    artistes, l'accès au compte, puis les tuiles d'albums (deux colonnes
+    sur un téléphone, davantage dès qu'une tuile de 150 dp y tient) ou les
+    artistes en lignes. Une recherche y remplace la liste par ses
+    résultats, groupés comme ceux de l'appareil. Le champ ne quitte jamais
+    la grille : taper la première lettre ne lui fait pas perdre le clavier.
+    Chaque contenu a son état de défilement, gardé avec la route.
+  - **La pagination** : la page suivante se demande à cinq éléments de la
+    fin. L'échec d'une page suivante se dit au pied, sans rien effacer, et
+    son « Réessayer » ne redemande qu'elle ; il repartait de la première
+    page, effaçant ce qui était lu. L'échec de la première page se dit à la
+    place de la liste, et son « Réessayer » repart de zéro. Après la mort du
+    processus, la grille ne reprend sa position qu'une fois la première page
+    revenue ; une position au-delà de la première page n'est pas retrouvée.
+  - **Les pages d'album et d'artiste reprennent la page de collection**
+    du lot 5 : `CollectionScreen` délègue désormais son cadre à
+    `CollectionPage` (en-tête, nappe, repli, barre), que les pages du
+    serveur reprennent avec leurs propres éléments. Les pages de l'appareil
+    ne changent pas. L'album du serveur a Lire et Aléatoire ; l'artiste du
+    serveur montre ses albums en tuiles, sans Lire : le serveur rend ses
+    albums, pas ses pistes. Une page attend son détail avant de composer sa
+    liste, qui retrouve sa position après la mort du processus.
+  - **Un détail dit pour quelle page il vaut** (`DetailState.id`) : le
+    ViewModel n'en tient qu'un par sorte, et revenir sur l'album A après
+    avoir ouvert B montrait B sous la route de A.
+  - **Les quatre routes du serveur rejoignent `SONIC_PAGE_ROUTES`** : la
+    barre du haut ne s'y dessine plus. Le compte devient une page de Sonic
+    (la flèche fixe, le titre qui défile, comme les réglages).
+  - **Restent pour le lot 9** : `SearchField` et `LibraryTabs`, qu'aucune
+    page du serveur n'emploie plus, et `DetailHeader` après le lot 6 ; dans
+    `ui/components/`, `CoverTile`, `PortraitTile`, `AccentPill`, `GhostPill`
+    et `Kicker`, que seul l'ancien serveur employait.
 
 ### Lot 8 — Les réglages
 
