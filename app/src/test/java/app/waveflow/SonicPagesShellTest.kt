@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -165,6 +166,9 @@ class SonicPagesShellTest {
     fun `ouverts depuis le rail, les reglages n'ont qu'un retour, qui ramene a la page quittee`() {
         toucher("Bibliothèque")
         attendre(hasText("Albums") and estUnOnglet)
+        compose.onNode(hasText("Albums") and estUnOnglet).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText("Albums") and estUnOnglet).assertIsSelected()
         // Le rail porte l'entrée des réglages, et la garde sur leur page.
         compose.onNode(hasContentDescription("Réglages")).performClick()
         attendre(hasText("Réglages") and isHeading())
@@ -177,6 +181,8 @@ class SonicPagesShellTest {
         attendre(hasText("Albums") and estUnOnglet)
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodes(hasText("Réglages") and isHeading()).fetchSemanticsNodes().size)
+        // La page quittée, et non une autre de la bibliothèque.
+        compose.onNode(hasText("Albums") and estUnOnglet).assertIsSelected()
     }
 
     @Test
