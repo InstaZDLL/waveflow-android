@@ -198,7 +198,13 @@ class CatalogViewModel(
         loadMoreArtists()
     }
 
+    /**
+     * Charge le détail de [albumId], sauf s'il est déjà là : revenir sur sa
+     * page depuis une page ouverte d'elle le viderait le temps de l'appel, et
+     * sa liste y perdrait sa position. Un échec, lui, se relit.
+     */
     fun openAlbum(albumId: String) {
+        if (_albumDetail.value.let { it.id == albumId && it.value != null }) return
         albumDetailJob?.cancel()
         _albumDetail.value = AlbumDetailState(id = albumId, isLoading = true)
         albumDetailJob = viewModelScope.launch {
@@ -212,7 +218,9 @@ class CatalogViewModel(
         }
     }
 
+    /** Comme [openAlbum], pour la page d'un artiste. */
     fun openArtist(artistId: String) {
+        if (_artistDetail.value.let { it.id == artistId && it.value != null }) return
         artistDetailJob?.cancel()
         _artistDetail.value = ArtistDetailState(id = artistId, isLoading = true)
         artistDetailJob = viewModelScope.launch {
@@ -238,8 +246,11 @@ class CatalogViewModel(
         artistDetailJob?.cancel()
         _albums.value = PagedList()
         _artists.value = PagedList()
-        _albumDetail.value = AlbumDetailState()
-        _artistDetail.value = ArtistDetailState()
+        // Une page de détail encore ouverte garde son identifiant et dit que
+        // la session est fermée : sans lui, elle attendrait un détail qui ne
+        // viendra plus, sans rien pour réessayer.
+        _albumDetail.value = AlbumDetailState(id = _albumDetail.value.id, errorMessage = SESSION_CLOSED)
+        _artistDetail.value = ArtistDetailState(id = _artistDetail.value.id, errorMessage = SESSION_CLOSED)
         _search.value = RemoteSearchState()
     }
 
@@ -260,6 +271,9 @@ class CatalogViewModel(
 
         /** De quoi laisser finir un mot avant d'interroger le serveur. */
         private const val SEARCH_DEBOUNCE_MS = 300L
+
+        /** Ce que dit une page de détail restée ouverte quand la session tombe. */
+        private const val SESSION_CLOSED = "Session fermée. Reconnectez-vous depuis la vue Serveur."
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

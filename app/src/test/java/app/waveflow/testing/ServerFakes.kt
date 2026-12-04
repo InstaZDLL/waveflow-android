@@ -255,6 +255,10 @@ class PagingCatalogApi(
     var artistCalls = 0
         private set
 
+    /** Détails d'album et d'artiste demandés : ce que coûte une relecture. */
+    var detailCalls = 0
+        private set
+
     fun stopFailing() {
         failFromCall = 0
     }
@@ -288,6 +292,7 @@ class PagingCatalogApi(
         accessToken: String,
         albumId: String,
     ): RemoteAlbumDetail {
+        detailCalls++
         detailGate?.await()
         detailFailure?.let { throw it }
         return RemoteAlbumDetail(
@@ -302,6 +307,7 @@ class PagingCatalogApi(
         accessToken: String,
         artistId: String,
     ): RemoteArtistDetail {
+        detailCalls++
         detailGate?.await()
         detailFailure?.let { throw it }
         return RemoteArtistDetail(

@@ -287,5 +287,52 @@ class CatalogViewModelTest {
 
             assertEquals("Session expirée. Reconnectez-vous.", viewModel.albumDetail.value.errorMessage)
             assertNull(viewModel.albumDetail.value.value)
+            // Sans son identifiant, l'échec resterait « Chargement… » sur sa page.
+            assertEquals("id-1", viewModel.albumDetail.value.id)
+
+            viewModel.openArtist("id-1")
+            advanceUntilIdle()
+            assertEquals("id-1", viewModel.artistDetail.value.id)
+            assertEquals("Session expirée. Reconnectez-vous.", viewModel.artistDetail.value.errorMessage)
+        }
+
+    @Test
+    fun `revenir sur un detail deja lu ne le relit pas, un echec si`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // Revenir d'un album ouvert depuis la page d'un artiste relançait
+            // l'artiste : la page passait par « Chargement… » et sa liste
+            // revenait en haut.
+            val catalog = PagingCatalogApi(albums = albums(1))
+            val viewModel = viewModel(catalog)
+            advanceUntilIdle()
+
+            viewModel.openArtist("id-1")
+            advanceUntilIdle()
+            viewModel.openArtist("id-1")
+            advanceUntilIdle()
+
+            assertEquals("un artiste déjà lu ne se relit pas", 1, catalog.detailCalls)
+            assertEquals("id-1", viewModel.artistDetail.value.value?.artist?.id)
+        }
+
+    @Test
+    fun `la session fermee sous une page de detail le dit a cette page`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // Le jeton refusé pendant qu'on écoute depuis la page d'un album :
+            // vidé sans son identifiant, le détail laissait la page sur
+            // « Chargement… », sans rien pour réessayer.
+            val session = MutableStateFlow<ServerSession>(connected)
+            val viewModel = viewModel(PagingCatalogApi(albums = albums(1)), session)
+            advanceUntilIdle()
+            viewModel.openAlbum("id-1")
+            advanceUntilIdle()
+
+            session.value = ServerSession.Disconnected
+            advanceUntilIdle()
+
+            val detail = viewModel.albumDetail.value
+            assertEquals("id-1", detail.id)
+            assertNull("le détail d'un compte fermé ne reste pas", detail.value)
+            assertEquals("Session fermée. Reconnectez-vous depuis la vue Serveur.", detail.errorMessage)
         }
 }

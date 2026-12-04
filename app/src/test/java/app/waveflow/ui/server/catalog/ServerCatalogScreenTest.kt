@@ -130,6 +130,24 @@ class ServerCatalogScreenTest {
     }
 
     @Test
+    fun `revenir sur une vue arretee pres de sa fin redemande sa suite`() {
+        // Chaque vue a sa grille, qui garde ses dernières mesures quand on la
+        // quitte : au retour, rien de ce que lit la pagination n'avait changé,
+        // et la suite des albums n'était plus demandée.
+        val artistes = (1..4).map { RemoteArtist(id = "ar-$it", name = "Voix $it", albumCount = 1, artworkUri = null) }
+        afficher(PagedList(items = (1..4).map(::album)), artists = PagedList(items = artistes))
+        compose.waitForIdle()
+        val albumsAvant = pagesAlbums
+
+        compose.onNodeWithContentDescription("Artistes du serveur").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Albums du serveur").performClick()
+        compose.waitForIdle()
+
+        assertEquals("le retour sur les albums doit redemander leur suite", albumsAvant + 1, pagesAlbums)
+    }
+
+    @Test
     fun `toucher une tuile ouvre son album`() {
         afficher(PagedList(items = (1..4).map(::album)))
 
@@ -159,6 +177,9 @@ class ServerCatalogScreenTest {
         afficher(PagedList(errorMessage = "Session expirée. Reconnectez-vous."))
 
         compose.onNodeWithText("Le catalogue n'a pas pu être lu.", substring = true).assertIsDisplayed()
+        // L'échec tient dans l'écran : la pagination le prendrait pour une fin
+        // de liste et redemanderait la page, sans fin sur un serveur qui refuse.
+        assertEquals("rien ne doit redemander la première page", 0, pagesAlbums)
         compose.onNodeWithText("Réessayer").performClick()
 
         assertEquals(1, reprisesAlbums)
@@ -251,6 +272,33 @@ class ServerCatalogScreenTest {
     }
 
     @Test
+    fun `une autre requete se lit depuis ses premiers resultats`() {
+        val chansons = (1..40).map { remoteSong(id = "s$it", title = "Chanson $it") }
+        var recherche by mutableStateOf(
+            RemoteSearchState(query = "beatles", results = RemoteSearchResults(songs = chansons)),
+        )
+        compose.setContent {
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                ServerCatalogScreen(
+                    albums = PagedList(),
+                    artists = PagedList(),
+                    search = recherche,
+                    nowPlayingMediaId = null,
+                    actions = actions,
+                )
+            }
+        }
+        compose.onNode(grille).performScrollToKey("titre-s40")
+        assertTrue(!present("Bibliothèque"))
+
+        recherche = RemoteSearchState(query = "queen", results = RemoteSearchResults(songs = chansons.take(30)))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Bibliothèque").assertIsDisplayed()
+        compose.onNodeWithText("Chanson 1").assertIsDisplayed()
+    }
+
+    @Test
     fun `une recherche sans resultat le dit`() {
         afficher(PagedList(items = (1..4).map(::album)), search = RemoteSearchState(query = "zzz"))
 
@@ -277,14 +325,17 @@ class ServerCatalogScreenTest {
                 )
             }
         }
+        // L'en-tête, le champ et le choix des vues précèdent les tuiles :
+        // l'élément 30 est l'album 28, en haut de l'écran.
         compose.onNode(grille).performScrollToIndex(30)
-        compose.waitForIdle()
+        compose.onNodeWithText("Album 28").assertIsDisplayed()
 
         restauration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Chargement des albums…", substring = true).assertExists()
         revenue = true
         compose.waitForIdle()
 
+        compose.onNodeWithText("Album 28").assertIsDisplayed()
         assertTrue("la grille est revenue en haut", !present("Bibliothèque"))
     }
 }

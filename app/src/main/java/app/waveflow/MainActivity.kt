@@ -554,31 +554,31 @@ private fun WaveFlowRoot(
                     }
 
                     composable(Routes.SERVER_ACCOUNT) {
-                        serverState.connected?.let { session ->
-                            val qualityState by qualityViewModel.state.collectAsStateWithLifecycle()
+                        val qualityState by qualityViewModel.state.collectAsStateWithLifecycle()
 
-                            // La taille bouge à chaque piste lue : elle se relève
-                            // à l'ouverture, pas une fois pour toutes.
-                            LaunchedEffect(Unit) {
-                                cacheViewModel.refresh()
-                            }
-
-                            ServerAccountScreen(
-                                session = session,
-                                quality = qualityState,
-                                cache = cacheState,
-                                onBack = { navController.popBackStack() },
-                                onDisconnect = {
-                                    serverViewModel.disconnect()
-                                    navController.popBackStack()
-                                },
-                                onChooseQuality = qualityViewModel::choose,
-                                onChooseAutomaticQuality = qualityViewModel::chooseAutomatic,
-                                onChooseQualityOn = qualityViewModel::chooseOn,
-                                onClearCache = cacheViewModel::clear,
-                                onDismissCacheError = cacheViewModel::dismissError,
-                            )
+                        // La taille bouge à chaque piste lue : elle se relève
+                        // à l'ouverture, pas une fois pour toutes.
+                        LaunchedEffect(Unit) {
+                            cacheViewModel.refresh()
                         }
+
+                        // Sans session, la page garde son retour : elle n'a
+                        // plus de barre du haut pour le porter.
+                        ServerAccountScreen(
+                            session = serverState.connected,
+                            quality = qualityState,
+                            cache = cacheState,
+                            onBack = { navController.popBackStack() },
+                            onDisconnect = {
+                                serverViewModel.disconnect()
+                                navController.popBackStack()
+                            },
+                            onChooseQuality = qualityViewModel::choose,
+                            onChooseAutomaticQuality = qualityViewModel::chooseAutomatic,
+                            onChooseQualityOn = qualityViewModel::chooseOn,
+                            onClearCache = cacheViewModel::clear,
+                            onDismissCacheError = cacheViewModel::dismissError,
+                        )
                     }
 
                     composable(
@@ -587,7 +587,10 @@ private fun WaveFlowRoot(
                     ) { entry ->
                         val albumId = entry.arguments?.getString(Routes.ARG_ALBUM_ID)
                             ?: return@composable
-                        LaunchedEffect(albumId) { catalogViewModel.openAlbum(albumId) }
+                        // Relu à la reconnexion : après la mort du processus,
+                        // la session se relit après l'ouverture de la page.
+                        val connecte = serverState.isConnected
+                        LaunchedEffect(albumId, connecte) { if (connecte) catalogViewModel.openAlbum(albumId) }
                         val detail by catalogViewModel.albumDetail.collectAsStateWithLifecycle()
 
                         RemoteAlbumScreen(
@@ -609,7 +612,8 @@ private fun WaveFlowRoot(
                     ) { entry ->
                         val artistId = entry.arguments?.getString(Routes.ARG_ARTIST_ID)
                             ?: return@composable
-                        LaunchedEffect(artistId) { catalogViewModel.openArtist(artistId) }
+                        val connecte = serverState.isConnected
+                        LaunchedEffect(artistId, connecte) { if (connecte) catalogViewModel.openArtist(artistId) }
                         val detail by catalogViewModel.artistDetail.collectAsStateWithLifecycle()
 
                         RemoteArtistScreen(

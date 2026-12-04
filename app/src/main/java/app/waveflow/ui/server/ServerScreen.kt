@@ -53,6 +53,7 @@ import app.waveflow.model.StreamNetwork
 import app.waveflow.model.StreamQuality
 import app.waveflow.ui.cache.CacheSection
 import app.waveflow.ui.cache.CacheUiState
+import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.PrimaryPill
 import app.waveflow.ui.library.gutterFor
@@ -110,10 +111,14 @@ fun ServerSignInScreen(
  * La qualité et le cache trouvent leur place ici plutôt que dans les réglages
  * généraux : ils ne concernent que les pistes du serveur. La qualité vient avant
  * le cache, parce qu'elle décide de ce qu'il contiendra.
+ *
+ * @param session nulle quand aucune session n'est ouverte : refusée pendant
+ *   qu'on était là, ou pas encore relue après la mort du processus. La page
+ *   garde alors son retour et son titre, et le dit.
  */
 @Composable
 fun ServerAccountScreen(
-    session: ServerSession.Connected,
+    session: ServerSession.Connected?,
     quality: StreamQualityUiState,
     cache: CacheUiState,
     onBack: () -> Unit,
@@ -147,28 +152,40 @@ fun ServerAccountScreen(
                     .padding(start = ACCOUNT_GUTTER, end = ACCOUNT_GUTTER, bottom = 16.dp)
                     .semantics { heading() },
             )
-            ConnectedAccount(
-                session = session,
-                onDisconnect = onDisconnect,
-                modifier = Modifier.padding(horizontal = ACCOUNT_GUTTER),
-            )
+            if (session == null) {
+                EmptyState(
+                    title = "Aucune session ouverte.",
+                    detail = "Connectez-vous depuis la vue Serveur de la bibliothèque.",
+                    horizontalPadding = ACCOUNT_GUTTER,
+                )
+            } else {
+                ConnectedAccount(
+                    session = session,
+                    onDisconnect = onDisconnect,
+                    modifier = Modifier.padding(horizontal = ACCOUNT_GUTTER),
+                )
 
-            HorizontalDivider(Modifier.padding(top = 24.dp, bottom = 8.dp))
+                HorizontalDivider(Modifier.padding(top = 24.dp, bottom = 8.dp))
 
-            StreamQualitySection(
-                state = quality,
-                onChoose = onChooseQuality,
-                onChooseAutomatic = onChooseAutomaticQuality,
-                onChooseOn = onChooseQualityOn,
-            )
+                // Des cartes : elles prennent la marge de la page, sans quoi
+                // leurs coins toucheraient les bords de l'écran.
+                StreamQualitySection(
+                    state = quality,
+                    onChoose = onChooseQuality,
+                    onChooseAutomatic = onChooseAutomaticQuality,
+                    onChooseOn = onChooseQualityOn,
+                    modifier = Modifier.padding(horizontal = ACCOUNT_GUTTER),
+                )
 
-            Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(16.dp))
 
-            CacheSection(
-                state = cache,
-                onClear = onClearCache,
-                onDismissError = onDismissCacheError,
-            )
+                CacheSection(
+                    state = cache,
+                    onClear = onClearCache,
+                    onDismissError = onDismissCacheError,
+                    modifier = Modifier.padding(horizontal = ACCOUNT_GUTTER),
+                )
+            }
         }
     }
 }

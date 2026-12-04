@@ -27,6 +27,10 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * grille, l'en-tête et le pied compris : c'est la fin de ce qui défile qui
  * compte, quelle que soit la colonne où tombe le dernier visible.
  *
+ * @param gridState la grille qui défile ; en changer relance la lecture. Une
+ *   grille déjà mesurée garde ses dernières mesures : revenir sur une vue
+ *   arrêtée près de sa fin, au même nombre d'entrées, ne changerait sinon rien
+ *   de ce que l'effet observe.
  * @param itemCount le nombre d'entrées chargées : l'arrivée d'une page relance
  *   la lecture, si bien qu'une page trop courte pour remplir l'écran en appelle
  *   une autre.
@@ -46,7 +50,7 @@ fun LoadMoreOnApproachingEnd(
         }
     }
 
-    LaunchedEffect(shouldLoad, itemCount) {
+    LaunchedEffect(gridState, shouldLoad, itemCount) {
         if (shouldLoad) demander()
     }
 }

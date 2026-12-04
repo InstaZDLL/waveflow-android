@@ -73,6 +73,7 @@ class ServerScreenTest {
 
     /** La page du compte : ouverte depuis le catalogue ou les réglages, une fois connecté. */
     private fun afficherCompte(
+        session: ServerSession.Connected? = this.session,
         cache: CacheUiState = CacheUiState(usedBytes = 0L),
         quality: StreamQualityUiState = StreamQualityUiState(),
         onChooseQuality: (StreamQuality) -> Unit = {},
@@ -285,6 +286,17 @@ class ServerScreenTest {
         compose.onNodeWithText("Compte").assertIsDisplayed()
         compose.onNodeWithContentDescription("Retour").performClick()
 
+        assertEquals(1, retours)
+    }
+
+    @Test
+    fun `sans session, le compte garde son retour et le dit`() {
+        // Hors de la barre du haut, la page porte seule son retour : sans
+        // session, elle ne doit pas devenir un écran vide.
+        afficherCompte(session = null)
+
+        compose.onNodeWithText("Aucune session ouverte.", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Retour").performClick()
         assertEquals(1, retours)
     }
 

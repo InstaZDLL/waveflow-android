@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,7 +119,23 @@ fun ServerCatalogScreen(
         else -> grilleArtistes
     }
 
-    if (!search.isActive) {
+    // Une autre requête, d'autres résultats : on les lit depuis le premier. La
+    // dernière requête vue est gardée avec la route, si bien que revenir sur
+    // les mêmes résultats (d'un album ouvert parmi eux) retrouve sa position.
+    val requete = search.query.trim()
+    var requeteVue by rememberSaveable { mutableStateOf(requete) }
+    LaunchedEffect(requete) {
+        if (requete != requeteVue) {
+            requeteVue = requete
+            grilleRecherche.scrollToItem(0)
+        }
+    }
+
+    // La première page appartient au ViewModel : tant qu'aucune entrée n'est
+    // lue, son chargement et son échec se disent dans la liste, et rien ne la
+    // redemande en douce. Sans cette garde, l'échec de la première page, qui
+    // tient dans l'écran, la ferait redemander aussitôt, et sans fin.
+    if (!search.isActive && liste.hasContent) {
         LoadMoreOnApproachingEnd(
             gridState = grille,
             itemCount = liste.items.size,
@@ -354,9 +371,6 @@ private fun LazyGridScope.searchResults(
                 horizontalPadding = 0.dp,
             )
         }
-        // Avant le délai de grâce, rien n'est encore parti : la liste
-        // n'invente pas de « rien trouvé ».
-        resultats.isEmpty -> Unit
         else -> foundResults(resultats, nowPlayingMediaId, gouttiere, tuile, actions)
     }
 }

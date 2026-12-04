@@ -681,6 +681,10 @@ Il ne touche aucun écran.
     en sort par une autre pastille. Sans session, la vue porte le
     formulaire de connexion ; avec, le catalogue. Depuis les réglages, la
     ligne du serveur mène au compte une fois connecté, sinon à cette vue.
+    Le sélecteur fait désormais défiler la pastille ouverte jusqu'à
+    l'écran, à l'arrivée comme au changement : « Serveur », la dernière,
+    était coupée au bord, et hors de l'écran à police doublée. Les pages
+    locales en profitent aussi.
   - **Le catalogue tient dans une seule grille** : l'en-tête, le champ qui
     cherche sur le serveur, deux pastilles serrées pour ses albums et ses
     artistes, l'accès au compte, puis les tuiles d'albums (deux colonnes
@@ -693,7 +697,9 @@ Il ne touche aucun écran.
     fin. L'échec d'une page suivante se dit au pied, sans rien effacer, et
     son « Réessayer » ne redemande qu'elle ; il repartait de la première
     page, effaçant ce qui était lu. L'échec de la première page se dit à la
-    place de la liste, et son « Réessayer » repart de zéro. Après la mort du
+    place de la liste, et son « Réessayer » repart de zéro ; tant qu'aucune
+    entrée n'est lue, rien ne la redemande de soi-même. Une autre requête se
+    lit depuis ses premiers résultats. Après la mort du
     processus, la grille ne reprend sa position qu'une fois la première page
     revenue ; une position au-delà de la première page n'est pas retrouvée.
   - **Les pages d'album et d'artiste reprennent la page de collection**
@@ -706,10 +712,14 @@ Il ne touche aucun écran.
     liste, qui retrouve sa position après la mort du processus.
   - **Un détail dit pour quelle page il vaut** (`DetailState.id`) : le
     ViewModel n'en tient qu'un par sorte, et revenir sur l'album A après
-    avoir ouvert B montrait B sous la route de A.
+    avoir ouvert B montrait B sous la route de A. Un détail déjà lu ne se
+    relit pas au retour sur sa page, qui garde ainsi sa position ; la
+    session fermée sous une page de détail le lui dit, avec Réessayer, et
+    la page se relit à la reconnexion.
   - **Les quatre routes du serveur rejoignent `SONIC_PAGE_ROUTES`** : la
     barre du haut ne s'y dessine plus. Le compte devient une page de Sonic
-    (la flèche fixe, le titre qui défile, comme les réglages).
+    (la flèche fixe, le titre qui défile, comme les réglages) ; sans
+    session, il garde sa flèche et le dit.
   - **Restent pour le lot 9** : `SearchField` et `LibraryTabs`, qu'aucune
     page du serveur n'emploie plus, et `DetailHeader` après le lot 6 ; dans
     `ui/components/`, `CoverTile`, `PortraitTile`, `AccentPill`, `GhostPill`
