@@ -51,17 +51,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -112,7 +115,11 @@ fun PlayQueue(
     ScrollAtEdges(glissement, liste)
 
     // La fin de la liste remonte au-dessus de la barre du système.
-    LazyColumn(state = liste, contentPadding = WindowInsets.navigationBars.asPaddingValues(), modifier = modifier) {
+    LazyColumn(
+        state = liste,
+        contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+        modifier = modifier.queueListId(),
+    ) {
         item(key = "titre") { QueueHeader(state, sections) }
 
         if (sections.played.isNotEmpty()) {
@@ -215,6 +222,18 @@ fun QueueSheet(
         )
     }
 }
+
+/**
+ * La liste de la file se nomme pour les parcours de mesure (module
+ * `benchmark`) : sous le lecteur, la liste de la page reste dans l'arbre
+ * d'accessibilité, plus haute, et rien d'autre dans chaque ligne ne la désigne
+ * — ses actions sont celles du lecteur d'écran, que UiAutomator ne lit pas.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun Modifier.queueListId(): Modifier = semantics { testTagsAsResourceId = true }.testTag(QUEUE_LIST_ID)
+
+/** L'identifiant de la liste de la file, que lit `Parcours.kt` du module de mesure. */
+private const val QUEUE_LIST_ID = "file-d-attente"
 
 /** La hauteur de la feuille de la file, en part de la fenêtre. */
 private const val QUEUE_SHEET_SHARE = 0.85f

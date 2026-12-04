@@ -59,9 +59,7 @@ import app.waveflow.ui.components.WaveFlowSymbol
 import app.waveflow.ui.player.DECK_GLOW_ALPHA
 import app.waveflow.ui.player.LyricsPane
 import app.waveflow.ui.player.LyricsUiState
-import app.waveflow.ui.player.MiniPlayerActions
 import app.waveflow.ui.player.NowPlayingActions
-import app.waveflow.ui.player.PanelPlayback
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.Sillage
 import app.waveflow.ui.player.Transport
@@ -81,10 +79,11 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * dock : une tablette en paysage a la place de montrer la lecture sans la
  * cacher derrière un geste.
  *
- * Un appui sur la pochette ouvre le lecteur plein écran (vitesse, minuterie,
- * boucle A-B) ; « Tout voir » ouvre la file entière, où l'on réorganise.
- * Sans [MiniPlayerActions.panel], il garde ce qui joue et les commandes : ni
- * paroles, ni déplacement dans le morceau, et « Tout voir » ouvre le lecteur.
+ * Un appui sur la pochette ouvre le lecteur plein écran ([onExpand] : vitesse,
+ * minuterie, boucle A-B) ; « Tout voir » ouvre la file entière ([onOpenQueue]),
+ * où l'on réorganise. Le reste passe par les actions du lecteur plein écran.
+ * La coquille le compose à sa place ([WaveFlowShell], son paramètre `panel`) ;
+ * [lyrics] y est lu, et seul le panneau se recompose quand elles avancent.
  *
  * Il se masque ([onHide]) : la page prend alors toute la largeur, et le rail
  * le rouvre. Ce n'est pas une destination de navigation : on le montre ou on
@@ -98,26 +97,22 @@ import app.waveflow.ui.theme.WaveFlowTheme
 @Composable
 fun PlaybackPanel(
     state: PlayerUiState,
-    actions: MiniPlayerActions,
+    actions: NowPlayingActions,
+    lyrics: LyricsUiState,
+    onExpand: () -> Unit,
+    onOpenQueue: () -> Unit,
     onHide: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = state.track ?: return
     val colors = WaveFlowTheme.colors
-    val panneau = actions.panel ?: PanelPlayback(
-        actions = actions.reduced(),
-        lyrics = { LyricsUiState() },
-        onOpenQueue = actions.onExpand,
-    )
-    val lecteur = panneau.actions
-    val lyrics = panneau.lyrics()
     val nappe = rememberAtmosphere(track.artworkUri)
 
     // Les paroles ne se cherchent que tant qu'elles sont à l'écran (P6). Le
     // panneau n'est pas composé sous le lecteur plein écran, qui signale les
     // siennes.
     if (lyrics.shown) {
-        val signaler by rememberUpdatedState(lecteur.onLyricsOnScreen)
+        val signaler by rememberUpdatedState(actions.onLyricsOnScreen)
         DisposableEffect(Unit) {
             signaler(true)
             onDispose { signaler(false) }
@@ -162,7 +157,7 @@ fun PlaybackPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(onClickLabel = "Ouvrir le lecteur", onClick = actions.onExpand)
+                            .clickable(onClickLabel = "Ouvrir le lecteur", onClick = onExpand)
                             .padding(vertical = 8.dp),
                     ) {
                         Artwork(
@@ -173,8 +168,8 @@ fun PlaybackPanel(
                         Spacer(Modifier.width(12.dp))
                         TrackTitles(track, compact = true)
                     }
-                    PlaybackControls(state, track, lecteur)
-                    PanelTabs(lyricsShown = true, onToggleLyrics = lecteur.onToggleLyrics)
+                    PlaybackControls(state, track, actions)
+                    PanelTabs(lyricsShown = true, onToggleLyrics = actions.onToggleLyrics)
                 }
                 LyricsPane(
                     state = lyrics,
@@ -183,9 +178,9 @@ fun PlaybackPanel(
                     positionMs = state.positionMs,
                     playing = state.isPlaying,
                     playbackSpeed = state.playbackSpeed,
-                    onSeek = lecteur.onSeek,
-                    onHide = lecteur.onToggleLyrics,
-                    onRetry = lecteur.onRetryLyrics,
+                    onSeek = actions.onSeek,
+                    onHide = actions.onToggleLyrics,
+                    onRetry = actions.onRetryLyrics,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -214,14 +209,14 @@ fun PlaybackPanel(
                                 .clickable(
                                     role = Role.Button,
                                     onClickLabel = "Ouvrir le lecteur",
-                                    onClick = actions.onExpand,
+                                    onClick = onExpand,
                                 )
                                 .semantics { contentDescription = "Pochette" },
                         )
                         Spacer(Modifier.height(16.dp))
                         TrackTitles(track, compact = false)
-                        PlaybackControls(state, track, lecteur)
-                        PanelTabs(lyricsShown = false, onToggleLyrics = lecteur.onToggleLyrics)
+                        PlaybackControls(state, track, actions)
+                        PanelTabs(lyricsShown = false, onToggleLyrics = actions.onToggleLyrics)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "À SUIVRE",
@@ -231,7 +226,7 @@ fun PlaybackPanel(
                                     .weight(1f)
                                     .semantics { heading() },
                             )
-                            PocketPill(text = "Tout voir", onClick = panneau.onOpenQueue, compact = true)
+                            PocketPill(text = "Tout voir", onClick = onOpenQueue, compact = true)
                         }
                         if (suite.isEmpty()) {
                             Text(
@@ -252,7 +247,7 @@ fun PlaybackPanel(
                         current = false,
                         artworkUri = piste.artworkUri,
                         coverSeed = piste.album ?: piste.title,
-                        onClick = { lecteur.onPlayQueueItem(rang) },
+                        onClick = { actions.onPlayQueueItem(rang) },
                         horizontalPadding = 0.dp,
                         showDuration = false,
                     )
@@ -261,31 +256,6 @@ fun PlaybackPanel(
         }
     }
 }
-
-/**
- * Les actions du lecteur plein écran que le panneau sait rendre sans
- * [MiniPlayerActions.panel] : le transport ; le reste ne fait rien.
- */
-private fun MiniPlayerActions.reduced() = NowPlayingActions(
-    onCollapse = {},
-    onTogglePlayPause = onTogglePlayPause,
-    onSkipNext = onSkipNext,
-    onSkipPrevious = onSkipPrevious,
-    onSeek = {},
-    onToggleShuffle = {},
-    onCycleRepeat = {},
-    onPlayQueueItem = {},
-    onMoveQueueItem = { _, _ -> },
-    onRemoveQueueItem = {},
-    onStartSleepTimer = {},
-    onCancelSleepTimer = {},
-    onSleepTimerRemainingMs = { null },
-    onSetPlaybackSpeed = {},
-    onMarkAbLoop = {},
-    onToggleLyrics = {},
-    onRetryLyrics = {},
-    onLyricsOnScreen = {},
-)
 
 /** « EN LECTURE », la place dans la lecture, et de quoi masquer le panneau. */
 @Composable

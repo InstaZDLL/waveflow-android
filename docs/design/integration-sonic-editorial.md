@@ -562,9 +562,14 @@ Il ne touche aucun écran.
   - **Le panneau de lecture** porte maintenant le sillage où l'on se déplace,
     le transport du lecteur (aléatoire et répétition compris), et deux
     onglets : *À suivre*, la suite de la file avec « Tout voir » qui ouvre la
-    feuille, et *Paroles*. La coquille ne change pas : ce dont il a besoin
-    passe par `MiniPlayerActions.panel` (`PanelPlayback`), que
-    `MainActivity` remplit.
+    feuille, et *Paroles*. La coquille lui fait sa place (largeur, charnière,
+    condition d'affichage, inchangées) et le reçoit en paramètre (`panel`) ;
+    `MainActivity` y compose `PlaybackPanel` avec les actions du lecteur
+    plein écran et les paroles.
+  - **Le parcours de mesure** de la file (`ouvrirLaFile`, module
+    `benchmark`) repère l'en-tête « File d'attente » ou « FILE D'ATTENTE »,
+    et la liste par son identifiant `file-d-attente` : les lignes ne portent
+    plus de boutons « Retirer … ».
   - **La fin réelle (#122)** : `PlayerUiState.isEnded` porte
     `Player.STATE_ENDED`. « TERMINÉ », et « Écoute terminée » sur l'accueil,
     ne se disent qu'au bout de la file ; une pause dans la dernière seconde

@@ -38,7 +38,9 @@ import androidx.window.core.layout.computeWindowSizeClass
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.TrackSource
 import app.waveflow.testing.texteEntier
+import app.waveflow.ui.player.LyricsUiState
 import app.waveflow.ui.player.MiniPlayerActions
+import app.waveflow.ui.player.NowPlayingScreenTest
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
@@ -99,14 +101,28 @@ class WaveFlowShellTest {
                 onSelectTab = { appels += "onglet ${it.label}" },
                 onOpenSettings = { appels += "réglages" },
                 onShowPanel = { masque = false },
-                onHidePanel = { masque = true },
                 player = player,
                 playerActions = actions,
                 showPlayback = lecture,
+                panel = { largeur -> Panneau(player, onHide = { masque = true }, modifier = largeur) },
             ) { insets ->
                 Box(Modifier.fillMaxSize().windowInsetsPadding(insets).testTag(PAGE))
             }
         }
+    }
+
+    /** Le panneau tel que `MainActivity` le compose dans la place que la coquille lui fait. */
+    @Composable
+    private fun Panneau(player: PlayerUiState, onHide: () -> Unit, modifier: Modifier) {
+        PlaybackPanel(
+            state = player,
+            actions = NowPlayingScreenTest.ACTIONS,
+            lyrics = LyricsUiState(),
+            onExpand = actions.onExpand,
+            onOpenQueue = {},
+            onHide = onHide,
+            modifier = modifier,
+        )
     }
 
     private val onglet = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
@@ -295,10 +311,10 @@ class WaveFlowShellTest {
                     onSelectTab = {},
                     onOpenSettings = {},
                     onShowPanel = {},
-                    onHidePanel = {},
                     player = charge,
                     playerActions = actions,
                     showPlayback = true,
+                    panel = { largeur -> Panneau(charge, onHide = {}, modifier = largeur.testTag(PANNEAU)) },
                 ) { insets ->
                     Box(Modifier.fillMaxSize().windowInsetsPadding(insets).testTag(PAGE))
                 }
@@ -306,6 +322,10 @@ class WaveFlowShellTest {
         }
 
         assertEquals(620.dp, compose.onNodeWithTag(PAGE).getUnclippedBoundsInRoot().right)
+        // Le panneau reçoit la largeur que la coquille lui fait, après la charnière.
+        val panneau = compose.onNodeWithTag(PANNEAU).getUnclippedBoundsInRoot()
+        assertEquals(640.dp, panneau.right - panneau.left)
+        assertEquals(640.dp, panneau.left)
     }
 
     /** La composition que la coquille tire de [window], dans une vraie composition : le rail y est mesuré. */
@@ -349,5 +369,6 @@ class WaveFlowShellTest {
 
     private companion object {
         const val PAGE = "page"
+        const val PANNEAU = "panneau"
     }
 }

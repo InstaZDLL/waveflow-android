@@ -21,10 +21,8 @@ import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.RepeatMode
 import app.waveflow.playback.TrackSource
 import app.waveflow.ui.player.LyricsUiState
-import app.waveflow.ui.player.MiniPlayerActions
 import app.waveflow.ui.player.NowPlayingActions
 import app.waveflow.ui.player.NowPlayingScreenTest
-import app.waveflow.ui.player.PanelPlayback
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
@@ -73,13 +71,10 @@ class PlaybackPanelTest {
             WaveFlowTheme {
                 PlaybackPanel(
                     state = state,
-                    actions = MiniPlayerActions(
-                        onExpand = {},
-                        onTogglePlayPause = {},
-                        onSkipNext = {},
-                        onSkipPrevious = {},
-                        panel = PanelPlayback(actions = actions, lyrics = { lyrics }, onOpenQueue = onOpenQueue),
-                    ),
+                    actions = actions,
+                    lyrics = lyrics,
+                    onExpand = {},
+                    onOpenQueue = onOpenQueue,
                     onHide = {},
                     modifier = Modifier.width(PLAYBACK_PANEL_WIDTH),
                 )
@@ -139,17 +134,10 @@ class PlaybackPanelTest {
             WaveFlowTheme {
                 PlaybackPanel(
                     state = etat(index = 0),
-                    actions = MiniPlayerActions(
-                        onExpand = {},
-                        onTogglePlayPause = {},
-                        onSkipNext = {},
-                        onSkipPrevious = {},
-                        panel = PanelPlayback(
-                            actions = NowPlayingScreenTest.ACTIONS.copy(onLyricsOnScreen = { signaux += it }),
-                            lyrics = { paroles },
-                            onOpenQueue = {},
-                        ),
-                    ),
+                    actions = NowPlayingScreenTest.ACTIONS.copy(onLyricsOnScreen = { signaux += it }),
+                    lyrics = paroles,
+                    onExpand = {},
+                    onOpenQueue = {},
                     onHide = {},
                     modifier = Modifier.width(PLAYBACK_PANEL_WIDTH),
                 )

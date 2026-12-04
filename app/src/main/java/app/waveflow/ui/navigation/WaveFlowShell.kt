@@ -83,6 +83,7 @@ internal fun shellLayout(window: ShellWindow, hasTrack: Boolean, panelHidden: Bo
  *   mini-lecteur seul au pied de la page ;
  * - **le panneau de lecture**, quand la fenêtre en a la place
  *   ([playbackPanel]) : il porte la lecture, et le mini-lecteur s'efface.
+ *   La coquille lui fait sa place ; [panel] le compose dedans.
  *
  * `NavigationSuiteScaffoldLayout` place la navigation (en bas ou au bord de
  * début) ; le dock et le rail restent ceux de Sonic. **La page s'arrête
@@ -92,6 +93,9 @@ internal fun shellLayout(window: ShellWindow, hasTrack: Boolean, panelHidden: Bo
  * @param showPlayback faux sous le lecteur plein écran, qui recouvre la
  *   coquille : inutile d'y composer le mini-lecteur ou le panneau, ni de les
  *   redessiner aux tics de position. Le panneau garde sa place, vide.
+ * @param panel le panneau de lecture, composé dans la place que la coquille
+ *   lui fait : il reçoit sa largeur dans le `Modifier`. `MainActivity` y met
+ *   [PlaybackPanel].
  * @param page la page, qui reçoit les bords du système qu'elle doit encore
  *   éviter : le dock, le rail et le panneau prennent les leurs.
  */
@@ -102,10 +106,10 @@ fun WaveFlowShell(
     onSelectTab: (TopLevelDestination) -> Unit,
     onOpenSettings: () -> Unit,
     onShowPanel: () -> Unit,
-    onHidePanel: () -> Unit,
     player: PlayerUiState,
     playerActions: MiniPlayerActions,
     showPlayback: Boolean,
+    panel: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     page: @Composable (insets: WindowInsets) -> Unit,
 ) {
@@ -143,12 +147,7 @@ fun WaveFlowShell(
                     // panneau ne passent dessous.
                     if (panneau.hingeWidth > 0.dp) Spacer(Modifier.width(panneau.hingeWidth))
                     if (showPlayback) {
-                        PlaybackPanel(
-                            state = player,
-                            actions = playerActions,
-                            onHide = onHidePanel,
-                            modifier = Modifier.width(largeur),
-                        )
+                        panel(Modifier.width(largeur))
                     } else {
                         Spacer(Modifier.width(largeur).fillMaxHeight().background(colors.raised))
                     }

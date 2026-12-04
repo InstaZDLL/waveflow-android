@@ -62,6 +62,7 @@ import app.waveflow.ui.library.navigatingSongMenu
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.navigation.LibraryTabs
 import app.waveflow.ui.navigation.PAGE_HEADER_ROUTES
+import app.waveflow.ui.navigation.PlaybackPanel
 import app.waveflow.ui.navigation.Routes
 import app.waveflow.ui.navigation.WaveFlowShell
 import app.waveflow.ui.navigation.currentShellLayout
@@ -77,7 +78,6 @@ import app.waveflow.ui.player.LyricsVisibility
 import app.waveflow.ui.player.MiniPlayerActions
 import app.waveflow.ui.player.NowPlayingActions
 import app.waveflow.ui.player.NowPlayingScreen
-import app.waveflow.ui.player.PanelPlayback
 import app.waveflow.ui.player.PlayerViewModel
 import app.waveflow.ui.player.QueueSheet
 import app.waveflow.ui.playlists.AddToPlaylistSheet
@@ -280,14 +280,8 @@ private fun WaveFlowRoot(
         onTogglePlayPause = playerViewModel::togglePlayPause,
         onSkipNext = playerViewModel::skipNext,
         onSkipPrevious = playerViewModel::skipPrevious,
-        panel = PanelPlayback(
-            actions = nowPlayingActions.copy(
-                onLyricsOnScreen = { lyricsVisibility.set(LyricsVisibility.PANEL, it) },
-            ),
-            lyrics = { lyricsState },
-            onOpenQueue = { queueOpen = true },
-        ),
     )
+    val panelActions = nowPlayingActions.copy(onLyricsOnScreen = { lyricsVisibility.set(LyricsVisibility.PANEL, it) })
 
     Box(modifier = Modifier.fillMaxSize()) {
         WaveFlowShell(
@@ -296,12 +290,22 @@ private fun WaveFlowRoot(
             onSelectTab = navController::selectTab,
             onOpenSettings = openSettings,
             onShowPanel = { panelHidden = false },
-            onHidePanel = { panelHidden = true },
             player = playerState,
             playerActions = playerActions,
             // Inutile de composer le mini-lecteur ou le panneau sous le lecteur
             // plein écran, qui les recouvre entièrement.
             showPlayback = !playerExpanded,
+            panel = { largeur ->
+                PlaybackPanel(
+                    state = playerState,
+                    actions = panelActions,
+                    lyrics = lyricsState,
+                    onExpand = playerActions.onExpand,
+                    onOpenQueue = { queueOpen = true },
+                    onHide = { panelHidden = true },
+                    modifier = largeur,
+                )
+            },
         ) { pageInsets ->
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
