@@ -35,6 +35,7 @@ import app.waveflow.suggestion.SorteDeSuggestion
 import app.waveflow.testing.song
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.player.PlayerUiState
+import app.waveflow.ui.player.countOf
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -290,14 +291,22 @@ class HomeScreenTest {
 
     @Test
     fun `au bout de la file la carte dit l'ecoute terminee`() {
-        afficher(avecReprise, player = charge.copy(positionMs = 200_000L))
+        afficher(avecReprise, player = charge.copy(positionMs = 200_000L, isEnded = true))
 
         compose.onNodeWithText("ÉCOUTE TERMINÉE").assertExists()
     }
 
     @Test
+    fun `une pause dans la derniere seconde du dernier morceau reste une pause`() {
+        // #122 : la fin vient du lecteur, pas d'une marge sur la position.
+        val presqueAuBout = charge.copy(positionMs = 199_500L)
+
+        assertEquals("EN PAUSE", listeningKicker(presqueAuBout))
+    }
+
+    @Test
     fun `la fin ne se conclut que sans suite et sans repetition`() {
-        val auBout = charge.copy(positionMs = 199_500L)
+        val auBout = charge.copy(positionMs = 200_000L, isEnded = true)
         assertEquals("ÉCOUTE TERMINÉE", listeningKicker(auBout))
         // Un morceau suit encore dans la file.
         val suivi = auBout.copy(queue = listOf(piste, piste.copy(mediaId = "2")), queueIndex = 0)
@@ -305,8 +314,8 @@ class HomeScreenTest {
         // La file se répète, ou le titre.
         assertEquals("EN PAUSE", listeningKicker(auBout.copy(repeatMode = RepeatMode.All)))
         assertEquals("EN PAUSE", listeningKicker(auBout.copy(repeatMode = RepeatMode.One)))
-        // Plus d'une seconde avant la fin.
-        assertEquals("EN PAUSE", listeningKicker(auBout.copy(positionMs = 198_000L)))
+        // Le lecteur n'est pas allé au bout.
+        assertEquals("EN PAUSE", listeningKicker(auBout.copy(isEnded = false)))
         // Qui se charge encore, il joue.
         assertEquals("EN ÉCOUTE", listeningKicker(auBout.copy(isBuffering = true)))
     }
@@ -317,6 +326,7 @@ class HomeScreenTest {
         // dernier rang de la file.
         val auBout = charge.copy(
             positionMs = 200_000L,
+            isEnded = true,
             shuffleEnabled = true,
             queue = listOf(piste.copy(mediaId = "2"), piste),
             queueIndex = 1,
@@ -328,6 +338,7 @@ class HomeScreenTest {
     /** Trois morceaux en aléatoire, le courant au rang [rang], tiré dans l'ordre [ordre]. */
     private fun melange(rang: Int, ordre: List<Int>) = charge.copy(
         positionMs = 200_000L,
+        isEnded = true,
         shuffleEnabled = true,
         queue = listOf(piste.copy(mediaId = "2"), piste.copy(mediaId = "3"), piste),
         queueIndex = rang,
@@ -352,7 +363,7 @@ class HomeScreenTest {
 
     @Test
     fun `en aleatoire un morceau seul dans sa file finit comme sans aleatoire`() {
-        val auBout = charge.copy(positionMs = 200_000L, shuffleEnabled = true)
+        val auBout = charge.copy(positionMs = 200_000L, isEnded = true, shuffleEnabled = true)
 
         assertEquals("ÉCOUTE TERMINÉE", listeningKicker(auBout))
         // La répétition le relancerait encore.
@@ -607,7 +618,8 @@ class HomeScreenTest {
     fun `sans historique la pilule se lit au hasard, comme un bouton`() {
         afficher(sansHistorique)
 
-        compose.onNodeWithContentDescription("Au hasard")
+        // Le composant partagé se lit par son texte, que le bouton fusionne.
+        compose.onNodeWithText("Au hasard")
             .assert(hasClickAction())
             .assert(hasRole(Role.Button))
     }

@@ -11,6 +11,7 @@ import androidx.media3.session.SessionToken
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.testing.remoteSong
 import app.waveflow.testing.song
+import app.waveflow.ui.home.listeningKicker
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.nextUp
 import kotlinx.coroutines.CoroutineScope
@@ -594,6 +595,58 @@ class Media3PlaybackControllerTest {
         assertFalse(controleur.state.value.isPlaying)
     }
 
+    // ------------------------------------------------------------------
+    // La fin de la file (#122)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `une file jouee jusqu'au bout s'annonce finie, et l'accueil le dit`() {
+        val controleur = controleurConnecte()
+        val morceau = song(1).copy(uri = Uri.fromFile(wav(secondes = 1)), durationMs = 1_000L)
+
+        controleur.play(listOf(morceau), startIndex = 0)
+        // L'horloge poussée mène le lecteur au bout du morceau, seul de sa file.
+        // Une erreur de lecture ne s'y confondrait pas : le lecteur retombe
+        // alors à l'arrêt (`STATE_IDLE`), pas à la fin.
+        attendre("la fin de la file", avancerHorloge = true) { controleur.state.value.isEnded }
+
+        val etat = controleur.state.value
+        assertNull(etat.failure)
+        assertEquals("local:1", etat.current?.mediaId)
+        assertFalse(etat.isPlaying)
+        assertEquals("ÉCOUTE TERMINÉE", listeningKicker(etat.versUi()))
+    }
+
+    @Test
+    fun `une pause dans la derniere seconde n'est pas une fin`() {
+        // L'ancienne règle de l'accueil concluait à la fin à moins d'une
+        // seconde du bout d'un dernier morceau à l'arrêt (#122).
+        val controleur = controleurConnecte()
+        val morceau = song(1).copy(uri = Uri.fromFile(wav(secondes = 10)), durationMs = 10_000L)
+
+        controleur.play(listOf(morceau), startIndex = 0)
+        attendre("la lecture") { controleur.state.value.isPlaying }
+        controleur.playPause()
+        attendre("la pause") { !controleur.state.value.isPlaying }
+        // Voir `un deplacement en pause publie sa position` : la pause et le
+        // déplacement ne doivent pas tomber à la même milliseconde.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+        controleur.seekTo(9_500L)
+        attendre("la dernière seconde, durée connue") {
+            controleur.state.value.positionMs == 9_500L && controleur.state.value.durationMs == 10_000L
+        }
+
+        val etat = controleur.state.value
+        assertFalse(etat.isEnded)
+        assertEquals("EN PAUSE", listeningKicker(etat.versUi()))
+    }
+
+    /** Un WAV silencieux de [secondes], dans un fichier temporaire. */
+    private fun wav(secondes: Int): File = File.createTempFile("silence", ".wav").apply {
+        deleteOnExit()
+        writeBytes(wavSilencieux(secondes))
+    }
+
     private fun morceaux(n: Int) = (1..n.toLong()).map { song(it) }
 
     /**
@@ -663,6 +716,11 @@ class Media3PlaybackControllerTest {
     /** Ce que les règles de la file liraient de cet état. */
     private fun PlaybackState.versUi() = PlayerUiState(
         track = current,
+        isPlaying = isPlaying,
+        isBuffering = isBuffering,
+        isEnded = isEnded,
+        positionMs = positionMs,
+        durationMs = durationMs,
         queue = queue,
         queueIndex = queueIndex,
         playOrder = playOrder,
