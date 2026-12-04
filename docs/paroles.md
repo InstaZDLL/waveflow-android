@@ -95,8 +95,8 @@ ne coûte ni requête ni lecture de fichier. Une fois affichées, les paroles du
 morceau suivant se cherchent à son arrivée. Le choix d'afficher les paroles
 (P11) n'y suffit pas : la zone doit être à l'écran — dans le lecteur plein
 écran ou dans le panneau de lecture d'une fenêtre étendue. Le lecteur replié
-sans panneau, ou le panneau sur « À suivre », suspendent la recherche sans
-changer le choix. Les deux écrans signalent chacun leurs paroles
+sans panneau suspend la recherche sans changer le choix ; l'onglet « À suivre »
+du panneau, lui, retire le choix (P11). Les deux écrans signalent chacun leurs paroles
 (`LyricsVisibility`) ; le ViewModel ne reçoit que les passages de « nulle
 part » à « quelque part » et retour, quel que soit l'ordre dans lequel le
 lecteur s'ouvre par-dessus le panneau, ou se retire.

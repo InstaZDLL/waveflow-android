@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -190,6 +191,36 @@ class QueueScreenTest {
         assertEquals(2, de)
         // Bien au-delà des quelques lignes visibles au départ.
         assertTrue("$vers", vers >= 12)
+    }
+
+    @Test
+    fun `une ligne glissee part a la place de la ligne qu'elle rejoint`() {
+        // Le deuxième morceau joue : la suite commence au rang 2, et la place
+        // dans « À suivre » n'est pas le rang dans la file.
+        val file8 = List(8) { i -> piste("c$i", "T%02d".format(i)) }
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = file8[1], queue = file8, playOrder = file8.indices.toList(), queueIndex = 1),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+        val depart = compose.onNodeWithText("T02").getUnclippedBoundsInRoot()
+        val cible = compose.onNodeWithText("T04").getUnclippedBoundsInRoot()
+        val course =
+            with(compose.density) { ((cible.top + cible.bottom) / 2 - (depart.top + depart.bottom) / 2).toPx() }
+
+        val ligne = compose.onNodeWithText("T02")
+        ligne.performTouchInput { down(Offset(width - 24.dp.toPx(), height / 2f)) }
+        // Pas à pas, une image entre deux : la ligne en main échange sa place
+        // sur la mise en page de l'image précédente, comme sous un doigt.
+        repeat(20) {
+            ligne.performTouchInput { moveBy(Offset(0f, course / 20f)) }
+            compose.waitForIdle()
+        }
+        ligne.performTouchInput { up() }
+        compose.waitForIdle()
+
+        // T02 (rang 2) prend la place de T04 : le rang 4 de la file.
+        assertEquals(listOf(2 to 4), deplacements)
     }
 
     @Test

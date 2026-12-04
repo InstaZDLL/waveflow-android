@@ -72,8 +72,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -213,8 +213,9 @@ fun NowPlayingScreen(
 
                 // La fenêtre entière dit si l'on est en paysage ; le corps, lui,
                 // a déjà perdu la barre du haut et celles du système.
-                val fenetre = LocalConfiguration.current
-                if (usesTwoPanes(fenetre.screenWidthDp.dp, fenetre.screenHeightDp.dp)) {
+                val fenetre = LocalWindowInfo.current.containerSize
+                val (largeur, hauteur) = with(LocalDensity.current) { fenetre.width.toDp() to fenetre.height.toDp() }
+                if (usesTwoPanes(largeur, hauteur)) {
                     TwoPanes(maxHeight, lyrics.shown, corps, cover, paroles) {
                         details(false, true) { TitleBlock(track) }
                     }
@@ -370,12 +371,12 @@ internal fun coverAndDetailsTop(
 private fun TwoPanes(
     hauteur: Dp,
     lyricsShown: Boolean,
-    corps: Modifier,
+    modifier: Modifier,
     cover: @Composable (Modifier) -> Unit,
     paroles: @Composable (Modifier) -> Unit,
     details: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(corps.fillMaxSize().navigationBarsPadding()) {
+    BoxWithConstraints(modifier.fillMaxSize().navigationBarsPadding()) {
         // Assez large (une tablette en paysage), les paroles prennent un volet
         // à elles, entre la pochette et les commandes : la pochette reste.
         val troisVolets = lyricsShown && maxWidth >= THREE_PANES_MIN_WIDTH
@@ -482,7 +483,10 @@ private fun CoverStage(
         motion.shape(),
         label = "recul",
     )
-    val decalage = remember { Animatable(0f) }
+    // Un décalage par occurrence : le geste relancé à son changement ne passe
+    // ni par onDragEnd ni par onDragCancel, et la pochette suivante resterait
+    // décalée de ce que le doigt avait parcouru.
+    val decalage = remember(trackKey) { Animatable(0f) }
     val portee = rememberCoroutineScope()
     val seuil = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
     val suivant by rememberUpdatedState(onNext)

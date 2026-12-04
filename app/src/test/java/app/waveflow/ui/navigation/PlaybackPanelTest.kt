@@ -1,6 +1,9 @@
 package app.waveflow.ui.navigation
 
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
@@ -131,14 +134,34 @@ class PlaybackPanelTest {
     @Test
     fun `les paroles du panneau se signalent tant qu'il les montre`() {
         val signaux = mutableListOf<Boolean>()
-        afficher(
-            etat(index = 0),
-            lyrics = LyricsUiState(shown = true, mediaId = null),
-            actions = NowPlayingScreenTest.ACTIONS.copy(onLyricsOnScreen = { signaux += it }),
-        )
+        var paroles by mutableStateOf(LyricsUiState(shown = true, mediaId = null))
+        compose.setContent {
+            WaveFlowTheme {
+                PlaybackPanel(
+                    state = etat(index = 0),
+                    actions = MiniPlayerActions(
+                        onExpand = {},
+                        onTogglePlayPause = {},
+                        onSkipNext = {},
+                        onSkipPrevious = {},
+                        panel = PanelPlayback(
+                            actions = NowPlayingScreenTest.ACTIONS.copy(onLyricsOnScreen = { signaux += it }),
+                            lyrics = { paroles },
+                            onOpenQueue = {},
+                        ),
+                    ),
+                    onHide = {},
+                    modifier = Modifier.width(PLAYBACK_PANEL_WIDTH),
+                )
+            }
+        }
         compose.waitForIdle()
-
         assertEquals(listOf(true), signaux)
+
+        // « À suivre » reprend la place : les paroles quittent l'écran.
+        paroles = paroles.copy(shown = false)
+        compose.waitForIdle()
+        assertEquals(listOf(true, false), signaux)
     }
 
     @Test

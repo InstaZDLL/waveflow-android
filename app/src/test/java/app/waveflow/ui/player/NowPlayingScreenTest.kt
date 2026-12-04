@@ -186,6 +186,25 @@ class NowPlayingScreenTest {
         assertEquals(1, suivants)
     }
 
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `un balayage interrompu par le passage suivant ne laisse pas la pochette decalee`() {
+        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme {
+                NowPlayingScreen(state = etat, lyrics = LyricsUiState(), actions = ACTIONS)
+            }
+        }
+        val pochette = compose.onNodeWithContentDescription("Pochette")
+        val auRepos = pochette.getUnclippedBoundsInRoot().left
+
+        // Le second passage arrive sous le doigt : le geste est relancé sans
+        // fin ni annulation, et la pochette doit revenir à sa place.
+        balayerAGauche(pochette) { etat = etat.copy(queueIndex = 1, positionMs = 0L) }
+
+        assertEquals(auRepos.value, pochette.getUnclippedBoundsInRoot().left.value, 0.5f)
+    }
+
     /** Un balayage vers la gauche, avec [pendant] entre le départ et le lâcher. */
     private fun balayerAGauche(noeud: SemanticsNodeInteraction, pendant: () -> Unit) {
         noeud.performTouchInput {

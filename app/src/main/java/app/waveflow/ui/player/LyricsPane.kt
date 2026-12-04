@@ -369,13 +369,13 @@ private fun rememberLyricsPosition(
         position.longValue = positionMs
         if (!playing) return@LaunchedEffect
         val depart = withFrameMillis { it }
-        while (true) {
+        var ecoule = 0L
+        // Au-delà d'un tic, la position ne bouge plus : attendre ne sert à rien.
+        while (ecoule < POSITION_TICK_MS) {
             val prochaine = nextLineStartMs(lines, position.longValue) ?: break
             delay(((prochaine - position.longValue) / speed).toLong().coerceAtLeast(1L))
-            val ecoule = withFrameMillis { it } - depart
+            ecoule = withFrameMillis { it } - depart
             position.longValue = extrapolatedPositionMs(positionMs, ecoule, speed)
-            // Au-delà d'un tic, la position ne bouge plus : attendre ne sert à rien.
-            if (ecoule >= POSITION_TICK_MS) break
         }
     }
     return position
