@@ -149,5 +149,10 @@ val RAIL_MIN_WIDTH = 88.dp
  * se compose déjà. Un seuil à nous, plus bas que [PLAYBACK_PANEL_WIDTH] : un
  * Pixel Fold déplié (841 dp, la charnière à 420 dp) ne laisse que 332 dp à la
  * page à côté du rail, et garde le panneau.
+ *
+ * Le rail y compte pour [RAIL_MIN_WIDTH], sa largeur la plus petite : la règle
+ * est pure et ne connaît ni la police ni les bords du système. Une police
+ * agrandie ou une barre du système posée au bord de début élargissent le rail,
+ * et la page a alors un peu moins que ce seuil.
  */
 val PAGE_BESIDE_PANEL_MIN_WIDTH = 320.dp
