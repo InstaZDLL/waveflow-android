@@ -644,16 +644,21 @@ Il ne touche aucun écran.
     L'ancien écran y gardait l'ordre affiché de la première composition,
     recréé depuis à chaque réponse : après un premier déplacement écrit, un
     glisser écrivait dans un état que plus rien n'affichait, et la ligne
-    revenait à sa place au lâcher jusqu'à la réponse de la base. Le geste
-    lit désormais l'ordre affiché, l'ordre stocké et l'écriture du moment
-    (`rememberUpdatedState`).
+    revenait à sa place au lâcher jusqu'à la réponse de la base, et un geste
+    annulé ou une écriture ratée n'y ramenait plus l'ordre stocké. Le geste
+    lit et écrit désormais l'ordre affiché, l'ordre stocké et l'écriture du
+    moment (`rememberUpdatedState`). **Une réponse de la base pendant un
+    geste l'abandonne** : l'ordre affiché vient de changer sous le doigt,
+    et ses rangs ne disent plus rien ; la ligne revient à sa place et le
+    lâcher n'écrit rien.
   - **Les routes des playlists rejoignent `SONIC_PAGE_ROUTES`** : la barre
     de l'application et ses sous-onglets ne s'y dessinent plus.
     `PAGE_HEADER_ROUTES` et `topBarTitle` gardent leurs entrées des
     playlists, comme celles de l'album après le lot 5 : elles ne servent
     plus, et partent au lot 9.
-  - **Laissés en place** : `PlayerViewModel.playFirst`, que plus rien
-    n'appelle (« Lire » passe par `playFrom`, comme sur la page d'un album) ;
+  - **Laissés en place** : `PlayerViewModel.playFirst` et
+    `ui/components/SongRow.kt`, que plus rien n'appelle (« Lire » passe par
+    `playFrom`, comme sur la page d'un album) ;
     le défilement automatique aux bords pendant un glisser, que l'ancien
     écran n'avait pas.
 

@@ -204,36 +204,69 @@ class PlaylistDetailScreenTest {
         assertEquals(listOf(listOf(2L, 1L, 3L)), ordersSent.map { order -> order.map { it.id } })
     }
 
-    @Test
-    fun `un geste annule apres une premiere ecriture ramene l'ordre stocke du moment, pas celui d'avant`() {
-        afficher()
-        compose.deplacer("Alpha", "Descendre")
-        // La base confirme : c'est désormais l'ordre stocké.
+    // Le geste d'une poignée démarre au premier toucher et garde ses rappels
+    // tant que la page vit : le premier déplacement se fait donc à la poignée
+    // de la ligne qu'on reprend ensuite, après la réponse de la base.
+
+    /** Alpha glissé d'un rang à la poignée, et la base qui le confirme. */
+    private fun premiereEcritureALaPoignee() {
+        compose.glisserPoignee("Alpha", rangs = 1.3f)
         compose.runOnUiThread { state = etat(listOf(songs[1], songs[0], songs[2])) }
         compose.waitForIdle()
+    }
 
-        // Charlie, saisi et monté d'un rang, puis le geste est annulé. Le geste
-        // de sa poignée date de la première composition, où l'ordre stocké
-        // était encore Alpha, Bravo, Charlie.
-        compose.glisserPoignee("Charlie", rangs = -1.3f, annuler = true)
+    @Test
+    fun `reprise apres une premiere ecriture, la poignee deplace encore la ligne a l'ecran`() {
+        afficher()
+        premiereEcritureALaPoignee()
+
+        compose.glisserPoignee("Alpha", rangs = -1.3f)
+
+        assertEquals(listOf(1L, 2L, 3L), ordersSent.last().map { it.id })
+        // Lâché, le geste laisse à l'écran l'ordre qu'il a fait, sans attendre
+        // la base.
+        assertEquals(listOf("Alpha", "Bravo", "Charlie"), compose.titresAffiches())
+    }
+
+    @Test
+    fun `reprise apres une premiere ecriture, un geste annule ramene l'ordre stocke du moment`() {
+        afficher()
+        premiereEcritureALaPoignee()
+
+        compose.glisserPoignee("Alpha", rangs = 1.3f, annuler = true)
 
         assertEquals(listOf("Bravo", "Alpha", "Charlie"), compose.titresAffiches())
     }
 
     @Test
-    fun `apres une premiere ecriture, un glisser deplace encore la ligne a l'ecran`() {
+    fun `reprise apres une premiere ecriture, un echec d'ecriture ramene l'ordre stocke du moment`() {
         afficher()
-        compose.deplacer("Alpha", "Descendre")
-        // La base confirme : son nouvel ordre remplace l'ordre affiché.
-        compose.runOnUiThread { state = etat(listOf(songs[1], songs[0], songs[2])) }
+        premiereEcritureALaPoignee()
+        compose.glisserPoignee("Alpha", rangs = 1.3f)
+        assertEquals(listOf("Bravo", "Charlie", "Alpha"), compose.titresAffiches())
+
+        // L'écriture échoue : Room n'émet rien, la page revient d'elle-même à
+        // l'ordre stocké.
+        compose.runOnUiThread { lastFailureCallback?.invoke() }
         compose.waitForIdle()
 
-        // Le geste de Charlie date de la première composition. Lâché, il doit
-        // laisser à l'écran l'ordre qu'il a fait, sans attendre la base.
-        compose.glisserPoignee("Charlie", rangs = -1.3f)
+        assertEquals(listOf("Bravo", "Alpha", "Charlie"), compose.titresAffiches())
+    }
 
-        assertEquals(listOf(2L, 3L, 1L), ordersSent.last().map { it.id })
-        assertEquals(listOf("Bravo", "Charlie", "Alpha"), compose.titresAffiches())
+    @Test
+    fun `la base qui parle pendant un geste l'abandonne, sans rien ecrire au lacher`() {
+        afficher()
+        compose.glisserPoignee("Charlie", rangs = -1.3f, lacher = false)
+
+        // Un fichier disparaît, le doigt encore posé : les rangs du geste ne
+        // disent plus rien de l'ordre affiché.
+        compose.runOnUiThread { state = etat(listOf(songs[1], songs[2])) }
+        compose.waitForIdle()
+        compose.onRoot().performTouchInput { up() }
+        compose.waitForIdle()
+
+        assertEquals(emptyList<List<Song>>(), ordersSent)
+        assertEquals(listOf("Bravo", "Charlie"), compose.titresAffiches())
     }
 
     @Test
@@ -454,16 +487,26 @@ class PlaylistDetailScreenTest {
     /**
      * Saisit la poignée de la ligne [titre] — juste à droite de la ligne de
      * titre, qui s'arrête où elle commence —, la glisse de [rangs] hauteurs
-     * de ligne par petits pas, puis la lâche, ou annule le geste.
+     * de ligne par petits pas, puis la lâche, ou annule le geste — ou la
+     * garde en main si [lacher] est faux.
      */
-    private fun ComposeContentTestRule.glisserPoignee(titre: String, rangs: Float, annuler: Boolean = false) {
+    private fun ComposeContentTestRule.glisserPoignee(
+        titre: String,
+        rangs: Float,
+        annuler: Boolean = false,
+        lacher: Boolean = true,
+    ) {
         val bornes = ligne(titre).boundsInRoot
         val depart = Offset(bornes.right + POIGNEE_DEMI_PX, bornes.center.y)
         val pas = bornes.height * rangs / PAS_DU_GESTE
         onRoot().performTouchInput {
             down(depart)
             repeat(PAS_DU_GESTE) { moveBy(Offset(0f, pas)) }
-            if (annuler) cancel() else up()
+            when {
+                !lacher -> Unit
+                annuler -> cancel()
+                else -> up()
+            }
         }
         waitForIdle()
     }

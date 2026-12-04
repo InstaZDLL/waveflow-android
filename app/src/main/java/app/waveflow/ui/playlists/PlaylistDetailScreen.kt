@@ -31,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,7 +145,13 @@ fun PlaylistDetailScreen(
     // la base répond, et lirait et écrirait sinon l'état d'avant, que plus
     // rien n'affiche — les voisines ne s'écarteraient plus sous le doigt.
     val ordreDuMoment by rememberUpdatedState(ordre)
-    var drag by remember { mutableStateOf<DragState?>(null) }
+    val geste = remember { mutableStateOf<DragState?>(null) }
+    var drag by geste
+    // La base a parlé pendant un geste (une écriture précédente, un fichier
+    // disparu) : l'ordre affiché vient de changer sous le doigt, et les rangs
+    // du geste ne disent plus rien. Le geste est abandonné, la ligne rendue à
+    // sa place — y compris quand sa poignée disparaît avec le deuxième titre.
+    LaunchedEffect(songs) { drag = null }
     // Le geste change à chaque pixel ; les lignes ne lisent que la saisie, qui
     // ne change qu'à la prise et au lâcher.
     val saisieId by remember { derivedStateOf { drag?.songId } }
@@ -238,7 +246,9 @@ fun PlaylistDetailScreen(
                         val avant = stored
                         val reordered = working.moved(index, target)
                         working = reordered
-                        reorder(reordered) { working = avant }
+                        // Le retour arrive après l'écriture, peut-être après
+                        // une autre réponse de la base : par l'état du moment.
+                        reorder(reordered) { ordreDuMoment.value = avant }
                         return true
                     }
 
@@ -262,18 +272,22 @@ fun PlaylistDetailScreen(
                         handle = Modifier.dragHandle(
                             songId = song.id,
                             liste = liste,
-                            working = { ordreDuMoment.value },
-                            onWorking = { ordreDuMoment.value = it },
-                            drag = { drag },
-                            onDrag = { drag = it },
-                            onDrop = { ordre ->
-                                // Une écriture qui échoue ne fait rien émettre
-                                // à Room : sans ce retour, l'écran garderait
-                                // un ordre que la base ignore.
-                                val avant = stored
-                                reorder(ordre) { working = avant }
+                            // Ce geste n'est pas relancé quand la base répond :
+                            // il ne touche l'ordre affiché que par l'état du
+                            // moment.
+                            ordre = { ordreDuMoment },
+                            geste = geste,
+                            onEnd = { nouvelOrdre ->
+                                if (nouvelOrdre == null) {
+                                    ordreDuMoment.value = stored
+                                } else {
+                                    // Une écriture qui échoue ne fait rien
+                                    // émettre à Room : sans ce retour, l'écran
+                                    // garderait un ordre que la base ignore.
+                                    val avant = stored
+                                    reorder(nouvelOrdre) { ordreDuMoment.value = avant }
+                                }
                             },
-                            onCancel = { working = stored },
                         ).takeIf { working.size > 1 },
                         modifier = Modifier
                             // La ligne saisie passe au-dessus de ses voisines,
@@ -321,39 +335,47 @@ fun PlaylistDetailScreen(
 /**
  * Le geste de la poignée : saisir la ligne, la glisser, la lâcher.
  *
- * L'état du geste vit dans la page, lu et écrit par des fonctions : le geste
- * n'est pas relancé à chaque recomposition (sa clé est le titre), et doit
- * pourtant lire l'ordre affiché du moment.
+ * L'état du geste vit dans la page : le geste n'est pas relancé à chaque
+ * recomposition (sa clé est le titre), et doit pourtant lire et écrire l'ordre
+ * affiché du moment, que [ordre] lui donne.
+ *
+ * @param geste le geste en cours ; la page le remet à null quand la base parle,
+ *   et le geste s'arrête là.
+ * @param onEnd le nouvel ordre au lâcher, s'il a changé ; null quand le geste
+ *   est annulé.
  */
 private fun Modifier.dragHandle(
     songId: Long,
     liste: LazyListState,
-    working: () -> List<Song>,
-    onWorking: (List<Song>) -> Unit,
-    drag: () -> DragState?,
-    onDrag: (DragState?) -> Unit,
-    onDrop: (List<Song>) -> Unit,
-    onCancel: () -> Unit,
+    ordre: () -> MutableState<List<Song>>,
+    geste: MutableState<DragState?>,
+    onEnd: (List<Song>?) -> Unit,
 ): Modifier = pointerInput(songId) {
     detectDragGestures(
-        onDragStart = { onDrag(startDrag(songId, working(), liste)) },
+        onDragStart = { geste.value = startDrag(songId, ordre().value, liste) },
         onDrag = { change, amount ->
             // La poignée s'approprie le geste : sans ça, la liste le prendrait
             // pour un défilement.
             change.consume()
-            drag()?.let { current ->
-                val moved = current.advance(amount.y, working().lastIndex)
-                if (moved.toIndex != current.toIndex) onWorking(working().moved(current.toIndex, moved.toIndex))
-                onDrag(moved)
+            val affiche = ordre()
+            geste.value?.let { current ->
+                val moved = current.advance(amount.y, affiche.value.lastIndex)
+                if (moved.toIndex !=
+                    current.toIndex
+                ) {
+                    affiche.value = affiche.value.moved(current.toIndex, moved.toIndex)
+                }
+                geste.value = moved
             }
         },
         onDragEnd = {
-            drag()?.let { current -> if (current.toIndex != current.fromIndex) onDrop(working()) }
-            onDrag(null)
+            geste.value?.let { current -> if (current.toIndex != current.fromIndex) onEnd(ordre().value) }
+            geste.value = null
         },
         onDragCancel = {
-            onCancel()
-            onDrag(null)
+            // Un geste déjà abandonné par la page n'a rien à rendre.
+            if (geste.value != null) onEnd(null)
+            geste.value = null
         },
     )
 }
