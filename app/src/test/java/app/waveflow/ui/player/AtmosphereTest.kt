@@ -1,4 +1,4 @@
-package app.waveflow.ui.home
+package app.waveflow.ui.player
 
 import android.net.Uri
 import androidx.compose.runtime.SideEffect
@@ -6,8 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import app.waveflow.ui.theme.SonicDark
+import app.waveflow.ui.theme.SonicLight
 import app.waveflow.ui.theme.WaveFlowTheme
+import app.waveflow.ui.theme.contrast
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -16,8 +21,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
+/**
+ * La nappe de la pochette, partagée par Now Playing, le panneau et l'accueil.
+ * Robolectric pour `HSVToColor`, qui parcourt le cercle des teintes, et pour
+ * la composition.
+ */
 @RunWith(RobolectricTestRunner::class)
-class HomeAtmosphereTest {
+class AtmosphereTest {
 
     @get:Rule
     val compose = createComposeRule()
@@ -55,5 +65,31 @@ class HomeAtmosphereTest {
         assertTrue("la pochette bleue n'a pas été composée", deBleue.isNotEmpty())
         assertTrue("la nappe de la pochette bleue a gardé le rouge : $deBleue", deRouge !in deBleue)
         assertEquals(setOf(deBleue.last()), deBleue.toSet())
+    }
+
+    /** Le cercle des teintes, plus le blanc, le noir et le gris : les pochettes extrêmes. */
+    private val pochettes: List<Int> = (0 until 360 step 15).map { teinte ->
+        android.graphics.Color.HSVToColor(floatArrayOf(teinte.toFloat(), 0.9f, 0.95f))
+    } + listOf(Color.White.toArgb(), Color.Black.toArgb(), 0xFF808080.toInt())
+
+    @Test
+    fun `la seconde encre garde 4,5 contre 1 au coeur de toute nappe`() {
+        for (colors in listOf(SonicDark, SonicLight)) {
+            // Les pochettes, et la nappe par défaut d'une pochette absente.
+            for (argb in pochettes + listOf<Int?>(null)) {
+                val nappe = poolColor(argb, colors.dark, colors.atmosphere)
+                val fond = nappe.copy(alpha = POOL_ALPHA).compositeOver(colors.canvas)
+                assertTrue(
+                    "pochette ${argb?.let(Integer::toHexString)} en ${if (colors.dark) "sombre" else "clair"} : " +
+                        "${contrast(colors.ink2, fond)}",
+                    contrast(colors.ink2, fond) >= 4.5f,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `sans couleur de pochette la nappe par defaut reste`() {
+        assertEquals(SonicDark.atmosphere, poolColor(null, dark = true, fallback = SonicDark.atmosphere))
     }
 }

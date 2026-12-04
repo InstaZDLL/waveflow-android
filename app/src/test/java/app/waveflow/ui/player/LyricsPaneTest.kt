@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -95,7 +94,6 @@ class LyricsPaneTest {
                     positionMs = position,
                     playing = lecture,
                     playbackSpeed = 1f,
-                    glow = Color.Gray,
                     onSeek = surDeplacement,
                     onHide = { masquages++ },
                     onRetry = { essais++ },
@@ -189,7 +187,6 @@ class LyricsPaneTest {
                     positionMs = position,
                     playing = false,
                     playbackSpeed = 1f,
-                    glow = Color.Gray,
                     onSeek = {},
                     onHide = {},
                     onRetry = {},
@@ -220,7 +217,6 @@ class LyricsPaneTest {
                     positionMs = 0L,
                     playing = false,
                     playbackSpeed = 1f,
-                    glow = Color.Gray,
                     onSeek = {},
                     onHide = {},
                     onRetry = {},
@@ -273,7 +269,7 @@ class LyricsPaneTest {
         afficher(result = LyricsResult.None, source = TrackSource.Local)
 
         compose.onNodeWithText("Pas de paroles pour ce morceau.").assertIsDisplayed()
-        compose.onNodeWithText("Ni dans ses tags, ni dans un fichier .lrc à côté de lui.").assertIsDisplayed()
+        compose.onNodeWithText(missingLyricsDetail(TrackSource.Local)).assertIsDisplayed()
     }
 
     @Test
@@ -370,6 +366,29 @@ class LyricsPaneTest {
         compose.waitForIdle()
         compose.onNodeWithText("Revenir à la ligne").assertDoesNotExist()
         chantee().assert(hasText("Ligne 40"))
+    }
+
+    @Test
+    fun `la ligne chantee est pleine, les passees plus effacees que les suivantes`() {
+        assertEquals(1f, lyricLineAlpha(index = 4, sung = 4, browsing = false), 0f)
+        val passee = lyricLineAlpha(index = 3, sung = 4, browsing = false)
+        val suivante = lyricLineAlpha(index = 5, sung = 4, browsing = false)
+        assertTrue(passee < suivante)
+        assertTrue(lyricLineAlpha(index = 9, sung = 4, browsing = false) < suivante)
+        // La ligne tout juste chantée reste plus lisible que les anciennes.
+        assertTrue(passee > lyricLineAlpha(index = 1, sung = 4, browsing = false))
+        // Avant la première ligne, toutes sont à venir.
+        assertTrue(lyricLineAlpha(index = 0, sung = -1, browsing = false) > passee)
+    }
+
+    @Test
+    fun `le debut de la ligne suivante est celui que les paroles attendent`() {
+        val trois = listOf(SyncedLine(0L, "a"), SyncedLine(10_000L, "b"), SyncedLine(20_000L, "c"))
+
+        assertEquals(10_000L, nextLineStartMs(trois, 4_000L))
+        // Pile au début d'une ligne : c'est la suivante qu'on attend.
+        assertEquals(20_000L, nextLineStartMs(trois, 10_000L))
+        assertEquals(null, nextLineStartMs(trois, 25_000L))
     }
 
     private val beaucoupDeLignes = (0 until 60).map { SyncedLine(it * 2_000L, "Ligne $it") }

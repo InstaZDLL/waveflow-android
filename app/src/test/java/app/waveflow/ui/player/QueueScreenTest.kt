@@ -1,12 +1,26 @@
 package app.waveflow.ui.player
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import app.waveflow.playback.PlayingTrack
+import app.waveflow.playback.RepeatMode
 import app.waveflow.playback.TrackSource
+import app.waveflow.ui.theme.WaveFlowTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -14,10 +28,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Ce que la file dit du morceau en cours.
- *
- * Elle le distinguait par la couleur seule. Un lecteur d'écran lit les mêmes
- * mots sur les cinq lignes, et rien n'y désigne celle qui sonne.
+ * La file en trois parties — déjà joués repliés, en cours, à suivre —, dans
+ * l'ordre réel de lecture : ce qu'elle dit du morceau en cours, ce qu'elle
+ * annonce de la suite, et comment on la réorganise, au doigt (un seul
+ * \`moveMediaItem\`, au lâcher) ou au lecteur d'écran.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
@@ -26,53 +40,175 @@ class QueueScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private val file = listOf("Alpha", "Bravo", "Charlie", "Delta").mapIndexed { i, titre -> piste("m$i", titre) }
+
     private fun piste(id: String, titre: String) = PlayingTrack(
         mediaId = id,
         title = titre,
         artist = "Bruit de Fond",
-        album = null,
+        album = "Album",
         artworkUri = null,
         localSongId = null,
         source = TrackSource.Local,
     )
 
-    private fun afficher(index: Int) {
+    private fun afficher(
+        state: PlayerUiState,
+        actions: NowPlayingActions = NowPlayingScreenTest.ACTIONS,
+        modifier: Modifier = Modifier,
+    ) {
         compose.setContent {
-            QueueScreen(
-                state = PlayerUiState(
-                    queue = listOf(
-                        piste("local:1", "Première"),
-                        piste("local:2", "Deuxième"),
-                        piste("local:3", "Troisième"),
-                    ),
-                    queueIndex = index,
-                ),
-                onPlayAt = {},
-                onMove = { _, _ -> },
-                onRemove = {},
-            )
+            WaveFlowTheme {
+                PlayQueue(state = state, actions = actions, modifier = modifier)
+            }
         }
     }
 
     private fun etatAnnonce(valeur: String) =
         SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, valeur)
 
+    private fun actionNommee(label: String) = SemanticsMatcher("action « $label »") { noeud ->
+        noeud.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == label } == true
+    }
+
     @Test
     fun `le morceau en cours s'annonce comme tel`() {
-        afficher(index = 1)
+        afficher(
+            PlayerUiState(
+                track = file[1],
+                queue = file,
+                playOrder = file.indices.toList(),
+                queueIndex = 1,
+                isPlaying = true,
+            ),
+        )
 
-        compose.onNodeWithText("Deuxième").assert(etatAnnonce("En cours de lecture"))
+        compose.onNodeWithText("Bravo").assert(etatAnnonce("En lecture"))
     }
 
     @Test
     fun `les autres lignes n'annoncent aucun etat`() {
         // Sans cette réserve, toutes les lignes se diraient en lecture et
         // l'annonce ne distinguerait plus rien.
-        afficher(index = 1)
+        afficher(PlayerUiState(track = file[1], queue = file, playOrder = file.indices.toList(), queueIndex = 1))
 
-        compose.onNodeWithText("Première")
+        compose.onNodeWithText("Charlie")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
-        compose.onNodeWithText("Troisième")
+        compose.onNodeWithText("Delta")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+    }
+
+    @Test
+    fun `la file separe deja joues, en cours et a suivre`() {
+        afficher(PlayerUiState(track = file[2], queue = file, playOrder = file.indices.toList(), queueIndex = 2))
+
+        compose.onNodeWithText("DÉJÀ JOUÉS · 2").assertExists()
+        compose.onNodeWithText("EN COURS").assertExists()
+        compose.onNodeWithText("À SUIVRE").assertExists()
+        // Déjà joués : repliés, ils ne s'affichent qu'à la demande.
+        compose.onAllNodesWithText("Alpha").assertCountEquals(0)
+        compose.onNodeWithText("DÉJÀ JOUÉS · 2").performClick()
+        compose.onNodeWithText("Alpha").assertExists()
+    }
+
+    @Test
+    fun `au bout de la file en repetition d'un titre la file ne dit pas sa fin`() {
+        afficher(
+            PlayerUiState(
+                track = file[0],
+                queue = file.take(1),
+                playOrder = listOf(0),
+                queueIndex = 0,
+                repeatMode = RepeatMode.One,
+            ),
+        )
+
+        compose.onNodeWithText("Ce titre se répète ensuite.").assertExists()
+        compose.onAllNodesWithText("Fin de la file.").assertCountEquals(0)
+    }
+
+    @Test
+    fun `hors aleatoire une ligne a suivre se deplace par une action accessible`() {
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = file[0], queue = file, playOrder = file.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+
+        // La première ligne à suivre (Bravo, rang 1) descend d'un cran.
+        val noeud = compose.onAllNodes(actionNommee("Descendre"))[0]
+        val action = noeud.fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Descendre" }
+        compose.runOnIdle { action.action() }
+
+        assertEquals(listOf(1 to 2), deplacements)
+    }
+
+    @Test
+    fun `en aleatoire la file ne se reorganise pas`() {
+        afficher(
+            PlayerUiState(
+                track = file[0],
+                queue = file,
+                playOrder = file.indices.toList(),
+                queueIndex = 0,
+                shuffleEnabled = true,
+            ),
+        )
+
+        compose.onAllNodes(actionNommee("Descendre")).assertCountEquals(0)
+        compose.onAllNodes(actionNommee("Monter")).assertCountEquals(0)
+        // Retirer reste possible.
+        assertTrue(compose.onAllNodes(actionNommee("Retirer de la file")).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun `tenue au bord de la liste la ligne glissee la fait defiler, et part en un seul deplacement`() {
+        val longue = List(30) { i -> piste("l$i", "T%02d".format(i)) }
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = longue[0], queue = longue, playOrder = longue.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+            Modifier.height(HAUTEUR),
+        )
+
+        val ligne = compose.onNodeWithText("T02")
+        val bas = HAUTEUR.value * compose.density.density
+        ligne.performTouchInput {
+            // La poignée, au bout de la ligne.
+            down(Offset(width - 24.dp.toPx(), height / 2f))
+            // Jusqu'au pied de la liste, par petits pas, comme un doigt.
+            val pas = (bas - visibleSize.height) / 40f
+            repeat(40) { moveBy(Offset(0f, pas)) }
+        }
+        // Le doigt reste au bord : la liste défile d'elle-même, jusqu'au bout.
+        compose.mainClock.advanceTimeBy(6_000L)
+        ligne.performTouchInput { up() }
+        compose.waitForIdle()
+
+        assertEquals("$deplacements", 1, deplacements.size)
+        val (de, vers) = deplacements.single()
+        assertEquals(2, de)
+        // Bien au-delà des quelques lignes visibles au départ.
+        assertTrue("$vers", vers >= 12)
+    }
+
+    @Test
+    fun `une ligne de file garde sa cle quand elle change de place`() {
+        val a = file[0]
+        val b = file[1]
+        assertEquals(listOf("m0#0", "m1#0", "m0#1"), queueKeys(listOf(a, b, a)))
+        // Déplacé, chaque morceau garde la sienne ; seules les occurrences d'un même
+        // morceau se renumérotent dans leur ordre.
+        assertEquals(listOf("m1#0", "m0#0"), queueKeys(listOf(b, a)))
+    }
+
+    @Test
+    fun `une ligne glissee prend sa nouvelle place`() {
+        assertEquals(listOf(2, 0, 1), listOf(0, 1, 2).moved(2, 0))
+        assertEquals(listOf(1, 2, 0), listOf(0, 1, 2).moved(0, 5))
+    }
+
+    private companion object {
+        val HAUTEUR = 400.dp
     }
 }

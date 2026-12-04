@@ -1,16 +1,22 @@
 package app.waveflow.ui.player
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import app.waveflow.data.lyrics.LyricsResult
 import app.waveflow.model.Lyrics
 import app.waveflow.model.SyncedLine
@@ -18,6 +24,7 @@ import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.TrackSource
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,8 +33,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Les paroles dans le lecteur plein écran (`docs/paroles.md`, P11) : un appui
- * sur la pochette la remplace par les paroles, un autre la ramène, et
- * l'en-tête garde ses quatre boutons.
+ * sur la pochette la remplace par les paroles, un autre la ramène ; l'en-tête
+ * et le pied restent, et la zone garde une hauteur lisible où qu'elle aille.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
@@ -56,31 +63,17 @@ class NowPlayingLyricsTest {
         compose.setContent {
             WaveFlowTheme {
                 NowPlayingScreen(
-                    state = PlayerUiState(track = piste, durationMs = 60_000L),
-                    onCollapse = {},
-                    onTogglePlayPause = {},
-                    onSkipNext = {},
-                    onSkipPrevious = {},
-                    onSeek = {},
-                    onToggleShuffle = {},
-                    onCycleRepeat = {},
-                    onPlayQueueItem = {},
-                    onMoveQueueItem = { _, _ -> },
-                    onRemoveQueueItem = {},
-                    onStartSleepTimer = {},
-                    onCancelSleepTimer = {},
-                    onSleepTimerRemainingMs = { null },
-                    onSetPlaybackSpeed = {},
-                    onMarkAbLoop = {},
+                    state = PlayerUiState(track = piste, durationMs = 60_000L, queue = listOf(piste), queueIndex = 0),
                     lyrics = paroles,
-                    onToggleLyrics = {
-                        paroles = paroles.copy(
-                            shown = !paroles.shown,
-                            result = LyricsResult.Found(Lyrics.Synced(listOf(SyncedLine(1_000, "Une ligne")))),
-                        )
-                    },
-                    onRetryLyrics = {},
-                    onLyricsOnScreen = { enVue += it },
+                    actions = NowPlayingScreenTest.ACTIONS.copy(
+                        onToggleLyrics = {
+                            paroles = paroles.copy(
+                                shown = !paroles.shown,
+                                result = LyricsResult.Found(Lyrics.Synced(listOf(SyncedLine(1_000, "Une ligne")))),
+                            )
+                        },
+                        onLyricsOnScreen = { enVue += it },
+                    ),
                 )
             }
         }
@@ -117,29 +110,58 @@ class NowPlayingLyricsTest {
     }
 
     @Test
-    fun `l'en-tete garde ses quatre boutons`() {
+    fun `l'en-tete et le pied restent avec les paroles`() {
         afficher()
         compose.onNodeWithContentDescription("Pochette").performClick()
 
         compose.onNodeWithContentDescription("Réduire le lecteur").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Vitesse de lecture : ×1").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Minuterie de veille").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Plus d'options de lecture").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Masquer les paroles").assertIsDisplayed()
         compose.onNodeWithContentDescription("Voir la file — 0 morceau ensuite").assertIsDisplayed()
         assertEquals(true, paroles.shown)
+        assertEquals(listOf(true), enVue)
     }
 
     @Test
-    fun `la file qui prend la place des paroles les retire de l'ecran, sans changer le choix`() {
+    @Config(qualifiers = "w320dp-h420dp-xhdpi", fontScale = 2f)
+    fun `les paroles gardent une hauteur lisible quand les details prennent l'ecran`() {
+        paroles = LyricsUiState(shown = true, mediaId = null)
         afficher()
-        compose.onNodeWithContentDescription("Pochette").performClick()
-        compose.waitForIdle()
-        assertEquals(listOf(true), enVue)
 
-        compose.onNodeWithContentDescription("Voir la file — 0 morceau ensuite").performClick()
+        // La zone des paroles elle-même : sans plancher, elle recevait ce que
+        // les détails laissaient — ici presque rien.
+        val zone = compose.onNodeWithTag(LYRICS_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("${zone.bottom - zone.top}", zone.bottom - zone.top >= LYRICS_MIN - 1.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xhdpi", fontScale = 2f)
+    fun `les paroles restent cherchees quand leur zone change de place`() {
+        var hauteur by mutableStateOf(800.dp)
+        paroles = LyricsUiState(shown = true, mediaId = null)
+        compose.setContent {
+            WaveFlowTheme {
+                Box(Modifier.height(hauteur)) {
+                    NowPlayingScreen(
+                        state = PlayerUiState(
+                            track = piste,
+                            durationMs = 60_000L,
+                            queue = listOf(piste),
+                            queueIndex = 0,
+                        ),
+                        lyrics = paroles,
+                        actions = NowPlayingScreenTest.ACTIONS.copy(onLyricsOnScreen = { enVue += it }),
+                    )
+                }
+            }
+        }
         compose.waitForIdle()
 
-        assertEquals(listOf(true, false), enVue)
-        assertEquals(true, paroles.shown)
+        // La place se réduit : les paroles passent dans la colonne qui défile.
+        hauteur = 380.dp
+        compose.waitForIdle()
+
+        assertTrue("$enVue", enVue.last())
     }
 
     private companion object {

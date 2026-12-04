@@ -73,9 +73,13 @@ import app.waveflow.ui.navigation.showsTopBar
 import app.waveflow.ui.navigation.topBarTitle
 import app.waveflow.ui.permission.AudioPermissionGate
 import app.waveflow.ui.permission.hasAudioPermission
+import app.waveflow.ui.player.LyricsVisibility
 import app.waveflow.ui.player.MiniPlayerActions
+import app.waveflow.ui.player.NowPlayingActions
 import app.waveflow.ui.player.NowPlayingScreen
+import app.waveflow.ui.player.PanelPlayback
 import app.waveflow.ui.player.PlayerViewModel
+import app.waveflow.ui.player.QueueSheet
 import app.waveflow.ui.playlists.AddToPlaylistSheet
 import app.waveflow.ui.playlists.PlaylistDetailScreen
 import app.waveflow.ui.playlists.PlaylistsScreen
@@ -244,11 +248,45 @@ private fun WaveFlowRoot(
     val shell = currentShellLayout(hasTrack = hasTrack, panelHidden = panelHidden)
     // Les réglages s'ouvrent d'où qu'on vienne, mais pas deux fois de suite.
     val openSettings: () -> Unit = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } }
+    // Les paroles se lisent dans le lecteur plein écran et dans le panneau de
+    // lecture ; elles ne se cherchent que tant que l'un d'eux les montre (P6
+    // de `docs/paroles.md`).
+    val lyricsState by playerViewModel.lyrics.collectAsStateWithLifecycle()
+    val lyricsVisibility = remember(playerViewModel) { LyricsVisibility(playerViewModel::lyricsOnScreen) }
+    // La file entière, ouverte depuis le panneau de lecture.
+    var queueOpen by rememberSaveable { mutableStateOf(false) }
+    val nowPlayingActions = NowPlayingActions(
+        onCollapse = { playerExpanded = false },
+        onTogglePlayPause = playerViewModel::togglePlayPause,
+        onSkipNext = playerViewModel::skipNext,
+        onSkipPrevious = playerViewModel::skipPrevious,
+        onSeek = playerViewModel::seekTo,
+        onToggleShuffle = playerViewModel::toggleShuffle,
+        onCycleRepeat = playerViewModel::cycleRepeatMode,
+        onPlayQueueItem = playerViewModel::playQueueItem,
+        onMoveQueueItem = playerViewModel::moveQueueItem,
+        onRemoveQueueItem = playerViewModel::removeQueueItem,
+        onStartSleepTimer = playerViewModel::startSleepTimer,
+        onCancelSleepTimer = playerViewModel::cancelSleepTimer,
+        onSleepTimerRemainingMs = playerViewModel::sleepTimerRemainingMs,
+        onSetPlaybackSpeed = playerViewModel::setPlaybackSpeed,
+        onMarkAbLoop = playerViewModel::markAbLoop,
+        onToggleLyrics = playerViewModel::toggleLyrics,
+        onRetryLyrics = playerViewModel::retryLyrics,
+        onLyricsOnScreen = { lyricsVisibility.set(LyricsVisibility.NOW_PLAYING, it) },
+    )
     val playerActions = MiniPlayerActions(
         onExpand = { playerExpanded = true },
         onTogglePlayPause = playerViewModel::togglePlayPause,
         onSkipNext = playerViewModel::skipNext,
         onSkipPrevious = playerViewModel::skipPrevious,
+        panel = PanelPlayback(
+            actions = nowPlayingActions.copy(
+                onLyricsOnScreen = { lyricsVisibility.set(LyricsVisibility.PANEL, it) },
+            ),
+            lyrics = { lyricsState },
+            onOpenQueue = { queueOpen = true },
+        ),
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -675,32 +713,17 @@ private fun WaveFlowRoot(
             exit = slideOutVertically(animationSpec = WaveFlowTheme.motion.shape()) { it },
             modifier = Modifier.fillMaxSize(),
         ) {
-            // Observées le temps que le lecteur est ouvert, et cherchées
-            // seulement quand elles remplacent la pochette (P6 de
-            // `docs/paroles.md`).
-            val lyricsState by playerViewModel.lyrics.collectAsStateWithLifecycle()
-            NowPlayingScreen(
-                state = playerState,
-                onCollapse = { playerExpanded = false },
-                onTogglePlayPause = playerViewModel::togglePlayPause,
-                onSkipNext = playerViewModel::skipNext,
-                onSkipPrevious = playerViewModel::skipPrevious,
-                onSeek = playerViewModel::seekTo,
-                onToggleShuffle = playerViewModel::toggleShuffle,
-                onCycleRepeat = playerViewModel::cycleRepeatMode,
-                onPlayQueueItem = playerViewModel::playQueueItem,
-                onMoveQueueItem = playerViewModel::moveQueueItem,
-                onRemoveQueueItem = playerViewModel::removeQueueItem,
-                onStartSleepTimer = playerViewModel::startSleepTimer,
-                onCancelSleepTimer = playerViewModel::cancelSleepTimer,
-                onSleepTimerRemainingMs = playerViewModel::sleepTimerRemainingMs,
-                onSetPlaybackSpeed = playerViewModel::setPlaybackSpeed,
-                onMarkAbLoop = playerViewModel::markAbLoop,
-                lyrics = lyricsState,
-                onToggleLyrics = playerViewModel::toggleLyrics,
-                onRetryLyrics = playerViewModel::retryLyrics,
-                onLyricsOnScreen = playerViewModel::lyricsOnScreen,
-            )
+            NowPlayingScreen(state = playerState, lyrics = lyricsState, actions = nowPlayingActions)
+        }
+    }
+
+    if (queueOpen) {
+        if (hasTrack) {
+            QueueSheet(state = playerState, actions = nowPlayingActions, onDismiss = { queueOpen = false })
+        } else {
+            // Rien à montrer (file vidée, processus relancé sans lecture) : la
+            // demande retombe, au lieu de rouvrir la feuille au morceau suivant.
+            LaunchedEffect(Unit) { queueOpen = false }
         }
     }
 

@@ -1,174 +1,630 @@
 package app.waveflow.ui.player
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.PlayingTrack
-import app.waveflow.ui.components.MediaRow
+import app.waveflow.playback.RepeatMode
+import app.waveflow.ui.components.Artwork
+import app.waveflow.ui.components.WaveFlowSymbol
+import app.waveflow.ui.components.WaveMark
+import app.waveflow.ui.theme.WaveFlowTheme
+import kotlinx.coroutines.flow.collectLatest
 
 /**
- * La file d'attente : ce qui a été joué, ce qui joue, ce qui suit.
+ * Sonic Queue — la file de Sonic Editorial (`docs/design/sonic-editorial.md`,
+ * troisième version), portée du prototype au lot 3.
  *
- * L'ordre affiché est celui de la file telle qu'elle a été posée, et non celui
- * du parcours aléatoire. C'est la liste que l'utilisateur a constituée, et
- * celle qu'il retrouve en coupant la lecture aléatoire ; montrer un ordre tiré
- * au sort lui ferait croire que sa file a été remaniée.
+ * Trois parties, dans l'**ordre réel de lecture** ([queueSections]) : ce qui est
+ * déjà passé (replié par défaut, il ne fait que retenir), ce qui joue, ce qui
+ * vient. En aléatoire, « À suivre » est l'ordre que le lecteur a tiré, pas
+ * celui de la liste.
  *
- * Le déplacement se fait par flèches plutôt qu'au glisser-déposer : celui-ci
- * demande une liste qui sache porter le geste, et la file se manipule souvent
- * d'une main, en marchant. Deux boutons touchent mieux qu'une poignée.
+ * Hors aléatoire, chaque morceau à venir porte une **poignée** : on le glisse à
+ * sa place, et la file ne bouge qu'au lâcher — un seul déplacement envoyé au
+ * lecteur. En aléatoire, l'ordre est tiré : il ne se réorganise pas, et les
+ * poignées n'y sont pas. Pour le lecteur d'écran, « Monter », « Descendre » et
+ * « Retirer de la file » sont des actions de la ligne ; un appui long ouvre le
+ * même menu (lire maintenant, retirer) pour tout le monde.
  */
 @Composable
-fun QueueScreen(
+fun PlayQueue(
     state: PlayerUiState,
-    onPlayAt: (Int) -> Unit,
-    onMove: (from: Int, to: Int) -> Unit,
-    onRemove: (Int) -> Unit,
+    actions: NowPlayingActions,
     modifier: Modifier = Modifier,
-    bottomPadding: Dp = 0.dp,
 ) {
-    if (state.queue.isEmpty()) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(32.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "La file est vide",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
+    val sections = queueSections(state)
+    val reordonnable = !state.shuffleEnabled
+    var passesOuverts by rememberSaveable { mutableStateOf(false) }
+    val liste = rememberLazyListState()
 
-    LazyColumn(modifier = modifier.fillMaxSize()) {
-        itemsIndexed(
-            items = state.queue,
-            // Le rang fait partie de la clé : un même morceau peut figurer
-            // deux fois dans une file, et deux lignes ne peuvent pas partager
-            // une identité sans que la liste s'y perde au réordonnancement.
-            key = { rang, piste -> "$rang:${piste.mediaId}" },
-        ) { rang, piste ->
-            QueueRow(
-                track = piste,
-                isCurrent = rang == state.queueIndex,
-                canMoveUp = rang > 0,
-                canMoveDown = rang < state.queue.lastIndex,
-                onClick = { onPlayAt(rang) },
-                onUp = { onMove(rang, rang - 1) },
-                onDown = { onMove(rang, rang + 1) },
-                onRemove = { onRemove(rang) },
+    // Le glissement en cours ; il se recale sur la file à chaque changement
+    // de celle-ci.
+    // Une ligne est un morceau, pas une place : après « Monter », le lecteur
+    // d'écran suit le morceau déplacé au lieu de rester sur la place.
+    val cles = remember(state.queue) { queueKeys(state.queue) }
+    val glissement = remember(sections.upcoming, state.queue) { QueueDrag(sections.upcoming, cles) }
+    val aVenir = glissement.order
+
+    ScrollAtEdges(glissement, liste)
+
+    // La fin de la liste remonte au-dessus de la barre du système.
+    LazyColumn(state = liste, contentPadding = WindowInsets.navigationBars.asPaddingValues(), modifier = modifier) {
+        item(key = "titre") { QueueHeader(state, sections) }
+
+        if (sections.played.isNotEmpty()) {
+            item(key = "passes") {
+                PlayedToggle(
+                    count = sections.played.size,
+                    open = passesOuverts,
+                    onToggle = { passesOuverts = !passesOuverts },
+                )
+            }
+            if (passesOuverts) {
+                items(sections.played, key = { "passe-$it" }) { rang ->
+                    QueueRow(
+                        track = state.queue[rang],
+                        played = true,
+                        onPlay = { actions.onPlayQueueItem(rang) },
+                        onRemove = { actions.onRemoveQueueItem(rang) },
+                    )
+                }
+            }
+        }
+
+        if (sections.current >= 0) {
+            item(key = "en-cours") {
+                SectionLabel("EN COURS", accent = true)
+                CurrentRow(track = state.queue[sections.current], playing = state.isPlaying)
+                HorizontalDivider(
+                    color = WaveFlowTheme.colors.hairline,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        item(key = "a-suivre") {
+            SectionLabel(
+                text = "À SUIVRE",
+                supporting = upcomingNote(state, aVenir.size),
             )
         }
-        item { Spacer(Modifier.height(bottomPadding)) }
+        items(aVenir, key = { "suite-" + cles[it] }) { rang ->
+            val position = aVenir.indexOf(rang)
+            val enMain = glissement.held == rang
+            QueueRow(
+                track = state.queue[rang],
+                played = false,
+                onPlay = { actions.onPlayQueueItem(rang) },
+                onRemove = { actions.onRemoveQueueItem(rang) },
+                onMoveUp = if (reordonnable && position > 0) ({ actions.onMoveQueueItem(rang, rang - 1) }) else null,
+                onMoveDown = if (reordonnable && position < aVenir.lastIndex) {
+                    { actions.onMoveQueueItem(rang, rang + 1) }
+                } else {
+                    null
+                },
+                handle = Modifier.dragHandle(rang, glissement, liste, actions.onMoveQueueItem).takeIf { reordonnable },
+                modifier = Modifier
+                    .zIndex(if (enMain) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = if (enMain) glissement.offset else 0f
+                        shadowElevation = if (enMain) 8.dp.toPx() else 0f
+                    }
+                    // Seule la ligne en main se lève ; les autres restent sur la feuille.
+                    .background(if (enMain) WaveFlowTheme.colors.raised else Color.Transparent),
+            )
+        }
+        if (aVenir.isEmpty()) item(key = "fin") { QueueEnd(state) }
+        item(key = "pied") { Spacer(Modifier.height(24.dp)) }
     }
 }
 
+/**
+ * La feuille de la file, **ouverte déployée**. Une feuille à mi-hauteur laissait
+ * le pied de la liste hors de l'écran, sous la barre du système : faire défiler
+ * la liste n'y menait pas, il fallait d'abord tirer la feuille. La couleur est
+ * celle des feuilles de l'application (`WaveFlowSheet`).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QueueSheet(
+    state: PlayerUiState,
+    actions: NowPlayingActions,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            // Sans mi-hauteur : la feuille s'ouvre déployée, le pied de la file au-dessus de la barre système.
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        PlayQueue(
+            state = state,
+            actions = actions,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(QUEUE_SHEET_SHARE),
+        )
+    }
+}
+
+/** La hauteur de la feuille de la file, en part de la fenêtre. */
+private const val QUEUE_SHEET_SHARE = 0.85f
+
+/**
+ * Le glissement d'une ligne à suivre : l'ordre affiché ([order]), la ligne en
+ * main ([held]) et son décalage sous le doigt ([offset]). La file ne bouge
+ * qu'au lâcher, d'un seul déplacement.
+ */
+@Stable
+private class QueueDrag(private val upcoming: List<Int>, private val keys: List<String>) {
+    /** Le rang de chaque ligne à suivre, par sa clé : une fois par glissement, pas à chaque mouvement. */
+    private val rangs = upcoming.associateBy { "suite-" + keys[it] }
+
+    var order by mutableStateOf(upcoming)
+        private set
+    var held by mutableStateOf<Int?>(null)
+        private set
+    var offset by mutableFloatStateOf(0f)
+        private set
+
+    fun start(rang: Int) {
+        held = rang
+        offset = 0f
+    }
+
+    fun drag(rang: Int, dy: Float, liste: LazyListState) {
+        offset += dy
+        swapTarget(liste, rang, offset, order, rangs)?.let { (place, rendu) ->
+            order = order.moved(rang, place)
+            offset += rendu
+        }
+    }
+
+    /**
+     * Fait défiler [liste], une image après l'autre, tant que [rang] est en
+     * main près d'un bord et que la liste peut encore aller de ce côté. Ce que
+     * la liste a défilé est rendu au décalage : la ligne reste sous le doigt,
+     * et les lignes qui défilent passent sous elle comme si on la glissait.
+     */
+    suspend fun scrollAtEdge(liste: LazyListState, rang: Int, bord: Float, vitesseMax: Float) {
+        while (held == rang) {
+            withFrameNanos { }
+            // Lâchée pendant l'attente de l'image : plus rien à défiler, et
+            // l'ordre envoyé au lecteur ne doit plus bouger.
+            if (held != rang) return
+            val v = edgeSpeed(liste, rang, bord, vitesseMax)
+            if (v == 0f) return
+            val fait = liste.scrollBy(v)
+            if (fait == 0f) return
+            drag(rang, fait, liste)
+        }
+    }
+
+    /**
+     * La vitesse du défilement, en pixels par image : nulle loin des bords,
+     * jusqu'à [vitesseMax] quand la ligne en main touche un bord (à moins de
+     * [bord] pixels), d'autant plus forte qu'elle en est près. Négative vers le
+     * haut.
+     */
+    fun edgeSpeed(liste: LazyListState, rang: Int, bord: Float, vitesseMax: Float): Float {
+        val info = liste.layoutInfo
+        val moi = info.visibleItemsInfo.firstOrNull { it.key == "suite-" + keys[rang] } ?: return 0f
+        val haut = moi.offset + offset
+        val bas = haut + moi.size
+        val debut = info.viewportStartOffset.toFloat()
+        val fin = (info.viewportEndOffset - info.afterContentPadding).toFloat()
+        return when {
+            bas > fin - bord -> vitesseMax * ((bas - fin + bord) / bord).coerceAtMost(1f)
+            haut < debut + bord -> -vitesseMax * ((debut + bord - haut) / bord).coerceAtMost(1f)
+            else -> 0f
+        }
+    }
+
+    /** Lâchée à une autre place : le déplacement à envoyer au lecteur. */
+    fun end(rang: Int, onMove: (Int, Int) -> Unit) {
+        val depart = upcoming.indexOf(rang)
+        val arrivee = order.indexOf(rang)
+        if (depart >= 0 && arrivee >= 0 && depart != arrivee) onMove(rang, upcoming[arrivee])
+        held = null
+        offset = 0f
+    }
+
+    fun cancel() {
+        order = upcoming
+        held = null
+        offset = 0f
+    }
+}
+
+/**
+ * Tenue près d'un bord, la ligne en main fait défiler la liste : la file se
+ * réordonne au-delà de ce qu'on voit, en un seul geste. Loin des bords, aucune
+ * image n'est demandée.
+ */
+@Composable
+private fun ScrollAtEdges(glissement: QueueDrag, liste: LazyListState) {
+    val densite = LocalDensity.current
+    val bord = with(densite) { QUEUE_EDGE_ZONE.toPx() }
+    val vitesse = with(densite) { QUEUE_EDGE_SPEED.toPx() }
+    LaunchedEffect(glissement, liste, bord, vitesse) {
+        snapshotFlow { glissement.held?.takeIf { glissement.edgeSpeed(liste, it, bord, vitesse) != 0f } }
+            .collectLatest { rang -> if (rang != null) glissement.scrollAtEdge(liste, rang, bord, vitesse) }
+    }
+}
+
+/** La poignée d'une ligne à suivre : elle la prend, la glisse, la lâche. */
+private fun Modifier.dragHandle(
+    rang: Int,
+    glissement: QueueDrag,
+    liste: LazyListState,
+    onMove: (Int, Int) -> Unit,
+): Modifier = pointerInput(rang, glissement) {
+    detectDragGestures(
+        onDragStart = { glissement.start(rang) },
+        onDrag = { change, delta ->
+            change.consume()
+            glissement.drag(rang, delta.y, liste)
+        },
+        onDragEnd = { glissement.end(rang, onMove) },
+        onDragCancel = { glissement.cancel() },
+    )
+}
+
+/**
+ * La ligne sous laquelle passe le centre de la ligne glissée, et ce qu'il faut
+ * rendre au décalage pour qu'elle reste sous le doigt une fois la place
+ * échangée ; nul tant que le centre reste sur sa propre ligne.
+ */
+private fun swapTarget(
+    liste: LazyListState,
+    rang: Int,
+    decalage: Float,
+    aVenir: List<Int>,
+    rangs: Map<String, Int>,
+): Pair<Int, Float>? {
+    val visibles = liste.layoutInfo.visibleItemsInfo
+    val moi = visibles.firstOrNull { rangs[it.key] == rang } ?: return null
+    val centre = moi.offset + decalage + moi.size / 2f
+    val cible = visibles.firstOrNull { info ->
+        info.key != moi.key && info.key in rangs && centre > info.offset && centre < info.offset + info.size
+    }
+    return cible?.let { aVenir.indexOf(rangs.getValue(it.key as String)) to (moi.offset - it.offset).toFloat() }
+}
+
+/**
+ * La clé de chaque morceau de la file : son identifiant, et son rang parmi les
+ * morceaux de même identifiant (une file peut tenir deux fois le même titre).
+ * Elle ne dépend pas de la place : un morceau déplacé garde la sienne.
+ */
+internal fun queueKeys(queue: List<PlayingTrack>): List<String> {
+    val vus = HashMap<String, Int>()
+    return queue.map { piste ->
+        val n = vus.getOrDefault(piste.mediaId, 0)
+        vus[piste.mediaId] = n + 1
+        "${piste.mediaId}#$n"
+    }
+}
+
+/**
+ * L'occurrence qui joue : la clé ([queueKeys]) du morceau à sa place dans la
+ * file, son identifiant s'il n'y est pas. Un même titre deux fois de suite dans
+ * la file a deux occurrences : un glissement du sillage commencé sur l'une ne
+ * finit pas dans l'autre. Un tic de position ne la change pas.
+ */
+@Composable
+internal fun rememberPlayingOccurrence(state: PlayerUiState, track: PlayingTrack): String {
+    val cles = remember(state.queue) { queueKeys(state.queue) }
+    return cles.getOrNull(state.queueIndex) ?: track.mediaId
+}
+
+/** Plus rien à suivre : la fin de la file, ou son recommencement. */
+@Composable
+private fun QueueEnd(state: PlayerUiState) {
+    Text(
+        queueEndNote(state.repeatMode),
+        style = MaterialTheme.typography.bodyMedium,
+        color = WaveFlowTheme.colors.ink2,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+    )
+}
+
+/** [element] déplacé à la position [to] de la liste. */
+internal fun <T> List<T>.moved(element: T, to: Int): List<T> {
+    val reste = this - element
+    return reste.toMutableList().apply { add(to.coerceIn(0, reste.size), element) }
+}
+
+@Composable
+private fun QueueHeader(state: PlayerUiState, sections: QueueSections) {
+    val colors = WaveFlowTheme.colors
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) {
+        Text(
+            "File d'attente",
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.ink,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(6.dp))
+        WaveMark(color = colors.accent, modifier = Modifier.size(28.dp, 7.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(
+            countOf(state.queue.size, "morceau", "morceaux") +
+                if (sections.played.isNotEmpty()) " · ${countOf(sections.played.size, "joué", "joués")}" else "",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink2,
+        )
+    }
+}
+
+@Composable
+private fun PlayedToggle(count: Int, open: Boolean, onToggle: () -> Unit) {
+    val colors = WaveFlowTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClickLabel = if (open) "Replier" else "Déplier", onClick = onToggle)
+            .semantics { stateDescription = if (open) "Déplié" else "Replié" }
+            .padding(horizontal = 20.dp),
+    ) {
+        Text(
+            "DÉJÀ JOUÉS · $count",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.ink3,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        Icon(
+            if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            contentDescription = null,
+            tint = colors.ink3,
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, accent: Boolean = false, supporting: String? = null) {
+    val colors = WaveFlowTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (accent) colors.accent else colors.ink3,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (supporting != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(supporting, style = MaterialTheme.typography.labelSmall, color = colors.ink3)
+        }
+    }
+}
+
+/** Ce qui joue : la pochette sous l'onde de WaveFlow, le titre à l'accent. */
+@Composable
+private fun CurrentRow(track: PlayingTrack, playing: Boolean) {
+    val colors = WaveFlowTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ROW_HEIGHT)
+            // Fusionnée : le titre et son état se lisent ensemble, sur la ligne.
+            .semantics(mergeDescendants = true) { stateDescription = if (playing) "En lecture" else "En pause" }
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+    ) {
+        Box(Modifier.size(ROW_THUMB).clip(WaveFlowTheme.shapes.thumbnail), contentAlignment = Alignment.Center) {
+            Artwork(track.artworkUri, seed = track.album ?: track.title, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(colors.canvas.copy(alpha = CURRENT_SCRIM)))
+            WaveFlowSymbol(playing = false, color = colors.accent, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                track.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                track.artist.orUnknownArtist(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Une ligne de la file : un appui la joue, un appui long ouvre son menu, la
+ * poignée (hors aléatoire) la déplace. Les déplacements et le retrait sont
+ * aussi des actions de la ligne pour le lecteur d'écran.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QueueRow(
     track: PlayingTrack,
-    isCurrent: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onClick: () -> Unit,
-    onUp: () -> Unit,
-    onDown: () -> Unit,
+    played: Boolean,
+    onPlay: () -> Unit,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    handle: Modifier? = null,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        MediaRow(
-            artworkUri = track.artworkUri,
-            title = track.title,
-            subtitle = track.artist ?: "Artiste inconnu",
-            onClick = onClick,
-            titleColor = if (isCurrent) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
+    val colors = WaveFlowTheme.colors
+    var menu by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .weight(1f)
-                // La couleur seule désignait le morceau en cours : elle ne dit
-                // rien à qui écoute l'écran plutôt qu'il ne le regarde, ni à qui
-                // distingue mal l'accent du texte ordinaire.
-                .semantics { if (isCurrent) stateDescription = EN_LECTURE },
-        )
-
-        QueueAction(
-            icon = Icons.Filled.KeyboardArrowUp,
-            description = "Monter ${track.title}",
-            enabled = canMoveUp,
-            onClick = onUp,
-        )
-        QueueAction(
-            icon = Icons.Filled.KeyboardArrowDown,
-            description = "Descendre ${track.title}",
-            enabled = canMoveDown,
-            onClick = onDown,
-        )
-        QueueAction(
-            icon = Icons.Filled.Close,
-            description = "Retirer ${track.title} de la file",
-            enabled = true,
-            onClick = onRemove,
-        )
+                .fillMaxWidth()
+                .heightIn(min = ROW_HEIGHT)
+                .combinedClickable(
+                    onClickLabel = "Lire maintenant",
+                    onLongClickLabel = "Options",
+                    onClick = onPlay,
+                    onLongClick = { menu = true },
+                )
+                .semantics {
+                    customActions = buildList {
+                        onMoveUp?.let {
+                            add(
+                                CustomAccessibilityAction("Monter") {
+                                    it()
+                                    true
+                                },
+                            )
+                        }
+                        onMoveDown?.let {
+                            add(
+                                CustomAccessibilityAction("Descendre") {
+                                    it()
+                                    true
+                                },
+                            )
+                        }
+                        add(
+                            CustomAccessibilityAction("Retirer de la file") {
+                                onRemove()
+                                true
+                            },
+                        )
+                    }
+                }
+                .padding(start = 20.dp, end = if (handle != null) 4.dp else 20.dp, top = 6.dp, bottom = 6.dp)
+                .graphicsLayer { alpha = if (played) PLAYED_ALPHA else 1f },
+        ) {
+            Artwork(
+                track.artworkUri,
+                seed = track.album ?: track.title,
+                modifier = Modifier.size(ROW_THUMB),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    track.artist.orUnknownArtist(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (handle != null) {
+                // La poignée : une cible de 48 dp, sans libellé pour le lecteur
+                // d'écran, qui a les actions « Monter » et « Descendre ».
+                Box(Modifier.size(48.dp).then(handle), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.DragHandle, contentDescription = null, tint = colors.ink3)
+                }
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Lire maintenant") },
+                onClick = {
+                    menu = false
+                    onPlay()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Retirer de la file") },
+                onClick = {
+                    menu = false
+                    onRemove()
+                },
+            )
+        }
     }
 }
 
-/**
- * Une action de ligne.
- *
- * La description nomme le morceau : trois fois la même étiquette sur une liste
- * ne dirait rien à qui l'écoute plutôt qu'il ne la voit.
- */
-@Composable
-private fun QueueAction(
-    icon: ImageVector,
-    description: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(ACTION),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
+private const val PLAYED_ALPHA = 0.55f
+private const val CURRENT_SCRIM = 0.45f
 
-private val ACTION = 40.dp
+/** La bande, près d'un bord de la file, où la ligne en main la fait défiler. */
+private val QUEUE_EDGE_ZONE = 64.dp
 
-private const val EN_LECTURE = "En cours de lecture"
+/** Le défilement le plus rapide, par image, la ligne tout contre le bord. */
+private val QUEUE_EDGE_SPEED = 12.dp
+
+/** La hauteur d'une ligne de la file, et sa vignette. */
+private val ROW_HEIGHT = 56.dp
+private val ROW_THUMB = 44.dp

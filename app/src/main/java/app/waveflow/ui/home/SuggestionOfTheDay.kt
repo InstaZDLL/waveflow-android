@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import app.waveflow.suggestion.SorteDeSuggestion
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.PlayButton
+import app.waveflow.ui.player.rememberAtmosphere
 import app.waveflow.ui.theme.WaveFlowTheme
 import java.time.Instant
 import java.time.ZoneId
