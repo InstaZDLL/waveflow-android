@@ -656,10 +656,11 @@ Ce que disent ces chiffres :
   l'ordre ni de la dérive entre séries : les deux séries de chaque côté
   concordent sur ce compte.
 - **Chaque image coûte aussi moins** : médiane de `frameDurationCpuMs`
-  regroupée 25,3 ms contre 48,8 ms, et presque plus de dépassement
-  d'échéance (`frameOverrunMs` 11,6 ms contre 47,8 ms). Ces durées ne portent
-  pas sur le même travail : sur `main`, des images d'animation ; sur le lot,
-  un redessin par tic. Elles ne disent pas qu'une même image se dessine
+  regroupée 25,3 ms contre 48,8 ms, et des dépassements d'échéance moins
+  grands, mais toujours là (`frameOverrunMs` 11,6 ms contre 47,8 ms : la
+  moitié des images manque encore son échéance d'au moins autant). Ces
+  durées ne portent pas sur le même travail : sur `main`, des images
+  d'animation ; sur le lot, un redessin par tic. Elles ne disent pas qu'une même image se dessine
   deux fois plus vite. Les deux séries du lot s'écartent l'une de l'autre
   (23,2 et 28,2 ms) plus que celles de `main` (48,6 et 49,1 ms), sur 188 et
   190 images seulement.
