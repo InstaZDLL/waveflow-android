@@ -502,7 +502,9 @@ Il ne touche aucun écran.
     remplace la page et son salut : la barre reprend alors l'engrenage, seule
     entrée des réglages (et du compte du serveur) sans la permission. Les
     playlists et le serveur gardent leur barre, avec l'engrenage quand le dock
-    est affiché.
+    est affiché. La page des réglages, page de Sonic depuis le lot 8, n'a que
+    son propre retour, qui la dépile : ouverte du salut, elle ramène à
+    l'accueil ; ouverte du rail, à la page quittée.
   - **Le rail s'élargit à police agrandie** : à police doublée, « Bibliothèque »
     ne tient pas dans 88 dp, même rétrécie à 9 sp. Le rail prend la largeur de
     l'étiquette la plus longue à sa plus petite taille. Le prototype la

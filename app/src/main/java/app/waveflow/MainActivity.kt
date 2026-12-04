@@ -162,7 +162,6 @@ class MainActivity : ComponentActivity() {
 /** Routes affichant une flèche de retour. */
 private val DETAIL_ROUTES = PAGE_HEADER_ROUTES + setOf(
     Routes.SERVER_ACCOUNT,
-    Routes.SETTINGS,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -323,7 +322,7 @@ private fun WaveFlowRoot(
                                     // à une section. Le compte du serveur s'y trouve
                                     // désormais, plutôt que dans l'en-tête d'un onglet.
                                     // À côté du rail, c'est lui qui les porte.
-                                    if (!shell.rail && currentRoute != Routes.SETTINGS) {
+                                    if (!shell.rail) {
                                         IconButton(onClick = openSettings) {
                                             Icon(
                                                 imageVector = Icons.Filled.Settings,

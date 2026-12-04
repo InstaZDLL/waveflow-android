@@ -137,7 +137,7 @@ class SonicPagesShellTest {
 
     @Test
     fun `les reglages n'ont qu'un retour et qu'un titre, les leurs, et le retour ramene d'ou l'on vient`() {
-        // L'accueil garde la barre jusqu'au lot 2 : sa roue ouvre les réglages.
+        // À côté du dock, le salut de l'accueil porte l'entrée des réglages.
         attendre(hasContentDescription("Réglages"))
         compose.onNode(hasContentDescription("Réglages")).performClick()
         attendre(hasText("Réglages") and isHeading())
@@ -158,6 +158,25 @@ class SonicPagesShellTest {
         courante.onBackPressedDispatcher.onBackPressed()
         compose.waitForIdle()
         assertTrue(courante.isFinishing)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `ouverts depuis le rail, les reglages n'ont qu'un retour, qui ramene a la page quittee`() {
+        toucher("Bibliothèque")
+        attendre(hasText("Albums") and estUnOnglet)
+        // Le rail porte l'entrée des réglages, et la garde sur leur page.
+        compose.onNode(hasContentDescription("Réglages")).performClick()
+        attendre(hasText("Réglages") and isHeading())
+        compose.waitForIdle()
+
+        assertEquals(1, compose.onAllNodes(hasContentDescription("Retour")).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodes(hasText("Réglages")).fetchSemanticsNodes().size)
+
+        compose.onNode(hasContentDescription("Retour")).performClick()
+        attendre(hasText("Albums") and estUnOnglet)
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodes(hasText("Réglages") and isHeading()).fetchSemanticsNodes().size)
     }
 
     @Test
