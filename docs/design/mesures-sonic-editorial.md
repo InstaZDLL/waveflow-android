@@ -583,3 +583,99 @@ Mémoire après la passe, PSS en kilo-octets (un relevé chacun) :
   n'est pas relevé : c'est la cause la plus probable de l'écart, non
   vérifiée.
 - **Un relevé par côté, non répété** : un ordre de grandeur, pas une mesure.
+
+### Lot 2 : la coquille, le dock, le rail et le panneau de lecture (nuit du 03 au 04/12/2026)
+
+- **Ce qui est mesuré** : le démarrage à froid
+  (`DemarrageBenchmark.demarrageAFroid`) et la lecture sur le mini-lecteur
+  (`LectureBenchmark.lectureSurLeMiniLecteur`), dix itérations par test et
+  par série. Le lot 2 change ce qui entoure toutes les pages : la barre du
+  bas devient le dock, le mini-lecteur change. Les défilements, la file et la
+  lecture sur Now Playing ne sont pas repassés.
+- **Code mesuré** : `main` à `7d8162e` (un worktree détaché, supprimé après
+  la séance) face à la branche `feat/lot-2-coquille` à `4d3eb2a`. Le module
+  `:benchmark` est le même des deux côtés : le lot n'y touche pas. Le commit
+  qui ajoute cette section ne touche pas au code de l'application.
+- **Builds mesurés** : la variante `benchmark` de `:app`, construite une fois
+  de chaque côté avant la séance. Gradle n'a rien reconstruit pendant les
+  séries (une tâche exécutée, 78 à jour, à chacune ; `compileBenchmarkKotlin`
+  et `packageBenchmark` à jour aux cinq). Sha256 de `app-benchmark.apk`,
+  identiques avant et après la séance :
+  - `main` : `4bd59767e6c89d7551e43c145961a392004faed9f98b8c98fdab4434e2fb41c1` ;
+  - lot 2 : `5063c5b1e03ccbea1fbe8ebaaaa9daf934b92c52103e243626daef1881ae95da`.
+- **Appareil et hôte** : ceux de la ligne de départ (AVD `Pixel_8`, image
+  `google_apis_playstore_ps16k`, démarré en lecture seule et redémarré avant
+  chaque série, ici sur le port 5556 ; Ryzen 5 5600X). Serveur de WaveFlow mis
+  en pause, autres ouvriers sans build. État de l'hôte relevé toutes les
+  quarante secondes pendant les séries : aucun `cargo`, aucun `rustc`, un seul
+  émulateur aux 49 relevés. Charge de l'appareil sous 1,5 au départ de chaque
+  série.
+- **Empreintes**, identiques aux cinq séries et vérifiées par le script à
+  chaque préparation : jeu `e6a61e2a537a0495`, bibliothèque
+  `e4166f836ef4980f` (72 morceaux, dont 60 du jeu).
+- **Incident de préparation** : aux séries 4 (lot) et 5 (`main`), le serveur
+  adb de l'hôte a lâché pendant l'envoi des morceaux. Le script a repris la
+  préparation, qui a renvoyé ce qui manquait (2 morceaux en série 4, 10 en
+  série 5) et retrouvé les mêmes empreintes. Les séries 1 à 3 n'ont pas eu de
+  reprise.
+- **Commande**, depuis le dossier du côté mesuré :
+  `ANDROID_SERIAL=emulator-5556 ./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.waveflow.benchmark.DemarrageBenchmark,app.waveflow.benchmark.LectureBenchmark#lectureSurLeMiniLecteur`,
+  avec `androidx.benchmark.suppressErrors=EMULATOR` que pose
+  `benchmark/build.gradle.kts`.
+- **Séance** : de 1 h 00 à 2 h 13, cinq séries, **dans l'ordre
+  contrebalancé** : une chauffe sur `main`, puis `main`, lot, lot, `main`
+  (voir « Comparer »). Les deux tests réussis à chaque série.
+- **Archives** : `docs/design/mesures/lot-2/`, de `serie-1-chauffe-main.json`
+  à `serie-5-main.json`, tels que macrobenchmark les a écrits.
+
+Chaque case donne la médiane, puis le P90. Durées en millisecondes ;
+`frameCount` en images par itération. La colonne « regroupé » prend ensemble
+les images (ou les itérations) des deux séries d'un même côté.
+
+| Scénario | Métrique | `main` s. 2 | Lot s. 3 | Lot s. 4 | `main` s. 5 | `main` regroupé | Lot regroupé |
+|---|---|---|---|---|---|---|---|
+| 1. Démarrage à froid | `timeToInitialDisplayMs` | 2 585 / 2 915 | 2 361 / 2 618 | 2 961 / 3 348 | 2 777 / 3 051 | 2 740 / 3 041 | 2 639 / 3 288 |
+| 4a. Lecture, mini-lecteur | `frameDurationCpuMs` | 48,6 / 63,8 | 23,2 / 29,4 | 28,2 / 44,8 | 49,1 / 65,6 | 48,8 / 64,8 | 25,3 / 38,2 |
+| | `frameOverrunMs` | 46,9 / 71,8 | 9,7 / 16,0 | 14,7 / 35,3 | 49,5 / 72,7 | 47,8 / 72,3 | 11,6 / 27,9 |
+| | `frameCount` | 352 / 370 | 19 / 19 | 19 / 20 | 342 / 363 | 344 / 370 | 19 / 20 |
+
+Chauffe (série 1, `main`, écartée) : démarrage 2 548 / 3 036 ms ; lecture
+47,0 / 59,3 ms (`frameDurationCpuMs`), 41,6 / 61,3 ms (`frameOverrunMs`),
+378 / 391 images.
+
+Ce que disent ces chiffres :
+
+- **La lecture sur le mini-lecteur dessine dix-huit fois moins d'images** :
+  19 par itération de 10 s sur le lot, aux deux séries, contre 342 à 352 sur
+  `main`. La cause est dans le code, pas dans la séance : le mini-lecteur du
+  lot suit la position aux tics du contrôleur, un toutes les 500 ms
+  (`Media3PlaybackController.POSITION_POLL_MS`), soit 20 en 10 s, et ne
+  glisse pas entre eux (`playbackProgress`, voir `MiniPlayer.kt`). Celui de
+  `main` faisait glisser sa progression et onduler sa ligne à chaque image
+  (`rememberGlidingProgress`, `ProgressLine`). L'écart ne dépend ni de
+  l'ordre ni de la dérive entre séries : les deux séries de chaque côté
+  concordent sur ce compte.
+- **Chaque image coûte aussi moins** : médiane de `frameDurationCpuMs`
+  regroupée 25,3 ms contre 48,8 ms, et des dépassements d'échéance moins
+  grands, mais toujours là (`frameOverrunMs` 11,6 ms contre 47,8 ms : la
+  moitié des images manque encore son échéance d'au moins autant). Ces
+  durées ne portent pas sur le même travail : sur `main`, des images
+  d'animation ; sur le lot, un redessin par tic. Elles ne disent pas qu'une même image se dessine
+  deux fois plus vite. Les deux séries du lot s'écartent l'une de l'autre
+  (23,2 et 28,2 ms) plus que celles de `main` (48,6 et 49,1 ms), sur 188 et
+  190 images seulement.
+- **Le démarrage à froid : rien de conclu.** Le lot passe sous `main` dans
+  la paire A (−8,7 %) et au-dessus dans la paire B (+6,7 %) ; regroupé, sa
+  médiane est plus basse de 3,7 % et son P90 plus haut de 8,1 %. Les deux
+  séries du lot s'écartent de 25 % l'une de l'autre, celles de `main` de
+  7,4 %. Les deux séries les plus lentes de chaque côté, 4 et 5, sont
+  celles dont la préparation a été reprise après une panne du serveur adb ;
+  au lot 4 aussi, les deux séries reprises étaient les deux plus lentes de
+  la séance.
+  Rien ne relève que la panne ralentit l'appareil, rien ne l'écarte, et
+  **le seuil à partir duquel un écart compte n'est toujours pas établi**.
+- **Ce que la séance permet de dire** : pendant la lecture, le mini-lecteur
+  ne redessine plus l'écran qu'aux tics de position. Sur le démarrage,
+  elle ne dit ni que le lot le ralentit, ni qu'il ne le ralentit pas.
+- **Ces chiffres ne se comparent pas à ceux des autres séances** : autre
+  jour, autre charge. Seules les paires de cette séance se lisent ensemble.

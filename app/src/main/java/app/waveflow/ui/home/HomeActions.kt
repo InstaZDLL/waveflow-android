@@ -18,4 +18,6 @@ data class HomeActions(
     val onExpandPlayer: () -> Unit,
     /** Relire la bibliothèque, quand elle n'a pas pu être lue ; nul sans relance possible. */
     val onRetry: (() -> Unit)? = null,
+    /** Ouvrir les réglages, depuis le salut ; nul quand le rail porte leur entrée. */
+    val onSettings: (() -> Unit)? = null,
 )

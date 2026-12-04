@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
  * destination de départ, les détails ouverts par `navigate` depuis n'importe
  * quel onglet. C'est cette forme qui faisait défaut — un album ouvert depuis
  * l'accueil se disait dans la bibliothèque, et toucher « Accueil » le
- * rouvrait. La barre du bas, elle, est la vraie.
+ * rouvrait. La barre de navigation du dock, elle, est la vraie.
  */
 @RunWith(RobolectricTestRunner::class)
 class TabNavigationTest {
@@ -75,7 +75,7 @@ class TabNavigationTest {
                     }
                     composable(Routes.SETTINGS) { Text("Page Réglages") }
                 }
-                WaveFlowBottomBar(selected = openTab?.destination, onSelect = controller::selectTab)
+                SonicNavigationBar(selected = openTab?.destination, onSelect = controller::selectTab)
             }
         }
     }

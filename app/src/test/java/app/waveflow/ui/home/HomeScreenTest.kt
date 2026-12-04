@@ -111,6 +111,7 @@ class HomeScreenTest {
         library: Library = bibliotheque,
         player: PlayerUiState = PlayerUiState(),
         now: () -> LocalDateTime = { LocalDateTime.of(2026, 12, 1, 10, 0) },
+        actions: HomeActions = this.actions,
         habillage: @Composable (@Composable () -> Unit) -> Unit = { it() },
     ) {
         compose.setContent {
@@ -123,6 +124,23 @@ class HomeScreenTest {
     }
 
     // --- Le salut ---
+
+    @Test
+    fun `a cote du dock, le salut porte l'entree des reglages`() {
+        var ouverts = 0
+        afficher(sansHistorique, actions = actions.copy(onSettings = { ouverts++ }))
+
+        compose.onNodeWithContentDescription("Réglages").performClick()
+
+        assertEquals(1, ouverts)
+    }
+
+    @Test
+    fun `a cote du rail, le salut ne la porte pas`() {
+        afficher(sansHistorique)
+
+        compose.onNodeWithContentDescription("Réglages").assertDoesNotExist()
+    }
 
     @Test
     fun `le salut suit l'heure`() {
