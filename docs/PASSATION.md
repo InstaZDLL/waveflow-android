@@ -4,17 +4,18 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-03**, lot 5 (la bibliothèque, les pages album
-et artiste et la recherche de Sonic Editorial) fusionné, sur `main` = `ba23d6e`.
+Dernière mise à jour : **2026-12-04**, lot 8 (la page des réglages de Sonic
+Editorial) fusionné, sur `main` = `9adf749`.
 
 ## État du dépôt
 
-- `main` = `ba23d6e`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `9adf749`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
-  (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121) et le lot 5
-  (#124)**. **Les six lots de la refonte v2 sont livrés.** L'intégration de
-  Sonic Editorial en production est en cours : aucun lot n'est en revue.
-- **1168 tests verts** sur `main` (1063 dans `src/test`, 105 du prototype dans
+  (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124)
+  et le lot 8 (#127)**. **Les six lots de la refonte v2 sont livrés.**
+  L'intégration de Sonic Editorial en production est en cours : **le lot 2 est
+  en revue (#128)**, à rebaser sur le lot 8.
+- **1173 tests verts** sur `main` (1068 dans `src/test`, 105 du prototype dans
   `src/testDebug`), CI verte (workflow `Build & test`, ~4 min). **Les tests
   sur la vraie chaîne Media3 dépassent parfois leur délai sur les runners
   partagés** (`TranscodeRelaunchChainTest` le 30/11, `PlaybackServiceHistoryTest`
@@ -199,9 +200,11 @@ deux expressions.
   4. ~~L4, l'accueil~~ — **fait le 03/12 (#121)**, voir plus bas ;
   5. ~~L5, la bibliothèque et la recherche~~ — **fait le 03/12 (#124)**, voir
      plus bas ;
-  6. **ensuite** : L2 (dock, rail et panneau, avec `material3-adaptive`), seul
-     sur `MainActivity` et la navigation. Il rend les réglages atteignables
-     depuis les routes de Sonic, ce que L5 a coupé. Puis L8 (réglages) ;
+  6. **en revue** : L2 (dock, rail et panneau, avec `material3-adaptive`),
+     #128. Il rend les réglages atteignables depuis les routes de Sonic, ce
+     que L5 a coupé. ~~L8, les réglages~~ — **fait le 04/12 (#127)**, voir
+     plus bas. Les deux lots ont tourné en même temps sur des fichiers
+     disjoints : L8 n'a ajouté qu'une ligne dans `MainActivity` ;
   7. L3 (lecture, avec #122), L6 (playlists) et L7 (serveur), tous débloqués.
      L6 et L7 vont en parallèle entre eux. L2 et L3 touchent tous les deux
      `ui/player/` (`MiniPlayer*` pour L2, Now Playing et la file pour L3) :
@@ -382,6 +385,31 @@ deux expressions.
     coupé.** Avec `maxLines = 1`, `lineCount` vaut 1 et la première ligne tient
     dans sa boîte : seuls `didOverflowHeight` et `isLineEllipsized` voient la
     coupe. La première version passait sur un libellé tronqué.
+
+**Le lot 8 (#127, le 04/12) : la page des réglages.**
+- **`SettingsScreen` reçoit un `onBack` facultatif.** Fourni, il dessine
+  l'en-tête de Sonic : la flèche de retour, puis « Réglages » en
+  `displaySmall`, en-tête pour TalkBack. Absent, l'écran ne montre que les
+  sections : c'est ainsi que le prototype pose la vraie page dans la sienne.
+- **Un écart voulu avec le prototype** : la flèche reste fixe, mais le titre
+  défile avec les sections, comme celui de la recherche. Fixe, à police
+  doublée sur un téléphone en paysage, il ne laissait aux réglages qu'une
+  bande.
+- **Les sections ne changent pas.** `Routes.SETTINGS` rejoint
+  `SONIC_PAGE_ROUTES`, et `MainActivity` passe `navController.popBackStack()`.
+  Aucun `windowInsetsPadding` dans la page, comme au lot 5.
+- **Laissé au lot 2** : deux restes inertes dans `MainActivity`,
+  `Routes.SETTINGS` dans `DETAIL_ROUTES` et la garde
+  `currentRoute != Routes.SETTINGS`.
+- **Revues** : aucune remarque sur la MR GitLab ni sur la PR GitHub. La
+  relecture `wa-reviewer` en avait relevé deux, mineures, corrigées avant.
+- **Un piège** : **avec la mise à l'échelle non linéaire d'Android 14, un
+  grand titre ne double pas à police doublée.** `displayLarge` à 2,0 tient
+  encore sur une ligne. Un retrait qui grossit le style ne prouve donc rien :
+  il faut retirer de la place au texte.
+- **L'AVD démarre en lecture seule** (`emu.sh` : `-read-only
+  -no-snapshot-load`) : rien de ce qu'une séance change (réglages, thème,
+  police, APK) ne survit à l'arrêt. Chaque ouvrier installe son propre APK.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
