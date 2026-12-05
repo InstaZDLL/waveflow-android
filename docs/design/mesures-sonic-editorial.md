@@ -841,3 +841,122 @@ Ce que disent ces chiffres :
   d'un même côté.
 - **Ces chiffres ne se comparent pas à ceux des autres séances** : autre
   jour, autre charge, et le scénario 5 n'a pas d'autre séance.
+
+### Lot 3 : Now Playing, la file, les paroles et le panneau de lecture (05/12/2026)
+
+- **Ce qui est mesuré** : le défilement de la file
+  (`DefilementFileBenchmark.defilementDeLaFile`) et la lecture sur Now
+  Playing (`LectureBenchmark.lectureSurNowPlaying`), dix itérations par test
+  et par série. Le lot 3 refait le lecteur plein écran et la file ; le
+  démarrage, les défilements de la bibliothèque et le mini-lecteur ne sont
+  pas repassés. Now Playing s'ouvre depuis le mini-lecteur du dock des deux
+  côtés, `main` ayant déjà le dock du lot 2.
+- **Code mesuré** : `main` à `84c70ab` (un worktree détaché, supprimé après
+  la séance) face à la branche `feat/lot-3-lecture` à `6aee8a7`. Le commit
+  qui ajoute cette section ne touche pas au code de l'application.
+- **Le module `:benchmark` n'est pas le même des deux côtés** : le lot change
+  `ouvrirLaFile` dans `Parcours.kt`. L'en-tête de la file s'y reconnaît dans
+  ses deux versions (« FILE D'ATTENTE » ou « File d'attente »). La liste ne
+  s'y reconnaît pas de la même façon :
+  - `main` la repère à ses boutons « Retirer … », que les lignes du lot n'ont
+    plus (le retrait y est une action du lecteur d'écran, qu'UiAutomator ne
+    voit pas) ;
+  - le lot la repère à son identifiant, `file-d-attente`, que `QueueScreen`
+    expose (`testTagsAsResourceId`).
+
+  Les lancers et les attentes sont les mêmes. Ce que la liste contient ne
+  l'est pas : la file du lot est en trois parties (ce qui est passé, le
+  morceau en cours, la suite), celle de `main` d'un seul tenant.
+- **Builds mesurés** : la variante `benchmark` de `:app`, construite une fois
+  de chaque côté avant la séance. Gradle n'a rien reconstruit pendant les
+  séries (une tâche exécutée, 78 à jour, à chacune). Sha256 de
+  `app-benchmark.apk`, identiques avant et après la séance :
+  - `main` : `d9e471d066151708b393d0b548c55fae18c14749e49fbc8d6a7370628a40b03c` ;
+  - lot 3 : `696c2ed5e2bd9cf84b6ce48daac57e4b0b56cc3bfa8323fd11adec0644b448bd`.
+- **Appareil et hôte** : ceux de la ligne de départ (AVD `Pixel_8`, image
+  `google_apis_playstore_ps16k`, démarré en lecture seule et redémarré avant
+  chaque série, ici sur le port 5558 ; Ryzen 5 5600X). Serveur de WaveFlow
+  mis en pause, autres ouvriers sans build. État de l'hôte relevé toutes les
+  quarante secondes de 14 h 18 à 16 h 08 (164 relevés) : aucun `cargo`, aucun
+  `rustc`, un seul émulateur pendant les mesures (deux relevés en comptent
+  deux, au redémarrage entre deux séries), et pour seuls `java` de Gradle
+  ceux de la séance. Charge de l'appareil entre 1,25 et 1,47 au départ de
+  chaque série.
+- **Empreintes**, identiques aux cinq séries et vérifiées par le script à
+  chaque préparation : jeu `e6a61e2a537a0495`, bibliothèque
+  `e4166f836ef4980f` (72 morceaux, dont 60 du jeu).
+- **Incident de préparation** : au premier départ de la série 2 (`main`), le
+  serveur adb de l'hôte a lâché pendant l'envoi des morceaux, au septième.
+  Rien n'était mesuré : la série a été reprise en entier, l'émulateur
+  redémarré. Les autres séries n'ont pas eu de reprise.
+- **Commande**, depuis le dossier du côté mesuré :
+  `ANDROID_SERIAL=emulator-5558 ./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.waveflow.benchmark.DefilementFileBenchmark,app.waveflow.benchmark.LectureBenchmark#lectureSurNowPlaying`,
+  avec `androidx.benchmark.suppressErrors=EMULATOR` que pose
+  `benchmark/build.gradle.kts`.
+- **Séance** : de 14 h 18 à 16 h 08, cinq séries, **dans l'ordre
+  contrebalancé** : une chauffe sur `main`, puis `main`, lot, lot, `main`
+  (voir « Comparer »). Les deux tests réussis à chaque série.
+- **Archives** : `docs/design/mesures/lot-3/`, de `serie-1-chauffe-main.json`
+  à `serie-5-main.json`, tels que macrobenchmark les a écrits.
+
+Chaque case donne la médiane, puis le P90. Durées en millisecondes ;
+`frameCount` en images par itération. La colonne « regroupé » prend ensemble
+les images (ou les itérations) des deux séries d'un même côté.
+
+| Scénario | Métrique | `main` s. 2 | Lot s. 3 | Lot s. 4 | `main` s. 5 | `main` regroupé | Lot regroupé |
+|---|---|---|---|---|---|---|---|
+| 3. Défilement de la file | `frameDurationCpuMs` | 49,9 / 81,4 | 48,5 / 91,1 | 48,3 / 95,9 | 56,1 / 97,4 | 52,1 / 88,5 | 48,5 / 92,5 |
+| | `frameOverrunMs` | 50,3 / 98,0 | 48,7 / 115,1 | 46,0 / 123,6 | 56,3 / 127,5 | 53,3 / 110,0 | 47,1 / 118,2 |
+| | `frameCount` | 130,5 / 150,7 | 127,5 / 156,4 | 122 / 157,4 | 104 / 122,3 | 111 / 146,4 | 124 / 156,4 |
+| 4b. Lecture, Now Playing | `frameDurationCpuMs` | 49,3 / 66,4 | 37,5 / 55,6 | 39,3 / 66,7 | 55,1 / 77,0 | 51,5 / 71,3 | 38,1 / 59,3 |
+| | `frameOverrunMs` | 50,8 / 75,5 | 24,6 / 44,5 | 26,6 / 54,0 | 55,4 / 88,3 | 53,7 / 80,5 | 25,7 / 49,5 |
+| | `frameCount` | 334,5 / 345,4 | 19 / 20,1 | 18,5 / 20,0 | 286 / 299,5 | 301,5 / 345,0 | 19 / 20,0 |
+
+Chauffe (série 1, `main`, écartée) : file 45,8 / 65,7 ms
+(`frameDurationCpuMs`), 40,9 / 76,3 ms (`frameOverrunMs`), 161,5 / 180,3
+images ; Now Playing 47,4 / 63,6 ms, 45,5 / 72,0 ms, 351 / 359,4 images.
+
+Ce que disent ces chiffres :
+
+- **La lecture sur Now Playing dessine quinze à dix-huit fois moins
+  d'images** : 19 par itération de 10 s sur le lot, aux deux séries, contre
+  286 à 335 sur `main`. La cause est dans le code, la même qu'au
+  mini-lecteur du lot 2 : le sillage du lot suit la position aux tics du
+  contrôleur, un toutes les 500 ms, et ne glisse pas entre eux (voir
+  `Sillage.kt`) ; la barre de position de `main` glissait à chaque image
+  (`rememberGlidingProgress`, `PlayerSeekBar`). Les deux séries de chaque
+  côté concordent sur ce compte.
+- **Ce que l'utilisateur voit** : pendant l'écoute, la tête du sillage
+  avance **par crans de 500 ms** au lieu de glisser, deux sauts par seconde.
+  La courte onde derrière la tête la suit d'un même saut, sans onduler
+  entre deux. Sur `main`, la barre glissait de façon continue et la ligne
+  ondulait. C'est un choix du lot (moins de travail
+  pour l'appareil pendant l'écoute), pas un effet de la séance ; il se voit,
+  et rien ici ne dit s'il est acceptable.
+- **Chaque image y coûte aussi moins** : médiane de `frameDurationCpuMs`
+  regroupée 38,1 ms contre 51,5 ms, dépassements d'échéance 25,7 ms contre
+  53,7 ms, plus bas dans les deux paires. Comme au lot 2, ces durées ne
+  portent pas sur le même travail (un redessin par tic d'un côté, des images
+  d'animation de l'autre) et ne disent pas qu'une même image se dessine plus
+  vite. Les dépassements restent : la moitié des images du lot manque son
+  échéance d'au moins 25 ms.
+- **Le défilement de la file : rien de conclu.** La médiane du lot est plus
+  basse dans les deux paires (−2,8 % dans la paire A, −13,9 % dans la paire
+  B), son P90 plus haut dans la paire A (+11,9 %) et à peine plus bas dans la
+  paire B (−1,5 %) ; regroupé, médiane plus basse de 6,9 %, P90 plus haut de
+  4,5 %. Les deux séries du lot concordent (48,5 et 48,3 ms), celles de `main`
+  non (49,9 et 56,1 ms) : la paire B porte la dérive de `main`. Les deux
+  côtés ne défilent pas non plus la même liste (voir plus haut), et
+  `frameCount` en dépend : il varie de 104 à 130,5 sur `main` entre ses deux
+  séries.
+- **La séance a dérivé** : `main` est plus lent en série 5 qu'en série 2 sur
+  les deux scénarios (médiane de `frameDurationCpuMs` +12,4 % sur la file,
+  +11,8 % sur Now Playing). Le relevé de l'hôte n'y montre rien d'autre que
+  la séance. L'ordre contrebalancé répartit cette dérive entre les deux
+  côtés ; il ne la fait pas disparaître des paires.
+- **Ce que la séance permet de dire** : pendant la lecture, Now Playing ne
+  redessine plus l'écran qu'aux tics de position. Sur le défilement de la
+  file, elle ne dit ni que le lot l'alourdit, ni qu'il l'allège, et **le
+  seuil à partir duquel un écart compte n'est toujours pas établi**.
+- **Ces chiffres ne se comparent pas à ceux des autres séances** : autre
+  jour, autre charge. Seules les paires de cette séance se lisent ensemble.
