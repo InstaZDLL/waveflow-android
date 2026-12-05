@@ -1,6 +1,10 @@
 package app.waveflow.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -20,10 +24,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.ThemeChoice
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -115,6 +121,24 @@ class SonicComponentsTest {
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
         compose.onNodeWithContentDescription("Afficher les paroles")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+    }
+
+    @Test
+    fun `une etiquette trop longue pour la pastille finit par des points de suspension`() {
+        val etiquette = "Ensuite · Un titre bien trop long pour tenir dans la pastille"
+        habiller {
+            Box(Modifier.width(200.dp)) {
+                PocketPill(text = etiquette, icon = Icons.AutoMirrored.Rounded.QueueMusic, onClick = {})
+            }
+        }
+
+        val mises = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(etiquette, useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(mises)
+        // Coupée net, l'étiquette passerait à la ligne et n'en montrerait que
+        // la première, finie au dernier mot entier : rien ne dirait qu'il en
+        // manque.
+        assertTrue(mises.single().isLineEllipsized(0))
     }
 
     // --- PlayButton -----------------------------------------------------------

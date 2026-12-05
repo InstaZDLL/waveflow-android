@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -88,7 +89,11 @@ fun PocketPill(
                     text = text,
                     style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                     color = encre,
+                    // Une étiquette trop longue (« Ensuite · » et un titre,
+                    // une grande police) finit par « … » : coupée net, elle
+                    // tombait au dernier mot entier et semblait complète.
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
