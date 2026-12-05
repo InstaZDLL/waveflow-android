@@ -43,6 +43,18 @@ class ServerSessionRepository(
     val session: StateFlow<ServerSession> = _session.asStateFlow()
 
     /**
+     * Vrai dès que [session] dit ce que sait le disque : la session persistée
+     * est relue ([restore]), ou une autre a été écrite depuis.
+     *
+     * Avant, [session] vaut [ServerSession.Disconnected] sans que ce soit vrai :
+     * au démarrage, la relecture tourne en fond pendant que les premiers
+     * écrans se composent. Ce drapeau leur permet d'attendre au lieu de
+     * conclure trop tôt à une session fermée.
+     */
+    private val _restored = MutableStateFlow(false)
+    val restored: StateFlow<Boolean> = _restored.asStateFlow()
+
+    /**
      * Sérialise tout ce qui touche aux jetons.
      *
      * Le serveur invalide le jeton de rafraîchissement dès qu'il en émet un
@@ -52,9 +64,20 @@ class ServerSessionRepository(
      */
     private val mutex = Mutex()
 
-    /** Relit la session persistée. À appeler au démarrage. */
+    /**
+     * Relit la session persistée. À appeler au démarrage.
+     *
+     * Une lecture qui échoue compte comme faite : la session reste fermée, et
+     * les écrans qui attendaient [restored] le disent, au lieu d'attendre une
+     * relecture qui ne viendra plus.
+     */
     suspend fun restore() = mutex.withLock {
-        _session.value = store.read()
+        try {
+            _session.value = store.read()
+        } finally {
+            // Après la session : qui voit le drapeau voit aussi la session relue.
+            _restored.value = true
+        }
     }
 
     /**
@@ -147,6 +170,7 @@ class ServerSessionRepository(
         // session que le prochain démarrage ne retrouverait pas.
         store.write(session)
         _session.value = session
+        _restored.value = true
     }
 
     private fun AuthTokens.toSession(serverUrl: String) = ServerSession.Connected(

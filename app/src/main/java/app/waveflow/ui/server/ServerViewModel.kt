@@ -27,18 +27,39 @@ class ServerViewModel(
     private val local = MutableStateFlow(ServerUiState())
 
     /**
-     * Part de la session déjà relue, s'il y en a une : la première composition
-     * la voit, et une page du serveur restaurée après la mort du processus
-     * demande son détail aussitôt, au lieu d'attendre que [combine] la livre
-     * une image plus tard.
+     * Part de ce que le dépôt sait déjà : la première composition le voit, au
+     * lieu d'attendre que [combine] le livre une image plus tard.
+     *
+     * Après la mort du processus, la session se relit en fond pendant que la
+     * page restaurée se compose, et rien ne dit laquelle finit la première.
+     * Né après la relecture, ce ViewModel voit la session tout de suite, et
+     * la page demande son détail dès la première composition ; né avant, il
+     * dit la relecture en cours ([SessionStatus.Restoring]), et la page attend.
      */
-    private val _state = MutableStateFlow(ServerUiState(session = sessionRepository.session.value))
+    private val _state = MutableStateFlow(withSession(local.value))
     val state: StateFlow<ServerUiState> = _state.asStateFlow()
 
     init {
-        combine(sessionRepository.session, local) { session, local ->
-            local.copy(session = session)
+        // Les valeurs livrées ne servent que de signal : chacune est relue par
+        // [withSession], dans l'ordre qui ne ment pas.
+        combine(sessionRepository.session, sessionRepository.restored, local) { _, _, local ->
+            withSession(local)
         }.onEach { _state.value = it }.launchIn(viewModelScope)
+    }
+
+    /**
+     * [local] et ce que sait le dépôt à l'instant.
+     *
+     * Le drapeau d'abord, la session ensuite : le dépôt pose la session avant
+     * le drapeau, et lue après lui, elle est au moins aussi récente. Dans
+     * l'autre ordre, ou par deux collectes qui arrivent chacune à son tour,
+     * une session relue pouvait paraître fermée le temps d'une image, et la
+     * page restaurée composer sa liste trop tôt. Course entre fils, garde non
+     * éprouvée sous `runTest`.
+     */
+    private fun withSession(local: ServerUiState): ServerUiState {
+        val restored = sessionRepository.restored.value
+        return local.copy(session = sessionRepository.session.value, sessionRestored = restored)
     }
 
     fun connect(serverUrl: String, username: String, password: String) {

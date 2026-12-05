@@ -587,23 +587,22 @@ private fun WaveFlowRoot(
                     ) { entry ->
                         val albumId = entry.arguments?.getString(Routes.ARG_ALBUM_ID)
                             ?: return@composable
-                        // Relu à la reconnexion : après la mort du processus,
-                        // la session se relit après l'ouverture de la page.
-                        val connecte = serverState.isConnected
-                        LaunchedEffect(albumId, connecte) { if (connecte) catalogViewModel.openAlbum(albumId) }
                         val detail by catalogViewModel.albumDetail.collectAsStateWithLifecycle()
 
+                        // La page demande l'album d'elle-même dès qu'il y a
+                        // une session : après la mort du processus, celle-ci
+                        // peut se relire après l'ouverture de la page.
                         RemoteAlbumScreen(
                             albumId = albumId,
                             state = detail,
-                            connected = connecte,
+                            session = serverState.sessionStatus,
                             nowPlayingMediaId = playerState.track?.mediaId,
                             onBack = { navController.popBackStack() },
                             // La file de lecture est l'album affiché, comme
                             // pour un album local.
                             onPlay = playerViewModel::playRemoteFrom,
                             onShuffle = playerViewModel::playRemoteShuffled,
-                            onRetry = { catalogViewModel.openAlbum(albumId) },
+                            onLoad = { catalogViewModel.openAlbum(albumId) },
                         )
                     }
 
@@ -613,17 +612,15 @@ private fun WaveFlowRoot(
                     ) { entry ->
                         val artistId = entry.arguments?.getString(Routes.ARG_ARTIST_ID)
                             ?: return@composable
-                        val connecte = serverState.isConnected
-                        LaunchedEffect(artistId, connecte) { if (connecte) catalogViewModel.openArtist(artistId) }
                         val detail by catalogViewModel.artistDetail.collectAsStateWithLifecycle()
 
                         RemoteArtistScreen(
                             artistId = artistId,
                             state = detail,
-                            connected = connecte,
+                            session = serverState.sessionStatus,
                             onBack = { navController.popBackStack() },
                             onOpenAlbum = { navController.navigate(Routes.serverAlbumDetail(it.id)) },
-                            onRetry = { catalogViewModel.openArtist(artistId) },
+                            onLoad = { catalogViewModel.openArtist(artistId) },
                         )
                     }
 

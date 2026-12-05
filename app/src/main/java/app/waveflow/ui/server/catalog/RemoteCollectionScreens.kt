@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -27,6 +30,7 @@ import app.waveflow.ui.components.CAROUSEL_SPACING
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.library.retryAction
+import app.waveflow.ui.server.SessionStatus
 
 /**
  * La page d'un album du serveur : la page de collection du lot 5
@@ -38,25 +42,28 @@ import app.waveflow.ui.library.retryAction
  * @param albumId l'album de la route, que `NavHost` restaure après la mort du
  *   processus ; la page attend que son détail soit rechargé avant de composer
  *   sa liste, qui retrouve alors sa position.
- * @param connected s'il y a une session : sans elle, la page le dit au lieu
- *   d'attendre un détail que personne ne demandera.
+ * @param session où en est la session : la page attend sa relecture, dit
+ *   qu'elle est fermée, ou demande son détail dès qu'elle est là.
  * @param nowPlayingMediaId la piste en lecture, qui prend l'accent.
  * @param onPlay lance la file [queue] — l'album, dans son ordre — à [song].
+ * @param onLoad demande le détail de l'album : la page l'appelle d'elle-même
+ *   dès qu'il y a une session, puis à chaque Réessayer.
  */
 @Composable
 fun RemoteAlbumScreen(
     albumId: String,
     state: AlbumDetailState,
-    connected: Boolean,
+    session: SessionStatus,
     nowPlayingMediaId: String?,
     onBack: () -> Unit,
     onPlay: (queue: List<RemoteSong>, song: RemoteSong) -> Unit,
     onShuffle: (List<RemoteSong>) -> Unit,
-    onRetry: () -> Unit,
+    onLoad: () -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
 ) {
-    val page = remotePageOf(state, albumId, connected)
+    LoadOnSession(albumId, session, onLoad)
+    val page = remotePageOf(state, albumId, session)
     val detail = (page as? RemotePage.Ready<RemoteAlbumDetail>)?.value
     val songs = detail?.songs.orEmpty()
     val artiste = detail?.album?.artist.orUnknownArtist()
@@ -74,7 +81,7 @@ fun RemoteAlbumScreen(
         bottomPadding = bottomPadding,
     ) { gouttiere, _ ->
         when (page) {
-            is RemotePage.Failed -> failed(page.message, gouttiere, onRetry)
+            is RemotePage.Failed -> failed(page.message, gouttiere, onLoad)
             RemotePage.Waiting -> Unit
             is RemotePage.Ready -> if (songs.isEmpty()) {
                 item(key = "vide") {
@@ -109,19 +116,23 @@ fun RemoteAlbumScreen(
  * Sans Lire ni Aléatoire, contrairement à la page d'un artiste de l'appareil :
  * le serveur rend ses albums, pas ses pistes, et lancer l'artiste demanderait
  * de charger chacun d'eux d'abord.
+ *
+ * Comme celle d'un album, elle attend la relecture de la session ([session])
+ * et demande son détail ([onLoad]) dès qu'il y en a une.
  */
 @Composable
 fun RemoteArtistScreen(
     artistId: String,
     state: ArtistDetailState,
-    connected: Boolean,
+    session: SessionStatus,
     onBack: () -> Unit,
     onOpenAlbum: (RemoteAlbum) -> Unit,
-    onRetry: () -> Unit,
+    onLoad: () -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
 ) {
-    val page = remotePageOf(state, artistId, connected)
+    LoadOnSession(artistId, session, onLoad)
+    val page = remotePageOf(state, artistId, session)
     val detail = (page as? RemotePage.Ready<RemoteArtistDetail>)?.value
     CollectionPage(
         kind = CollectionKind.Artiste,
@@ -139,7 +150,7 @@ fun RemoteArtistScreen(
         bottomPadding = bottomPadding,
     ) { gouttiere, largeur ->
         when (page) {
-            is RemotePage.Failed -> failed(page.message, gouttiere, onRetry)
+            is RemotePage.Failed -> failed(page.message, gouttiere, onLoad)
             RemotePage.Waiting -> Unit
             is RemotePage.Ready -> if (page.value.albums.isEmpty()) {
                 item(key = "vide") {
@@ -154,6 +165,19 @@ fun RemoteArtistScreen(
             }
         }
     }
+}
+
+/**
+ * Demande le détail de [id] dès qu'il y a une session : à l'ouverture de la
+ * page, quand la relecture de la session aboutit après la mort du processus,
+ * ou à la reconnexion. Rien pendant la relecture : le dépôt ne connaît pas
+ * encore de jeton.
+ */
+@Composable
+private fun LoadOnSession(id: String, session: SessionStatus, onLoad: () -> Unit) {
+    val charger by rememberUpdatedState(onLoad)
+    val connectee = session == SessionStatus.Connected
+    LaunchedEffect(id, connectee) { if (connectee) charger() }
 }
 
 /**

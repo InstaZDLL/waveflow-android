@@ -6,6 +6,7 @@ import app.waveflow.model.RemoteSong
 import app.waveflow.ui.browse.CollectionKind
 import app.waveflow.ui.components.CAROUSEL_SPACING
 import app.waveflow.ui.library.formatTotal
+import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.trackCountLabel
 
 /*
@@ -40,14 +41,17 @@ sealed interface RemotePage<out T> {
  * cette garde, revenir sur l'album A montrait un instant l'album B, et sa
  * file se lançait sur les pistes de B.
  *
- * @param connected s'il y a une session. Sans elle, la page le dit avant
- *   toute autre chose : restaurée après la mort du processus sans session,
- *   elle ne demande jamais son détail, et attendrait sinon pour toujours.
+ * @param session où en est la session, avant toute autre chose. Pendant sa
+ *   relecture, la page attend : dire « Session fermée » composerait la liste
+ *   sur la seule erreur, et la page restaurée perdrait sa position avant que
+ *   la session arrive. Fermée, la page le dit : elle ne demande jamais son
+ *   détail, et attendrait sinon pour toujours.
  */
-fun <T> remotePageOf(state: DetailState<T>, id: String, connected: Boolean): RemotePage<T> {
+fun <T> remotePageOf(state: DetailState<T>, id: String, session: SessionStatus): RemotePage<T> {
     val value = state.value
     return when {
-        !connected -> RemotePage.Failed(SESSION_CLOSED)
+        session == SessionStatus.Restoring -> RemotePage.Waiting
+        session == SessionStatus.Closed -> RemotePage.Failed(SESSION_CLOSED)
         state.id != id -> RemotePage.Waiting
         value != null -> RemotePage.Ready(value)
         state.isLoading -> RemotePage.Waiting

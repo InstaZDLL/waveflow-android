@@ -28,6 +28,7 @@ import app.waveflow.model.RemoteSong
 import app.waveflow.model.ThemeChoice
 import app.waveflow.playback.mediaId
 import app.waveflow.testing.remoteSong
+import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -70,7 +71,7 @@ class RemoteCollectionScreensTest {
     private var file: List<RemoteSong>? = null
     private var lancee: RemoteSong? = null
     private var melangee: List<RemoteSong>? = null
-    private var reprises = 0
+    private var demandes = 0
     private var retours = 0
     private val ouverts = mutableListOf<String>()
 
@@ -79,13 +80,14 @@ class RemoteCollectionScreensTest {
         albumId: String,
         state: AlbumDetailState,
         nowPlaying: String? = null,
-        connected: Boolean = true,
+        session: SessionStatus = SessionStatus.Connected,
+        onLoad: () -> Unit = {},
     ) {
         WaveFlowTheme(theme = ThemeChoice.Dark) {
             RemoteAlbumScreen(
                 albumId = albumId,
                 state = state,
-                connected = connected,
+                session = session,
                 nowPlayingMediaId = nowPlaying,
                 onBack = { retours++ },
                 onPlay = { queue, song ->
@@ -93,7 +95,10 @@ class RemoteCollectionScreensTest {
                     lancee = song
                 },
                 onShuffle = { melangee = it },
-                onRetry = { reprises++ },
+                onLoad = {
+                    demandes++
+                    onLoad()
+                },
             )
         }
     }
@@ -102,21 +107,25 @@ class RemoteCollectionScreensTest {
         albumId: String,
         state: AlbumDetailState,
         nowPlaying: String? = null,
-        connected: Boolean = true,
+        session: SessionStatus = SessionStatus.Connected,
     ) {
-        compose.setContent { Album(albumId, state, nowPlaying, connected) }
+        compose.setContent { Album(albumId, state, nowPlaying, session) }
     }
 
-    private fun poserArtiste(artistId: String, state: ArtistDetailState, connected: Boolean = true) {
+    private fun poserArtiste(
+        artistId: String,
+        state: ArtistDetailState,
+        session: SessionStatus = SessionStatus.Connected,
+    ) {
         compose.setContent {
             WaveFlowTheme(theme = ThemeChoice.Dark) {
                 RemoteArtistScreen(
                     artistId = artistId,
                     state = state,
-                    connected = connected,
+                    session = session,
                     onBack = { retours++ },
                     onOpenAlbum = { ouverts += it.id },
-                    onRetry = { reprises++ },
+                    onLoad = { demandes++ },
                 )
             }
         }
@@ -124,6 +133,10 @@ class RemoteCollectionScreensTest {
 
     private fun present(texte: String): Boolean =
         compose.onAllNodes(hasText(texte)).fetchSemanticsNodes().isNotEmpty()
+
+    /** Un texte qui paraît, même au milieu d'un autre : un message vit dans une phrase. */
+    private fun contient(texte: String): Boolean =
+        compose.onAllNodes(hasText(texte, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
     @Test
     fun `l'album dit son nom en titre, sa ligne, et ses pistes`() {
@@ -195,9 +208,92 @@ class RemoteCollectionScreensTest {
         poserAlbum("album-1", AlbumDetailState(id = "album-1", errorMessage = "Serveur injoignable."))
 
         compose.onNodeWithText("Serveur injoignable.", substring = true).assertIsDisplayed()
+        val avant = demandes
         compose.onNodeWithText("Réessayer").performClick()
 
-        assertEquals(1, reprises)
+        assertEquals(avant + 1, demandes)
+    }
+
+    @Test
+    fun `restauree pendant la relecture de la session, la page attend sans perdre sa place, puis demande l'album`() {
+        val long = nuit.copy(songs = (1..60).map { remoteSong(id = "p$it", title = "Piste $it") })
+        val restauration = StateRestorationTester(compose)
+        var compositions = 0
+        var relue by mutableStateOf(false)
+        var charge by mutableStateOf(false)
+        restauration.setContent {
+            // Recréée après la mort du processus, la page naît pendant que la
+            // session se relit en fond, sur un ViewModel neuf qui ne tient rien.
+            val recreee = remember { ++compositions } > 1
+            val session = if (recreee && !relue) SessionStatus.Restoring else SessionStatus.Connected
+            val etat = if (recreee && !charge) AlbumDetailState() else AlbumDetailState(id = "album-1", value = long)
+            // Le serveur répond aussitôt à la demande.
+            Album("album-1", etat, session = session, onLoad = { if (recreee) charge = true })
+        }
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToKey("p40")
+        compose.onNodeWithText("Piste 40").assertIsDisplayed()
+        val avant = demandes
+
+        restauration.emulateSavedInstanceStateRestore()
+
+        // Ni « Session fermée », ni liste composée sur la seule erreur : celle-ci
+        // aurait pris la position sauvée avant que l'album revienne.
+        assertTrue("pendant la relecture, la session n'est pas fermée", !contient("Reconnectez-vous"))
+        compose.onNodeWithText("Chargement de l'album…", substring = true).assertExists()
+        assertTrue(
+            "pas de liste pendant la relecture",
+            compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        assertEquals("rien à demander sans jeton", avant, demandes)
+
+        relue = true
+        compose.waitForIdle()
+
+        assertEquals("la relecture aboutie, l'album est demandé", avant + 1, demandes)
+        compose.onNodeWithText("Piste 40").assertIsDisplayed()
+    }
+
+    @Test
+    fun `une relecture qui aboutit sans session dit la session fermee, sans rien demander`() {
+        var session by mutableStateOf(SessionStatus.Restoring)
+        compose.setContent { Album("album-1", AlbumDetailState(), session = session) }
+
+        compose.onNodeWithText("Chargement de l'album…", substring = true).assertIsDisplayed()
+        assertTrue(!contient("Reconnectez-vous"))
+
+        session = SessionStatus.Closed
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Reconnectez-vous depuis la vue Serveur", substring = true).assertIsDisplayed()
+        assertTrue(!present("Chargement de l'album…"))
+        assertEquals(0, demandes)
+    }
+
+    @Test
+    fun `la page d'un artiste attend la relecture de la session, puis demande l'artiste`() {
+        var session by mutableStateOf(SessionStatus.Restoring)
+        compose.setContent {
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                RemoteArtistScreen(
+                    artistId = "artiste-1",
+                    state = ArtistDetailState(),
+                    session = session,
+                    onBack = {},
+                    onOpenAlbum = {},
+                    onLoad = { demandes++ },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Chargement de l'artiste…", substring = true).assertIsDisplayed()
+        assertTrue(!contient("Reconnectez-vous"))
+        assertEquals(0, demandes)
+
+        session = SessionStatus.Connected
+        compose.waitForIdle()
+
+        assertEquals(1, demandes)
     }
 
     @Test
@@ -248,9 +344,9 @@ class RemoteCollectionScreensTest {
 
     @Test
     fun `un album restaure sans session le dit, au lieu d'attendre pour toujours`() {
-        // Après la mort du processus sans session, la route ne demande jamais
+        // Après la mort du processus sans session, la page ne demande jamais
         // le détail, et le ViewModel neuf n'a l'identifiant d'aucune page.
-        poserAlbum("album-1", AlbumDetailState(errorMessage = SESSION_CLOSED), connected = false)
+        poserAlbum("album-1", AlbumDetailState(errorMessage = SESSION_CLOSED), session = SessionStatus.Closed)
 
         compose.onNodeWithText("Reconnectez-vous depuis la vue Serveur", substring = true).assertIsDisplayed()
         assertTrue(!present("Chargement de l'album…"))
@@ -259,7 +355,7 @@ class RemoteCollectionScreensTest {
 
     @Test
     fun `un artiste restaure sans session le dit, au lieu d'attendre pour toujours`() {
-        poserArtiste("artiste-1", ArtistDetailState(errorMessage = SESSION_CLOSED), connected = false)
+        poserArtiste("artiste-1", ArtistDetailState(errorMessage = SESSION_CLOSED), session = SessionStatus.Closed)
 
         compose.onNodeWithText("Reconnectez-vous depuis la vue Serveur", substring = true).assertIsDisplayed()
         assertTrue(!present("Chargement de l'artiste…"))

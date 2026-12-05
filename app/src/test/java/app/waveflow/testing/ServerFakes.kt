@@ -362,6 +362,8 @@ class FakeSessionStore(
     private var stored: ServerSession = ServerSession.Disconnected,
     /** Si non nul, toute écriture ou effacement échoue avec cette exception. */
     private val writeFailure: Throwable? = null,
+    /** Si non nul, la lecture échoue avec cette exception, comme le vrai magasin hors IOException. */
+    private val readFailure: Throwable? = null,
 ) : SessionStore {
 
     var written: ServerSession? = null
@@ -369,7 +371,10 @@ class FakeSessionStore(
     var cleared = false
         private set
 
-    override suspend fun read(): ServerSession = stored
+    override suspend fun read(): ServerSession {
+        readFailure?.let { throw it }
+        return stored
+    }
 
     override suspend fun write(session: ServerSession) {
         when (session) {

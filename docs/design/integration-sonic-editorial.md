@@ -718,10 +718,13 @@ Il ne touche aucun écran.
     relit pas au retour sur sa page, qui garde ainsi sa position ; la
     session fermée sous une page de détail le lui dit, avec Réessayer, et
     la page se relit à la reconnexion. Une page restaurée après la mort du
-    processus sans session le dit aussi : elle ne demande rien sans session,
-    et restait sinon sur son attente. L'état du serveur part de la session
-    déjà relue : après la mort du processus, la page demandait son détail
-    une image après le premier affichage, ~1,7 s plus tard sur l'émulateur.
+    processus distingue trois états de la session (`SessionStatus`) : pendant
+    sa relecture, elle attend sans composer sa liste, qui garde la position
+    sauvée ; relue sans session, elle le dit ; dès qu'il y a une session, elle
+    demande son détail d'elle-même. L'état du serveur part de ce que le dépôt
+    sait déjà : quand la session est relue avant la création du ViewModel, la
+    page la demande dès la première composition, au lieu d'une image plus
+    tard (~1,7 s sur l'émulateur, mesuré avant ce correctif).
   - **Les quatre routes du serveur rejoignent `SONIC_PAGE_ROUTES`** : la
     barre du haut ne s'y dessine plus. Le compte devient une page de Sonic
     (la flèche fixe, le titre qui défile, comme les réglages) ; sans

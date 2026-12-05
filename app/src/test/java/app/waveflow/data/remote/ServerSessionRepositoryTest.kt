@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,6 +74,29 @@ class ServerSessionRepositoryTest {
         // `expires_in` est relatif ; l'échéance est absolue.
         assertEquals(maintenant + 900_000L, session.accessExpiresAtMs)
         assertEquals(session, store.written)
+    }
+
+    @Test
+    fun `la session ne se dit relue qu'une fois le disque lu, meme quand la lecture echoue`() = runTest {
+        val relue = repository(store = FakeSessionStore(stored = connectedSession()))
+        assertFalse("avant la relecture, rien n'est sûr", relue.restored.value)
+        relue.restore()
+        assertTrue(relue.restored.value)
+
+        val illisible = repository(store = FakeSessionStore(readFailure = IllegalStateException("disque")))
+        runCatching { illisible.restore() }
+        assertEquals(ServerSession.Disconnected, illisible.session.value)
+        // Sans quoi les pages restaurées attendraient une relecture qui ne viendra plus.
+        assertTrue("une lecture échouée compte comme faite", illisible.restored.value)
+    }
+
+    @Test
+    fun `une connexion vaut relecture`() = runTest {
+        val repository = repository()
+
+        repository.connect("https://musique.test", "admin", "secret")
+
+        assertTrue(repository.restored.value)
     }
 
     @Test
