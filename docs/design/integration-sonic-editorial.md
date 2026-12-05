@@ -554,7 +554,10 @@ Il ne touche aucun écran.
     dans l'ordre réel de lecture du lot 1, s'ouvre en feuille
     (`QueueSheet`). Hors aléatoire, une poignée déplace une ligne ; la
     liste défile d'elle-même au bord, et **un seul** `moveMediaItem` part au
-    lâcher. Monter, Descendre et Retirer sont aussi des actions de TalkBack. En
+    lâcher. Monter, Descendre et Retirer sont aussi des actions de TalkBack.
+    La ligne en cours se retire comme les autres (appui long, action
+    « Retirer de la file »), sans se déplacer : un morceau seul dans sa file
+    n'en sortait plus, quand `main` le laissait retirer. En
     aléatoire, la file ne se réorganise pas (voir 2.1) : ni poignée ni action
     de déplacement, le retrait reste.
   - **Les paroles de Sonic** (`LyricsPane`) : `docs/paroles.md`, P6, P11 et

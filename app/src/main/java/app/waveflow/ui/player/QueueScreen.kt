@@ -5,10 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -62,6 +64,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -147,7 +150,11 @@ fun PlayQueue(
         if (sections.current >= 0) {
             item(key = "en-cours") {
                 SectionLabel("EN COURS", accent = true)
-                CurrentRow(track = state.queue[sections.current], status = currentRowStatus(state))
+                CurrentRow(
+                    track = state.queue[sections.current],
+                    status = currentRowStatus(state),
+                    onRemove = { actions.onRemoveQueueItem(sections.current) },
+                )
                 HorizontalDivider(
                     color = WaveFlowTheme.colors.hairline,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -516,41 +523,79 @@ internal fun currentRowStatus(state: PlayerUiState): String = when {
     else -> "En pause"
 }
 
-/** Ce qui joue : la pochette sous l'onde de WaveFlow, le titre à l'accent. */
+/**
+ * Ce qui joue : la pochette sous l'onde de WaveFlow, le titre à l'accent.
+ *
+ * Elle se retire comme les autres — par un appui long, ou par l'action
+ * « Retirer de la file » du lecteur d'écran —, sans s'y déplacer : seul « À
+ * suivre » se réordonne. Sans cela, un morceau seul dans sa file n'en sortait
+ * plus. Un appui simple ne fait rien : le morceau joue déjà.
+ */
 @Composable
-private fun CurrentRow(track: PlayingTrack, status: String) {
+private fun CurrentRow(track: PlayingTrack, status: String, onRemove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = ROW_HEIGHT)
+                .pointerInput(Unit) { detectTapGestures(onLongPress = { menu = true }) }
+                // Fusionnée : le titre et son état se lisent ensemble, sur la ligne.
+                .semantics(mergeDescendants = true) {
+                    stateDescription = status
+                    onLongClick(label = "Options") {
+                        menu = true
+                        true
+                    }
+                    customActions = listOf(
+                        CustomAccessibilityAction("Retirer de la file") {
+                            onRemove()
+                            true
+                        },
+                    )
+                }
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+        ) {
+            CurrentRowContent(track)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Retirer de la file") },
+                onClick = {
+                    menu = false
+                    onRemove()
+                },
+            )
+        }
+    }
+}
+
+/** La pochette voilée sous l'onde, puis le titre et l'artiste de la ligne en cours. */
+@Composable
+private fun RowScope.CurrentRowContent(track: PlayingTrack) {
     val colors = WaveFlowTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = ROW_HEIGHT)
-            // Fusionnée : le titre et son état se lisent ensemble, sur la ligne.
-            .semantics(mergeDescendants = true) { stateDescription = status }
-            .padding(horizontal = 20.dp, vertical = 6.dp),
-    ) {
-        Box(Modifier.size(ROW_THUMB).clip(WaveFlowTheme.shapes.thumbnail), contentAlignment = Alignment.Center) {
-            Artwork(track.artworkUri, seed = track.album ?: track.title, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(colors.canvas.copy(alpha = CURRENT_SCRIM)))
-            WaveFlowSymbol(playing = false, color = colors.accent, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                track.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                track.artist.orUnknownArtist(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.ink2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+    Box(Modifier.size(ROW_THUMB).clip(WaveFlowTheme.shapes.thumbnail), contentAlignment = Alignment.Center) {
+        Artwork(track.artworkUri, seed = track.album ?: track.title, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(colors.canvas.copy(alpha = CURRENT_SCRIM)))
+        WaveFlowSymbol(playing = false, color = colors.accent, modifier = Modifier.size(20.dp))
+    }
+    Spacer(Modifier.width(12.dp))
+    Column(Modifier.weight(1f)) {
+        Text(
+            track.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            track.artist.orUnknownArtist(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

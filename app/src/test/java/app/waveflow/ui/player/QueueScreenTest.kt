@@ -130,6 +130,38 @@ class QueueScreenTest {
     }
 
     @Test
+    fun `seul dans sa file le morceau en cours s'en retire par une action accessible`() {
+        val retraits = mutableListOf<Int>()
+        val seul = file.take(1)
+        afficher(
+            PlayerUiState(track = seul[0], queue = seul, playOrder = listOf(0), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onRemoveQueueItem = { retraits += it }),
+        )
+
+        val ligne = compose.onNodeWithText("Alpha").fetchSemanticsNode()
+        val actions = ligne.config[SemanticsActions.CustomActions]
+        // Il se retire, mais ne se déplace pas : seul « À suivre » se réordonne.
+        assertEquals(listOf("Retirer de la file"), actions.map { it.label })
+        compose.runOnIdle { actions.single().action() }
+
+        assertEquals(listOf(0), retraits)
+    }
+
+    @Test
+    fun `un appui long sur le morceau en cours ouvre le menu qui le retire`() {
+        val retraits = mutableListOf<Int>()
+        afficher(
+            PlayerUiState(track = file[1], queue = file, playOrder = file.indices.toList(), queueIndex = 1),
+            NowPlayingScreenTest.ACTIONS.copy(onRemoveQueueItem = { retraits += it }),
+        )
+
+        compose.onNodeWithText("Bravo").performTouchInput { longClick() }
+        compose.onNodeWithText("Retirer de la file").performClick()
+
+        assertEquals(listOf(1), retraits)
+    }
+
+    @Test
     fun `les autres lignes n'annoncent aucun etat`() {
         // Sans cette réserve, toutes les lignes se diraient en lecture et
         // l'annonce ne distinguerait plus rien.
