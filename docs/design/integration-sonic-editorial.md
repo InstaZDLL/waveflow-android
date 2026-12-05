@@ -717,7 +717,9 @@ Il ne touche aucun écran.
     avoir ouvert B montrait B sous la route de A. Un détail déjà lu ne se
     relit pas au retour sur sa page, qui garde ainsi sa position ; la
     session fermée sous une page de détail le lui dit, avec Réessayer, et
-    la page se relit à la reconnexion.
+    la page se relit à la reconnexion. L'état du serveur part de la session
+    déjà relue : après la mort du processus, la page demandait son détail
+    une image après le premier affichage, ~1,7 s plus tard sur l'émulateur.
   - **Les quatre routes du serveur rejoignent `SONIC_PAGE_ROUTES`** : la
     barre du haut ne s'y dessine plus. Le compte devient une page de Sonic
     (la flèche fixe, le titre qui défile, comme les réglages) ; sans

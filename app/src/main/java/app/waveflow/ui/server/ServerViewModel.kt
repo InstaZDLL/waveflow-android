@@ -26,7 +26,13 @@ class ServerViewModel(
     /** Ce que l'écran ajoute à la session : progression et dernier échec. */
     private val local = MutableStateFlow(ServerUiState())
 
-    private val _state = MutableStateFlow(ServerUiState())
+    /**
+     * Part de la session déjà relue, s'il y en a une : la première composition
+     * la voit, et une page du serveur restaurée après la mort du processus
+     * demande son détail aussitôt, au lieu d'attendre que [combine] la livre
+     * une image plus tard.
+     */
+    private val _state = MutableStateFlow(ServerUiState(session = sessionRepository.session.value))
     val state: StateFlow<ServerUiState> = _state.asStateFlow()
 
     init {
