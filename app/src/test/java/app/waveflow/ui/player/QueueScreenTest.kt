@@ -6,6 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -18,7 +22,11 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.RepeatMode
@@ -187,6 +195,48 @@ class QueueScreenTest {
 
         compose.onNodeWithText("Retirer de la file").assertDoesNotExist()
         assertEquals(emptyList<Int>(), retraits)
+    }
+
+    /** La file posée en mode clavier, où une ligne peut prendre le focus. */
+    private fun afficherAuClavier(state: PlayerUiState, actions: NowPlayingActions) {
+        lateinit var modes: InputModeManager
+        compose.setContent {
+            modes = LocalInputModeManager.current
+            WaveFlowTheme {
+                PlayQueue(state = state, actions = actions)
+            }
+        }
+        compose.runOnIdle { modes.requestInputMode(InputMode.Keyboard) }
+    }
+
+    @Test
+    fun `au clavier la touche menu ouvre le menu d'une ligne a suivre, qui la retire`() {
+        val retraits = mutableListOf<Int>()
+        afficherAuClavier(
+            PlayerUiState(track = file[0], queue = file, playOrder = file.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onRemoveQueueItem = { retraits += it }),
+        )
+
+        compose.onNodeWithText("Charlie").requestFocus()
+        compose.onNodeWithText("Charlie").performKeyInput { pressKey(Key.Menu) }
+        compose.onNodeWithText("Retirer de la file").performClick()
+
+        assertEquals(listOf(2), retraits)
+    }
+
+    @Test
+    fun `au clavier maj+f10 ouvre le menu du morceau en cours, qui le retire`() {
+        val retraits = mutableListOf<Int>()
+        afficherAuClavier(
+            PlayerUiState(track = file[1], queue = file, playOrder = file.indices.toList(), queueIndex = 1),
+            NowPlayingScreenTest.ACTIONS.copy(onRemoveQueueItem = { retraits += it }),
+        )
+
+        compose.onNodeWithText("Bravo").requestFocus()
+        compose.onNodeWithText("Bravo").performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        compose.onNodeWithText("Retirer de la file").performClick()
+
+        assertEquals(listOf(1), retraits)
     }
 
     @Test

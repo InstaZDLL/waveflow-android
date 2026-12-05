@@ -1,12 +1,16 @@
 package app.waveflow.ui.player
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,6 +63,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -534,11 +544,13 @@ internal fun currentRowStatus(state: PlayerUiState): String = when {
  * Elle se retire comme les autres — par un appui long, ou par l'action
  * « Retirer de la file » du lecteur d'écran —, sans s'y déplacer : seul « À
  * suivre » se réordonne. Sans cela, un morceau seul dans sa file n'en sortait
- * plus. Un appui simple ne fait rien : le morceau joue déjà.
+ * plus. Un appui simple ne fait rien : le morceau joue déjà. Au clavier, elle
+ * prend le focus, et la touche Menu ou Maj+F10 ouvre son menu ([menuKeys]).
  */
 @Composable
 private fun CurrentRow(track: PlayingTrack, status: String, onRemove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val focus = remember { MutableInteractionSource() }
     Box {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -546,6 +558,9 @@ private fun CurrentRow(track: PlayingTrack, status: String, onRemove: () -> Unit
                 .fillMaxWidth()
                 .heightIn(min = ROW_HEIGHT)
                 .pointerInput(Unit) { detectTapGestures(onLongPress = { menu = true }) }
+                .menuKeys { menu = true }
+                .focusable(interactionSource = focus)
+                .indication(focus, LocalIndication.current)
                 // Fusionnée : le titre et son état se lisent ensemble, sur la ligne.
                 .semantics(mergeDescendants = true) {
                     stateDescription = status
@@ -607,7 +622,9 @@ private fun RowScope.CurrentRowContent(track: PlayingTrack) {
 /**
  * Une ligne de la file : un appui la joue, un appui long ouvre son menu, la
  * poignée (hors aléatoire) la déplace. Les déplacements et le retrait sont
- * aussi des actions de la ligne pour le lecteur d'écran.
+ * aussi des actions de la ligne pour le lecteur d'écran. Au clavier, la ligne
+ * a le focus, Entrée la joue, et la touche Menu ou Maj+F10 ouvre le même menu
+ * que l'appui long ([menuKeys]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -629,6 +646,7 @@ private fun QueueRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = ROW_HEIGHT)
+                .menuKeys { menu = true }
                 .combinedClickable(
                     onClickLabel = "Lire maintenant",
                     onLongClickLabel = "Options",
@@ -711,6 +729,18 @@ private fun QueueRow(
             )
         }
     }
+}
+
+/**
+ * Au clavier, la touche Menu ou Maj+F10 ouvre le menu de la ligne qui a le
+ * focus, comme l'appui long au doigt : sans elle, qui n'a ni écran tactile ni
+ * lecteur d'écran ne pouvait plus retirer un morceau de la file. La touche est
+ * prise à l'appui et au relâcher, le menu s'ouvre à l'appui.
+ */
+private fun Modifier.menuKeys(open: () -> Unit): Modifier = onKeyEvent { evenement ->
+    val touche = evenement.key == Key.Menu || (evenement.key == Key.F10 && evenement.isShiftPressed)
+    if (touche && evenement.type == KeyEventType.KeyDown) open()
+    touche
 }
 
 private const val PLAYED_ALPHA = 0.55f

@@ -557,7 +557,10 @@ Il ne touche aucun écran.
     lâcher. Monter, Descendre et Retirer sont aussi des actions de TalkBack.
     La ligne en cours se retire comme les autres (appui long, action
     « Retirer de la file »), sans se déplacer : un morceau seul dans sa file
-    n'en sortait plus, quand `main` le laissait retirer. En
+    n'en sortait plus, quand `main` le laissait retirer. Au clavier, chaque
+    ligne prend le focus, et la touche Menu ou Maj+F10 ouvre le menu de
+    l'appui long : sans écran tactile ni lecteur d'écran, on retire encore
+    un morceau (`main` avait un bouton « Retirer … » par ligne). En
     aléatoire, la file ne se réorganise pas (voir 2.1) : ni poignée ni action
     de déplacement, le retrait reste.
   - **Les paroles de Sonic** (`LyricsPane`) : `docs/paroles.md`, P6, P11 et
