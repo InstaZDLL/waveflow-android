@@ -931,8 +931,9 @@ Ce que disent ces chiffres :
   La courte onde derrière la tête la suit d'un même saut, sans onduler
   entre deux. Sur `main`, la barre glissait de façon continue et la ligne
   ondulait. C'est un choix du lot (moins de travail
-  pour l'appareil pendant l'écoute), pas un effet de la séance ; il se voit,
-  et rien ici ne dit s'il est acceptable.
+  pour l'appareil pendant l'écoute), pas un effet de la séance ; il se voit.
+  L'utilisateur l'a accepté le 05/12/2026 : le sillage garde ses crans de
+  500 ms.
 - **Chaque image y coûte aussi moins** : médiane de `frameDurationCpuMs`
   regroupée 38,1 ms contre 51,5 ms, dépassements d'échéance 25,7 ms contre
   53,7 ms, plus bas dans les deux paires. Comme au lot 2, ces durées ne
