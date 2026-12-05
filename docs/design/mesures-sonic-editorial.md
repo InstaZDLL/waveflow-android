@@ -746,6 +746,10 @@ Ce que disent ces chiffres :
   la même façon. Ce qui ne l'est pas : le nombre exact de titres de chaque
   série, probablement 71, peut-être différent d'une série ou d'un côté à
   l'autre ; et l'effet de cet écart sur les chiffres, que rien ne mesure.
+  Avec les glissements sans élan, le même jour et sur le même AVD, le
+  remplissage a ajouté les 72 titres : le contrôle d'égalité est passé, et
+  la page de la playlist affichait « 72 titres », 72 titres distincts
+  relevés ligne à ligne, les mêmes que ceux du MediaStore.
 - **Appareil et hôte** : ceux de la ligne de départ (AVD `Pixel_8`, image
   `google_apis_playstore_ps16k`, démarré en lecture seule et redémarré avant
   chaque série, ici sur le port 5556 ; Ryzen 5 5600X). Serveur de WaveFlow mis
