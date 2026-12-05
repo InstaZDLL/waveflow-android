@@ -164,6 +164,15 @@ fun PlaylistDetailScreen(
     val stored by rememberUpdatedState(songs)
     val reorder by rememberUpdatedState(onReorder)
 
+    // Le retour d'une écriture ratée. Il arrive après l'écriture, peut-être
+    // après la réponse de la base à une écriture précédente, peut-être pendant
+    // un autre geste : il ramène l'ordre stocké du moment, et abandonne ce
+    // geste, dont les rangs ne disent plus rien — comme quand la base parle.
+    val retablir: () -> Unit = {
+        drag = null
+        ordreDuMoment.value = stored
+    }
+
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gouttiere = gutterFor(maxWidth)
         // Tant que la page attend, pas de liste : composée sur son seul
@@ -225,10 +234,7 @@ fun PlaylistDetailScreen(
                         if (target !in working.indices) return false
                         val reordered = working.moved(index, target)
                         working = reordered
-                        // Le retour arrive après l'écriture, peut-être après
-                        // la réponse de la base à une écriture précédente :
-                        // l'ordre stocké et l'état sont ceux du moment.
-                        reorder(reordered) { ordreDuMoment.value = stored }
+                        reorder(reordered, retablir)
                         return true
                     }
 
@@ -264,7 +270,7 @@ fun PlaylistDetailScreen(
                                     // Une écriture qui échoue ne fait rien
                                     // émettre à Room : sans ce retour, l'écran
                                     // garderait un ordre que la base ignore.
-                                    reorder(nouvelOrdre) { ordreDuMoment.value = stored }
+                                    reorder(nouvelOrdre, retablir)
                                 }
                             },
                         ).takeIf { working.size > 1 },

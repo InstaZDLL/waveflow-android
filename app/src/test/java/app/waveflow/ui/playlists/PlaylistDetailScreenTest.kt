@@ -286,6 +286,38 @@ class PlaylistDetailScreenTest {
     }
 
     @Test
+    fun `un echec pendant un geste l'abandonne, sans rien ecrire au lacher`() {
+        afficher()
+        compose.deplacer("Alpha", "Descendre")
+        compose.glisserPoignee("Alpha", rangs = 1.3f, lacher = false)
+
+        // L'écriture de l'action échoue, le doigt encore posé : l'ordre affiché
+        // revient à celui de la base, et les rangs du geste ne disent plus rien.
+        compose.runOnUiThread(requireNotNull(lastFailureCallback))
+        compose.waitForIdle()
+        compose.onRoot().performTouchInput { up() }
+        compose.waitForIdle()
+
+        assertEquals(listOf(listOf(2L, 1L, 3L)), ordersSent.map { order -> order.map { it.id } })
+        assertEquals(listOf("Alpha", "Bravo", "Charlie"), compose.titresAffiches())
+    }
+
+    @Test
+    fun `a la poignee, un echec pendant le geste suivant l'abandonne, sans rien ecrire au lacher`() {
+        afficher()
+        compose.glisserPoignee("Alpha", rangs = 1.3f)
+        compose.glisserPoignee("Alpha", rangs = 1.3f, lacher = false)
+
+        compose.runOnUiThread(requireNotNull(lastFailureCallback))
+        compose.waitForIdle()
+        compose.onRoot().performTouchInput { up() }
+        compose.waitForIdle()
+
+        assertEquals(listOf(listOf(2L, 1L, 3L)), ordersSent.map { order -> order.map { it.id } })
+        assertEquals(listOf("Alpha", "Bravo", "Charlie"), compose.titresAffiches())
+    }
+
+    @Test
     fun `la base qui parle pendant un geste l'abandonne, sans rien ecrire au lacher`() {
         afficher()
         compose.glisserPoignee("Charlie", rangs = -1.3f, lacher = false)

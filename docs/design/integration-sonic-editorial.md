@@ -653,7 +653,8 @@ Il ne touche aucun écran.
     lâcher n'écrit rien. **Une écriture ratée ramène l'ordre que la base
     tient quand l'échec arrive**, et non celui d'avant le déplacement : une
     écriture précédente a pu réussir entre-temps, et la base publier son
-    ordre.
+    ordre. Un échec qui tombe pendant un autre geste l'abandonne, comme
+    une réponse de la base.
   - **Les routes des playlists rejoignent `SONIC_PAGE_ROUTES`** : la barre
     de l'application et ses sous-onglets ne s'y dessinent plus.
     `PAGE_HEADER_ROUTES` et `topBarTitle` gardent leurs entrées des
