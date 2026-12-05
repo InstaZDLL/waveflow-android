@@ -162,6 +162,34 @@ class QueueScreenTest {
     }
 
     @Test
+    fun `le menu du morceau en cours se ferme quand le suivant commence`() {
+        val retraits = mutableListOf<Int>()
+        var etat by mutableStateOf(
+            PlayerUiState(track = file[1], queue = file, playOrder = file.indices.toList(), queueIndex = 1),
+        )
+        compose.setContent {
+            WaveFlowTheme {
+                PlayQueue(
+                    state = etat,
+                    actions = NowPlayingScreenTest.ACTIONS.copy(onRemoveQueueItem = {
+                        retraits += it
+                    }),
+                )
+            }
+        }
+        compose.onNodeWithText("Bravo").performTouchInput { longClick() }
+        compose.onNodeWithText("Retirer de la file").assertExists()
+
+        // Bravo finit, Charlie commence : le menu ouvert pour Bravo ne retirerait
+        // plus que Charlie.
+        etat = etat.copy(track = file[2], queueIndex = 2)
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Retirer de la file").assertDoesNotExist()
+        assertEquals(emptyList<Int>(), retraits)
+    }
+
+    @Test
     fun `les autres lignes n'annoncent aucun etat`() {
         // Sans cette réserve, toutes les lignes se diraient en lecture et
         // l'annonce ne distinguerait plus rien.

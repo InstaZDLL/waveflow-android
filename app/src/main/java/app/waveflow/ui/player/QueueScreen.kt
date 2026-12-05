@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -150,11 +151,15 @@ fun PlayQueue(
         if (sections.current >= 0) {
             item(key = "en-cours") {
                 SectionLabel("EN COURS", accent = true)
-                CurrentRow(
-                    track = state.queue[sections.current],
-                    status = currentRowStatus(state),
-                    onRemove = { actions.onRemoveQueueItem(sections.current) },
-                )
+                // Liée à l'occurrence qui joue : un menu ouvert sur un morceau se
+                // ferme quand le suivant commence, au lieu de retirer celui-ci.
+                key(cles[sections.current]) {
+                    CurrentRow(
+                        track = state.queue[sections.current],
+                        status = currentRowStatus(state),
+                        onRemove = { actions.onRemoveQueueItem(sections.current) },
+                    )
+                }
                 HorizontalDivider(
                     color = WaveFlowTheme.colors.hairline,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
