@@ -795,8 +795,9 @@ Ce que disent ces chiffres :
   lourde au milieu de la séance.
 - **La séance dérive** : le P90 de `frameDurationCpuMs` baisse d'un bout à
   l'autre de chaque côté (75,6 puis 69,9 ms sur `main`, −7,5 % ; 83,9 puis
-  74,6 ms sur le lot, −11 %), et `frameCount` monte d'une série à l'autre
-  (147,5, 146,5, 155,5, 172,5). L'ordre contrebalancé répartit cette dérive
+  74,6 ms sur le lot, −11 %), et `frameCount` monte de chaque côté, lu
+  d'une série du côté à l'autre (147,5 puis 172,5 sur `main` ; 146,5 puis
+  155,5 sur le lot). L'ordre contrebalancé répartit cette dérive
   entre les deux côtés ; il n'efface pas un effet qui chargerait le milieu
   de la séance, que rien n'indique ici et que la séance ne peut pas exclure.
 - **Ce que la séance ne permet pas de dire** : que le lot ralentit le
