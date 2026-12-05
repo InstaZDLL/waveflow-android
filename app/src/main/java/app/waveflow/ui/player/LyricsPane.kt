@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -20,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -305,6 +308,11 @@ private fun PlainLines(lines: List<String>) {
 /**
  * L'attente, l'absence, l'erreur : la marque de WaveFlow, une phrase, ce qu'on
  * peut faire. Centré, borné en largeur : jamais un grand écran vide.
+ *
+ * Dans une fenêtre plus basse que la note (les 160 dp de [LYRICS_MIN], une
+ * grande police), elle défile : sans cela, la colonne donnait au bouton la
+ * place qui restait, aucune, et l'écrasait hors de vue. Elle reste centrée
+ * quand elle tient.
  */
 @Composable
 private fun LyricsNote(
@@ -314,35 +322,39 @@ private fun LyricsNote(
     action: Pair<String, () -> Unit>? = null,
 ) {
     val colors = WaveFlowTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 8.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        WaveFlowSymbol(playing = waiting, modifier = Modifier.size(28.dp))
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = colors.ink,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = NOTE_MAX_WIDTH),
-        )
-        if (detail != null) {
-            Spacer(Modifier.height(8.dp))
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            WaveFlowSymbol(playing = waiting, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.height(16.dp))
             Text(
-                text = detail,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.ink2,
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.ink,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.widthIn(max = NOTE_MAX_WIDTH),
             )
-        }
-        if (action != null) {
-            Spacer(Modifier.height(20.dp))
-            PocketPill(text = action.first, selected = null, onClick = action.second)
+            if (detail != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink2,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = NOTE_MAX_WIDTH),
+                )
+            }
+            if (action != null) {
+                Spacer(Modifier.height(20.dp))
+                PocketPill(text = action.first, selected = null, onClick = action.second)
+            }
         }
     }
 }

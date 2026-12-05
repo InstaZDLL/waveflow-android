@@ -1,6 +1,10 @@
 package app.waveflow.ui.player
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +14,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -17,6 +22,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -31,6 +38,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import app.waveflow.data.lyrics.LyricsResult
 import app.waveflow.model.Lyrics
 import app.waveflow.model.SyncedLine
@@ -43,6 +52,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Les paroles dans le lecteur (`docs/paroles.md`, P11 à P19) : la ligne chantée
@@ -389,6 +399,54 @@ class LyricsPaneTest {
         // Pile au début d'une ligne : c'est la suivante qu'on attend.
         assertEquals(20_000L, nextLineStartMs(trois, 10_000L))
         assertEquals(null, nextLineStartMs(trois, 25_000L))
+    }
+
+    /**
+     * La fenêtre basse des paroles (160 dp, `LYRICS_MIN`) en police double : la
+     * note d'erreur — symbole, phrase, détail, bouton — y est plus haute que la
+     * fenêtre. Elle défile, et « Réessayer » se rejoint d'un geste, entier ;
+     * sans défilement, la colonne donnait au bouton la place qui restait, rien :
+     * une pastille de hauteur nulle au pied de la fenêtre, ni visible ni
+     * touchable.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `dans la fenetre basse en police double, reessayer se rejoint en faisant defiler la note`() {
+        compose.setContent {
+            val ecran = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(ecran.density, fontScale = 2f)) {
+                WaveFlowTheme {
+                    Box(Modifier.fillMaxWidth().height(LYRICS_MIN).testTag(PANNEAU)) {
+                        LyricsPane(
+                            state = LyricsUiState(shown = true, mediaId = PISTE, result = LyricsResult.Unavailable),
+                            trackKey = PISTE,
+                            source = TrackSource.Remote,
+                            positionMs = 0L,
+                            playing = false,
+                            playbackSpeed = 1f,
+                            onSeek = {},
+                            onHide = { masquages++ },
+                            onRetry = { essais++ },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithTag(PANNEAU).performTouchInput { swipeUp() }
+        val fenetre = compose.onNodeWithTag(PANNEAU).getBoundsInRoot()
+        val bouton = compose.onNodeWithText("Réessayer").getUnclippedBoundsInRoot()
+        // Entier : sans défilement, la colonne écrasait la pastille à une
+        // hauteur nulle au pied de la fenêtre — « dedans », mais invisible.
+        assertTrue(
+            "« Réessayer » en $bouton, pas entier dans la fenêtre $fenetre",
+            bouton.top >= fenetre.top && bouton.bottom <= fenetre.bottom && bouton.bottom - bouton.top >= 40.dp,
+        )
+
+        compose.onNodeWithText("Réessayer").performClick()
+        assertEquals(1, essais)
+        assertEquals(0, masquages)
     }
 
     private val beaucoupDeLignes = (0 until 60).map { SyncedLine(it * 2_000L, "Ligne $it") }
