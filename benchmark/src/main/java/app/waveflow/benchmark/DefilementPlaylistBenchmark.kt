@@ -1,5 +1,6 @@
 package app.waveflow.benchmark
 
+import android.os.Build
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.MacrobenchmarkScope
@@ -11,6 +12,7 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +39,13 @@ class DefilementPlaylistBenchmark {
 
     @Before
     fun preparer() {
+        // Sous l'API 34, sur un appareil non rooté, CompilationMode.Partial
+        // réinstalle l'application avant la mesure, et sa base avec : la
+        // playlist remplie ici n'existerait plus.
+        assumeTrue(
+            "La playlist du banc ne survit pas à la réinstallation de Partial sous l'API 34",
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+        )
         repartirDUneInstallationNeuve()
         remplirLaPlaylist()
     }
