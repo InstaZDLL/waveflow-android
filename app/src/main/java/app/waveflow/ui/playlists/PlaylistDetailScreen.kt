@@ -213,28 +213,8 @@ fun PlaylistDetailScreen(
             when (body) {
                 // Rendue plus haut, sans liste.
                 PlaylistBody.Waiting -> Unit
-                PlaylistBody.Failed -> item(key = "erreur") {
-                    EmptyState(
-                        "Cette page n'a pas pu être lue.",
-                        state.errorMessage ?: libraryError.orEmpty(),
-                        action = retryAction(onRetry),
-                        horizontalPadding = gouttiere,
-                    )
-                }
-                PlaylistBody.Missing -> item(key = "introuvable") {
-                    EmptyState(
-                        "Cette playlist n'existe plus.",
-                        "Elle a été supprimée de l'appareil.",
-                        horizontalPadding = gouttiere,
-                    )
-                }
-                PlaylistBody.Empty -> item(key = "vide") {
-                    EmptyState(
-                        "Rien à écouter ici.",
-                        "Cette playlist est vide, ou ses titres ne sont plus sur l'appareil. " +
-                            "Ajoutez-en depuis le menu d'un titre.",
-                        horizontalPadding = gouttiere,
-                    )
+                PlaylistBody.Failed, PlaylistBody.Missing, PlaylistBody.Empty -> item(key = body.name) {
+                    PlaylistMessage(body, state.errorMessage ?: libraryError.orEmpty(), onRetry, gouttiere)
                 }
                 PlaylistBody.Songs -> itemsIndexed(working, key = { _, song -> song.id }) { index, song ->
                     // Le glissement est hors de portée de TalkBack et du
@@ -252,12 +232,7 @@ fun PlaylistDetailScreen(
                         return true
                     }
 
-                    val moveActions = buildList {
-                        if (index > 0) add(CustomAccessibilityAction("Monter") { moveTo(index - 1) })
-                        if (index < working.lastIndex) {
-                            add(CustomAccessibilityAction("Descendre") { moveTo(index + 1) })
-                        }
-                    }
+                    val moveActions = moveActionsFor(index, working.lastIndex, ::moveTo)
 
                     val saisie = saisieId == song.id
                     PlaylistTrack(
@@ -268,6 +243,11 @@ fun PlaylistDetailScreen(
                         menu = playlistRowActions(songMenu.actionsFor(song)) { songToRemove = song },
                         onClick = { onPlay(working, song) },
                         moveActions = moveActions,
+                        modifier = Modifier
+                            // La ligne saisie passe au-dessus de ses voisines,
+                            // sans quoi elle glisserait dessous en les croisant.
+                            .zIndex(if (saisie) 1f else 0f)
+                            .graphicsLayer { translationY = drag?.translationFor(song.id) ?: 0f },
                         // Rien à déplacer dans une playlist d'un titre.
                         handle = Modifier.dragHandle(
                             songId = song.id,
@@ -289,11 +269,6 @@ fun PlaylistDetailScreen(
                                 }
                             },
                         ).takeIf { working.size > 1 },
-                        modifier = Modifier
-                            // La ligne saisie passe au-dessus de ses voisines,
-                            // sans quoi elle glisserait dessous en les croisant.
-                            .zIndex(if (saisie) 1f else 0f)
-                            .graphicsLayer { translationY = drag?.translationFor(song.id) ?: 0f },
                     )
                 }
             }
@@ -331,6 +306,48 @@ fun PlaylistDetailScreen(
         )
     }
 }
+
+/**
+ * Ce que dit la page quand elle n'a pas de titres à montrer.
+ *
+ * @param error l'échec de lecture, montré sous le titre de [PlaylistBody.Failed].
+ */
+@Composable
+private fun PlaylistMessage(body: PlaylistBody, error: String, onRetry: (() -> Unit)?, gouttiere: Dp) {
+    when (body) {
+        PlaylistBody.Failed -> EmptyState(
+            "Cette page n'a pas pu être lue.",
+            error,
+            action = retryAction(onRetry),
+            horizontalPadding = gouttiere,
+        )
+        PlaylistBody.Missing -> EmptyState(
+            "Cette playlist n'existe plus.",
+            "Elle a été supprimée de l'appareil.",
+            horizontalPadding = gouttiere,
+        )
+        PlaylistBody.Empty -> EmptyState(
+            "Rien à écouter ici.",
+            "Cette playlist est vide, ou ses titres ne sont plus sur l'appareil. " +
+                "Ajoutez-en depuis le menu d'un titre.",
+            horizontalPadding = gouttiere,
+        )
+        // La page attend sans liste, ou montre ses titres.
+        PlaylistBody.Waiting, PlaylistBody.Songs -> Unit
+    }
+}
+
+/**
+ * Les déplacements d'une ligne offerts à TalkBack et au clavier : monter, sauf
+ * la première ; descendre, sauf la dernière.
+ *
+ * @param moveTo déplace la ligne au rang donné.
+ */
+private fun moveActionsFor(index: Int, lastIndex: Int, moveTo: (Int) -> Boolean): List<CustomAccessibilityAction> =
+    buildList {
+        if (index > 0) add(CustomAccessibilityAction("Monter") { moveTo(index - 1) })
+        if (index < lastIndex) add(CustomAccessibilityAction("Descendre") { moveTo(index + 1) })
+    }
 
 /**
  * Le geste de la poignée : saisir la ligne, la glisser, la lâcher.
@@ -400,8 +417,8 @@ private fun PlaylistTrack(
     menu: List<RowAction>,
     onClick: () -> Unit,
     moveActions: List<CustomAccessibilityAction>,
-    handle: Modifier?,
     modifier: Modifier = Modifier,
+    handle: Modifier? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,

@@ -1,3 +1,7 @@
+// Le fichier tient les règles de la page, comme les autres *Rules.kt ; PlaylistBody
+// n'en est que la première, et le seul type.
+@file:Suppress("MatchingDeclarationName")
+
 package app.waveflow.ui.playlists
 
 import app.waveflow.model.Song
