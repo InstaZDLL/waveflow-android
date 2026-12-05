@@ -223,12 +223,12 @@ fun PlaylistDetailScreen(
                     // comprise.
                     fun moveTo(target: Int): Boolean {
                         if (target !in working.indices) return false
-                        val avant = stored
                         val reordered = working.moved(index, target)
                         working = reordered
                         // Le retour arrive après l'écriture, peut-être après
-                        // une autre réponse de la base : par l'état du moment.
-                        reorder(reordered) { ordreDuMoment.value = avant }
+                        // la réponse de la base à une écriture précédente :
+                        // l'ordre stocké et l'état sont ceux du moment.
+                        reorder(reordered) { ordreDuMoment.value = stored }
                         return true
                     }
 
@@ -264,8 +264,7 @@ fun PlaylistDetailScreen(
                                     // Une écriture qui échoue ne fait rien
                                     // émettre à Room : sans ce retour, l'écran
                                     // garderait un ordre que la base ignore.
-                                    val avant = stored
-                                    reorder(nouvelOrdre) { ordreDuMoment.value = avant }
+                                    reorder(nouvelOrdre) { ordreDuMoment.value = stored }
                                 }
                             },
                         ).takeIf { working.size > 1 },

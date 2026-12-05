@@ -195,6 +195,23 @@ class PlaylistDetailScreenTest {
     }
 
     @Test
+    fun `un echec apres la reponse a l'ecriture precedente ramene l'ordre que la base tient alors`() {
+        afficher()
+        compose.deplacer("Alpha", "Descendre")
+        compose.deplacer("Alpha", "Descendre")
+
+        // La première écriture réussit et la base le dit ; puis la seconde
+        // échoue. L'ordre d'avant les deux déplacements n'est plus celui de la
+        // base.
+        compose.runOnUiThread { state = etat(listOf(songs[1], songs[0], songs[2])) }
+        compose.waitForIdle()
+        compose.runOnUiThread(requireNotNull(lastFailureCallback))
+        compose.waitForIdle()
+
+        assertEquals(listOf("Bravo", "Alpha", "Charlie"), compose.titresAffiches())
+    }
+
+    @Test
     fun `glisser la poignee d'une ligne d'un rang la deplace et transmet le nouvel ordre`() {
         afficher()
 
@@ -248,6 +265,21 @@ class PlaylistDetailScreenTest {
         // L'écriture échoue : Room n'émet rien, la page revient d'elle-même à
         // l'ordre stocké.
         compose.runOnUiThread { lastFailureCallback?.invoke() }
+        compose.waitForIdle()
+
+        assertEquals(listOf("Bravo", "Alpha", "Charlie"), compose.titresAffiches())
+    }
+
+    @Test
+    fun `a la poignee, un echec apres la reponse a l'ecriture precedente ramene l'ordre que la base tient alors`() {
+        afficher()
+        compose.glisserPoignee("Alpha", rangs = 1.3f)
+        compose.glisserPoignee("Alpha", rangs = 1.3f)
+        assertEquals(listOf("Bravo", "Charlie", "Alpha"), compose.titresAffiches())
+
+        compose.runOnUiThread { state = etat(listOf(songs[1], songs[0], songs[2])) }
+        compose.waitForIdle()
+        compose.runOnUiThread(requireNotNull(lastFailureCallback))
         compose.waitForIdle()
 
         assertEquals(listOf("Bravo", "Alpha", "Charlie"), compose.titresAffiches())
