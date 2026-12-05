@@ -708,8 +708,10 @@ Il ne touche aucun écran.
     serveur reprennent avec leurs propres éléments. Les pages de l'appareil
     ne changent pas. L'album du serveur a Lire et Aléatoire ; l'artiste du
     serveur montre ses albums en tuiles, sans Lire : le serveur rend ses
-    albums, pas ses pistes. Une page attend son détail avant de composer sa
-    liste, qui retrouve sa position après la mort du processus.
+    albums, pas ses pistes. Un écart de 16 dp, celui de deux rangées, sépare
+    la première rangée de l'en-tête, dont elle touchait la nappe. Une page
+    attend son détail avant de composer sa liste, qui retrouve sa position
+    après la mort du processus.
   - **Un détail dit pour quelle page il vaut** (`DetailState.id`) : le
     ViewModel n'en tient qu'un par sorte, et revenir sur l'album A après
     avoir ouvert B montrait B sous la route de A. Un détail déjà lu ne se

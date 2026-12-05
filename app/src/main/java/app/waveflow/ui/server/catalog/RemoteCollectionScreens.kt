@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -155,6 +156,9 @@ fun RemoteArtistScreen(
  * Les albums d'un artiste en rangées de tuiles. La page est une liste, pas
  * une grille : chaque rangée en est un élément, clé tirée de son premier
  * album.
+ *
+ * Un écart les sépare de l'en-tête : une piste porte sa propre marge, pas une
+ * tuile, dont la pochette toucherait sinon le bas de la nappe.
  */
 private fun LazyListScope.albumRows(
     albums: List<RemoteAlbum>,
@@ -162,6 +166,7 @@ private fun LazyListScope.albumRows(
     gouttiere: Dp,
     onOpenAlbum: (RemoteAlbum) -> Unit,
 ) {
+    item(key = "avant-albums") { Spacer(Modifier.height(ALBUMS_TOP_GAP)) }
     val rangees = albums.chunked(columns)
     items(rangees, key = { "albums-${it.first().id}" }) { rangee ->
         Row(
@@ -197,6 +202,9 @@ private fun LazyListScope.failed(message: String, gouttiere: Dp, onRetry: () -> 
         )
     }
 }
+
+/** L'écart entre l'en-tête et la première rangée : celui qui sépare deux rangées. */
+private val ALBUMS_TOP_GAP = 16.dp
 
 private val ALBUM_WAIT = CollectionWait("Chargement de l'album…", "Le serveur envoie ses pistes.")
 

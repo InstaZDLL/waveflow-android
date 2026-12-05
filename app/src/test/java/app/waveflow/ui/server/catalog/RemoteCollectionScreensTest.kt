@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.unit.dp
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.RemoteArtist
@@ -230,6 +232,21 @@ class RemoteCollectionScreensTest {
 
         compose.onNodeWithText("Soir").performClick()
         assertEquals(listOf("z"), ouverts)
+    }
+
+    @Test
+    fun `la premiere rangee de tuiles ne touche pas l'en-tete de l'artiste`() {
+        val detail = RemoteArtistDetail(
+            artist = RemoteArtist(id = "artiste-1", name = "Aurore", albumCount = 1, artworkUri = null),
+            albums = listOf(album("x", "Matin")),
+        )
+        poserArtiste("artiste-1", ArtistDetailState(id = "artiste-1", value = detail))
+
+        val ligne = compose.onNodeWithText("Artiste · 1 album").getUnclippedBoundsInRoot()
+        // La tuile fusionne ses textes en un seul nœud : son haut est celui de sa pochette.
+        val tuile = compose.onNodeWithText("Matin").getUnclippedBoundsInRoot()
+        val ecart = tuile.top - ligne.bottom
+        assertTrue("écart de $ecart sous l'en-tête", ecart >= 20.dp)
     }
 
     @Test
