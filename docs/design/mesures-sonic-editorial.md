@@ -80,8 +80,11 @@ Ce qu'il faut savoir pour lire les chiffres :
   pour le premier titre et le nom de la playlist pour les suivants. La
   variante mesurée n'est pas déboguable : le banc n'atteint pas la base
   autrement. Ces gestes n'ont pas changé au lot 6 : `main` et le lot
-  mesurent la même playlist, dans l'ordre de la liste des titres. Le
-  remplissage prend quelques minutes par passe, hors mesure.
+  mesurent la même playlist, dans l'ordre de la liste des titres. La liste
+  des titres se recompose quand la feuille d'ajout se ferme : le remplissage
+  la relit quand un nœud est périmé, et retrouve chaque menu par sa
+  description au moment de le toucher. Le remplissage prend quelques minutes
+  par passe, hors mesure.
 - **Les attentes après un lancer** : `fling` attend jusqu'à 5 s un événement de
   fin de défilement que Compose n'émet pas. Ces secondes ne dessinent rien
   quand rien ne joue ; elles allongent la séance, pas les chiffres.
@@ -688,3 +691,121 @@ Ce que disent ces chiffres :
   elle ne dit ni que le lot le ralentit, ni qu'il ne le ralentit pas.
 - **Ces chiffres ne se comparent pas à ceux des autres séances** : autre
   jour, autre charge. Seules les paires de cette séance se lisent ensemble.
+
+### Lot 6 : la liste et la page d'une playlist (soir du 05/12/2026)
+
+- **Ce qui est mesuré** : le défilement d'une playlist seul
+  (`DefilementPlaylistBenchmark.defilementDUnePlaylist`, scénario 5 ; dix
+  itérations par série). Le lot 6 remplace la page d'une playlist ; le
+  démarrage, les autres défilements et la lecture ne sont pas repassés.
+- **Un scénario nouveau** : le scénario 5 vient avec le lot, et `main` ne
+  l'a pas. Il a tourné sur `main` par une copie de
+  `DefilementPlaylistBenchmark.kt` posée sans commit dans le worktree de
+  `main`, puis supprimée avec lui. Ses gestes ne passent que par ce que les
+  deux côtés ont en commun (la liste des titres, son menu, la feuille
+  d'ajout, la vue des playlists), et le module `:benchmark` est le même des
+  deux côtés.
+- **Code mesuré** : `main` à `84c70ab` (un worktree détaché, supprimé après
+  la séance) face à la branche `feat/lot-6-playlists` à `f212b57` pour
+  l'application. Le scénario mesuré est celui de `330a3a3`, qui ne touche
+  qu'à `benchmark/`. Le commit qui ajoute cette section ne touche pas au code
+  de l'application.
+- **Builds mesurés** : la variante `benchmark` de `:app`, construite une fois
+  de chaque côté avant la séance. Gradle n'a rien reconstruit pendant les
+  séries (`compileBenchmarkKotlin` et `packageBenchmark` de `:app` à jour aux
+  cinq). Sha256 de `app-benchmark.apk`, identiques avant et après la séance :
+  - `main` : `6890ba7b03b9797740d71875fb534941a757a7c666ac2abd494661137ead2e6d` ;
+  - lot 6 : `2b4afd21c32f9d53e87171b688c18e84233cb24548c356661b4ebc711e5c9ed3`.
+
+  Sha256 de l'APK de test (`benchmark-benchmark.apk`) des séries 2 à 5,
+  le même des deux côtés :
+  `0fa76a64c03f9160f9601e52745bf76bab9764f0f9359000ec6498b000b989b7`.
+- **Le scénario a changé pendant la séance** : la chauffe a tourné sur le
+  scénario d'avant `330a3a3`, les séries 2 à 5 sur le scénario corrigé. Le
+  premier essai de la série 2 est tombé dans le remplissage de la playlist,
+  avant toute image mesurée : la liste des titres se recompose quand la
+  feuille d'ajout se ferme, et le filtre lisait la description d'un nœud
+  périmé (`StaleObjectException`). Le remplissage relit désormais la liste et
+  retrouve chaque menu par sa description au moment de le toucher. La mesure
+  elle-même (`ouvrirLaPlaylist` et les lancers) n'a pas changé ; la chauffe
+  n'entre dans aucun chiffre comparé.
+- **Appareil et hôte** : ceux de la ligne de départ (AVD `Pixel_8`, image
+  `google_apis_playstore_ps16k`, démarré en lecture seule et redémarré avant
+  chaque série, ici sur le port 5556 ; Ryzen 5 5600X). Serveur de WaveFlow mis
+  en pause, autres ouvriers sans build. État de l'hôte relevé toutes les
+  quarante secondes de 20 h 17 à 23 h 35 : aucun `cargo`, aucun `rustc`,
+  jamais plus d'un émulateur aux 289 relevés. Au repos, avant la séance, le
+  processeur de l'hôte tenait 40 à 55 % : un processus `UninstallMonitor`
+  prenait un cœur entier. Il l'a pris pendant la chauffe, puis a presque
+  cessé vers 21 h 02 (3 à 5 % d'un cœur dans les séries 2 à 5). Charge
+  médiane de l'hôte pendant les mesures : 37 % à la chauffe, puis 33, 34, 34
+  et 31 % ; mémoire libre 6,5 à 6,9 Go à la chauffe, 9,5 à 10,6 Go ensuite.
+  Les quatre séries comparées ont tourné sur un hôte dans le même état.
+- **Musique** : le dossier `C:/Users/probu/Music/Music/SpotifyMP3` de l'hôte,
+  passé à `preparer-avd.sh`.
+- **Empreintes**, identiques aux cinq séries et vérifiées par le script à
+  chaque préparation : jeu `e6a61e2a537a0495`, bibliothèque
+  `e4166f836ef4980f` (72 morceaux, dont 60 du jeu).
+- **Incident de démarrage** : au premier essai de la série 2, l'émulateur n'a
+  pas été relancé. `emu.sh stop` envoie `adb emu kill`, qui rend la main
+  avant que l'émulateur soit sorti ; `emu.sh start`, appelé aussitôt, a
+  encore vu son numéro de série dans `adb devices` et n'a rien lancé, et la
+  préparation a attendu un appareil absent. Le script de la séance attend
+  depuis que le numéro de série ait quitté `adb devices` et qu'aucun `qemu`
+  ne tourne, puis exige `sys.boot_completed`. Aucune mesure n'avait commencé.
+- **Commande**, depuis le dossier du côté mesuré :
+  `ANDROID_SERIAL=emulator-5556 ./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.waveflow.benchmark.DefilementPlaylistBenchmark`,
+  avec `androidx.benchmark.suppressErrors=EMULATOR` que pose
+  `benchmark/build.gradle.kts`.
+- **Séance** : chauffe de 20 h 29 à 20 h 40, puis, après les deux incidents,
+  les séries comptées de 22 h 29 à 23 h 35 ; cinq séries, **dans l'ordre
+  contrebalancé** : une chauffe sur `main`, puis `main`, lot, lot, `main`
+  (voir « Comparer »). Le test a réussi à chaque série comptée.
+- **Archives** : `docs/design/mesures/lot-6/`, de `serie-1-chauffe-main.json`
+  à `serie-5-main.json`, tels que macrobenchmark les a écrits.
+
+Chaque case donne la médiane, puis le P90. Durées en millisecondes ;
+`frameCount` en images par itération. La colonne « regroupé » prend ensemble
+les images (ou les itérations) des deux séries d'un même côté.
+
+| Scénario | Métrique | `main` s. 2 | Lot s. 3 | Lot s. 4 | `main` s. 5 | `main` regroupé | Lot regroupé |
+|---|---|---|---|---|---|---|---|
+| 5. Playlist | `frameDurationCpuMs` | 48,4 / 75,6 | 48,8 / 83,9 | 48,1 / 74,6 | 48,4 / 69,9 | 48,4 / 72,6 | 48,5 / 79,4 |
+| | `frameOverrunMs` | 45,8 / 87,5 | 48,3 / 97,1 | 45,5 / 88,1 | 46,1 / 80,0 | 45,9 / 82,3 | 47,0 / 93,1 |
+| | `frameCount` | 147,5 / 184,0 | 146,5 / 157,3 | 155,5 / 174,6 | 172,5 / 184,1 | 160,0 / 184,0 | 150,5 / 169,5 |
+
+Images mesurées : 1 486, 1 473, 1 567 et 1 673 par série ; 3 159 pour `main`
+regroupé, 3 040 pour le lot.
+
+Chauffe (série 1, `main`, écartée, ancien remplissage) : 50,3 / 89,4 ms
+(`frameDurationCpuMs`), 51,1 / 103,3 ms (`frameOverrunMs`), 138 / 161,3
+images, sur 1 333 images.
+
+Ce que disent ces chiffres :
+
+- **Les médianes ne bougent pas** : celles de `frameDurationCpuMs` tiennent
+  entre 48,1 et 48,8 ms aux quatre séries, et les deux côtés regroupés à
+  0,1 ms l'un de l'autre.
+- **La queue est plus lourde sur le lot une fois regroupée, par une seule
+  série.** Le P90 regroupé de `frameDurationCpuMs` est de 79,4 ms sur le lot
+  contre 72,6 ms sur `main` (+9,4 %), celui de `frameOverrunMs` de 93,1 ms
+  contre 82,3 ms (+13 %). L'écart tient presque entier à la série 3 : la
+  série 4 du lot (74,6 ms) passe sous la série 2 de `main` (75,6 ms). C'est
+  le motif qu'a laissé le lot 5 sur les titres : médianes mêlées, queue plus
+  lourde au milieu de la séance.
+- **La séance dérive** : le P90 de `frameDurationCpuMs` baisse d'un bout à
+  l'autre de chaque côté (75,6 puis 69,9 ms sur `main`, −7,5 % ; 83,9 puis
+  74,6 ms sur le lot, −11 %), et `frameCount` monte d'une série à l'autre
+  (147,5, 146,5, 155,5, 172,5). L'ordre contrebalancé répartit cette dérive
+  entre les deux côtés ; il n'efface pas un effet qui chargerait le milieu
+  de la séance, que rien n'indique ici et que la séance ne peut pas exclure.
+- **Ce que la séance ne permet pas de dire** : que le lot ralentit le
+  défilement d'une playlist. Deux séries par côté, et le seuil à partir
+  duquel un écart compte n'est toujours pas établi (voir « Comparer »).
+  C'est **un signe à suivre**, avec celui du lot 5 ; sa cause n'est pas
+  cherchée ici.
+- **`frameCount` ne se compare pas d'un côté à l'autre** : il dépend de la
+  mise en page de la page, que le lot change. Il ne se lit qu'entre séries
+  d'un même côté.
+- **Ces chiffres ne se comparent pas à ceux des autres séances** : autre
+  jour, autre charge, et le scénario 5 n'a pas d'autre séance.
