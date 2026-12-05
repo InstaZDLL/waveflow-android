@@ -39,10 +39,15 @@ sealed interface RemotePage<out T> {
  * vaut pas pour elle : elle attend le sien, que son ouverture redemande. Sans
  * cette garde, revenir sur l'album A montrait un instant l'album B, et sa
  * file se lançait sur les pistes de B.
+ *
+ * @param connected s'il y a une session. Sans elle, la page le dit avant
+ *   toute autre chose : restaurée après la mort du processus sans session,
+ *   elle ne demande jamais son détail, et attendrait sinon pour toujours.
  */
-fun <T> remotePageOf(state: DetailState<T>, id: String): RemotePage<T> {
+fun <T> remotePageOf(state: DetailState<T>, id: String, connected: Boolean): RemotePage<T> {
     val value = state.value
     return when {
+        !connected -> RemotePage.Failed(SESSION_CLOSED)
         state.id != id -> RemotePage.Waiting
         value != null -> RemotePage.Ready(value)
         state.isLoading -> RemotePage.Waiting
@@ -71,3 +76,6 @@ fun albumColumnsFor(width: Dp, gutter: Dp): Int {
 val TILE_MIN_WIDTH = 150.dp
 
 private const val MIN_COLUMNS = 2
+
+/** Ce que dit une page de détail du serveur quand il n'y a pas de session. */
+internal const val SESSION_CLOSED = "Session fermée. Reconnectez-vous depuis la vue Serveur."

@@ -596,6 +596,7 @@ private fun WaveFlowRoot(
                         RemoteAlbumScreen(
                             albumId = albumId,
                             state = detail,
+                            connected = connecte,
                             nowPlayingMediaId = playerState.track?.mediaId,
                             onBack = { navController.popBackStack() },
                             // La file de lecture est l'album affiché, comme
@@ -619,6 +620,7 @@ private fun WaveFlowRoot(
                         RemoteArtistScreen(
                             artistId = artistId,
                             state = detail,
+                            connected = connecte,
                             onBack = { navController.popBackStack() },
                             onOpenAlbum = { navController.navigate(Routes.serverAlbumDetail(it.id)) },
                             onRetry = { catalogViewModel.openArtist(artistId) },

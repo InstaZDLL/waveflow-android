@@ -75,11 +75,17 @@ class RemoteCollectionScreensTest {
     private val ouverts = mutableListOf<String>()
 
     @Composable
-    private fun Album(albumId: String, state: AlbumDetailState, nowPlaying: String? = null) {
+    private fun Album(
+        albumId: String,
+        state: AlbumDetailState,
+        nowPlaying: String? = null,
+        connected: Boolean = true,
+    ) {
         WaveFlowTheme(theme = ThemeChoice.Dark) {
             RemoteAlbumScreen(
                 albumId = albumId,
                 state = state,
+                connected = connected,
                 nowPlayingMediaId = nowPlaying,
                 onBack = { retours++ },
                 onPlay = { queue, song ->
@@ -92,16 +98,22 @@ class RemoteCollectionScreensTest {
         }
     }
 
-    private fun poserAlbum(albumId: String, state: AlbumDetailState, nowPlaying: String? = null) {
-        compose.setContent { Album(albumId, state, nowPlaying) }
+    private fun poserAlbum(
+        albumId: String,
+        state: AlbumDetailState,
+        nowPlaying: String? = null,
+        connected: Boolean = true,
+    ) {
+        compose.setContent { Album(albumId, state, nowPlaying, connected) }
     }
 
-    private fun poserArtiste(artistId: String, state: ArtistDetailState) {
+    private fun poserArtiste(artistId: String, state: ArtistDetailState, connected: Boolean = true) {
         compose.setContent {
             WaveFlowTheme(theme = ThemeChoice.Dark) {
                 RemoteArtistScreen(
                     artistId = artistId,
                     state = state,
+                    connected = connected,
                     onBack = { retours++ },
                     onOpenAlbum = { ouverts += it.id },
                     onRetry = { reprises++ },
@@ -232,6 +244,26 @@ class RemoteCollectionScreensTest {
 
         compose.onNodeWithText("Soir").performClick()
         assertEquals(listOf("z"), ouverts)
+    }
+
+    @Test
+    fun `un album restaure sans session le dit, au lieu d'attendre pour toujours`() {
+        // Après la mort du processus sans session, la route ne demande jamais
+        // le détail, et le ViewModel neuf n'a l'identifiant d'aucune page.
+        poserAlbum("album-1", AlbumDetailState(errorMessage = SESSION_CLOSED), connected = false)
+
+        compose.onNodeWithText("Reconnectez-vous depuis la vue Serveur", substring = true).assertIsDisplayed()
+        assertTrue(!present("Chargement de l'album…"))
+        compose.onNodeWithContentDescription("Retour").assertIsDisplayed()
+    }
+
+    @Test
+    fun `un artiste restaure sans session le dit, au lieu d'attendre pour toujours`() {
+        poserArtiste("artiste-1", ArtistDetailState(errorMessage = SESSION_CLOSED), connected = false)
+
+        compose.onNodeWithText("Reconnectez-vous depuis la vue Serveur", substring = true).assertIsDisplayed()
+        assertTrue(!present("Chargement de l'artiste…"))
+        compose.onNodeWithContentDescription("Retour").assertIsDisplayed()
     }
 
     @Test

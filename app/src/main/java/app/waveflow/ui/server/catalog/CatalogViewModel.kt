@@ -272,9 +272,6 @@ class CatalogViewModel(
         /** De quoi laisser finir un mot avant d'interroger le serveur. */
         private const val SEARCH_DEBOUNCE_MS = 300L
 
-        /** Ce que dit une page de détail restée ouverte quand la session tombe. */
-        private const val SESSION_CLOSED = "Session fermée. Reconnectez-vous depuis la vue Serveur."
-
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]

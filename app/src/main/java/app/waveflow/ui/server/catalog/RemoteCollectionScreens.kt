@@ -38,6 +38,8 @@ import app.waveflow.ui.library.retryAction
  * @param albumId l'album de la route, que `NavHost` restaure après la mort du
  *   processus ; la page attend que son détail soit rechargé avant de composer
  *   sa liste, qui retrouve alors sa position.
+ * @param connected s'il y a une session : sans elle, la page le dit au lieu
+ *   d'attendre un détail que personne ne demandera.
  * @param nowPlayingMediaId la piste en lecture, qui prend l'accent.
  * @param onPlay lance la file [queue] — l'album, dans son ordre — à [song].
  */
@@ -45,6 +47,7 @@ import app.waveflow.ui.library.retryAction
 fun RemoteAlbumScreen(
     albumId: String,
     state: AlbumDetailState,
+    connected: Boolean,
     nowPlayingMediaId: String?,
     onBack: () -> Unit,
     onPlay: (queue: List<RemoteSong>, song: RemoteSong) -> Unit,
@@ -53,7 +56,7 @@ fun RemoteAlbumScreen(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
 ) {
-    val page = remotePageOf(state, albumId)
+    val page = remotePageOf(state, albumId, connected)
     val detail = (page as? RemotePage.Ready<RemoteAlbumDetail>)?.value
     val songs = detail?.songs.orEmpty()
     val artiste = detail?.album?.artist.orUnknownArtist()
@@ -111,13 +114,14 @@ fun RemoteAlbumScreen(
 fun RemoteArtistScreen(
     artistId: String,
     state: ArtistDetailState,
+    connected: Boolean,
     onBack: () -> Unit,
     onOpenAlbum: (RemoteAlbum) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
 ) {
-    val page = remotePageOf(state, artistId)
+    val page = remotePageOf(state, artistId, connected)
     val detail = (page as? RemotePage.Ready<RemoteArtistDetail>)?.value
     CollectionPage(
         kind = CollectionKind.Artiste,
