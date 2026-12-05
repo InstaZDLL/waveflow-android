@@ -361,8 +361,8 @@ private fun moveActionsFor(index: Int, lastIndex: Int, moveTo: (Int) -> Boolean)
  * recomposition (sa clé est le titre), et doit pourtant lire et écrire l'ordre
  * affiché du moment, que [ordre] lui donne.
  *
- * @param geste le geste en cours ; la page le remet à null quand la base parle,
- *   et le geste s'arrête là.
+ * @param geste le geste en cours ; la page le remet à null quand la base parle
+ *   ou qu'une écriture échoue, et le geste s'arrête là.
  * @param onEnd le nouvel ordre au lâcher, s'il a changé ; null quand le geste
  *   est annulé.
  */
