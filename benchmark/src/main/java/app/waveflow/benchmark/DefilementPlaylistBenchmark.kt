@@ -1,5 +1,6 @@
 package app.waveflow.benchmark
 
+import android.graphics.Point
 import android.os.Build
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.FrameTimingMetric
@@ -75,6 +76,12 @@ private const val TITRES_AU_MOINS = 60
 
 /** La part de la hauteur de la liste que parcourt un glissement de remplissage. */
 private const val PAS_DE_GLISSEMENT = 0.6f
+
+/**
+ * Les pas de chaque segment d'un glissement, de 5 ms chacun : 100 ms pour la
+ * course, puis 100 ms le doigt immobile, que le suivi de vitesse lit comme un
+ * arrêt avant le lâcher.
+ */
 private const val ETAPES_DU_GLISSEMENT = 20
 
 /** Deux glissements sans menu nouveau : la liste est au bout. */
@@ -176,14 +183,22 @@ private fun UiDevice.prochainMenu(faits: Set<String>): String? {
     error("La liste des titres se recompose encore après $RELECTURES lectures")
 }
 
-/** Fait monter la liste la plus haute de l'écran d'une part de sa hauteur. */
+/**
+ * Fait monter la liste la plus haute de l'écran d'une part de sa hauteur, et
+ * de cette part seulement. Le doigt reste immobile au point d'arrivée avant de
+ * se lever : lâché en pleine vitesse, il lancerait la liste, qui irait sur son
+ * élan au-delà de la course et ferait passer des lignes sans qu'elles soient
+ * jamais entières à l'écran (71 titres sur 72 au premier essai du contrôle).
+ */
 private fun UiDevice.glisserVersLeBas() {
     val liste = findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }
         ?: error("Aucune liste qui défile à l'écran")
     val bornes = liste.visibleBounds
     val x = bornes.centerX()
     val course = (bornes.height() * PAS_DE_GLISSEMENT).toInt()
-    swipe(x, bornes.centerY() + course / 2, x, bornes.centerY() - course / 2, ETAPES_DU_GLISSEMENT)
+    val depart = Point(x, bornes.centerY() + course / 2)
+    val arrivee = Point(x, bornes.centerY() - course / 2)
+    swipe(arrayOf(depart, arrivee, arrivee), ETAPES_DU_GLISSEMENT)
     waitForIdle(ATTENTE_MS)
 }
 

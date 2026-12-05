@@ -86,7 +86,10 @@ Ce qu'il faut savoir pour lire les chiffres :
   description au moment de le toucher. Cette description ne porte que le
   titre : deux morceaux de même titre ne se distinguent pas. Le remplissage
   exige donc autant de titres distincts dans la playlist que l'accueil en
-  compte sur l'appareil, et arrête le scénario sinon. Le remplissage prend
+  compte sur l'appareil, et arrête le scénario sinon. Ses glissements
+  s'arrêtent sans élan, le doigt immobile avant de se lever : lâchée en
+  pleine vitesse, la liste dépassait la course voulue et laissait passer une
+  ligne sans qu'elle soit jamais entière à l'écran. Le remplissage prend
   quelques minutes par passe, hors mesure.
 - **Les attentes après un lancer** : `fling` attend jusqu'à 5 s un événement de
   fin de défilement que Compose n'émet pas. Ces secondes ne dessinent rien
@@ -732,6 +735,17 @@ Ce que disent ces chiffres :
   retrouve chaque menu par sa description au moment de le toucher. La mesure
   elle-même (`ouvrirLaPlaylist` et les lancers) n'a pas changé ; la chauffe
   n'entre dans aucun chiffre comparé.
+- **La playlist mesurée ne comptait probablement pas toute la bibliothèque.**
+  Le remplissage de cette séance n'exigeait que 60 titres, et ses glissements
+  lâchaient la liste en pleine vitesse. Le lendemain, sur le même AVD aux
+  mêmes empreintes, le remplissage avec le contrôle d'égalité n'a ajouté que
+  71 titres sur 72. Les 72 titres de l'appareil sont pourtant distincts
+  (relevés par `content query`) : la liste, lancée sur son élan, a laissé
+  passer une ligne. Ce qui est connu : les deux côtés passaient par le même
+  remplissage, sur le même écran des titres, et la mesure lance la liste de
+  la même façon. Ce qui ne l'est pas : le nombre exact de titres de chaque
+  série, probablement 71, peut-être différent d'une série ou d'un côté à
+  l'autre ; et l'effet de cet écart sur les chiffres, que rien ne mesure.
 - **Appareil et hôte** : ceux de la ligne de départ (AVD `Pixel_8`, image
   `google_apis_playstore_ps16k`, démarré en lecture seule et redémarré avant
   chaque série, ici sur le port 5556 ; Ryzen 5 5600X). Serveur de WaveFlow mis
