@@ -70,7 +70,7 @@ class DefilementPlaylistBenchmark {
 /** Le nom de la playlist que remplit le banc. */
 private const val PLAYLIST = "Banc longue"
 
-/** Au moins autant de titres : le jeu en pousse 60, l'image de l'AVD en ajoute. */
+/** Au moins autant de titres sur l'appareil : le jeu en pousse 60, l'image de l'AVD en ajoute. */
 private const val TITRES_AU_MOINS = 60
 
 /** La part de la hauteur de la liste que parcourt un glissement de remplissage. */
@@ -107,11 +107,21 @@ internal fun MacrobenchmarkScope.ouvrirLaPlaylist() {
  * l'écran est touché, pour que l'appui ne tombe pas sur la barre voisine. Le
  * menu est retrouvé par sa description au moment de le toucher : la liste se
  * recompose quand la feuille d'ajout se ferme, et un nœud lu avant ne vaut plus.
+ *
+ * Le menu ne porte que le titre du morceau : deux morceaux de même titre ne
+ * se distinguent pas, et le second ne serait jamais ajouté. Le remplissage
+ * exige donc autant de menus distincts que l'accueil compte de titres, et
+ * s'arrête sinon, plutôt que de laisser mesurer une playlist incomplète.
  */
 internal fun remplirLaPlaylist() {
     val appareil = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     appareil.executeShellCommand("am start -W -n $PAQUET/.MainActivity")
-    appareil.attendre(By.textContains("titres"), "l'accueil")
+    val compteur = appareil.attendre(By.textEndsWith(" sur l'appareil"), "les compteurs de l'accueil").text
+    val titres = Regex("""^(\d+) titres? · """).find(compteur)?.groupValues?.get(1)?.toInt()
+        ?: error("Nombre de titres illisible dans « $compteur »")
+    check(titres >= TITRES_AU_MOINS) {
+        "$titres titres seulement sur l'appareil : la bibliothèque de l'émulateur est-elle préparée ?"
+    }
     appareil.attendre(By.text("Bibliothèque"), "l'onglet Bibliothèque").click()
     appareil.attendre(By.descStartsWith("Options de "), "la liste des titres")
 
@@ -139,8 +149,9 @@ internal fun remplirLaPlaylist() {
             "La feuille d'ajout ne s'est pas fermée"
         }
     }
-    check(faits.size >= TITRES_AU_MOINS) {
-        "${faits.size} titres seulement dans la playlist : la bibliothèque de l'émulateur est-elle préparée ?"
+    check(faits.size == titres) {
+        "${faits.size} titres distincts dans la playlist, pour $titres sur l'appareil : deux morceaux " +
+            "portent-ils le même titre, ou une ligne a-t-elle échappé au défilement ?"
     }
     appareil.executeShellCommand("am force-stop $PAQUET")
 }

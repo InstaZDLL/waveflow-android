@@ -83,8 +83,11 @@ Ce qu'il faut savoir pour lire les chiffres :
   mesurent la même playlist, dans l'ordre de la liste des titres. La liste
   des titres se recompose quand la feuille d'ajout se ferme : le remplissage
   la relit quand un nœud est périmé, et retrouve chaque menu par sa
-  description au moment de le toucher. Le remplissage prend quelques minutes
-  par passe, hors mesure.
+  description au moment de le toucher. Cette description ne porte que le
+  titre : deux morceaux de même titre ne se distinguent pas. Le remplissage
+  exige donc autant de titres distincts dans la playlist que l'accueil en
+  compte sur l'appareil, et arrête le scénario sinon. Le remplissage prend
+  quelques minutes par passe, hors mesure.
 - **Les attentes après un lancer** : `fling` attend jusqu'à 5 s un événement de
   fin de défilement que Compose n'émet pas. Ces secondes ne dessinent rien
   quand rien ne joue ; elles allongent la séance, pas les chiffres.
