@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -79,6 +80,9 @@ private const val ETAPES_DU_GLISSEMENT = 20
 /** Deux glissements sans menu nouveau : la liste est au bout. */
 private const val GLISSEMENTS_A_VIDE = 2
 
+/** Les lectures de la liste qu'une recomposition peut périmer avant d'abandonner. */
+private const val RELECTURES = 5
+
 /**
  * Depuis la bibliothèque, ouvre la vue des playlists puis la playlist du
  * banc, et attend sa liste. « Aléatoire » est l'action de l'en-tête que
@@ -100,7 +104,9 @@ internal fun MacrobenchmarkScope.ouvrirLaPlaylist() {
  * suivants. L'application est ensuite arrêtée.
  *
  * Une ligne se reconnaît à son menu (« Options de … ») ; seul un menu entier à
- * l'écran est touché, pour que l'appui ne tombe pas sur la barre voisine.
+ * l'écran est touché, pour que l'appui ne tombe pas sur la barre voisine. Le
+ * menu est retrouvé par sa description au moment de le toucher : la liste se
+ * recompose quand la feuille d'ajout se ferme, et un nœud lu avant ne vaut plus.
  */
 internal fun remplirLaPlaylist() {
     val appareil = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
@@ -112,16 +118,15 @@ internal fun remplirLaPlaylist() {
     val faits = mutableSetOf<String>()
     var aVide = 0
     while (aVide < GLISSEMENTS_A_VIDE) {
-        val menu = appareil.findObjects(By.descStartsWith("Options de "))
-            .firstOrNull { it.contentDescription !in faits && it.visibleBounds.height() >= it.visibleBounds.width() }
+        val menu = appareil.prochainMenu(faits)
         if (menu == null) {
             appareil.glisserVersLeBas()
             aVide++
             continue
         }
         aVide = 0
-        faits += menu.contentDescription
-        menu.click()
+        faits += menu
+        appareil.attendre(By.desc(menu), "le menu de la ligne $menu").click()
         appareil.attendre(By.text("Ajouter à une playlist"), "le menu de la ligne").click()
         if (faits.size == 1) {
             appareil.attendre(By.text("Nouvelle playlist"), "la feuille d'ajout").click()
@@ -138,6 +143,26 @@ internal fun remplirLaPlaylist() {
         "${faits.size} titres seulement dans la playlist : la bibliothèque de l'émulateur est-elle préparée ?"
     }
     appareil.executeShellCommand("am force-stop $PAQUET")
+}
+
+/**
+ * La description du premier menu entier à l'écran qui n'est pas encore fait, ou
+ * null s'il n'y en a pas. Un nœud que la liste recompose pendant la lecture
+ * lève StaleObjectException : la liste est alors relue, une fois au repos.
+ */
+private fun UiDevice.prochainMenu(faits: Set<String>): String? {
+    repeat(RELECTURES) {
+        try {
+            return findObjects(By.descStartsWith("Options de "))
+                .firstOrNull {
+                    it.contentDescription !in faits && it.visibleBounds.height() >= it.visibleBounds.width()
+                }
+                ?.contentDescription
+        } catch (_: StaleObjectException) {
+            waitForIdle(ATTENTE_MS)
+        }
+    }
+    error("La liste des titres se recompose encore après $RELECTURES lectures")
 }
 
 /** Fait monter la liste la plus haute de l'écran d'une part de sa hauteur. */
