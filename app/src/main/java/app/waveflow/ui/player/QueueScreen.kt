@@ -686,7 +686,8 @@ private fun RowScope.CurrentRowContent(track: PlayingTrack) {
  * a le focus, Entrée la joue, et la touche Menu ou Maj+F10 ouvre le menu de
  * l'appui long ([menuKeys]). Ce menu, le même au doigt et au clavier, porte
  * « Monter » et « Descendre » quand la ligne se déplace ([onMoveUp],
- * [onMoveDown] : ni en aléatoire, ni au bord), comme celui des playlists.
+ * [onMoveDown] : ni en aléatoire, ni au bord), aux mêmes conditions que les
+ * actions du lecteur d'écran.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
