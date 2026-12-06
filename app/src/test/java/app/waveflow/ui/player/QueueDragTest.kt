@@ -530,6 +530,39 @@ class QueueDragTest {
     }
 
     @Test
+    fun `un lacher avant la mesure attend que la ligne ait pris sa place`() {
+        // Comme ci-dessus, mais le doigt se lève avant que la liste ne soit
+        // remesurée : le second mouvement n'a pas encore échangé sa place.
+        // Envoyé tout de suite, le déplacement s'arrêtait à Brise.
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = suite[0], queue = suite, playOrder = suite.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+        val aube = compose.onNodeWithText("Aube").getUnclippedBoundsInRoot()
+        val brise = compose.onNodeWithText("Brise").getUnclippedBoundsInRoot()
+        val ligne = with(compose.density) { (brise.top - aube.top).toPx() }
+
+        val poignee = compose.onNodeWithText("Aube")
+        poignee.performTouchInput {
+            down(Offset(width - 24.dp.toPx(), height / 2f))
+            moveBy(Offset(0f, viewConfiguration.touchSlop + 1f))
+        }
+        compose.waitForIdle()
+        // Dans un même bloc : aucune mesure entre les mouvements et le lâcher.
+        poignee.performTouchInput {
+            moveBy(Offset(0f, ligne * 0.75f))
+            moveBy(Offset(0f, ligne * 1.6f))
+            up()
+        }
+        // Rien n'est parti : la ligne attend sa mesure.
+        assertEquals(emptyList<Pair<Int, Int>>(), deplacements)
+        compose.waitForIdle()
+
+        assertEquals(listOf(1 to 3), deplacements)
+    }
+
+    @Test
     fun `une ligne glissee prend sa nouvelle place`() {
         assertEquals(listOf(2, 0, 1), listOf(0, 1, 2).moved(2, 0))
         assertEquals(listOf(1, 2, 0), listOf(0, 1, 2).moved(0, 5))

@@ -296,6 +296,9 @@ private class QueueDrag(
     var offset by mutableFloatStateOf(0f)
         private set
 
+    /** Le lâcher qu'une mise en page en retard fait attendre ([release]) : où envoyer le déplacement. */
+    private var pendingRelease: ((Int, Int) -> Unit)? = null
+
     /**
      * L'ordre affiché n'est pas celui de la file publiée : pendant un
      * glissement qui a déjà échangé des places, puis du lâcher jusqu'à ce que
@@ -322,8 +325,14 @@ private class QueueDrag(
     }
 
     fun drag(rang: Int, dy: Float, liste: LazyListState) {
-        // Un geste refusé par [start] ne déplace rien.
-        if (held != rang) return
+        // Un geste refusé par [start] ne déplace rien ; un doigt reposé sur
+        // la poignée pendant qu'un lâcher attend sa mesure non plus.
+        if (held != rang || pendingRelease != null) return
+        carry(rang, dy, liste)
+    }
+
+    /** Porte la ligne en main de [dy], et lui fait prendre la place de la ligne que son centre atteint. */
+    private fun carry(rang: Int, dy: Float, liste: LazyListState) {
         offset += dy
         swapTarget(liste, rang, offset, order, rangs)?.let { (place, rendu) ->
             // La liste garde en place sa première ligne visible, par sa clé :
@@ -343,11 +352,11 @@ private class QueueDrag(
      * et les lignes qui défilent passent sous elle comme si on la glissait.
      */
     suspend fun scrollAtEdge(liste: LazyListState, rang: Int, bord: Float, vitesseMax: Float) {
-        while (held == rang) {
+        while (held == rang && pendingRelease == null) {
             withFrameNanos { }
             // Lâchée pendant l'attente de l'image : plus rien à défiler, et
             // l'ordre envoyé au lecteur ne doit plus bouger.
-            if (held != rang) return
+            if (held != rang || pendingRelease != null) return
             val v = edgeSpeed(liste, rang, bord, vitesseMax)
             if (v == 0f) return
             val fait = liste.scrollBy(v)
@@ -384,7 +393,7 @@ private class QueueDrag(
      * ne viendrait, et les lignes garderaient les rangs d'avant. L'ordre revient
      * alors à celui de la file, qui se lit à l'identique.
      */
-    fun end(rang: Int, onMove: (Int, Int) -> Unit) {
+    private fun end(rang: Int, onMove: (Int, Int) -> Unit) {
         if (held != rang) return
         val depart = upcoming.indexOf(rang)
         val arrivee = order.indexOf(rang)
@@ -395,14 +404,42 @@ private class QueueDrag(
         }
         held = null
         offset = 0f
+        pendingRelease = null
+    }
+
+    /**
+     * Le doigt se lève. Un mouvement écarté sur une mise en page en retard
+     * ([swapTarget]) n'a peut-être pas encore échangé sa place : envoyé tout
+     * de suite, le déplacement s'arrêterait à l'échange d'avant. Le lâcher
+     * attend donc une mise en page qui suit l'ordre affiché ([afterLayout]) ;
+     * si elle le suit déjà, il part aussitôt. D'ici là la ligne reste tenue :
+     * aucune autre ne se prend.
+     */
+    fun release(rang: Int, liste: LazyListState, onMove: (Int, Int) -> Unit) {
+        if (held != rang) return
+        pendingRelease = onMove
+        afterLayout(rang, liste)
+    }
+
+    /**
+     * Sur une mise en page de [liste] qui suit l'ordre affiché, la ligne en
+     * main fait l'échange qu'un mouvement avait remis, même si le doigt ne
+     * bouge plus ; puis un lâcher qui attendait part ([release]).
+     */
+    fun afterLayout(rang: Int, liste: LazyListState) {
+        if (held != rang || !laidOutAs(liste, order, rangs)) return
+        carry(rang, 0f, liste)
+        pendingRelease?.let { end(rang, it) }
     }
 
     fun cancel(rang: Int) {
-        // Un geste refusé n'efface pas l'ordre qu'un déplacement attend.
+        // Un geste refusé n'efface pas l'ordre qu'un déplacement attend. Un
+        // lâcher qui attendait sa mesure est abandonné : rien n'est envoyé.
         if (held != rang) return
         order = upcoming
         held = null
         offset = 0f
+        pendingRelease = null
     }
 
     /**
@@ -427,16 +464,14 @@ private class QueueDrag(
 
 /**
  * Un mouvement lu sur une mise en page en retard n'échange rien
- * ([swapTarget]) : à chaque mesure, la ligne en main reprend l'échange, même
- * si le doigt ne bouge plus. Le lâcher le reprend aussi ([dragHandle]) ; un
- * test ne les prouve qu'ensemble (« deux mouvements dans la même image »
- * tombe sans l'un ni l'autre, passe avec l'un des deux).
+ * ([swapTarget]) : à chaque mesure, la ligne en main reprend l'échange, et un
+ * lâcher qui l'attendait part ([QueueDrag.afterLayout]).
  */
 @Composable
 private fun SwapAfterLayout(glissement: QueueDrag, liste: LazyListState) {
     LaunchedEffect(glissement, liste) {
         snapshotFlow { glissement.held?.let { it to liste.layoutInfo } }
-            .collect { tenue -> if (tenue != null) glissement.drag(tenue.first, 0f, liste) }
+            .collect { tenue -> if (tenue != null) glissement.afterLayout(tenue.first, liste) }
     }
 }
 
@@ -481,8 +516,10 @@ private fun ScrollAtEdges(glissement: QueueDrag, liste: LazyListState) {
  * elle-même n'appelle rien. Le `finally` relâche donc la ligne tenue dans
  * tous les cas ; sans l'un ni l'autre, [QueueDrag.held] resterait posé et plus
  * aucune poignée ne répondrait jusqu'au prochain changement de file. Il ne
- * touche qu'à la ligne de ce geste : l'ordre qu'un déplacement déjà lâché
- * attend reste.
+ * touche qu'à la ligne de ce geste : l'ordre qu'un déplacement déjà envoyé
+ * attend reste. Un lâcher qui attend encore sa mesure ([QueueDrag.release])
+ * est abandonné avec le geste : rien n'est envoyé, la ligne revient à sa
+ * place. Non éprouvé : cette attente ne dure qu'une image.
  */
 private fun Modifier.dragHandle(
     rang: Int,
@@ -497,18 +534,7 @@ private fun Modifier.dragHandle(
                 change.consume()
                 glissement.drag(rang, delta.y, liste)
             },
-            onDragEnd = {
-                // Un mouvement écarté sur une mise en page en retard
-                // ([swapTarget]) attend la reprise de [SwapAfterLayout], qui
-                // peut ne venir qu'à l'image suivante. Le lâcher, un message
-                // à part, peut la précéder : il le résout d'abord, sur la
-                // mise en page de la dernière image. Éprouvé seulement avec
-                // la reprise : sous Robolectric, la liste ne se remesure
-                // qu'en écoulant tout, reprise comprise, et le test tombe
-                // quand les deux manquent, pas quand l'une reste.
-                glissement.drag(rang, 0f, liste)
-                glissement.end(rang, onMove)
-            },
+            onDragEnd = { glissement.release(rang, liste, onMove) },
             onDragCancel = { glissement.cancel(rang) },
         )
     } finally {
@@ -535,10 +561,8 @@ private fun swapTarget(
     // défilement au bord, un événement de plus) y lirait la mauvaise ligne :
     // la ligne en main reviendrait d'où elle part. Il attend la mesure
     // ([SwapAfterLayout]), le décalage cumulé garde où est le doigt.
+    if (!laidOutAs(liste, aVenir, rangs)) return null
     val suite = visibles.filter { it.key in rangs }
-    val vus = suite.map { rangs.getValue(it.key as String) }
-    val ensemble = vus.toHashSet()
-    if (aVenir.filter { it in ensemble } != vus) return null
     val moi = suite.firstOrNull { rangs[it.key] == rang } ?: return null
     // Un doigt au-delà des lignes visibles (plusieurs mouvements cumulés, ou
     // sous le bas de la liste) vise la dernière, ou la première : sans quoi
@@ -550,6 +574,13 @@ private fun swapTarget(
         info.key != moi.key && centre > info.offset && centre < info.offset + info.size
     }
     return cible?.let { aVenir.indexOf(rangs.getValue(it.key as String)) to (moi.offset - it.offset).toFloat() }
+}
+
+/** Les lignes à suivre que [liste] montre sont-elles rangées comme [aVenir] ? */
+private fun laidOutAs(liste: LazyListState, aVenir: List<Int>, rangs: Map<String, Int>): Boolean {
+    val vus = liste.layoutInfo.visibleItemsInfo.mapNotNull { rangs[it.key] }
+    val ensemble = vus.toHashSet()
+    return aVenir.filter { it in ensemble } == vus
 }
 
 /**

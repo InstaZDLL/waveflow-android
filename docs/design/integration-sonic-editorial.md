@@ -559,7 +559,8 @@ Il ne touche aucun écran.
     suit l'ordre affiché : un second mouvement dans la même image attend la
     mesure suivante, au lieu de lire les positions d'avant l'échange et de
     ramener la ligne d'où elle part ; un doigt au-delà des lignes visibles
-    vise la dernière, ou la première. Jusqu'à ce que le lecteur publie la file déplacée, l'écran
+    vise la dernière, ou la première. Un lâcher qui tombe avant cette mesure
+    l'attend aussi : le déplacement part une fois la ligne à sa place. Jusqu'à ce que le lecteur publie la file déplacée, l'écran
     montre un ordre que les rangs de la file ne disent pas encore : aucune
     autre ligne ne se prend, Monter et Descendre se retirent, et Lire et
     Retirer restent sans effet sur ces lignes. Si rien ne
