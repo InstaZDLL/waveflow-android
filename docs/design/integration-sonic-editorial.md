@@ -743,13 +743,13 @@ Il ne touche aucun écran.
     (la flèche fixe, le titre qui défile, comme les réglages) ; sans
     session, il garde sa flèche et le dit.
   - **Restent pour le lot 9** : `SearchField` et `LibraryTabs`, qu'aucune
-    page du serveur n'emploie plus. Dans `ui/components/`, `CoverTile` et
-    `PortraitTile`, que seul l'ancien serveur employait. `DetailHeader`
-    sert encore la page d'une playlist sur main, mais plus après le lot 6,
-    qui la refait. Avec lui, `AccentPill` et `GhostPill`, qu'il est seul à
-    employer, et `Kicker`, qu'emploie aussi `CoverTile`. Une fois les lots
-    6 et 7 fusionnés, dans un ordre ou dans l'autre, aucun de ces six
-    composants n'a plus d'emploi.
+    page du serveur n'emploie plus ; seule la barre du haut de
+    `MainActivity` les dessine encore. Dans `ui/components/`, `CoverTile` et
+    `PortraitTile`, que seul l'ancien serveur employait. `DetailHeader`, que
+    la page d'une playlist n'emploie plus depuis le lot 6, fusionné avant
+    celui-ci. Avec lui, `AccentPill` et `GhostPill`, qu'il est seul à
+    employer, et `Kicker`, qu'emploie aussi `CoverTile`. Ces six composants
+    n'ont donc plus d'emploi.
 
 ### Lot 8 — Les réglages
 
