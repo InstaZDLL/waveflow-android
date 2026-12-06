@@ -703,7 +703,9 @@ Tout ce que la liste ci-dessus annonçait, avec ces précisions :
   déplacement au lâcher ; vérifié à l'écran. En aléatoire, l'ordre est tiré :
   pas de poignée, ni « Monter » ni « Descendre ».
 - **L'accueil** : la carte du morceau chargé dit « En écoute », « En pause » ou
-  « Écoute terminée » et n'a plus de disque — le dock le porte ; la suggestion
+  « Écoute terminée » (un déplacement en pause, qui recharge le morceau sans
+  rien jouer, reste « En pause », comme « EN PAUSE » au lecteur et dans la
+  file) et n'a plus de disque — le dock le porte ; la suggestion
   qui joue se dit « En écoute » et perd son disque ; une suggestion déjà
   écoutée se dit « Écouté récemment ». Un seul bouton de pause par morceau.
 - **La recherche** a son propre champ (celui de production, transparent, ne se

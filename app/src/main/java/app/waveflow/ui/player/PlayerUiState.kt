@@ -11,6 +11,9 @@ import app.waveflow.playback.RepeatMode
  * @property track morceau courant, `null` quand rien n'est chargé — dans ce cas
  *   le lecteur ne s'affiche pas du tout. Décrit par le lecteur lui-même et non
  *   résolu dans la bibliothèque : il peut venir d'un serveur.
+ * @property playWhenReady la lecture est demandée (voir
+ *   `PlaybackState.playWhenReady`) : un chargement ([isBuffering]) n'est une
+ *   lecture qui commence que si elle l'est ([playingOrStarting]).
  * @property isEnded le lecteur est à l'arrêt en fin de file (`Player.STATE_ENDED`,
  *   voir `PlaybackState.isEnded`). C'est l'état brut du lecteur, pas une
  *   déduction de la position : un morceau mis en pause dans sa dernière seconde
@@ -39,6 +42,7 @@ data class PlayerUiState(
     val track: PlayingTrack? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
+    val playWhenReady: Boolean = false,
     val isEnded: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,

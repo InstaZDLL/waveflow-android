@@ -5,6 +5,7 @@ import app.waveflow.model.Library
 import app.waveflow.model.Song
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.playbackFinished
+import app.waveflow.ui.player.playingOrStarting
 import java.util.Locale
 
 /*
@@ -41,14 +42,14 @@ internal fun listenedIds(state: HomeUiState): Set<Long> = listenedSongs(state).m
 
 /**
  * Ce que la carte du morceau chargé dit de lui : en écoute (ou en train de se
- * charger), en pause, ou l'écoute terminée — le dernier morceau de la file
+ * charger pour jouer, [playingOrStarting]), en pause, ou l'écoute terminée — le dernier morceau de la file
  * joué jusqu'au bout, rien à suivre.
  */
 internal fun listeningKicker(player: PlayerUiState): String = listeningState(player).uppercase(Locale.FRENCH)
 
 /** L'état du morceau chargé, en toutes lettres, tel que la carte de lecture le dit. */
 internal fun listeningState(player: PlayerUiState): String = when {
-    player.isPlaying || player.isBuffering -> "En écoute"
+    playingOrStarting(player) -> "En écoute"
     playbackFinished(player) -> "Écoute terminée"
     else -> "En pause"
 }

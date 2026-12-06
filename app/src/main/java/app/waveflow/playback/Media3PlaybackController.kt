@@ -334,6 +334,7 @@ class Media3PlaybackController(
             current = player.currentMediaItem?.toPlayingTrack(),
             isPlaying = player.isPlaying,
             isBuffering = player.playbackState == Player.STATE_BUFFERING,
+            playWhenReady = player.playWhenReady,
             isEnded = player.playbackState == Player.STATE_ENDED,
             positionMs = player.currentPosition.coerceAtLeast(0L),
             durationMs = player.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L,

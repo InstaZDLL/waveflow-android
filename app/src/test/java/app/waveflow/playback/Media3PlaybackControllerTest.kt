@@ -234,6 +234,10 @@ class Media3PlaybackControllerTest {
 
         assertFalse(controleur.state.value.isPlaying)
         assertNull(controleur.state.value.failure)
+        // La lecture est demandée : ce chargement-là mène au son, et la carte
+        // de l'accueil le dit.
+        assertTrue(controleur.state.value.playWhenReady)
+        assertEquals("EN ÉCOUTE", listeningKicker(controleur.state.value.versUi()))
     }
 
     @Test
@@ -631,14 +635,23 @@ class Media3PlaybackControllerTest {
         // Voir `un deplacement en pause publie sa position` : la pause et le
         // déplacement ne doivent pas tomber à la même milliseconde.
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+        val vus = publications(controleur)
         controleur.seekTo(9_500L)
-        attendre("la dernière seconde, durée connue") {
-            controleur.state.value.positionMs == 9_500L && controleur.state.value.durationMs == 10_000L
+        // Le déplacement recharge le morceau : le lecteur passe par le
+        // chargement, en pause, avant d'être prêt. On attend qu'il le soit,
+        // pour ne pas lire un état de passage.
+        attendre("la dernière seconde chargée, durée connue") {
+            val etat = controleur.state.value
+            etat.positionMs == 9_500L && etat.durationMs == 10_000L && !etat.isBuffering
         }
 
         val etat = controleur.state.value
         assertFalse(etat.isEnded)
         assertEquals("EN PAUSE", listeningKicker(etat.versUi()))
+        // Et pendant le chargement non plus, la carte ne dit pas « en écoute ».
+        val charges = vus.filter { it.isBuffering }
+        assertTrue("aucun chargement publié : $vus", charges.isNotEmpty())
+        charges.forEach { assertEquals("EN PAUSE", listeningKicker(it.versUi())) }
     }
 
     /** Un WAV silencieux de [secondes], dans un fichier temporaire. */
@@ -718,6 +731,7 @@ class Media3PlaybackControllerTest {
         track = current,
         isPlaying = isPlaying,
         isBuffering = isBuffering,
+        playWhenReady = playWhenReady,
         isEnded = isEnded,
         positionMs = positionMs,
         durationMs = durationMs,

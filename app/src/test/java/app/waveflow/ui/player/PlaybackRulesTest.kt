@@ -29,7 +29,9 @@ class PlaybackRulesTest {
         val seul = PlayerUiState(track = file[0], queue = file.take(1), queueIndex = 0, durationMs = 200_000L)
 
         assertEquals("EN LECTURE", playbackLabel(seul.copy(isPlaying = true)))
-        assertEquals("EN LECTURE", playbackLabel(seul.copy(isBuffering = true)))
+        assertEquals("EN LECTURE", playbackLabel(seul.copy(isBuffering = true, playWhenReady = true)))
+        // Un déplacement en pause charge sans rien jouer.
+        assertEquals("EN PAUSE", playbackLabel(seul.copy(isBuffering = true)))
         assertEquals("EN PAUSE", playbackLabel(seul.copy(positionMs = 30_000L)))
         // Une pause dans la dernière seconde n'est pas une fin (#122) : seul le
         // lecteur arrivé au bout de la file l'est.

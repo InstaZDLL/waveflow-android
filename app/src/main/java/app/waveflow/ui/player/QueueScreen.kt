@@ -589,11 +589,11 @@ private fun SectionLabel(text: String, accent: Boolean = false, supporting: Stri
 
 /**
  * Ce que la ligne du morceau en cours dit de lui : en lecture (ou en
- * chargement), écoute terminée au bout de la file, en pause sinon — les mots
+ * chargement pour jouer, [playingOrStarting]), écoute terminée au bout de la file, en pause sinon — les mots
  * de [playbackLabel].
  */
 internal fun currentRowStatus(state: PlayerUiState): String = when {
-    state.isPlaying || state.isBuffering -> "En lecture"
+    playingOrStarting(state) -> "En lecture"
     playbackFinished(state) -> "Écoute terminée"
     else -> "En pause"
 }

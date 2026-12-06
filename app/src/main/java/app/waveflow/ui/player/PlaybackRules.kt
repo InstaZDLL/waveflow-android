@@ -60,12 +60,20 @@ private fun nextInQueueOrder(player: PlayerUiState): Int? {
 }
 
 /**
+ * Le morceau joue, ou se charge pour jouer. Un chargement en pause — le temps
+ * d'un déplacement — n'en est pas un : rien n'a été demandé, aucun son ne
+ * viendra.
+ */
+internal fun playingOrStarting(state: PlayerUiState): Boolean =
+    state.isPlaying || (state.isBuffering && state.playWhenReady)
+
+/**
  * L'état de la lecture, au-dessus du contexte : « EN LECTURE » quand le
- * morceau joue (ou se charge), « TERMINÉ » quand la file est allée au bout,
+ * morceau joue (ou se charge pour jouer, [playingOrStarting]), « TERMINÉ » quand la file est allée au bout,
  * « EN PAUSE » sinon — jamais « en lecture » sur un lecteur arrêté.
  */
 fun playbackLabel(state: PlayerUiState): String = when {
-    state.isPlaying || state.isBuffering -> "EN LECTURE"
+    playingOrStarting(state) -> "EN LECTURE"
     playbackFinished(state) -> "TERMINÉ"
     else -> "EN PAUSE"
 }

@@ -207,6 +207,26 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun `la lecture demandee traverse jusqu'a l'etat de l'ecran`() = runTest {
+        // C'est elle qui distingue un chargement pour jouer d'un déplacement en
+        // pause ; perdue en route, l'écran dirait « en pause » à chaque attente.
+        val viewModel = playerViewModel()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.state.collect {}
+        }
+
+        controller.emit(PlaybackState(isConnected = true, current = piste, isBuffering = true, playWhenReady = true))
+        assertTrue(viewModel.state.value.playWhenReady)
+        assertEquals("EN LECTURE", playbackLabel(viewModel.state.value))
+
+        controller.emit(PlaybackState(isConnected = true, current = piste, isBuffering = true))
+        assertFalse(viewModel.state.value.playWhenReady)
+        assertEquals("EN PAUSE", playbackLabel(viewModel.state.value))
+
+        job.cancel()
+    }
+
+    @Test
     fun `une lecture qui echoue se dit`() = runTest {
         // Le défaut d'origine : le lecteur s'arrêtait sur une erreur sans que
         // rien ne l'annonce, la piste restant affichée comme si elle allait
