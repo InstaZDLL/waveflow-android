@@ -51,19 +51,23 @@ app/src/main/java/app/waveflow/
 │  ├─ PlayingTrack.kt             What the player holds, whatever its source
 │  └─ RemoteStreamResolver.kt     Marker URI → ticketed stream URL
 └─ ui/
-   ├─ theme/                Colours, type, shapes, motion of both materials; OKLCH
+   ├─ theme/                Sonic Editorial tokens (dark and light), type, shapes, motion; OKLCH
    ├─ DurationFormat.kt     m:ss / h:mm:ss
    ├─ Labels.kt             Unknown artist / album fallbacks
-   ├─ components/           Artwork, MediaRow, SongRow, LibraryStateContainer,
+   ├─ components/           Artwork, TrackRow, AlbumTile, ArtistPortrait, pills,
    │                        WaveMark, WaveFlowSymbol (the breathing W), WaveFlowSheet
    ├─ navigation/
-   │  └─ WaveFlowNavigation.kt    Routes + bottom bar
+   │  ├─ WaveFlowNavigation.kt    Routes + top-level destinations
+   │  ├─ WaveFlowShell.kt         Dock, rail and playback panel by window size
+   │  └─ SonicNavigation.kt       Bottom bar and rail
+   ├─ home/
+   │  └─ HomeScreen.kt            Greeting, now playing or resume, shelves, suggestion, recents
+   ├─ library/
+   │  ├─ LibraryViewModel.kt      Thin access point to LibraryStore
+   │  └─ LibraryScreen.kt         Category pills: songs, albums, artists, playlists, server
    ├─ browse/
-   │  ├─ AlbumsScreen.kt          Adaptive cover grid
-   │  ├─ AlbumDetailScreen.kt     Header + tracks
-   │  ├─ ArtistsScreen.kt         Artist list
-   │  ├─ ArtistDetailScreen.kt    Header + tracks
-   │  └─ DetailHeader.kt          Shared header (play / shuffle)
+   │  ├─ CollectionScreen.kt      Album / artist page
+   │  └─ CollectionHeader.kt      Collapsing header and bar, shared with playlists
    ├─ playlists/
    │  ├─ PlaylistsViewModel.kt    Playlist state + writes
    │  ├─ PlaylistsUiState.kt      Playlists + resolved tracks
@@ -74,27 +78,24 @@ app/src/main/java/app/waveflow/
    │  └─ PlaylistMenu.kt          Rename / delete
    ├─ search/
    │  ├─ SearchViewModel.kt       Query → filtered library
-   │  ├─ SearchScreen.kt          Songs / albums / artists sections
-   │  └─ SearchField.kt           Query input
+   │  └─ SearchScreen.kt          Search field, songs / albums / artists sections
    ├─ server/
    │  ├─ ServerViewModel.kt       Sign in / out, error mapping
    │  ├─ ServerUiState.kt         Session + progress + last failure
    │  ├─ ServerScreen.kt          Sign-in form and account screens
    │  └─ catalog/                 Remote albums / artists, paginated
+   ├─ settings/                   Theme, sound, stream quality, cache, server
    ├─ permission/
    │  └─ AudioPermissionGate.kt   Grant / deny / permanently-denied flow
-   ├─ player/
-   │  ├─ PlayerViewModel.kt    Owns the MediaController; playback commands
-   │  ├─ PlayerUiState.kt      Player state
-   │  ├─ ArtworkAccent.kt      Cover light: sampled (Palette), faded, scoped to the player
-   │  ├─ CoverColors.kt        Cover accent at the theme's stop, contrast guard, light pools
-   │  ├─ PlayerProgress.kt     Progress: the wave (dark) or the light line (light)
-   │  ├─ PlayerSeekBar.kt      Tap / drag / screen-reader seeking, A-B loop button
-   │  ├─ MiniPlayer.kt         Compact plate above the library
-   │  └─ NowPlayingScreen.kt   Full-screen player
-   └─ library/
-      ├─ LibraryViewModel.kt   Thin access point to LibraryStore
-      └─ LibraryScreen.kt      Song list
+   └─ player/
+      ├─ PlayerViewModel.kt    Owns the MediaController; playback commands
+      ├─ PlayerUiState.kt      Player state
+      ├─ Atmosphere.kt         The cover's light pool (Palette), shared by every cover page
+      ├─ Sillage.kt            Progress: tap / drag / screen-reader seeking
+      ├─ MiniPlayer.kt         Compact plate above the navigation bar
+      ├─ NowPlayingScreen.kt   Full-screen player
+      ├─ QueueScreen.kt        Up next, reorderable
+      └─ LyricsPane.kt         Synced lyrics
 ```
 
 One `LibraryStore` at the application level holds the loaded library; four
@@ -137,7 +138,7 @@ in-memory SQLite for Room, so the DAO is exercised without a device.
 | `SearchViewModelTest` | query → results, clearing, following the library |
 | `GroupingTest` | album / artist derivation, sorting, missing tags |
 | `DurationFormatTest` | `m:ss` / `h:mm:ss` formatting |
-| `CoverColorsTest` | cover accent over the whole hue wheel, contrast against ink and grounds, bounded light pools |
+| `AtmosphereTest` | the cover's light pool: readable second ink over the whole hue wheel, a new cover never starts from the previous one |
 | `PlayerSeekBarTest` | tap, drag-then-release, gestures dropped on a track or duration change, screen-reader seeking, A-B marks |
 | `WaveFlowSymbolTest` | the W's breath: when, how deep, settling on pause |
 | `HttpServerApiTest` | request shapes, error classes, URL handling, unknown fields |
