@@ -173,7 +173,9 @@ class NowPlayingLyricsTest {
         hauteur = 380.dp
         compose.waitForIdle()
 
-        assertTrue("$enVue", enVue.last())
+        // Toujours en vue, pas même un instant hors de vue pendant le déplacement :
+        // un retrait passager suffirait à abandonner la recherche.
+        assertTrue("$enVue", enVue.isNotEmpty() && enVue.all { it })
     }
 
     private companion object {
