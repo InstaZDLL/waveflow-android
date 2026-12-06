@@ -292,6 +292,11 @@ private class QueueDrag(
     fun drag(rang: Int, dy: Float, liste: LazyListState) {
         offset += dy
         swapTarget(liste, rang, offset, order, rangs)?.let { (place, rendu) ->
+            // La liste garde en place sa première ligne visible, par sa clé :
+            // si c'est la ligne tenue ou celle qu'elle remplace, elle suivrait
+            // la permutation et la ligne sauterait sous le doigt. Ancrée par
+            // rang, elle ne bouge pas ; seul [rendu] replace la ligne tenue.
+            liste.requestScrollToItem(liste.firstVisibleItemIndex, liste.firstVisibleItemScrollOffset)
             order = order.moved(rang, place)
             offset += rendu
         }

@@ -20,9 +20,11 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -40,6 +42,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.math.abs
 
 /**
  * La file en trois parties — déjà joués repliés, en cours, à suivre —, dans
@@ -495,6 +498,43 @@ class QueueScreenTest {
         assertEquals(2, de)
         // Bien au-delà des quelques lignes visibles au départ.
         assertTrue("$vers", vers >= 12)
+    }
+
+    @Test
+    fun `tenue en tete de la liste, la ligne la fait defiler et reste sous le doigt`() {
+        val longue = List(30) { i -> piste("l$i", "T%02d".format(i)) }
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = longue[0], queue = longue, playOrder = longue.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+            Modifier.height(HAUTEUR),
+        )
+        // Titre, en cours, « À suivre », puis T01 au rang 3 : T10, le 12e, en
+        // tête de ce qu'on voit — au bord, où la liste défile d'elle-même.
+        compose.onNodeWithTag("file-d-attente").performScrollToIndex(12)
+        compose.waitForIdle()
+        val depart = compose.onNodeWithText("T10").getUnclippedBoundsInRoot()
+        val course = (-24).dp
+        var seuil = 0f
+        compose.onNodeWithText("T10").performTouchInput {
+            seuil = viewConfiguration.touchSlop.toDp().value
+            down(Offset(width - 24.dp.toPx(), height / 2f))
+        }
+        repeat(8) {
+            compose.onNodeWithText("T10").performTouchInput { moveBy(Offset(0f, (course / 8).toPx())) }
+            compose.waitForIdle()
+        }
+        // Les lignes d'au-dessus passent sous elle jusqu'au haut de la file ;
+        // chaque échange déplace la première ligne visible, que la liste ne
+        // doit pas suivre. Le geste ne part qu'au-delà du seuil de toucher : la
+        // ligne garde ce retard sur le doigt, déduit ici.
+        val tenue = compose.onNodeWithText("T10").getUnclippedBoundsInRoot()
+        val ecart = (tenue.top - depart.top - course).value - seuil
+        compose.onNodeWithText("T10").performTouchInput { up() }
+        compose.waitForIdle()
+
+        assertTrue("écart au doigt : $ecart dp", abs(ecart) < 8f)
+        assertEquals(listOf(10 to 1), deplacements)
     }
 
     @Test
