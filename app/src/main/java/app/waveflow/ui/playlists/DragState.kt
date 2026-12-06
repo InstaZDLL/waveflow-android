@@ -79,6 +79,32 @@ internal fun startDrag(songId: Long, songs: List<Song>, listState: LazyListState
     return DragState(songId, fromIndex = index, toIndex = index, offset = 0f, rowHeight = height)
 }
 
+/**
+ * Un pas du geste : le geste avancé, et l'ordre affiché où la ligne saisie a
+ * pris son nouveau rang — le même ordre si le rang n'a pas changé.
+ */
+internal data class DragStep<T>(val state: DragState, val order: List<T>)
+
+/**
+ * Avance le geste de [deltaY] sur l'ordre affiché [shown], dont [idOf] donne
+ * l'identifiant de chaque ligne.
+ *
+ * Null quand la ligne saisie n'est plus au rang que le geste lui donne : la
+ * base a changé l'ordre affiché sous le doigt (une écriture précédente, un
+ * fichier disparu), et la page n'a pas encore abandonné le geste — elle le
+ * fait après la composition qui montre le nouvel ordre, et un mouvement du
+ * doigt peut arriver entre les deux. Les rangs du geste ne disent alors plus
+ * rien : permuter déplacerait une autre ligne, ou tomberait au-delà du bout
+ * d'une liste raccourcie. Le geste est à abandonner.
+ */
+internal fun <T> DragState.dragBy(deltaY: Float, shown: List<T>, idOf: (T) -> Long): DragStep<T>? {
+    val saisie = shown.getOrNull(toIndex) ?: return null
+    if (idOf(saisie) != songId) return null
+    val next = advance(deltaY, shown.lastIndex)
+    val order = if (next.toIndex == toIndex) shown else shown.moved(toIndex, next.toIndex)
+    return DragStep(next, order)
+}
+
 /** Déplace l'élément de [from] vers [to] sans modifier la liste d'origine. */
 internal fun <T> List<T>.moved(from: Int, to: Int): List<T> =
     toMutableList().apply { add(to, removeAt(from)) }

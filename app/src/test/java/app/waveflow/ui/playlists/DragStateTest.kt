@@ -1,6 +1,7 @@
 package app.waveflow.ui.playlists
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -112,6 +113,51 @@ class DragStateTest {
         val state = dragFrom(0).advance(deltaY = 60f, lastIndex = 5)
 
         assertEquals(0f, state.translationFor(99L), 0.01f)
+    }
+
+    // --- Un pas du geste sur l'ordre affiché ---------------------------------
+    // Les lignes sont ici leurs identifiants : `idOf` les rend tels quels.
+
+    private fun saisie(songId: Long, index: Int) = DragState(
+        songId = songId,
+        fromIndex = index,
+        toIndex = index,
+        offset = 0f,
+        rowHeight = rowHeight,
+    )
+
+    @Test
+    fun `un pas qui franchit la demi-hauteur permute la ligne saisie avec sa voisine`() {
+        val pas = saisie(songId = 1L, index = 0).dragBy(deltaY = 60f, shown = listOf(1L, 2L, 3L)) { it }
+
+        assertEquals(listOf(2L, 1L, 3L), pas?.order)
+        assertEquals(1, pas?.state?.toIndex)
+    }
+
+    @Test
+    fun `un pas sous la demi-hauteur garde l'ordre`() {
+        val pas = saisie(songId = 1L, index = 0).dragBy(deltaY = 30f, shown = listOf(1L, 2L, 3L)) { it }
+
+        assertEquals(listOf(1L, 2L, 3L), pas?.order)
+        assertEquals(30f, pas?.state?.offset)
+    }
+
+    @Test
+    fun `la liste raccourcie sous le doigt abandonne le geste au lieu de lever`() {
+        // Charlie (3) saisi au rang 2 ; Bravo disparaît, la liste n'a plus que
+        // deux lignes. Le rang 2 n'existe plus : permuter depuis lui lèverait.
+        val pas = saisie(songId = 3L, index = 2).dragBy(deltaY = -10f, shown = listOf(1L, 3L)) { it }
+
+        assertNull(pas)
+    }
+
+    @Test
+    fun `l'ordre change sous le doigt abandonne le geste au lieu d'entrainer une autre ligne`() {
+        // Alpha (1) saisi au rang 0 ; la base répond par Bravo, Alpha,
+        // Charlie. Au rang 0 est désormais Bravo, que le pas emporterait.
+        val pas = saisie(songId = 1L, index = 0).dragBy(deltaY = 60f, shown = listOf(2L, 1L, 3L)) { it }
+
+        assertNull(pas)
     }
 
     @Test

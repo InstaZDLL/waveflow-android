@@ -381,13 +381,11 @@ private fun Modifier.dragHandle(
             change.consume()
             val affiche = ordre()
             geste.value?.let { current ->
-                val moved = current.advance(amount.y, affiche.value.lastIndex)
-                if (moved.toIndex !=
-                    current.toIndex
-                ) {
-                    affiche.value = affiche.value.moved(current.toIndex, moved.toIndex)
-                }
-                geste.value = moved
+                // Null quand la base a changé l'ordre sous le doigt avant que
+                // la page n'abandonne le geste : il l'est ici, sans permuter.
+                val pas = current.dragBy(amount.y, affiche.value) { it.id }
+                if (pas != null) affiche.value = pas.order
+                geste.value = pas?.state
             }
         },
         onDragEnd = {
