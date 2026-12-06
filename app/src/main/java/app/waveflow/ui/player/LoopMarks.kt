@@ -37,8 +37,9 @@ fun loopOfTrack(abLoop: AbLoopState, mediaId: String): AbLoopState =
 
 /**
  * Les bornes posées de [boucle], dites au lecteur d'écran : le sillage les
- * dessine sans les exposer, et la pastille comme la feuille « Lecture » ne
- * montrent que l'état. `null` sans boucle.
+ * dessine, et la pastille comme la feuille « Lecture » ne montrent que l'état.
+ * Le sillage (Now Playing et le panneau), la pastille et la feuille les
+ * disent. `null` sans boucle.
  */
 fun loopBoundsDescription(boucle: AbLoopState): String? = when (boucle) {
     AbLoopState.Off -> null

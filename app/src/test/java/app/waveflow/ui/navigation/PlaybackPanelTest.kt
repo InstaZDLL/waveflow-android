@@ -6,8 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import app.waveflow.playback.AbLoopState
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.RepeatMode
 import app.waveflow.playback.TrackSource
@@ -80,6 +83,19 @@ class PlaybackPanelTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `le sillage du panneau dit les bornes de la boucle`() {
+        // Sans pastille dans le panneau, le sillage est seul à pouvoir la dire.
+        afficher(etat(0).copy(positionMs = 30_000L, abLoop = AbLoopState.Armed("m0", 12_000L, 27_000L)))
+
+        compose.onNodeWithContentDescription("Position dans le morceau").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                "0:30 sur 3:20, boucle A-B : de 0:12 à 0:27",
+            ),
+        )
     }
 
     @Test

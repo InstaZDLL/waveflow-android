@@ -76,6 +76,8 @@ import kotlin.math.sin
  * geste commencé sur un morceau finissait dans le suivant.
  *
  * @param loop les bornes A-B à marquer, `null` pour aucune.
+ * @param loopDescription ces bornes en toutes lettres ([loopBoundsDescription]),
+ *   que le lecteur d'écran lit avec la position : le dessin ne se lit pas.
  * @param center ce qui se pose entre les deux durées, sur une rangée de
  *   hauteur constante : y paraître ne déplace rien.
  */
@@ -88,6 +90,7 @@ fun Sillage(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     loop: LoopMarks? = null,
+    loopDescription: String? = null,
     center: (@Composable () -> Unit)? = null,
 ) {
     val hasDuration = durationMs > 0L
@@ -143,7 +146,7 @@ fun Sillage(
                     cible != null
                 }
                 .focusable(enabled = hasDuration, interactionSource = interactions)
-                .sillageSemantics(affichee, durationMs) { chercher(it) },
+                .sillageSemantics(affichee, durationMs, loopDescription) { chercher(it) },
         ) {
             drawSillage(
                 frame = SillageFrame(scrub ?: glisse, amplitude, WAKE_STILL_PHASE, tete),
@@ -317,16 +320,23 @@ internal data class SillageLook(val accent: Color, val track: Color, val compact
  *
  * @param displayedMs la position affichée — celle du doigt pendant un
  *   glissement —, que la description et la progression disent toutes deux.
+ * @param loopDescription les bornes de la boucle, dites après la position.
  */
-private fun Modifier.sillageSemantics(displayedMs: Long, durationMs: Long, onSeek: (Long) -> Unit) =
+private fun Modifier.sillageSemantics(
+    displayedMs: Long,
+    durationMs: Long,
+    loopDescription: String?,
+    onSeek: (Long) -> Unit,
+) =
     semantics {
         val hasDuration = durationMs > 0L
         contentDescription = "Position dans le morceau"
-        stateDescription = if (hasDuration) {
+        val position = if (hasDuration) {
             "${formatDuration(displayedMs)} sur ${formatDuration(durationMs)}"
         } else {
             "Durée inconnue"
         }
+        stateDescription = loopDescription?.let { "$position, boucle A-B : $it" } ?: position
         progressBarRangeInfo = ProgressBarRangeInfo(
             current = if (hasDuration) (displayedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
             range = 0f..1f,

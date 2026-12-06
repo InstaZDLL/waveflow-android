@@ -651,6 +651,7 @@ private fun Details(
                 playing = state.isPlaying,
                 onSeek = actions.onSeek,
                 loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
+                loopDescription = loopBoundsDescription(loopOfTrack(state.abLoop, track.mediaId)),
                 center = { StatusPills(state = state, trackKey = track.mediaId, onOpen = onOpen) },
             )
             Transport(state, actions)

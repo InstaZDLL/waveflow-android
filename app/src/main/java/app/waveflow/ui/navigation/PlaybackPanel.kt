@@ -63,7 +63,9 @@ import app.waveflow.ui.player.NowPlayingActions
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.Sillage
 import app.waveflow.ui.player.Transport
+import app.waveflow.ui.player.loopBoundsDescription
 import app.waveflow.ui.player.loopMarks
+import app.waveflow.ui.player.loopOfTrack
 import app.waveflow.ui.player.playbackContext
 import app.waveflow.ui.player.playbackLabel
 import app.waveflow.ui.player.queueEndNote
@@ -316,6 +318,8 @@ private fun PlaybackControls(state: PlayerUiState, track: PlayingTrack, actions:
         playing = state.isPlaying,
         onSeek = actions.onSeek,
         loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
+        // Le panneau n'a pas de pastille : le sillage dit seul la boucle.
+        loopDescription = loopBoundsDescription(loopOfTrack(state.abLoop, track.mediaId)),
     )
     Transport(state, actions)
 }
