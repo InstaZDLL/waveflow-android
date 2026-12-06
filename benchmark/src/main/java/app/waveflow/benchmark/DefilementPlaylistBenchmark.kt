@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -90,6 +91,9 @@ private const val GLISSEMENTS_A_VIDE = 2
 
 /** Le compte d'une playlist dans la vue des playlists : « 1 titre », « 72 titres ». */
 private val COMPTE_DE_TITRES = Pattern.compile("""\d+ titres?""")
+
+/** Les lancers vers le haut qui ramènent la liste des titres à son en-tête, au plus. */
+private const val REMONTEES = 10
 
 /** Les lectures de la liste qu'une recomposition peut périmer avant d'abandonner. */
 private const val RELECTURES = 5
@@ -175,20 +179,46 @@ internal fun remplirLaPlaylist() {
 }
 
 /**
- * Depuis la liste des titres, ouvre la vue des playlists et attend que la
- * playlist du banc y compte [titres] titres. Ce compte est celui que la base
- * tient, titres résolus dans la bibliothèque — l'ancienne vue et celle du lot 6
- * l'affichent toutes deux sous le nom. L'attente laisse finir les dernières
- * écritures ; au-delà, le remplissage s'arrête sur le compte lu.
+ * Depuis le bout de la liste des titres, ouvre la vue des playlists et attend
+ * que la playlist du banc y compte [titres] titres. Ce compte est celui que la
+ * base tient, titres résolus dans la bibliothèque — l'ancienne vue et celle du
+ * lot 6 l'affichent toutes deux sous le nom. L'attente laisse finir les
+ * dernières écritures ; au-delà, le remplissage s'arrête sur le compte lu.
+ *
+ * La pastille Playlists est dans l'en-tête de la liste, premier élément de sa
+ * grille : au bout de la liste, il n'est plus composé, et la liste remonte
+ * d'abord jusqu'à lui. La vue des titres affiche aussi « N titres », son propre
+ * compte, et reste à l'écran le temps du fondu : le compte de la playlist ne se
+ * lit qu'une fois ses lignes parties — aucune vue des playlists n'a de menu
+ * « Options de … ».
  */
 private fun UiDevice.attendreLaPlaylistComplete(titres: Int) {
+    remonterJusquA(By.text("Playlists"), "la pastille Playlists")
     attendre(By.text("Playlists"), "la pastille Playlists").click()
+    check(wait(Until.gone(By.descStartsWith("Options de ")), ATTENTE_MS)) {
+        "La liste des titres est encore à l'écran après $ATTENTE_S s"
+    }
     attendre(By.text(PLAYLIST), "la playlist « $PLAYLIST » dans la vue des playlists")
     // Les données de l'application sont effacées avant le remplissage
     // (`pm clear`) : la playlist du banc est la seule, ce compte est le sien.
     if (wait(Until.hasObject(By.text("$titres titres")), ATTENTE_MS)) return
     val lus = findObjects(By.text(COMPTE_DE_TITRES)).map { it.text }
     error("La playlist « $PLAYLIST » compte $lus dans la vue des playlists, pour $titres titres ajoutés")
+}
+
+/**
+ * Fait remonter la liste la plus haute de l'écran, lancer après lancer, jusqu'à
+ * ce que [cible] soit à l'écran ; s'arrête au bout de [REMONTEES] lancers.
+ */
+private fun UiDevice.remonterJusquA(cible: BySelector, quoi: String) {
+    repeat(REMONTEES) {
+        if (hasObject(cible)) return
+        val liste = findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }
+            ?: error("Aucune liste qui défile à l'écran")
+        liste.fling(Direction.UP)
+        waitForIdle(ATTENTE_MS)
+    }
+    check(hasObject(cible)) { "Introuvable après $REMONTEES remontées de la liste : $quoi" }
 }
 
 /**
