@@ -105,8 +105,8 @@ import kotlinx.coroutines.flow.collectLatest
  * lecteur. En aléatoire, l'ordre est tiré : il ne se réorganise pas, et les
  * poignées n'y sont pas. Pour le lecteur d'écran, « Monter », « Descendre » et
  * « Retirer de la file » sont des actions de la ligne ; un appui long ouvre le
- * même menu (lire maintenant, retirer) pour tout le monde. Au clavier, la touche
- * Menu ou Maj+F10 l'ouvre, avec en plus « Monter » et « Descendre ».
+ * même menu (lire maintenant, monter, descendre, retirer) pour tout le monde,
+ * et au clavier la touche Menu ou Maj+F10.
  */
 @Composable
 fun PlayQueue(
@@ -679,9 +679,9 @@ private fun RowScope.CurrentRowContent(track: PlayingTrack) {
  * poignée (hors aléatoire) la déplace. Les déplacements et le retrait sont
  * aussi des actions de la ligne pour le lecteur d'écran. Au clavier, la ligne
  * a le focus, Entrée la joue, et la touche Menu ou Maj+F10 ouvre le menu de
- * l'appui long ([menuKeys]), avec en plus « Monter » et « Descendre » quand la
- * ligne se déplace ([onMoveUp], [onMoveDown] : ni en aléatoire, ni au bord).
- * L'appui long, lui, garde son menu : le doigt a la poignée.
+ * l'appui long ([menuKeys]). Ce menu, le même au doigt et au clavier, porte
+ * « Monter » et « Descendre » quand la ligne se déplace ([onMoveUp],
+ * [onMoveDown] : ni en aléatoire, ni au bord), comme celui des playlists.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -697,27 +697,18 @@ private fun QueueRow(
 ) {
     val colors = WaveFlowTheme.colors
     var menu by remember { mutableStateOf(false) }
-    // Ouvert au clavier, le menu porte aussi les déplacements : le doigt a la
-    // poignée, le lecteur d'écran ses actions, le clavier rien d'autre.
-    var auClavier by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = ROW_HEIGHT)
-                .menuKeys {
-                    auClavier = true
-                    menu = true
-                }
+                .menuKeys { menu = true }
                 .combinedClickable(
                     onClickLabel = "Lire maintenant",
                     onLongClickLabel = "Options",
                     onClick = onPlay,
-                    onLongClick = {
-                        auClavier = false
-                        menu = true
-                    },
+                    onLongClick = { menu = true },
                 )
                 .semantics {
                     customActions = buildList {
@@ -786,25 +777,23 @@ private fun QueueRow(
                     onPlay()
                 },
             )
-            if (auClavier) {
-                onMoveUp?.let { monter ->
-                    DropdownMenuItem(
-                        text = { Text("Monter") },
-                        onClick = {
-                            menu = false
-                            monter()
-                        },
-                    )
-                }
-                onMoveDown?.let { descendre ->
-                    DropdownMenuItem(
-                        text = { Text("Descendre") },
-                        onClick = {
-                            menu = false
-                            descendre()
-                        },
-                    )
-                }
+            onMoveUp?.let { monter ->
+                DropdownMenuItem(
+                    text = { Text("Monter") },
+                    onClick = {
+                        menu = false
+                        monter()
+                    },
+                )
+            }
+            onMoveDown?.let { descendre ->
+                DropdownMenuItem(
+                    text = { Text("Descendre") },
+                    onClick = {
+                        menu = false
+                        descendre()
+                    },
+                )
             }
             DropdownMenuItem(
                 text = { Text("Retirer de la file") },
@@ -820,8 +809,8 @@ private fun QueueRow(
 /**
  * Au clavier, la touche Menu ou Maj+F10 ouvre le menu de la ligne qui a le
  * focus, comme l'appui long au doigt : sans elle, qui n'a ni écran tactile ni
- * lecteur d'écran ne pouvait plus retirer un morceau de la file. La touche est
- * prise à l'appui et au relâcher, le menu s'ouvre à l'appui.
+ * lecteur d'écran ne pouvait plus ni retirer ni déplacer un morceau de la file.
+ * La touche est prise à l'appui et au relâcher, le menu s'ouvre à l'appui.
  */
 private fun Modifier.menuKeys(open: () -> Unit): Modifier = onKeyEvent { evenement ->
     val touche = evenement.key == Key.Menu || (evenement.key == Key.F10 && evenement.isShiftPressed)

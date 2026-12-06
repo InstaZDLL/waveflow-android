@@ -358,8 +358,31 @@ class QueueScreenTest {
     }
 
     @Test
-    fun `l'appui long garde son menu, sans monter ni descendre`() {
-        afficher(PlayerUiState(track = file[0], queue = file, playOrder = file.indices.toList(), queueIndex = 0))
+    fun `l'appui long ouvre le meme menu, qui monte une ligne a suivre`() {
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = file[0], queue = file, playOrder = file.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+
+        compose.onNodeWithText("Charlie").performTouchInput { longClick() }
+        compose.onNodeWithText("Descendre").assertExists()
+        compose.onNodeWithText("Monter").performClick()
+
+        assertEquals(listOf(2 to 1), deplacements)
+    }
+
+    @Test
+    fun `en aleatoire le menu ne monte ni ne descend`() {
+        afficher(
+            PlayerUiState(
+                track = file[0],
+                queue = file,
+                playOrder = listOf(0, 2, 1, 3),
+                queueIndex = 0,
+                shuffleEnabled = true,
+            ),
+        )
 
         compose.onNodeWithText("Charlie").performTouchInput { longClick() }
 
