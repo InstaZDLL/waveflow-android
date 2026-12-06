@@ -8,17 +8,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryScrollableTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
-import app.waveflow.ui.components.WaveMark
 import app.waveflow.ui.library.showsAppBar
-import app.waveflow.ui.theme.WaveFlowTheme
 
 /** Routes de navigation. Les détails portent leur identifiant dans le chemin. */
 object Routes {
