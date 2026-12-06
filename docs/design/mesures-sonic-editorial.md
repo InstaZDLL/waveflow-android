@@ -852,8 +852,11 @@ Ce que disent ces chiffres :
   pas repassés. Now Playing s'ouvre depuis le mini-lecteur du dock des deux
   côtés, `main` ayant déjà le dock du lot 2.
 - **Code mesuré** : `main` à `84c70ab` (un worktree détaché, supprimé après
-  la séance) face à la branche `feat/lot-3-lecture` à `6aee8a7`. Le commit
-  qui ajoute cette section ne touche pas au code de l'application.
+  la séance) face à la branche `feat/lot-3-lecture` à `6aee8a7`, avant
+  son rebase sur le lot 6 (#134), qui ne touche ni à ces écrans ni aux
+  parcours mesurés (il n'ajoute au module `:benchmark` que
+  `DefilementPlaylistBenchmark.kt`). Le commit qui ajoute cette section ne
+  touche pas au code de l'application.
 - **Le module `:benchmark` n'est pas le même des deux côtés** : le lot change
   `ouvrirLaFile` dans `Parcours.kt`. L'en-tête de la file s'y reconnaît dans
   ses deux versions (« FILE D'ATTENTE » ou « File d'attente »). La liste ne

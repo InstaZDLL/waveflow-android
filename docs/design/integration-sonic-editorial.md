@@ -688,6 +688,7 @@ Il ne touche aucun écran.
     puisse déclencher. Une playlist d'un titre n'en a pas.
   - **Le menu d'une ligne** est celui de toute ligne de titre (« Ajouter à
     une playlist », « Voir l'album », « Voir l'artiste »), suivi de
+    « Monter » et « Descendre » là où la ligne se déplace, puis de
     « Retirer de la playlist ».
   - **Une page restaurée attend** que les playlists et la bibliothèque
     soient relues, au lieu de dire « Cette playlist n'existe plus », ce que
