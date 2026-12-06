@@ -687,7 +687,8 @@ private fun RowScope.CurrentRowContent(track: PlayingTrack) {
  * l'appui long ([menuKeys]). Ce menu, le même au doigt et au clavier, porte
  * « Monter » et « Descendre » quand la ligne se déplace ([onMoveUp],
  * [onMoveDown] : ni en aléatoire, ni au bord), aux mêmes conditions que les
- * actions du lecteur d'écran.
+ * actions du lecteur d'écran — les entrées que porte aussi le menu (⋮) d'une
+ * ligne de playlist, qui s'ouvre, lui, par son bouton.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

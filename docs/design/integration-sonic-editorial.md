@@ -561,10 +561,10 @@ Il ne touche aucun écran.
     ligne prend le focus, et la touche Menu ou Maj+F10 ouvre le menu de
     l'appui long. Ce menu, le même au doigt et au clavier, porte Monter et
     Descendre là où la ligne se déplace (ni en aléatoire, ni au bord),
-    aux mêmes conditions que les actions du lecteur d'écran : sans écran
-    tactile ni lecteur d'écran, on retire et on réordonne encore (`main`
-    avait des boutons « Monter … », « Descendre … » et « Retirer … » par
-    ligne). En aléatoire, la file ne se réorganise pas (voir 2.1) : ni poignée ni action
+    aux mêmes conditions que les actions du lecteur d'écran, comme le menu
+    (⋮) d'une ligne de playlist (lot 6) : sans écran tactile ni lecteur
+    d'écran, on retire et on réordonne encore (`main` avait des boutons
+    « Monter … », « Descendre … » et « Retirer … » par ligne). En aléatoire, la file ne se réorganise pas (voir 2.1) : ni poignée ni action
     de déplacement, le retrait reste.
   - **Les paroles de Sonic** (`LyricsPane`) : `docs/paroles.md`, P6, P11 et
     P18, dit ce qui a changé.
