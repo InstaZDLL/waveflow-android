@@ -18,10 +18,12 @@ import app.waveflow.playback.RepeatMode
  * sa dernière seconde, au dernier rang, est en pause. L'ordre et la
  * répétition restent lus ici : ils peuvent changer après la fin (une
  * répétition allumée, un morceau ajouté), et l'écran dit alors ce qu'un appui
- * sur lecture ferait.
+ * sur lecture ferait. Une file vide n'a rien fini : retirer son dernier
+ * morceau laisse aussi le lecteur à l'arrêt, sans morceau courant.
  */
 fun playbackFinished(player: PlayerUiState): Boolean =
-    player.isEnded &&
+    player.queue.isNotEmpty() &&
+        player.isEnded &&
         !player.isPlaying &&
         isLastToPlay(player) &&
         player.repeatMode == RepeatMode.Off

@@ -53,6 +53,15 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun `une file videe n'est pas une ecoute terminee`() {
+        // Le dernier morceau retiré : le lecteur est à l'arrêt, sans morceau.
+        val vide = PlayerUiState(track = file[0], queue = emptyList(), queueIndex = -1, isEnded = true)
+
+        assertEquals(false, playbackFinished(vide))
+        assertEquals(false, playbackFinished(vide.copy(shuffleEnabled = true)))
+    }
+
+    @Test
     fun `en aleatoire sans tirage qui couvre la file la fin ne se conclut pas`() {
         // Le dernier de la file, joué jusqu'au bout, en aléatoire.
         val bout = PlayerUiState(
