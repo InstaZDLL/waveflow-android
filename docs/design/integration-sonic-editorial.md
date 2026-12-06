@@ -559,8 +559,10 @@ Il ne touche aucun écran.
     « Retirer de la file »), sans se déplacer : un morceau seul dans sa file
     n'en sortait plus, quand `main` le laissait retirer. Au clavier, chaque
     ligne prend le focus, et la touche Menu ou Maj+F10 ouvre le menu de
-    l'appui long : sans écran tactile ni lecteur d'écran, on retire encore
-    un morceau (`main` avait un bouton « Retirer … » par ligne). En
+    l'appui long, avec en plus Monter et Descendre là où la ligne se
+    déplace : sans écran tactile ni lecteur d'écran, on retire et on
+    réordonne encore (`main` avait des boutons « Monter … », « Descendre … »
+    et « Retirer … » par ligne). L'appui long garde son menu. En
     aléatoire, la file ne se réorganise pas (voir 2.1) : ni poignée ni action
     de déplacement, le retrait reste.
   - **Les paroles de Sonic** (`LyricsPane`) : `docs/paroles.md`, P6, P11 et

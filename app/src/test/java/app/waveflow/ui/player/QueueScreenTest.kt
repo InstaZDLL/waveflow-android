@@ -28,6 +28,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.RepeatMode
 import app.waveflow.playback.TrackSource
@@ -197,8 +198,13 @@ class QueueScreenTest {
         assertEquals(emptyList<Int>(), retraits)
     }
 
-    /** La file posée en mode clavier, où une ligne peut prendre le focus. */
+    /**
+     * La file posée en mode clavier, où une ligne peut prendre le focus. L'appareil
+     * quitte le mode tactile, comme à la première touche : le menu, une fenêtre à
+     * part, s'ouvre alors lui aussi au clavier.
+     */
     private fun afficherAuClavier(state: PlayerUiState, actions: NowPlayingActions) {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         lateinit var modes: InputModeManager
         compose.setContent {
             modes = LocalInputModeManager.current
@@ -237,6 +243,129 @@ class QueueScreenTest {
         compose.onNodeWithText("Retirer de la file").performClick()
 
         assertEquals(listOf(1), retraits)
+    }
+
+    @Test
+    fun `les cles d'un titre changent quand son nombre d'occurrences change, pas celles des autres`() {
+        val (a, x, b) = Triple(file[0], file[2], file[3])
+        val suivi = QueueKeyTracker()
+
+        val avant = suivi.keysOf(listOf(a, x, x, b))
+        assertEquals(listOf("m0#0", "m2#0", "m2#1", "m3#0"), avant)
+        // Un X part : on ne sait pas lequel, aucun ne garde une clé d'avant.
+        val apres = suivi.keysOf(listOf(a, x, b))
+        assertEquals("m0#0", apres[0])
+        assertEquals("m3#0", apres[2])
+        assertTrue("$apres", apres[1] !in avant)
+        // Une file égale (une timeline relue) garde ses clés.
+        assertEquals(apres, suivi.keysOf(listOf(a, x, b).toList()))
+    }
+
+    @Test
+    fun `un menu ouvert sur une occurrence a suivre se ferme quand un doublon est retire`() {
+        val retraits = mutableListOf<Int>()
+        val doublons = listOf(file[0], file[2], file[2], file[3])
+        var etat by mutableStateOf(
+            PlayerUiState(track = file[0], queue = doublons, playOrder = doublons.indices.toList(), queueIndex = 0),
+        )
+        compose.setContent {
+            WaveFlowTheme {
+                PlayQueue(
+                    state = etat,
+                    actions = NowPlayingScreenTest.ACTIONS.copy(onRemoveQueueItem = {
+                        retraits += it
+                    }),
+                )
+            }
+        }
+        compose.onAllNodesWithText("Charlie")[0].performTouchInput { longClick() }
+        compose.onNodeWithText("Retirer de la file").assertExists()
+
+        // Un autre contrôleur retire le premier Charlie : le second prendrait sa
+        // clé, et le menu ouvert le retirerait.
+        val reste = listOf(file[0], file[2], file[3])
+        etat = PlayerUiState(track = file[0], queue = reste, playOrder = reste.indices.toList(), queueIndex = 0)
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Retirer de la file").assertDoesNotExist()
+        assertEquals(emptyList<Int>(), retraits)
+    }
+
+    @Test
+    fun `le menu du morceau en cours se ferme quand son occurrence est retiree au profit d'un doublon`() {
+        val retraits = mutableListOf<Int>()
+        val doublons = listOf(file[0], file[0], file[1])
+        var etat by mutableStateOf(
+            PlayerUiState(track = file[0], queue = doublons, playOrder = doublons.indices.toList(), queueIndex = 0),
+        )
+        compose.setContent {
+            WaveFlowTheme {
+                PlayQueue(
+                    state = etat,
+                    actions = NowPlayingScreenTest.ACTIONS.copy(onRemoveQueueItem = {
+                        retraits += it
+                    }),
+                )
+            }
+        }
+        // La ligne en cours vient avant « À suivre ».
+        compose.onAllNodesWithText("Alpha")[0].performTouchInput { longClick() }
+        compose.onNodeWithText("Retirer de la file").assertExists()
+
+        // Un autre contrôleur retire l'Alpha qui joue : le second commence, au même rang.
+        val reste = listOf(file[0], file[1])
+        etat = PlayerUiState(track = file[0], queue = reste, playOrder = reste.indices.toList(), queueIndex = 0)
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Retirer de la file").assertDoesNotExist()
+        assertEquals(emptyList<Int>(), retraits)
+    }
+
+    @Test
+    fun `au clavier le menu d'une ligne a suivre la descend puis la monte`() {
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficherAuClavier(
+            PlayerUiState(track = file[0], queue = file, playOrder = file.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+
+        compose.onNodeWithText("Charlie").requestFocus()
+        compose.onNodeWithText("Charlie").performKeyInput { pressKey(Key.Menu) }
+        compose.onNodeWithText("Descendre").requestFocus()
+        compose.onNodeWithText("Descendre").performKeyInput { pressKey(Key.Enter) }
+        compose.onNodeWithText("Descendre").assertDoesNotExist()
+
+        compose.onNodeWithText("Charlie").requestFocus()
+        compose.onNodeWithText("Charlie").performKeyInput { pressKey(Key.Menu) }
+        compose.onNodeWithText("Monter").requestFocus()
+        compose.onNodeWithText("Monter").performKeyInput { pressKey(Key.Enter) }
+
+        assertEquals(listOf(2 to 3, 2 to 1), deplacements)
+    }
+
+    @Test
+    fun `au clavier la premiere ligne a suivre ne monte pas`() {
+        afficherAuClavier(
+            PlayerUiState(track = file[0], queue = file, playOrder = file.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS,
+        )
+
+        compose.onNodeWithText("Bravo").requestFocus()
+        compose.onNodeWithText("Bravo").performKeyInput { pressKey(Key.Menu) }
+
+        compose.onNodeWithText("Descendre").assertExists()
+        compose.onNodeWithText("Monter").assertDoesNotExist()
+    }
+
+    @Test
+    fun `l'appui long garde son menu, sans monter ni descendre`() {
+        afficher(PlayerUiState(track = file[0], queue = file, playOrder = file.indices.toList(), queueIndex = 0))
+
+        compose.onNodeWithText("Charlie").performTouchInput { longClick() }
+
+        compose.onNodeWithText("Lire maintenant").assertExists()
+        compose.onNodeWithText("Monter").assertDoesNotExist()
+        compose.onNodeWithText("Descendre").assertDoesNotExist()
     }
 
     @Test

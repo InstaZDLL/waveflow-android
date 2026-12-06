@@ -105,7 +105,8 @@ import kotlinx.coroutines.flow.collectLatest
  * lecteur. En aléatoire, l'ordre est tiré : il ne se réorganise pas, et les
  * poignées n'y sont pas. Pour le lecteur d'écran, « Monter », « Descendre » et
  * « Retirer de la file » sont des actions de la ligne ; un appui long ouvre le
- * même menu (lire maintenant, retirer) pour tout le monde.
+ * même menu (lire maintenant, retirer) pour tout le monde. Au clavier, la touche
+ * Menu ou Maj+F10 l'ouvre, avec en plus « Monter » et « Descendre ».
  */
 @Composable
 fun PlayQueue(
@@ -122,7 +123,7 @@ fun PlayQueue(
     // de celle-ci.
     // Une ligne est un morceau, pas une place : après « Monter », le lecteur
     // d'écran suit le morceau déplacé au lieu de rester sur la place.
-    val cles = remember(state.queue) { queueKeys(state.queue) }
+    val cles = rememberQueueKeys(state.queue)
     val glissement = remember(sections.upcoming, state.queue) { QueueDrag(sections.upcoming, cles, state.queue) }
     val aVenir = glissement.order
 
@@ -146,7 +147,9 @@ fun PlayQueue(
             }
             if (passesOuverts) {
                 // Par morceau, comme « À suivre » : un menu ouvert reste à son morceau
-                // quand la file change sous lui.
+                // quand la file change sous lui. S'il est l'une de plusieurs
+                // occurrences d'un titre et qu'une autre part, il se ferme plutôt
+                // que de passer à la voisine (QueueKeyTracker).
                 items(sections.played, key = { "passe-" + cles[it] }) { rang ->
                     QueueRow(
                         track = state.queue[rang],
@@ -420,25 +423,69 @@ private fun swapTarget(
  * La clé de chaque morceau de la file : son identifiant, et son rang parmi les
  * morceaux de même identifiant (une file peut tenir deux fois le même titre).
  * Elle ne dépend pas de la place : un morceau déplacé garde la sienne.
+ *
+ * @param generations pour un identifiant, combien de fois son nombre
+ *   d'occurrences a changé ([QueueKeyTracker]) ; absent, zéro.
  */
-internal fun queueKeys(queue: List<PlayingTrack>): List<String> {
+internal fun queueKeys(queue: List<PlayingTrack>, generations: Map<String, Int> = emptyMap()): List<String> {
     val vus = HashMap<String, Int>()
     return queue.map { piste ->
         val n = vus.getOrDefault(piste.mediaId, 0)
         vus[piste.mediaId] = n + 1
-        "${piste.mediaId}#$n"
+        when (val generation = generations[piste.mediaId] ?: 0) {
+            0 -> "${piste.mediaId}#$n"
+            else -> "${piste.mediaId}~$generation#$n"
+        }
     }
 }
 
 /**
- * L'occurrence qui joue : la clé ([queueKeys]) du morceau à sa place dans la
- * file, son identifiant s'il n'y est pas. Un même titre deux fois de suite dans
- * la file a deux occurrences : un glissement du sillage commencé sur l'une ne
- * finit pas dans l'autre. Un tic de position ne la change pas.
+ * Les clés de la file d'une version à l'autre. Le rang parmi les occurrences
+ * d'un titre ne dit pas laquelle est partie quand leur nombre change : dans
+ * `[A, X, X, B]`, retirer le premier X ferait passer `X#0` au second, et un
+ * menu ouvert ou un geste commencé sur l'un finirait sur l'autre. Quand le
+ * nombre d'occurrences d'un titre change, toutes ses clés changent donc : ce
+ * qui tenait à l'une d'elles se referme. Les autres titres gardent les leurs,
+ * et une file égale à la précédente (un tic, une timeline relue) aussi.
+ */
+internal class QueueKeyTracker {
+    private var derniere: List<PlayingTrack>? = null
+    private var comptes: Map<String, Int> = emptyMap()
+    private val generations = HashMap<String, Int>()
+    private var cles: List<String> = emptyList()
+
+    fun keysOf(queue: List<PlayingTrack>): List<String> {
+        if (queue == derniere) return cles
+        val nouveaux = queue.groupingBy { it.mediaId }.eachCount()
+        if (derniere != null) {
+            for (id in nouveaux.keys + comptes.keys) {
+                if (nouveaux[id] != comptes[id]) generations[id] = (generations[id] ?: 0) + 1
+            }
+        }
+        derniere = queue
+        comptes = nouveaux
+        cles = queueKeys(queue, generations)
+        return cles
+    }
+}
+
+/** Les clés de la file ([QueueKeyTracker]), suivies d'une version à l'autre. */
+@Composable
+internal fun rememberQueueKeys(queue: List<PlayingTrack>): List<String> {
+    val suivi = remember { QueueKeyTracker() }
+    return remember(queue) { suivi.keysOf(queue) }
+}
+
+/**
+ * L'occurrence qui joue : la clé ([rememberQueueKeys]) du morceau à sa place
+ * dans la file, son identifiant s'il n'y est pas. Un même titre deux fois de
+ * suite dans la file a deux occurrences : un glissement du sillage commencé sur
+ * l'une ne finit pas dans l'autre, même quand l'une est retirée pendant le
+ * geste. Un tic de position ne la change pas.
  */
 @Composable
 internal fun rememberPlayingOccurrence(state: PlayerUiState, track: PlayingTrack): String {
-    val cles = remember(state.queue) { queueKeys(state.queue) }
+    val cles = rememberQueueKeys(state.queue)
     return cles.getOrNull(state.queueIndex) ?: track.mediaId
 }
 
@@ -623,8 +670,10 @@ private fun RowScope.CurrentRowContent(track: PlayingTrack) {
  * Une ligne de la file : un appui la joue, un appui long ouvre son menu, la
  * poignée (hors aléatoire) la déplace. Les déplacements et le retrait sont
  * aussi des actions de la ligne pour le lecteur d'écran. Au clavier, la ligne
- * a le focus, Entrée la joue, et la touche Menu ou Maj+F10 ouvre le même menu
- * que l'appui long ([menuKeys]).
+ * a le focus, Entrée la joue, et la touche Menu ou Maj+F10 ouvre le menu de
+ * l'appui long ([menuKeys]), avec en plus « Monter » et « Descendre » quand la
+ * ligne se déplace ([onMoveUp], [onMoveDown] : ni en aléatoire, ni au bord).
+ * L'appui long, lui, garde son menu : le doigt a la poignée.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -640,18 +689,27 @@ private fun QueueRow(
 ) {
     val colors = WaveFlowTheme.colors
     var menu by remember { mutableStateOf(false) }
+    // Ouvert au clavier, le menu porte aussi les déplacements : le doigt a la
+    // poignée, le lecteur d'écran ses actions, le clavier rien d'autre.
+    var auClavier by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = ROW_HEIGHT)
-                .menuKeys { menu = true }
+                .menuKeys {
+                    auClavier = true
+                    menu = true
+                }
                 .combinedClickable(
                     onClickLabel = "Lire maintenant",
                     onLongClickLabel = "Options",
                     onClick = onPlay,
-                    onLongClick = { menu = true },
+                    onLongClick = {
+                        auClavier = false
+                        menu = true
+                    },
                 )
                 .semantics {
                     customActions = buildList {
@@ -720,6 +778,26 @@ private fun QueueRow(
                     onPlay()
                 },
             )
+            if (auClavier) {
+                onMoveUp?.let { monter ->
+                    DropdownMenuItem(
+                        text = { Text("Monter") },
+                        onClick = {
+                            menu = false
+                            monter()
+                        },
+                    )
+                }
+                onMoveDown?.let { descendre ->
+                    DropdownMenuItem(
+                        text = { Text("Descendre") },
+                        onClick = {
+                            menu = false
+                            descendre()
+                        },
+                    )
+                }
+            }
             DropdownMenuItem(
                 text = { Text("Retirer de la file") },
                 onClick = {
