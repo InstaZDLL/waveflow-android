@@ -62,10 +62,12 @@ private fun nextInQueueOrder(player: PlayerUiState): Int? {
 /**
  * Le morceau joue, ou se charge pour jouer. Un chargement en pause — le temps
  * d'un déplacement — n'en est pas un : rien n'a été demandé, aucun son ne
- * viendra.
+ * viendra. Un chargement suspendu non plus (le focus audio pris par un appel) :
+ * le libellé dit ce que propose le bouton de lecture
+ * ([PlayerUiState.showsPlay]), qui offre alors « Lecture ».
  */
 internal fun playingOrStarting(state: PlayerUiState): Boolean =
-    state.isPlaying || (state.isBuffering && state.playWhenReady)
+    state.isPlaying || (state.isBuffering && !state.showsPlay)
 
 /**
  * L'état de la lecture, au-dessus du contexte : « EN LECTURE » quand le

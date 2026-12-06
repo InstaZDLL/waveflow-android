@@ -29,7 +29,13 @@ class PlaybackRulesTest {
         val seul = PlayerUiState(track = file[0], queue = file.take(1), queueIndex = 0, durationMs = 200_000L)
 
         assertEquals("EN LECTURE", playbackLabel(seul.copy(isPlaying = true)))
-        assertEquals("EN LECTURE", playbackLabel(seul.copy(isBuffering = true, playWhenReady = true)))
+        assertEquals(
+            "EN LECTURE",
+            playbackLabel(seul.copy(isBuffering = true, playWhenReady = true, showsPlay = false)),
+        )
+        // Suspendu (le focus pris par un appel), il ne joue pas : le bouton
+        // propose « Lecture », et le libellé le suit.
+        assertEquals("EN PAUSE", playbackLabel(seul.copy(isBuffering = true, playWhenReady = true, showsPlay = true)))
         // Un déplacement en pause charge sans rien jouer.
         assertEquals("EN PAUSE", playbackLabel(seul.copy(isBuffering = true)))
         assertEquals("EN PAUSE", playbackLabel(seul.copy(positionMs = 30_000L)))

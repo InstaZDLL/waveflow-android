@@ -317,7 +317,10 @@ class HomeScreenTest {
         // Le lecteur n'est pas allé au bout.
         assertEquals("EN PAUSE", listeningKicker(auBout.copy(isEnded = false)))
         // Qui se charge pour jouer, il joue.
-        assertEquals("EN ÉCOUTE", listeningKicker(auBout.copy(isBuffering = true, playWhenReady = true)))
+        assertEquals(
+            "EN ÉCOUTE",
+            listeningKicker(auBout.copy(isEnded = false, isBuffering = true, playWhenReady = true, showsPlay = false)),
+        )
         // Qui se charge en pause (un déplacement), il reste en pause.
         assertEquals("EN PAUSE", listeningKicker(auBout.copy(isEnded = false, isBuffering = true)))
     }

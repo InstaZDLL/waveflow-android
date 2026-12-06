@@ -726,7 +726,9 @@ private fun TransportRow(state: PlayerUiState, actions: NowPlayingActions, modif
             )
         }
         PlayButton(
-            playing = state.isPlaying,
+            // L'appui passe par le togglePlayPause de production : le disque
+            // suit la même règle que lui.
+            playing = !state.showsPlay,
             buffering = state.isBuffering,
             onClick = actions.onTogglePlayPause,
             size = PLAY_SIZE,

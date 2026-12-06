@@ -12,11 +12,12 @@ import app.waveflow.playback.RepeatMode
  *   le lecteur ne s'affiche pas du tout. Décrit par le lecteur lui-même et non
  *   résolu dans la bibliothèque : il peut venir d'un serveur.
  * @property playWhenReady la lecture est demandée (voir
- *   `PlaybackState.playWhenReady`) : un chargement ([isBuffering]) n'est une
- *   lecture qui commence que si elle l'est ([playingOrStarting]).
+ *   `PlaybackState.playWhenReady`).
  * @property showsPlay le bouton de lecture propose « Lecture » plutôt que
  *   « Pause » (voir `PlaybackState.showsPlay`) : l'icône, et ce qu'en dit le
- *   lecteur d'écran, suivent la même règle que l'appui.
+ *   lecteur d'écran, suivent la même règle que l'appui. C'est aussi elle qui
+ *   dit si un chargement ([isBuffering]) est une lecture qui commence
+ *   ([playingOrStarting]).
  * @property isEnded le lecteur est à l'arrêt en fin de file (`Player.STATE_ENDED`,
  *   voir `PlaybackState.isEnded`). C'est l'état brut du lecteur, pas une
  *   déduction de la position : un morceau mis en pause dans sa dernière seconde

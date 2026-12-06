@@ -107,7 +107,10 @@ class QueueScreenTest {
     fun `le morceau en cours dit le chargement et la fin, pas une pause`() {
         val etat = PlayerUiState(track = file[3], queue = file, playOrder = file.indices.toList(), queueIndex = 3)
 
-        assertEquals("En lecture", currentRowStatus(etat.copy(isBuffering = true, playWhenReady = true)))
+        assertEquals(
+            "En lecture",
+            currentRowStatus(etat.copy(isBuffering = true, playWhenReady = true, showsPlay = false)),
+        )
         // Un déplacement en pause charge sans rien jouer.
         assertEquals("En pause", currentRowStatus(etat.copy(isBuffering = true)))
         assertEquals("Écoute terminée", currentRowStatus(etat.copy(isEnded = true)))

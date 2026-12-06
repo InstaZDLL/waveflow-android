@@ -666,6 +666,7 @@ class Media3PlaybackControllerTest {
         // faut, quelle que soit la vitesse de la machine. Le bouton basculait
         // sur le son : `play` sur une lecture déjà demandée, qui ne fait rien,
         // et le son partait à la fin du chargement.
+        MorceauRetenu.verrou = CountDownLatch(1)
         MorceauRetenu.fichier = wav(secondes = 10)
         Robolectric.setupContentProvider(MorceauRetenu::class.java, MorceauRetenu.AUTORITE)
         val controleur = controleurConnecte()
