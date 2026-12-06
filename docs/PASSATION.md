@@ -4,20 +4,21 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-06**, lot 6 (les playlists de Sonic
-Editorial) fusionné, sur `main` = `b596bb8`.
+Dernière mise à jour : **2026-12-06**, lot 7 (le serveur de Sonic Editorial)
+fusionné, sur `main` = `4329001`.
 
 ## État du dépôt
 
-- `main` = `b596bb8`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `4329001`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
-  le lot 8 (#127), le lot 2 (#128) et le lot 6 (#134)**. **Les six lots de la
-  refonte v2 sont livrés.** L'intégration de Sonic Editorial en production est
-  en cours : **le lot 3 (#132) et le lot 7 (#133) sont en revue**, et tous deux
-  rebasent sur le lot 6 (conflits dans `mesures-sonic-editorial.md` pour L3,
-  dans `SonicPageRoutes.kt` et deux tests de la coquille pour L7).
-- **1269 tests verts** au dernier `checks.sh` du lot 6 (`28adf6f`), CI verte
+  le lot 8 (#127), le lot 2 (#128), le lot 6 (#134) et le lot 7 (#133)**.
+  **Les six lots de la refonte v2 sont livrés.** L'intégration de Sonic
+  Editorial en production est en cours : **le lot 3 (#132) est en revue**, CI
+  verte sur `1bcb927` (rebasé sur le lot 6) ; il rebase sur le lot 7 et repasse
+  `checks.sh` avant d'être fusionné (aucun conflit textuel, mais `MainActivity`
+  bouge des deux côtés).
+- **1326 tests verts** au dernier `checks.sh` du lot 7 (`3bdd029`), CI verte
   (workflow `Build & test`, ~4 min). **Les tests sur la vraie chaîne Media3
   dépassent parfois leur délai sur les runners partagés**
   (`TranscodeRelaunchChainTest` le 30/11 et sur `main` le 04/12,
@@ -211,10 +212,12 @@ deux expressions.
      et #127)**, voir plus bas. Les deux lots ont tourné en même temps sur
      des fichiers disjoints : L8 n'a ajouté qu'une ligne dans `MainActivity`,
      et L2, fusionné en second, a rebasé sans conflit ;
-  7. L3 (lecture, avec #122), ~~L6 (playlists)~~ et L7 (serveur), lancés
-     ensemble le 04/12 sur des fichiers presque disjoints. **L6 est fait le
-     06/12 (#134)**, voir plus bas. **L3 (PR #132) et L7 (PR #133) sont en
-     revue**, à rebaser sur L6. Deux issues sont nées de leurs revues :
+  7. L3 (lecture, avec #122), ~~L6 (playlists)~~ et ~~L7 (serveur)~~, lancés
+     ensemble le 04/12 sur des fichiers presque disjoints. **L6 et L7 sont
+     faits le 06/12 (#134, puis #133)**, voir plus bas ; L7 a rebasé sur L6
+     (trois conflits : les deux lots ajoutaient leurs routes aux pages de
+     Sonic). **L3 (PR #132) est en revue**, à rebaser sur L7. Deux issues
+     sont nées de leurs revues :
      **#135** (les pastilles compactes de Now Playing ne répondent pas sur
      48 dp et prennent 8 dp au sillage) et **#136** (le catalogue du serveur
      garderait l'ancien compte si une session en remplaçait une autre sans
@@ -509,6 +512,38 @@ deux expressions.
   - **Ne jamais lancer un relecteur qui build (Gradle) pendant `checks.sh`
     dans le même worktree** : le compte des tests en sort faux.
   - **L'émulateur s'arrête par `adb emu kill`** en fin de séance.
+
+**Le lot 7 (#133, le 06/12) : le serveur.**
+- **La connexion, le compte, le catalogue paginé et les pages d'album et
+  d'artiste du serveur passent à Sonic.** Les pages du serveur reprennent
+  `CollectionPage` (le cadre de `CollectionScreen`), et leurs quatre routes
+  rejoignent `SONIC_PAGE_ROUTES`. Les anciens écrans sont partis.
+- **`CategorySelector` amène la pastille ouverte à l'écran**, à l'arrivée
+  comme au changement, sans bouger si elle se voit déjà en entier.
+- **La session a trois états** (`SessionStatus` : `Restoring`, `Connected`,
+  `Closed`) au lieu d'un booléen. Une page du serveur restaurée pendant la
+  relecture de la session attend, sans se dire fermée, et demande son détail
+  dès que la relecture aboutit ; restaurée sans session, elle le dit.
+- **Une page de collection qui attend ou a échoué ne compose pas sa liste**
+  (`CollectionNotice`) : composée trop tôt, elle perdait la position de
+  défilement restaurée, y compris après Réessayer. L'avis défile sous la
+  barre, pour que Réessayer reste atteignable à police doublée. La grille du
+  catalogue garde de même son état sauvé tant que la liste n'a rien.
+- **« Serveur » dans les réglages** (`openServerFromSettings`) : connecté, le
+  compte ; session fermée, l'écran de connexion à la racine de la vue
+  (`selectLibraryTabRoot`) ; pendant la relecture, la vue là où on l'avait
+  laissée (`leaveToLibraryTab`), et des réglages ouverts au-dessus d'un album
+  du serveur s'en vont seuls au lieu de dépiler l'album.
+- **Vérifié sur le serveur réel**, à l'émulateur : 140 albums et 128 artistes
+  en trois pages, mort du processus, coupure réseau puis Réessayer.
+- **Revues** : MR GitLab !27 ; deux passes de remarques sur la PR GitHub
+  (5, dont 4 retenues et une renvoyée à l'issue #136, latente ; puis 2,
+  retenues). Le rebase sur le lot 6 a demandé de garder les routes des deux
+  lots.
+- **Un piège** : **les réglages héritent de la pile sur laquelle ils
+  s'ouvrent.** Ouverts au-dessus d'un album du serveur, ils sont dans la pile
+  du serveur, et `selectLibraryTab(Server)` les traite comme un appui sur
+  l'onglet déjà ouvert : retour à la racine.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
