@@ -7,7 +7,7 @@ import app.waveflow.playback.RepeatMode
  * vient. Chaque partie est faite de rangs de `PlayerUiState.queue`, dans
  * l'ordre réel de lecture.
  *
- * @property played les rangs qui précèdent le morceau courant dans l'ordre de
+ * @property previous les rangs qui précèdent le morceau courant dans l'ordre de
  *   lecture, du premier au dernier. Ils n'ont pas forcément été joués : une
  *   lecture aléatoire démarre sur un rang tiré au hasard, qui n'est pas
  *   toujours le premier de l'ordre tiré, et un saut dans la file passe
@@ -16,7 +16,7 @@ import app.waveflow.playback.RepeatMode
  * @property upcoming les rangs qui viennent après lui, dans l'ordre où ils
  *   joueront.
  */
-data class QueueSections(val played: List<Int>, val current: Int, val upcoming: List<Int>)
+data class QueueSections(val previous: List<Int>, val current: Int, val upcoming: List<Int>)
 
 /**
  * Les sections de la file de [state], sur son ordre de lecture
@@ -30,9 +30,9 @@ data class QueueSections(val played: List<Int>, val current: Int, val upcoming: 
 fun queueSections(state: PlayerUiState): QueueSections {
     val ordre = state.playOrder
     val ici = ordre.indexOf(state.queueIndex)
-    if (ici < 0) return QueueSections(played = emptyList(), current = -1, upcoming = ordre)
+    if (ici < 0) return QueueSections(previous = emptyList(), current = -1, upcoming = ordre)
     return QueueSections(
-        played = ordre.subList(0, ici),
+        previous = ordre.subList(0, ici),
         current = state.queueIndex,
         upcoming = ordre.subList(ici + 1, ordre.size),
     )
@@ -54,7 +54,7 @@ fun nextUp(state: PlayerUiState, sections: QueueSections = queueSections(state))
     when (state.repeatMode) {
         RepeatMode.One -> null
         RepeatMode.All -> sections.upcoming.firstOrNull()
-            ?: sections.played.firstOrNull()
+            ?: sections.previous.firstOrNull()
             ?: sections.current.takeIf { it in state.queue.indices }
         RepeatMode.Off -> sections.upcoming.firstOrNull()
     }

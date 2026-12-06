@@ -98,7 +98,7 @@ fun PocketQueue(
 ) {
     val sections = queueSections(state, order)
     val reordonnable = !state.shuffleEnabled
-    var passesOuverts by rememberSaveable { mutableStateOf(false) }
+    var precedentsOuverts by rememberSaveable { mutableStateOf(false) }
     val liste = rememberLazyListState()
 
     // Le glissement en cours ; il se recale sur la file à chaque changement
@@ -115,19 +115,19 @@ fun PocketQueue(
     LazyColumn(state = liste, contentPadding = WindowInsets.navigationBars.asPaddingValues(), modifier = modifier) {
         item(key = "titre") { QueueHeader(state, sections) }
 
-        if (sections.played.isNotEmpty()) {
+        if (sections.previous.isNotEmpty()) {
             item(key = "passes") {
-                PlayedToggle(
-                    count = sections.played.size,
-                    open = passesOuverts,
-                    onToggle = { passesOuverts = !passesOuverts },
+                PreviousToggle(
+                    count = sections.previous.size,
+                    open = precedentsOuverts,
+                    onToggle = { precedentsOuverts = !precedentsOuverts },
                 )
             }
-            if (passesOuverts) {
-                items(sections.played, key = { "passe-$it" }) { rang ->
+            if (precedentsOuverts) {
+                items(sections.previous, key = { "precedent-$it" }) { rang ->
                     QueueRow(
                         track = state.queue[rang],
-                        played = true,
+                        previous = true,
                         onPlay = { actions.onPlayQueueItem(rang) },
                         onRemove = { actions.onRemoveQueueItem(rang) },
                     )
@@ -157,7 +157,7 @@ fun PocketQueue(
             val enMain = glissement.held == rang
             QueueRow(
                 track = state.queue[rang],
-                played = false,
+                previous = false,
                 onPlay = { actions.onPlayQueueItem(rang) },
                 onRemove = { actions.onRemoveQueueItem(rang) },
                 onMoveUp = if (reordonnable && position > 0) ({ actions.onMoveQueueItem(rang, rang - 1) }) else null,
@@ -431,8 +431,7 @@ private fun QueueHeader(state: PlayerUiState, sections: QueueSections) {
         WaveMark(color = colors.accent, modifier = Modifier.size(28.dp, 7.dp))
         Spacer(Modifier.height(6.dp))
         Text(
-            countOf(state.queue.size, "morceau", "morceaux") +
-                if (sections.played.isNotEmpty()) " · ${countOf(sections.played.size, "joué", "joués")}" else "",
+            countOf(state.queue.size, "titre", "titres") + " · ${sections.upcoming.size} à suivre",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink2,
         )
@@ -440,7 +439,7 @@ private fun QueueHeader(state: PlayerUiState, sections: QueueSections) {
 }
 
 @Composable
-private fun PlayedToggle(count: Int, open: Boolean, onToggle: () -> Unit) {
+private fun PreviousToggle(count: Int, open: Boolean, onToggle: () -> Unit) {
     val colors = Pocket.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -452,7 +451,7 @@ private fun PlayedToggle(count: Int, open: Boolean, onToggle: () -> Unit) {
             .padding(horizontal = 20.dp),
     ) {
         Text(
-            "DÉJÀ JOUÉS · $count",
+            "PRÉCÉDENTS · $count",
             style = MaterialTheme.typography.labelSmall,
             color = colors.ink3,
             modifier = Modifier.weight(1f).semantics { heading() },
@@ -531,7 +530,7 @@ private fun CurrentRow(track: PlayingTrack, playing: Boolean) {
 @Composable
 private fun QueueRow(
     track: PlayingTrack,
-    played: Boolean,
+    previous: Boolean,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
@@ -580,7 +579,7 @@ private fun QueueRow(
                     }
                 }
                 .padding(start = 20.dp, end = if (handle != null) 4.dp else 20.dp, top = 6.dp, bottom = 6.dp)
-                .graphicsLayer { alpha = if (played) PLAYED_ALPHA else 1f },
+                .graphicsLayer { alpha = if (previous) PREVIOUS_ALPHA else 1f },
         ) {
             PocketCover(
                 track.artworkUri,
@@ -631,7 +630,7 @@ private fun QueueRow(
     }
 }
 
-private const val PLAYED_ALPHA = 0.55f
+private const val PREVIOUS_ALPHA = 0.55f
 private const val CURRENT_SCRIM = 0.45f
 
 /** La bande, près d'un bord de la file, où la ligne en main la fait défiler. */

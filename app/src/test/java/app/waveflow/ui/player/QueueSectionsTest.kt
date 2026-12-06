@@ -27,14 +27,14 @@ class QueueSectionsTest {
         // Le lecteur a tiré 3, 0, 4, 1, 2 et joue le rang 4.
         val etat = etat(queueIndex = 4, playOrder = listOf(3, 0, 4, 1, 2), shuffle = true)
 
-        assertEquals(QueueSections(played = listOf(3, 0), current = 4, upcoming = listOf(1, 2)), queueSections(etat))
+        assertEquals(QueueSections(previous = listOf(3, 0), current = 4, upcoming = listOf(1, 2)), queueSections(etat))
     }
 
     @Test
     fun `sans aleatoire la file se decoupe dans son ordre`() {
         val etat = etat(queueIndex = 2, playOrder = listOf(0, 1, 2, 3, 4))
 
-        assertEquals(QueueSections(played = listOf(0, 1), current = 2, upcoming = listOf(3, 4)), queueSections(etat))
+        assertEquals(QueueSections(previous = listOf(0, 1), current = 2, upcoming = listOf(3, 4)), queueSections(etat))
     }
 
     @Test
@@ -42,11 +42,11 @@ class QueueSectionsTest {
         val ordre = listOf(2, 4, 0, 3, 1)
 
         assertEquals(
-            QueueSections(played = emptyList(), current = 2, upcoming = listOf(4, 0, 3, 1)),
+            QueueSections(previous = emptyList(), current = 2, upcoming = listOf(4, 0, 3, 1)),
             queueSections(etat(queueIndex = 2, playOrder = ordre, shuffle = true)),
         )
         assertEquals(
-            QueueSections(played = listOf(2, 4, 0, 3), current = 1, upcoming = emptyList()),
+            QueueSections(previous = listOf(2, 4, 0, 3), current = 1, upcoming = emptyList()),
             queueSections(etat(queueIndex = 1, playOrder = ordre, shuffle = true)),
         )
     }
@@ -55,7 +55,7 @@ class QueueSectionsTest {
     fun `une file vide n'a ni passe ni courant ni suite`() {
         val vide = PlayerUiState()
 
-        assertEquals(QueueSections(played = emptyList(), current = -1, upcoming = emptyList()), queueSections(vide))
+        assertEquals(QueueSections(previous = emptyList(), current = -1, upcoming = emptyList()), queueSections(vide))
     }
 
     @Test
@@ -65,7 +65,7 @@ class QueueSectionsTest {
         val etat = etat(queueIndex = -1, playOrder = listOf(1, 0, 2, 4, 3))
 
         assertEquals(
-            QueueSections(played = emptyList(), current = -1, upcoming = listOf(1, 0, 2, 4, 3)),
+            QueueSections(previous = emptyList(), current = -1, upcoming = listOf(1, 0, 2, 4, 3)),
             queueSections(etat),
         )
     }

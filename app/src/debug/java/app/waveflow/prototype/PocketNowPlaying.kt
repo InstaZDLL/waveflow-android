@@ -899,7 +899,7 @@ internal fun playbackLabel(state: PlayerUiState, order: List<Int>?): String = wh
 internal fun playbackContext(state: PlayerUiState, track: PlayingTrack, order: List<Int>? = null): String {
     val ordreConnu = !state.shuffleEnabled || order?.size == state.queue.size
     return if (ordreConnu && state.queue.size > 1 && state.queueIndex >= 0) {
-        "Piste ${queueSections(state, order).played.size + 1} sur ${state.queue.size}"
+        "Piste ${queueSections(state, order).previous.size + 1} sur ${state.queue.size}"
     } else {
         track.album ?: track.source.label
     }

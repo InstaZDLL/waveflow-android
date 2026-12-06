@@ -101,7 +101,7 @@ class PocketV2Test {
         val etat = PlayerUiState(track = pistes[4], queue = pistes, queueIndex = 4, shuffleEnabled = true)
         val sections = queueSections(etat, listOf(3, 0, 4, 1, 2))
 
-        assertEquals(listOf(3, 0), sections.played)
+        assertEquals(listOf(3, 0), sections.previous)
         assertEquals(4, sections.current)
         assertEquals(listOf(1, 2), sections.upcoming)
     }

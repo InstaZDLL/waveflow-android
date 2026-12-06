@@ -641,7 +641,7 @@ toucher (premier commit de la passe) ; ils disent maintenant ce qu'elle a fait.
    pochette descend jusqu'aux commandes, sans bord ni carte. La marque « En
    lecture », le sillage qui ondule et la typographie ne bougent pas.
 2. **La file** — une feuille propre au prototype remplace `QueueScreen` :
-   « Déjà joués » (repliés), « En cours », « À suivre », dans l'ordre réel de
+   « Précédents » (repliés), « En cours », « À suivre », dans l'ordre réel de
    lecture. Une poignée de glisser-déposer hors aléatoire ; des actions
    d'accessibilité (monter, descendre, retirer) ; un menu par ligne (lire
    maintenant, retirer).

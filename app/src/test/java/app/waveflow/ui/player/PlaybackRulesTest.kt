@@ -143,6 +143,12 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun `l'en-tete de la file compte tous ses titres puis ceux a suivre`() {
+        assertEquals("7 titres · 2 à suivre", queueHeaderCount(7, 2))
+        assertEquals("1 titre · 0 à suivre", queueHeaderCount(1, 0))
+    }
+
+    @Test
     fun `la fin de la file dit ce qui vient selon la repetition`() {
         assertEquals("Fin de la file.", queueEndNote(RepeatMode.Off))
         assertEquals("La file reprend ensuite au début.", queueEndNote(RepeatMode.All))

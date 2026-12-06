@@ -550,7 +550,7 @@ Il ne touche aucun écran.
     qu'aux tics de position, garde les gestes de la barre (appui, glissement
     appliqué au lâcher, clavier, lecteur d'écran) et oublie un geste commencé
     sur une autre occurrence du morceau.
-  - **La file en trois parties** (déjà joués repliés, en cours, à suivre),
+  - **La file en trois parties** (précédents repliés, en cours, à suivre),
     dans l'ordre réel de lecture du lot 1, s'ouvre en feuille
     (`QueueSheet`). Hors aléatoire, une poignée déplace une ligne ; la
     liste défile d'elle-même au bord, et **un seul** `moveMediaItem` part au

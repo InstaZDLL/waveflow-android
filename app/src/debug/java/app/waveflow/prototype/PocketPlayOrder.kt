@@ -105,10 +105,10 @@ fun playOrderOf(timeline: Timeline, shuffle: Boolean): List<Int> {
 }
 
 /**
- * La file découpée comme on l'écoute : ce qui est déjà passé, ce qui joue, ce
- * qui vient — chacun en rangs de la file, dans l'ordre de lecture.
+ * La file découpée comme on l'écoute : ce qui précède (pas forcément joué), ce
+ * qui joue, ce qui vient — chacun en rangs de la file, dans l'ordre de lecture.
  */
-data class QueueSections(val played: List<Int>, val current: Int, val upcoming: List<Int>)
+data class QueueSections(val previous: List<Int>, val current: Int, val upcoming: List<Int>)
 
 /**
  * [order] s'il décrit la file de [state] : chacun de ses rangs une fois, et
@@ -130,9 +130,9 @@ fun queueSections(state: PlayerUiState, order: List<Int>?): QueueSections {
     val taille = state.queue.size
     val ordre = validPlayOrder(state, order) ?: List(taille) { it }
     val ici = ordre.indexOf(state.queueIndex)
-    if (ici < 0) return QueueSections(played = emptyList(), current = -1, upcoming = ordre)
+    if (ici < 0) return QueueSections(previous = emptyList(), current = -1, upcoming = ordre)
     return QueueSections(
-        played = ordre.subList(0, ici),
+        previous = ordre.subList(0, ici),
         current = state.queueIndex,
         upcoming = ordre.subList(ici + 1, ordre.size),
     )
@@ -147,7 +147,7 @@ fun queueSections(state: PlayerUiState, order: List<Int>?): QueueSections {
 fun nextUp(state: PlayerUiState, sections: QueueSections): Int? = when (state.repeatMode) {
     RepeatMode.One -> null
     RepeatMode.All -> sections.upcoming.firstOrNull()
-        ?: sections.played.firstOrNull()
+        ?: sections.previous.firstOrNull()
         ?: sections.current.takeIf { it in state.queue.indices }
     RepeatMode.Off -> sections.upcoming.firstOrNull()
 }

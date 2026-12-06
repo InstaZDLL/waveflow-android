@@ -45,7 +45,7 @@ import org.robolectric.annotation.Config
 import kotlin.math.abs
 
 /**
- * La file en trois parties — déjà joués repliés, en cours, à suivre —, dans
+ * La file en trois parties — précédents repliés, en cours, à suivre —, dans
  * l'ordre réel de lecture : ce qu'elle dit du morceau en cours, ce qu'elle
  * annonce de la suite, et comment on la réorganise, au doigt (un seul
  * \`moveMediaItem\`, au lâcher) ou au lecteur d'écran.
@@ -118,7 +118,7 @@ class QueueScreenTest {
     }
 
     @Test
-    fun `un menu ouvert sur un morceau deja joue le suit quand la file change`() {
+    fun `un menu ouvert sur un morceau precedent le suit quand la file change`() {
         val retraits = mutableListOf<Int>()
         var etat by mutableStateOf(
             PlayerUiState(track = file[3], queue = file, playOrder = file.indices.toList(), queueIndex = 3),
@@ -133,7 +133,7 @@ class QueueScreenTest {
                 )
             }
         }
-        compose.onNodeWithText("DÉJÀ JOUÉS · 3").performClick()
+        compose.onNodeWithText("PRÉCÉDENTS · 3").performClick()
         compose.onNodeWithText("Bravo").performTouchInput { longClick() }
 
         // Un autre contrôleur retire Alpha : Bravo passe au rang 0, et Charlie
@@ -412,15 +412,17 @@ class QueueScreenTest {
     }
 
     @Test
-    fun `la file separe deja joues, en cours et a suivre`() {
+    fun `la file separe precedents, en cours et a suivre`() {
         afficher(PlayerUiState(track = file[2], queue = file, playOrder = file.indices.toList(), queueIndex = 2))
 
-        compose.onNodeWithText("DÉJÀ JOUÉS · 2").assertExists()
+        compose.onNodeWithText("PRÉCÉDENTS · 2").assertExists()
+        // L'en-tête compte toute la file, puis ce qui reste à suivre.
+        compose.onNodeWithText("4 titres · 1 à suivre").assertExists()
         compose.onNodeWithText("EN COURS").assertExists()
         compose.onNodeWithText("À SUIVRE").assertExists()
-        // Déjà joués : repliés, ils ne s'affichent qu'à la demande.
+        // Précédents : repliés, ils ne s'affichent qu'à la demande.
         compose.onAllNodesWithText("Alpha").assertCountEquals(0)
-        compose.onNodeWithText("DÉJÀ JOUÉS · 2").performClick()
+        compose.onNodeWithText("PRÉCÉDENTS · 2").performClick()
         compose.onNodeWithText("Alpha").assertExists()
     }
 

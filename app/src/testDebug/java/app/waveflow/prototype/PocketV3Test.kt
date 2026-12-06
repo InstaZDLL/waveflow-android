@@ -292,15 +292,15 @@ class PocketV3Test {
     }
 
     @Test
-    fun `la file separe deja joues, en cours et a suivre`() {
+    fun `la file separe precedents, en cours et a suivre`() {
         afficherFile(PlayerUiState(track = file[2], queue = file, queueIndex = 2))
 
-        compose.onNodeWithText("DÉJÀ JOUÉS · 2").assertExists()
+        compose.onNodeWithText("PRÉCÉDENTS · 2").assertExists()
         compose.onNodeWithText("EN COURS").assertExists()
         compose.onNodeWithText("À SUIVRE").assertExists()
-        // Déjà joués : repliés, ils ne s'affichent qu'à la demande.
+        // Précédents : repliés, ils ne s'affichent qu'à la demande.
         compose.onAllNodesWithText("Alpha").assertCountEquals(0)
-        compose.onNodeWithText("DÉJÀ JOUÉS · 2").performClick()
+        compose.onNodeWithText("PRÉCÉDENTS · 2").performClick()
         compose.onNodeWithText("Alpha").assertExists()
     }
 

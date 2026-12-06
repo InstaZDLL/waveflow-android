@@ -95,7 +95,7 @@ fun playbackContext(state: PlayerUiState, track: PlayingTrack): String {
             state.queue.indices
     }
     return if (ordreConnu && state.queue.size > 1) {
-        "Piste ${queueSections(state).played.size + 1} sur ${state.queue.size}"
+        "Piste ${queueSections(state).previous.size + 1} sur ${state.queue.size}"
     } else {
         track.album ?: track.source.label
     }
@@ -114,6 +114,12 @@ fun upcomingNote(state: PlayerUiState, count: Int): String {
         else -> compte
     }
 }
+
+/**
+ * Ce que l'en-tête de la file dit d'elle : combien de titres elle tient en
+ * tout, puis combien sont à suivre (« 7 titres · 2 à suivre »).
+ */
+fun queueHeaderCount(total: Int, upcoming: Int): String = countOf(total, "titre", "titres") + " · $upcoming à suivre"
 
 /** Ce qui vient quand plus rien n'est à suivre : le titre qui se répète, la file qui reprend, ou la fin. */
 fun queueEndNote(repeatMode: RepeatMode): String = when (repeatMode) {
