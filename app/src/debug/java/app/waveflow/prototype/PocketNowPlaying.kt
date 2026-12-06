@@ -101,6 +101,7 @@ import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.SleepTimerSheet
 import app.waveflow.ui.player.loopMarks
 import app.waveflow.ui.player.loopOfTrack
+import app.waveflow.ui.player.playingOrStarting
 import app.waveflow.ui.theme.WaveFlowTheme
 import kotlinx.coroutines.launch
 
@@ -880,11 +881,11 @@ private fun Feuilles(
 
 /**
  * L'état de la lecture, au-dessus du contexte : « EN LECTURE » quand le
- * morceau joue (ou se charge), « TERMINÉ » quand la file est allée au bout,
+ * morceau joue (ou se charge pour jouer, `playingOrStarting`), « TERMINÉ » quand la file est allée au bout,
  * « EN PAUSE » sinon — jamais « en lecture » sur un lecteur arrêté.
  */
 internal fun playbackLabel(state: PlayerUiState, order: List<Int>?): String = when {
-    state.isPlaying || state.isBuffering -> "EN LECTURE"
+    playingOrStarting(state) -> "EN LECTURE"
     playbackFinished(state, order) -> "TERMINÉ"
     else -> "EN PAUSE"
 }

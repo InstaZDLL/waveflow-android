@@ -75,6 +75,7 @@ import app.waveflow.ui.home.SuggestionBand
 import app.waveflow.ui.home.greetingFor
 import app.waveflow.ui.home.nextGreetingChange
 import app.waveflow.ui.player.PlayerUiState
+import app.waveflow.ui.player.playingOrStarting
 import app.waveflow.ui.trackCountLabel
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -338,7 +339,7 @@ internal fun listeningKicker(player: PlayerUiState, order: List<Int>?): String =
 
 /** L'état du morceau chargé, en toutes lettres : la carte et la suggestion disent le même. */
 internal fun listeningState(player: PlayerUiState, order: List<Int>?): String = when {
-    player.isPlaying || player.isBuffering -> "En écoute"
+    playingOrStarting(player) -> "En écoute"
     playbackFinished(player, order) -> "Écoute terminée"
     else -> "En pause"
 }
