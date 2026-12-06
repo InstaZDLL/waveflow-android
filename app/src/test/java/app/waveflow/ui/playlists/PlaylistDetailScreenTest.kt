@@ -58,8 +58,8 @@ import org.robolectric.annotation.GraphicsMode
  * renommer, supprimer) et ce qu'elle dit quand elle n'a rien à montrer.
  *
  * `DragStateTest` couvre l'arithmétique du geste ; ici, ce qui n'existe que
- * dans la composition : le geste de la poignée, les actions d'accessibilité,
- * seul accès au déplacement pour TalkBack et le clavier, et la restauration de
+ * dans la composition : le geste de la poignée, « Monter » et « Descendre »
+ * — actions d'accessibilité pour TalkBack, entrées du menu pour le clavier —, et la restauration de
  * l'ordre affiché quand l'écriture échoue. `NATIVE` pour que le texte se
  * mesure (la police doublée).
  */
