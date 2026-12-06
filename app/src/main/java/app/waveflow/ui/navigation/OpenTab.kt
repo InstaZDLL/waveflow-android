@@ -140,6 +140,21 @@ fun NavHostController.selectLibraryTab(tab: LibraryTab) {
     }
 }
 
+/**
+ * Mener à la racine d'une vue de la bibliothèque, sans rouvrir les pages
+ * gardées dans sa pile.
+ *
+ * Pour une demande qui vise la vue elle-même, et non l'endroit où on l'avait
+ * laissée : « Serveur », dans les réglages, sans session, demande l'écran de
+ * connexion. [selectLibraryTab] y aurait restauré l'album du serveur resté
+ * dans la pile, qui ne dit que « Session fermée ». Les pages ainsi quittées
+ * ne sont pas gardées.
+ */
+fun NavHostController.selectLibraryTabRoot(tab: LibraryTab) {
+    selectLibraryTab(tab)
+    popToRoot()
+}
+
 private fun NavHostController.currentOpenTab(): OpenTab? = openTabOf(currentBackStackEntry)
 
 /**

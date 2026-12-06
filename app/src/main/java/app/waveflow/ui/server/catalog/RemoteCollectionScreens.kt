@@ -23,13 +23,13 @@ import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.mediaId
 import app.waveflow.ui.albumCountLabel
 import app.waveflow.ui.browse.CollectionKind
+import app.waveflow.ui.browse.CollectionNotice
 import app.waveflow.ui.browse.CollectionPage
-import app.waveflow.ui.browse.CollectionWait
+import app.waveflow.ui.browse.failureNotice
 import app.waveflow.ui.components.AlbumTile
 import app.waveflow.ui.components.CAROUSEL_SPACING
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.TrackRow
-import app.waveflow.ui.library.retryAction
 import app.waveflow.ui.server.SessionStatus
 
 /**
@@ -75,14 +75,14 @@ fun RemoteAlbumScreen(
         meta = remoteMetaLine(songs),
         onPlay = songs.firstOrNull()?.let { premier -> { onPlay(songs, premier) } },
         onShuffle = songs.takeIf { it.isNotEmpty() }?.let { { onShuffle(it) } },
-        waiting = if (page == RemotePage.Waiting) ALBUM_WAIT else null,
+        notice = noticeOf(page, ALBUM_WAIT, onLoad),
         onBack = onBack,
         modifier = modifier,
         bottomPadding = bottomPadding,
     ) { gouttiere, _ ->
         when (page) {
-            is RemotePage.Failed -> failed(page.message, gouttiere, onLoad)
-            RemotePage.Waiting -> Unit
+            // Rendues par la page, sans liste.
+            is RemotePage.Failed, RemotePage.Waiting -> Unit
             is RemotePage.Ready -> if (songs.isEmpty()) {
                 item(key = "vide") {
                     EmptyState(
@@ -144,14 +144,14 @@ fun RemoteArtistScreen(
         },
         onPlay = null,
         onShuffle = null,
-        waiting = if (page == RemotePage.Waiting) ARTIST_WAIT else null,
+        notice = noticeOf(page, ARTIST_WAIT, onLoad),
         onBack = onBack,
         modifier = modifier,
         bottomPadding = bottomPadding,
     ) { gouttiere, largeur ->
         when (page) {
-            is RemotePage.Failed -> failed(page.message, gouttiere, onLoad)
-            RemotePage.Waiting -> Unit
+            // Rendues par la page, sans liste.
+            is RemotePage.Failed, RemotePage.Waiting -> Unit
             is RemotePage.Ready -> if (page.value.albums.isEmpty()) {
                 item(key = "vide") {
                     EmptyState(
@@ -220,20 +220,23 @@ private fun LazyListScope.albumRows(
     }
 }
 
-private fun LazyListScope.failed(message: String, gouttiere: Dp, onRetry: () -> Unit) {
-    item(key = "erreur") {
-        EmptyState(
-            "Cette page n'a pas pu être lue.",
-            message,
-            action = retryAction(onRetry),
-            horizontalPadding = gouttiere,
-        )
+/**
+ * Ce que dit la page sans sa liste : l'attente, ou l'échec et Réessayer.
+ *
+ * L'échec aussi se dit hors de la liste : une page restaurée après la mort du
+ * processus dont la première réponse échoue aurait composé sa liste sur son
+ * seul en-tête, qui y perdait sa position. Réessayer la rendait en haut.
+ */
+private fun noticeOf(page: RemotePage<*>, wait: CollectionNotice, onRetry: () -> Unit): CollectionNotice? =
+    when (page) {
+        RemotePage.Waiting -> wait
+        is RemotePage.Failed -> failureNotice(page.message, onRetry)
+        is RemotePage.Ready -> null
     }
-}
 
 /** L'écart entre l'en-tête et la première rangée : celui qui sépare deux rangées. */
 private val ALBUMS_TOP_GAP = 16.dp
 
-private val ALBUM_WAIT = CollectionWait("Chargement de l'album…", "Le serveur envoie ses pistes.")
+private val ALBUM_WAIT = CollectionNotice("Chargement de l'album…", "Le serveur envoie ses pistes.")
 
-private val ARTIST_WAIT = CollectionWait("Chargement de l'artiste…", "Le serveur envoie ses albums.")
+private val ARTIST_WAIT = CollectionNotice("Chargement de l'artiste…", "Le serveur envoie ses albums.")

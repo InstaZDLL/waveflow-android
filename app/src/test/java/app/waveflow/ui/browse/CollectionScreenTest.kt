@@ -75,7 +75,7 @@ class CollectionScreenTest {
     }
 
     @Composable
-    private fun Album(albumId: Long, library: Library) {
+    private fun Album(albumId: Long, library: Library, onRetry: () -> Unit = {}) {
         WaveFlowTheme(theme = ThemeChoice.Dark) {
             AlbumScreen(
                 library = library,
@@ -88,7 +88,7 @@ class CollectionScreenTest {
                 },
                 onShuffle = { melangee = it },
                 songMenu = SongMenu(onAddToPlaylist = {}, onOpenAlbum = {}, onOpenArtist = {}),
-                onRetry = {},
+                onRetry = onRetry,
             )
         }
     }
@@ -113,6 +113,41 @@ class CollectionScreenTest {
         restauration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Lecture de la bibliothèque…").assertExists()
         relue = true
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Piste 70").assertIsDisplayed()
+    }
+
+    @Test
+    fun `restauree sur une bibliotheque illisible, la page garde sa place jusqu'a Reessayer`() {
+        val long = Library(
+            isLoading = false,
+            songs = (10L..89L).map { song(id = it, title = "Piste $it", album = "Long", albumId = 500L) },
+        )
+        val restauration = StateRestorationTester(compose)
+        var compositions = 0
+        var relue by mutableStateOf(false)
+        restauration.setContent {
+            // Recréée, la page s'ouvre sur une lecture du MediaStore en échec.
+            val recreee = remember { ++compositions } > 1
+            val etat = if (recreee && !relue) Library(isLoading = false, errorMessage = "Lecture impossible") else long
+            Album(500L, etat, onRetry = { relue = true })
+        }
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToKey(70L)
+        compose.onNodeWithText("Piste 70").assertIsDisplayed()
+
+        restauration.emulateSavedInstanceStateRestore()
+
+        // L'erreur et Réessayer, sans liste : composée sur son seul en-tête et
+        // l'erreur, elle aurait pris la position sauvée.
+        compose.onNodeWithText("Lecture impossible").assertExists()
+        assertTrue(
+            "pas de liste sur une erreur",
+            compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        compose.onNodeWithContentDescription("Retour").assertExists()
+        compose.onNodeWithText("Réessayer").performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText("Piste 70").assertIsDisplayed()

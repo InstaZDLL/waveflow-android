@@ -724,15 +724,26 @@ Il ne touche aucun écran.
     demande son détail d'elle-même. L'état du serveur part de ce que le dépôt
     sait déjà : quand la session est relue avant la création du ViewModel, la
     page la demande dès la première composition, au lieu d'une image plus
-    tard (~1,7 s sur l'émulateur, mesuré avant ce correctif).
+    tard (~1,7 s sur l'émulateur, mesuré avant ce correctif). Un échec de
+    lecture se dit lui aussi hors de la liste (`CollectionNotice`), sur la
+    page d'une collection du serveur comme sur celle de l'appareil. La
+    position sauvée survit donc à une première réponse en échec, puis à
+    Réessayer. La grille du catalogue garde de même son état sauvé de côté
+    tant que la liste n'a rien, pas seulement pendant le chargement. Sans
+    session, « Serveur » dans les réglages mène à l'écran de connexion, à la
+    racine de la vue, et non à une page restée dans sa pile.
   - **Les quatre routes du serveur rejoignent `SONIC_PAGE_ROUTES`** : la
     barre du haut ne s'y dessine plus. Le compte devient une page de Sonic
     (la flèche fixe, le titre qui défile, comme les réglages) ; sans
     session, il garde sa flèche et le dit.
   - **Restent pour le lot 9** : `SearchField` et `LibraryTabs`, qu'aucune
-    page du serveur n'emploie plus, et `DetailHeader` après le lot 6 ; dans
-    `ui/components/`, `CoverTile`, `PortraitTile`, `AccentPill`, `GhostPill`
-    et `Kicker`, que seul l'ancien serveur employait.
+    page du serveur n'emploie plus. Dans `ui/components/`, `CoverTile` et
+    `PortraitTile`, que seul l'ancien serveur employait. `DetailHeader`
+    sert encore la page d'une playlist sur main, mais plus après le lot 6,
+    qui la refait. Avec lui, `AccentPill` et `GhostPill`, qu'il est seul à
+    employer, et `Kicker`, qu'emploie aussi `CoverTile`. Une fois les lots
+    6 et 7 fusionnés, dans un ordre ou dans l'autre, aucun de ces six
+    composants n'a plus d'emploi.
 
 ### Lot 8 — Les réglages
 

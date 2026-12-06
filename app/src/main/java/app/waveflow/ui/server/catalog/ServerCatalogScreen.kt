@@ -106,15 +106,17 @@ fun ServerCatalogScreen(
     val grilleAlbums = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val grilleArtistes = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val grilleRecherche = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
-    // Le temps de la première page, la grille ne prend pas l'état gardé : à
-    // la mort du processus, il tient une position que la page vide ramènerait
-    // en haut. Il n'est confié qu'une fois des tuiles à y placer.
+    // Tant que la liste n'a rien, la grille ne prend pas l'état gardé : à la
+    // mort du processus, il tient une position que la grille vide ramènerait
+    // en haut. Il n'est confié qu'une fois des tuiles à y placer. Rien, et non
+    // seulement « en chargement » : l'échec de la première page se dit dans
+    // la grille, et Réessayer aurait rendu la liste en haut.
     val grilleEnAttente = remember { LazyGridState() }
 
     val liste: PagedList<*> = if (vue == CatalogView.Albums) albums else artists
     val grille = when {
         search.isActive -> grilleRecherche
-        liste.isInitialLoad -> grilleEnAttente
+        !liste.hasContent -> grilleEnAttente
         vue == CatalogView.Albums -> grilleAlbums
         else -> grilleArtistes
     }

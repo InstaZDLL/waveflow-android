@@ -238,6 +238,29 @@ class TabNavigationTest {
     }
 
     @Test
+    fun `mener a la racine d'une vue ne rouvre pas les pages gardees dans sa pile`() {
+        // Un album ouvert dans la vue Serveur, puis l'accueil : la pile du
+        // serveur est gardée. « Serveur », dans les réglages, sans session,
+        // demande l'écran de connexion, pas l'album resté dans la pile.
+        afficher()
+        toucher("Bibliothèque")
+        compose.runOnIdle { nav.selectLibraryTab(LibraryTab.Server) }
+        ouvrirAlbum(3)
+        toucher("Accueil")
+        compose.runOnIdle { nav.navigate(Routes.SETTINGS) }
+
+        compose.runOnIdle { nav.selectLibraryTabRoot(LibraryTab.Server) }
+
+        compose.onNodeWithText("Page Serveur").assertExists()
+        compose.onNodeWithText("Album 3").assertDoesNotExist()
+        assertEquals(listOf(Routes.HOME, Routes.SERVER), pile())
+
+        // Le retour mène à l'accueil, sans repasser par l'album.
+        compose.runOnIdle { nav.popBackStack() }
+        assertEquals(listOf(Routes.HOME), pile())
+    }
+
+    @Test
     fun `chaque onglet retrouve sa pile quand on y revient`() {
         afficher()
         ouvrirAlbum(5)

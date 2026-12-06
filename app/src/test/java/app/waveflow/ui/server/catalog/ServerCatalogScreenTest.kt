@@ -338,4 +338,37 @@ class ServerCatalogScreenTest {
         compose.onNodeWithText("Album 28").assertIsDisplayed()
         assertTrue("la grille est revenue en haut", !present("Bibliothèque"))
     }
+
+    @Test
+    fun `apres la mort du processus, l'echec de la premiere page ne coute pas la position`() {
+        val chargee = PagedList(items = (1..40).map(::album))
+        val restauration = StateRestorationTester(compose)
+        var compositions = 0
+        var revenue by mutableStateOf(false)
+        restauration.setContent {
+            // Recréée, la vue s'ouvre sur l'échec de sa première page, et
+            // Réessayer la ramène.
+            val recreee = remember { ++compositions } > 1
+            val albums = if (recreee && !revenue) PagedList(errorMessage = "Serveur injoignable.") else chargee
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                ServerCatalogScreen(
+                    albums = albums,
+                    artists = PagedList(),
+                    search = RemoteSearchState(),
+                    nowPlayingMediaId = null,
+                    actions = actions.copy(onRetryAlbums = { revenue = true }),
+                )
+            }
+        }
+        compose.onNode(grille).performScrollToIndex(30)
+        compose.onNodeWithText("Album 28").assertIsDisplayed()
+
+        restauration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Le catalogue n'a pas pu être lu.", substring = true).assertExists()
+        compose.onNodeWithText("Réessayer").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Album 28").assertIsDisplayed()
+        assertTrue("la grille est revenue en haut", !present("Bibliothèque"))
+    }
 }

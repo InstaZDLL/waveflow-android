@@ -121,22 +121,18 @@ fun CollectionScreen(
         meta = if (avecPistes) collectionMetaLine(kind, songs) else null,
         onPlay = if (avecPistes) ({ onPlay(songs, songs.first()) }) else null,
         onShuffle = if (avecPistes) ({ onShuffle(songs) }) else null,
-        waiting = if (body == CollectionBody.Waiting) LIBRARY_WAIT else null,
+        notice = when (body) {
+            CollectionBody.Waiting -> LIBRARY_WAIT
+            CollectionBody.Failed -> failureNotice(errorMessage.orEmpty(), onRetry)
+            CollectionBody.Missing, CollectionBody.Songs -> null
+        },
         onBack = onBack,
         modifier = modifier,
         bottomPadding = bottomPadding,
     ) { gouttiere, _ ->
         when (body) {
-            CollectionBody.Failed -> item(key = "erreur") {
-                EmptyState(
-                    "Cette page n'a pas pu être lue.",
-                    errorMessage.orEmpty(),
-                    action = retryAction(onRetry),
-                    horizontalPadding = gouttiere,
-                )
-            }
-            // Rendue par la page, sans liste.
-            CollectionBody.Waiting -> Unit
+            // Rendues par la page, sans liste.
+            CollectionBody.Waiting, CollectionBody.Failed -> Unit
             CollectionBody.Missing -> item(key = "introuvable") {
                 EmptyState(
                     title = "Rien à écouter ici.",
@@ -168,12 +164,22 @@ fun CollectionScreen(
 }
 
 /**
- * Ce que dit une page qui attend sa source : son titre et son détail.
- * Tant qu'elle attend, la page ne compose pas sa liste (voir [CollectionPage]).
+ * Ce que dit une page qui n'a pas de quoi composer sa liste : sa source se
+ * lit, ou n'a pas pu être lue. Son titre, son détail, et ce qu'on peut y faire
+ * ([action] : Réessayer, après un échec). Tant qu'elle le dit, la page ne
+ * compose pas sa liste (voir [CollectionPage]).
  */
-class CollectionWait(val title: String, val detail: String)
+class CollectionNotice(
+    val title: String,
+    val detail: String,
+    val action: (@Composable () -> Unit)? = null,
+)
 
-private val LIBRARY_WAIT = CollectionWait(
+/** L'échec de lecture d'une page, et Réessayer, qui relit sa source. */
+internal fun failureNotice(message: String, onRetry: () -> Unit) =
+    CollectionNotice("Cette page n'a pas pu être lue.", message, retryAction(onRetry))
+
+private val LIBRARY_WAIT = CollectionNotice(
     "Lecture de la bibliothèque…",
     "Un instant : l'appareil compte ses morceaux.",
 )
@@ -189,9 +195,10 @@ private val LIBRARY_WAIT = CollectionWait(
  *   tant que la page n'a pas de quoi la dire.
  * @param onPlay lance la collection ; avec [onShuffle], les deux pastilles ne
  *   paraissent que si les deux sont donnés.
- * @param waiting non nul tant que la source se lit : la page montre son retour
- *   et ce message, sans liste. Composée plus tôt, la liste perdait la position
- *   de défilement restaurée après la mort du processus.
+ * @param notice non nul tant que la source se lit, ou après son échec : la
+ *   page montre son retour et ce message, sans liste. Composée plus tôt, la
+ *   liste perdait la position de défilement restaurée après la mort du
+ *   processus.
  * @param body les éléments sous l'en-tête, avec la gouttière de la page et sa
  *   largeur.
  */
@@ -204,7 +211,7 @@ internal fun CollectionPage(
     meta: String?,
     onPlay: (() -> Unit)?,
     onShuffle: (() -> Unit)?,
-    waiting: CollectionWait?,
+    notice: CollectionNotice?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
@@ -217,19 +224,21 @@ internal fun CollectionPage(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gouttiere = gutterFor(maxWidth)
-        // Tant que la source se lit, pas de liste : une page restaurée après la
-        // mort du processus s'ouvre avant que sa source soit relue. Composée
-        // sur son seul en-tête, la liste ramenait la position de défilement
-        // restaurée en haut. Composée seulement une fois les pistes là, son
-        // état sauvé est relu au bon moment.
-        if (waiting != null) {
+        // Tant que la source se lit, ou qu'elle a échoué, pas de liste : une
+        // page restaurée après la mort du processus s'ouvre avant que sa source
+        // soit relue, et cette lecture peut échouer. Composée sur son seul
+        // en-tête et l'attente ou l'erreur, la liste ramenait la position de
+        // défilement restaurée en haut, et Réessayer ne la rendait pas.
+        // Composée seulement une fois les pistes là, son état sauvé est relu
+        // au bon moment.
+        if (notice != null) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.heightIn(min = BAR_HEIGHT).padding(horizontal = 4.dp)) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = colors.ink)
                     }
                 }
-                EmptyState(waiting.title, waiting.detail, horizontalPadding = gouttiere)
+                EmptyState(notice.title, notice.detail, action = notice.action, horizontalPadding = gouttiere)
             }
             return@BoxWithConstraints
         }

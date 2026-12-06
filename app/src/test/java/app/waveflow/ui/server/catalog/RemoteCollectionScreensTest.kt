@@ -255,6 +255,43 @@ class RemoteCollectionScreensTest {
     }
 
     @Test
+    fun `restauree, une premiere reponse en echec garde la place de la page jusqu'a Reessayer`() {
+        val long = nuit.copy(songs = (1..60).map { remoteSong(id = "p$it", title = "Piste $it") })
+        val restauration = StateRestorationTester(compose)
+        var compositions = 0
+        var appels by mutableStateOf(0)
+        restauration.setContent {
+            // Recréée, la page demande son détail d'elle-même ; le serveur ne
+            // répond pas à cette première demande, puis répond à Réessayer.
+            val recreee = remember { ++compositions } > 1
+            val etat = when {
+                !recreee -> AlbumDetailState(id = "album-1", value = long)
+                appels < 2 -> AlbumDetailState(id = "album-1", errorMessage = "Serveur injoignable.")
+                else -> AlbumDetailState(id = "album-1", value = long)
+            }
+            Album("album-1", etat, onLoad = { if (recreee) appels++ })
+        }
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToKey("p40")
+        compose.onNodeWithText("Piste 40").assertIsDisplayed()
+
+        restauration.emulateSavedInstanceStateRestore()
+
+        // L'erreur et Réessayer, sans liste : composée sur son seul en-tête et
+        // l'erreur, elle aurait pris la position sauvée.
+        compose.onNodeWithText("Serveur injoignable.", substring = true).assertExists()
+        assertTrue(
+            "pas de liste sur une erreur",
+            compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        compose.onNodeWithContentDescription("Retour").assertExists()
+        compose.onNodeWithText("Réessayer").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Piste 40").assertIsDisplayed()
+    }
+
+    @Test
     fun `une relecture qui aboutit sans session dit la session fermee, sans rien demander`() {
         var session by mutableStateOf(SessionStatus.Restoring)
         compose.setContent { Album("album-1", AlbumDetailState(), session = session) }

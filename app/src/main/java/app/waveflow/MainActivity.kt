@@ -68,6 +68,7 @@ import app.waveflow.ui.navigation.currentShellLayout
 import app.waveflow.ui.navigation.openTabAsState
 import app.waveflow.ui.navigation.rememberTabNavController
 import app.waveflow.ui.navigation.selectLibraryTab
+import app.waveflow.ui.navigation.selectLibraryTabRoot
 import app.waveflow.ui.navigation.selectTab
 import app.waveflow.ui.navigation.showsTopBar
 import app.waveflow.ui.navigation.topBarTitle
@@ -542,12 +543,14 @@ private fun WaveFlowRoot(
                             // Connecté, la ligne mène au compte ; sinon à la
                             // vue Serveur de la bibliothèque, qui permet de s'y
                             // connecter. Une seule ligne pour les deux : c'est
-                            // le même sujet.
+                            // le même sujet. À sa racine, l'écran de connexion :
+                            // une page du serveur restée dans sa pile ne dirait
+                            // que « Session fermée ».
                             onOpenServer = {
                                 if (serverState.isConnected) {
                                     navController.navigate(Routes.SERVER_ACCOUNT)
                                 } else {
-                                    navController.selectLibraryTab(LibraryTab.Server)
+                                    navController.selectLibraryTabRoot(LibraryTab.Server)
                                 }
                             },
                         )
