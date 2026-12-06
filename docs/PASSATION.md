@@ -4,31 +4,29 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-06**, lot 7 (le serveur de Sonic Editorial)
-fusionné, sur `main` = `4329001`.
+Dernière mise à jour : **2026-12-06**, lot 3 (la lecture de Sonic Editorial)
+fusionné, sur `main` = `f956af1`.
 
 ## État du dépôt
 
-- `main` = `4329001`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `f956af1`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
-  le lot 8 (#127), le lot 2 (#128), le lot 6 (#134) et le lot 7 (#133)**.
-  **Les six lots de la refonte v2 sont livrés.** L'intégration de Sonic
-  Editorial en production est en cours : **le lot 3 (#132) est en revue**, CI
-  verte sur `1bcb927` (rebasé sur le lot 6) ; il rebase sur le lot 7 et repasse
-  `checks.sh` avant d'être fusionné (aucun conflit textuel, mais `MainActivity`
-  bouge des deux côtés).
-- **1326 tests verts** au dernier `checks.sh` du lot 7 (`3bdd029`), CI verte
+  le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133) et le
+  lot 3 (#132)**. **Les six lots de la refonte v2 sont livrés.** De
+  l'intégration de Sonic Editorial, **il ne reste que L9**, le nettoyage et le
+  retrait du prototype.
+- **1427 tests verts** au dernier `checks.sh` du lot 3 (`4b2b2fb`), CI verte
   (workflow `Build & test`, ~4 min). **Les tests sur la vraie chaîne Media3
   dépassent parfois leur délai sur les runners partagés**
-  (`TranscodeRelaunchChainTest` le 30/11 et sur `main` le 04/12,
-  `PlaybackServiceHistoryTest` le 02/12 et le 06/12, sur des branches qui ne le
-  touchaient pas) : relancer le job avant de chercher dans le lot. **Le même
-  jour, sur #132, un test du lot 3 tombait aussi, mais pour de vrai** : il
-  attendait mal la fin d'un chargement, et la règle qu'il lisait disait « en
-  écoute » pendant un déplacement en pause. Lire le message du rapport de
-  tests (artefact `test-reports`) avant de conclure à l'instabilité. Une issue
-  sur ces tests instables reste à ouvrir.
+  (`TranscodeRelaunchChainTest` le 30/11, sur `main` le 04/12 et sur #132 le
+  06/12 ; `PlaybackServiceHistoryTest` le 02/12 et le 06/12, sur des branches
+  qui ne les touchaient pas) : relancer le job avant de chercher dans le lot.
+  **Suivi dans #138.** **Le même jour, sur #132, un test du lot 3 tombait
+  aussi, mais pour de vrai** : il attendait mal la fin d'un chargement, et la
+  règle qu'il lisait disait « en écoute » pendant un déplacement en pause. Lire
+  le message du rapport de tests (artefact `test-reports`) avant de conclure à
+  l'instabilité.
 - **Zéro avertissement de compilation**, la propriété du dépôt, tenue depuis
   #94. **Un avertissement ne se voit pas sur un build tiède** :
   `checks.sh avertissements` de la skill `wa-worker` recompile Kotlin, avec un
@@ -115,12 +113,15 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les MR et les PR.
   système qui ignorent le thème choisi (**#109**) ;
 - Android Auto en grille de pochettes pour les albums et les artistes
   (**#111**, le 29/11) ;
-- relevés par la revue du lot 4, le 03/12 : l'accueil se fie à la position
-  pour dire « Écoute terminée », faute d'état de fin exposé par le lecteur
-  (**#122**, à prendre avec le lot 3) ; la lumière du lecteur garde l'ancienne
-  pochette au changement de morceau (`ArtworkAccent.kt`, **#123**).
+- relevés par les revues des lots 7 et 3, le 06/12 : les pastilles compactes
+  de Now Playing sous 48 dp (**#135**) ; le catalogue du serveur après un
+  changement de session (**#136**, latent) ; une identité unique par
+  occurrence dans la file (**#137**) ; les tests instables de la chaîne Media3
+  (**#138**).
 
-Les lots de Sonic Editorial passent avant. Une vague se trace à la demande de
+#122 et #123, relevées par la revue du lot 4, sont fermées par le lot 3.
+
+L9 passe avant. Une vague se trace à la demande de
 l'utilisateur.
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
@@ -212,16 +213,18 @@ deux expressions.
      et #127)**, voir plus bas. Les deux lots ont tourné en même temps sur
      des fichiers disjoints : L8 n'a ajouté qu'une ligne dans `MainActivity`,
      et L2, fusionné en second, a rebasé sans conflit ;
-  7. L3 (lecture, avec #122), ~~L6 (playlists)~~ et ~~L7 (serveur)~~, lancés
-     ensemble le 04/12 sur des fichiers presque disjoints. **L6 et L7 sont
-     faits le 06/12 (#134, puis #133)**, voir plus bas ; L7 a rebasé sur L6
-     (trois conflits : les deux lots ajoutaient leurs routes aux pages de
-     Sonic). **L3 (PR #132) est en revue**, à rebaser sur L7. Deux issues
-     sont nées de leurs revues :
+  7. ~~L3 (lecture, avec #122)~~, ~~L6 (playlists)~~ et ~~L7 (serveur)~~,
+     lancés ensemble le 04/12 sur des fichiers presque disjoints. **Tous trois
+     faits le 06/12 (#134, #133, puis #132)**, voir plus bas ; L7 a rebasé
+     sur L6 (trois conflits : les deux lots ajoutaient leurs routes aux pages
+     de Sonic), L3 sur L6 puis sur L7. Quatre issues sont nées de leurs
+     revues :
      **#135** (les pastilles compactes de Now Playing ne répondent pas sur
-     48 dp et prennent 8 dp au sillage) et **#136** (le catalogue du serveur
+     48 dp et prennent 8 dp au sillage), **#136** (le catalogue du serveur
      garderait l'ancien compte si une session en remplaçait une autre sans
-     déconnexion ; latent aujourd'hui) ;
+     déconnexion ; latent aujourd'hui), **#137** (une identité unique par
+     occurrence dans la file) et **#138** (les tests instables de la chaîne
+     Media3) ;
   8. L9, le nettoyage et le retrait du prototype.
 
   NavHost reste.
@@ -544,6 +547,60 @@ deux expressions.
   s'ouvrent.** Ouverts au-dessus d'un album du serveur, ils sont dans la pile
   du serveur, et `selectLibraryTab(Server)` les traite comme un appui sur
   l'onglet déjà ouvert : retour à la racine.
+
+**Le lot 3 (#132, le 06/12) : la lecture.**
+- **Now Playing, la file, les paroles et le panneau de lecture de la tablette
+  passent à Sonic** : nappe et lavis, sillage, file en trois parties sur
+  l'ordre réel de lecture (« PRÉCÉDENTS », en cours, « À SUIVRE »), Sonic
+  Lyrics, panneau À suivre / Paroles. La coquille reçoit le panneau en
+  paramètre (`WaveFlowShell(panel = …)`). Ferme #122 (la fin se lit sur
+  `Player.STATE_ENDED`, `PlayerUiState.isEnded`) et #123 (la lumière tenue par
+  pochette).
+- **Le sillage avance par crans de 500 ms**, aux tics de position : voulu et
+  retenu. Now Playing dessine 19 images par 10 s au lieu de 286 à 335.
+- **Le bouton lecture/pause suit `showsPlayButton`**, la règle de
+  `Util.shouldShowPlayButton` de Media3 : pendant un chargement où la lecture
+  est demandée, il propose la pause. L'état « en écoute » se lit par
+  `playingOrStarting` (le contrôleur publie `playWhenReady`).
+- **La file** :
+  - un seul `moveMediaItem` au lâcher d'un glissement ; l'ordre affiché tient
+    jusqu'à la publication de la file déplacée (`QueueDrag.reordered`), et
+    revient à la file publiée au bout de 2 s si rien n'arrive. Pendant cette
+    attente, aucune ligne ne se prend, et Monter, Descendre, Lire et Retirer
+    sont sans effet ;
+  - l'échange de places attend une mise en page à jour, et le lâcher attend
+    que la ligne ait pris sa place ;
+  - un geste qui meurt en route relâche toujours la ligne tenue (`finally`
+    autour de `detectDragGestures`, qui n'appelle rien quand sa coroutine est
+    annulée) ;
+  - Monter et Descendre sont dans le menu de la ligne, à l'appui long comme
+    au clavier (Menu ou Maj+F10) ;
+  - les clés des lignes (`QueueKeyTracker`) changent quand le nombre
+    d'occurrences d'un titre change, ou quand ses occurrences changent de
+    place : ce qui tenait à l'une (un menu, un geste) se ferme au lieu de
+    passer à l'autre. TalkBack perd son suivi après « Monter » sur un
+    doublon. **La solution propre, une identité par occurrence, est #137.**
+- **Décisions du mainteneur sur ce lot** : « DÉJÀ JOUÉS » devient
+  « PRÉCÉDENTS » et l'en-tête dit « 7 titres · 2 à suivre » ; un menu
+  ambigu se ferme plutôt que d'agir sur la mauvaise occurrence ; **le design
+  figé reste une référence visuelle, pas une contrainte qui empêche de
+  corriger une erreur de sens ou de fonctionnement**. Les chaînes de l'app
+  sont écrites en dur en français : il n'existe aucune traduction.
+- **Revues** : MR GitLab !26 ; quatre passes sur la PR GitHub (CodeRabbit,
+  et Greptile à la première), réponses publiées et fils fermés avec l'accord
+  de l'utilisateur. La revue CodeRabbit locale de l'ouvrier en est à 28
+  passes.
+- **Non éprouvé** : TalkBack réel, le clavier physique, le délai de 2 s face
+  à une publication lente sur un appareil. Le prototype debug garde l'ancien
+  glissement de la file : il part au lot 9.
+- **Deux pièges** :
+  - **Une remarque de revue écartée trois fois peut être juste** : celle du
+    lâcher avant la mesure revenait à chaque passe, et un test l'a
+    reproduite à la quatrième. Une remarque qui revient se tranche par un
+    test, pas par un raisonnement sur les images.
+  - **Robolectric fige l'horloge de la boucle du lecteur** : une attente qui
+    n'avance pas l'horloge (`attendre(..., avancerHorloge = true)`) dépasse
+    son délai sur un état qui n'arrive jamais.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
