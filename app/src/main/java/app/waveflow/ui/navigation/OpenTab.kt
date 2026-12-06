@@ -155,6 +155,24 @@ fun NavHostController.selectLibraryTabRoot(tab: LibraryTab) {
     popToRoot()
 }
 
+/**
+ * Quitter la page ouverte pour une vue de la bibliothèque, là où on l'avait
+ * laissée : les pages gardées dans sa pile reviennent.
+ *
+ * Depuis la pile de cette vue elle-même — les réglages, ouverts au-dessus d'un
+ * album du serveur, vivent dans la pile du serveur —, seule la page ouverte
+ * s'en va : [selectLibraryTab], qui traite ce cas comme un appui sur l'onglet
+ * déjà ouvert, reviendrait à la racine, et l'album serait perdu. D'une autre
+ * pile, la vue se rouvre comme par [selectLibraryTab]. Sur la racine de la
+ * vue, rien ne bouge.
+ */
+fun NavHostController.leaveToLibraryTab(tab: LibraryTab) {
+    when {
+        currentOpenTab()?.root != tab.route -> switchTo(tab.route)
+        currentBackStackEntry?.savedStateHandle?.contains(TAB_ROOT_KEY) == true -> popBackStack()
+    }
+}
+
 private fun NavHostController.currentOpenTab(): OpenTab? = openTabOf(currentBackStackEntry)
 
 /**

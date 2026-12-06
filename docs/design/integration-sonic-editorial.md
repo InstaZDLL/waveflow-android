@@ -728,13 +728,16 @@ Il ne touche aucun écran.
     page la demande dès la première composition, au lieu d'une image plus
     tard (~1,7 s sur l'émulateur, mesuré avant ce correctif). Un échec de
     lecture se dit lui aussi hors de la liste (`CollectionNotice`), sur la
-    page d'une collection du serveur comme sur celle de l'appareil. La
+    page d'une collection du serveur comme sur celle de l'appareil ; l'avis
+    défile sous la barre, et Réessayer reste atteignable à police doublée. La
     position sauvée survit donc à une première réponse en échec, puis à
     Réessayer. La grille du catalogue garde de même son état sauvé de côté
     tant que la liste n'a rien, pas seulement pendant le chargement. La
     session fermée, « Serveur » dans les réglages mène à l'écran de
     connexion, à la racine de la vue, et non à une page restée dans sa pile ;
-    pendant la relecture de la session, la pile garde ses pages.
+    pendant la relecture de la session, la pile garde ses pages
+    (`leaveToLibraryTab` : ouverts dans la pile du serveur, les réglages
+    s'en vont seuls).
   - **Les quatre routes du serveur rejoignent `SONIC_PAGE_ROUTES`** : la
     barre du haut ne s'y dessine plus. Le compte devient une page de Sonic
     (la flèche fixe, le titre qui défile, comme les réglages) ; sans

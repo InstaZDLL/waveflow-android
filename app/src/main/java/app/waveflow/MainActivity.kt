@@ -65,6 +65,7 @@ import app.waveflow.ui.navigation.PAGE_HEADER_ROUTES
 import app.waveflow.ui.navigation.Routes
 import app.waveflow.ui.navigation.WaveFlowShell
 import app.waveflow.ui.navigation.currentShellLayout
+import app.waveflow.ui.navigation.leaveToLibraryTab
 import app.waveflow.ui.navigation.openTabAsState
 import app.waveflow.ui.navigation.rememberTabNavController
 import app.waveflow.ui.navigation.selectLibraryTab
@@ -552,7 +553,7 @@ private fun WaveFlowRoot(
                             onOpenServer = {
                                 when (serverState.sessionStatus) {
                                     SessionStatus.Connected -> navController.navigate(Routes.SERVER_ACCOUNT)
-                                    SessionStatus.Restoring -> navController.selectLibraryTab(LibraryTab.Server)
+                                    SessionStatus.Restoring -> navController.leaveToLibraryTab(LibraryTab.Server)
                                     SessionStatus.Closed -> navController.selectLibraryTabRoot(LibraryTab.Server)
                                 }
                             },

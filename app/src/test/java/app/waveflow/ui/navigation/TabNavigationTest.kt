@@ -261,6 +261,48 @@ class TabNavigationTest {
     }
 
     @Test
+    fun `des reglages ouverts sur un album du serveur, revenir a la vue retrouve l'album`() {
+        // Les réglages, ouverts au-dessus de l'album, vivent dans la pile du
+        // serveur : revenir à la vue les quitte, sans dépiler l'album.
+        afficher()
+        toucher("Bibliothèque")
+        compose.runOnIdle { nav.selectLibraryTab(LibraryTab.Server) }
+        ouvrirAlbum(3)
+        compose.runOnIdle { nav.navigate(Routes.SETTINGS) }
+
+        compose.runOnIdle { nav.leaveToLibraryTab(LibraryTab.Server) }
+
+        compose.onNodeWithText("Album 3").assertExists()
+        assertEquals(listOf(Routes.HOME, Routes.SERVER, Routes.ALBUM_DETAIL), pile())
+    }
+
+    @Test
+    fun `d'une autre pile, revenir a la vue rouvre sa pile la ou on l'avait laissee`() {
+        afficher()
+        toucher("Bibliothèque")
+        compose.runOnIdle { nav.selectLibraryTab(LibraryTab.Server) }
+        ouvrirAlbum(3)
+        toucher("Accueil")
+        compose.runOnIdle { nav.navigate(Routes.SETTINGS) }
+
+        compose.runOnIdle { nav.leaveToLibraryTab(LibraryTab.Server) }
+
+        compose.onNodeWithText("Album 3").assertExists()
+        assertEquals(listOf(Routes.HOME, Routes.SERVER, Routes.ALBUM_DETAIL), pile())
+    }
+
+    @Test
+    fun `revenir a la vue depuis sa racine ne bouge rien`() {
+        afficher()
+        toucher("Bibliothèque")
+        compose.runOnIdle { nav.selectLibraryTab(LibraryTab.Server) }
+
+        compose.runOnIdle { nav.leaveToLibraryTab(LibraryTab.Server) }
+
+        assertEquals(listOf(Routes.HOME, Routes.SERVER), pile())
+    }
+
+    @Test
     fun `chaque onglet retrouve sa pile quand on y revient`() {
         afficher()
         ouvrirAlbum(5)

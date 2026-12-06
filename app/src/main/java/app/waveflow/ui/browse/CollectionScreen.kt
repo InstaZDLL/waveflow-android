@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -238,7 +240,16 @@ internal fun CollectionPage(
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = colors.ink)
                     }
                 }
-                EmptyState(notice.title, notice.detail, action = notice.action, horizontalPadding = gouttiere)
+                // L'avis défile sous la barre, qui garde le retour : un long
+                // message d'échec, à police doublée ou en paysage, mettrait
+                // sinon Réessayer hors de l'écran, sans moyen de l'atteindre.
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    EmptyState(notice.title, notice.detail, action = notice.action, horizontalPadding = gouttiere)
+                }
             }
             return@BoxWithConstraints
         }

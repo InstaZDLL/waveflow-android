@@ -18,6 +18,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import app.waveflow.model.Library
@@ -151,6 +153,22 @@ class CollectionScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("Piste 70").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h400dp-xhdpi", fontScale = 2.0f)
+    fun `un long echec, a police doublee sur un ecran bas, laisse Reessayer atteignable`() {
+        val message = List(12) { "Le stockage de l'appareil n'a pas répondu à temps." }.joinToString(" ")
+        poserAlbum(100L, Library(isLoading = false, errorMessage = message))
+        val reessayer = compose.onNode(hasText("Réessayer") and hasClickAction())
+
+        // Sous le message, hors de l'écran : seul un défilement l'y amène.
+        reessayer.assertIsNotDisplayed()
+        reessayer.performScrollTo()
+
+        reessayer.assertIsDisplayed()
+        // La barre, elle, ne défile pas : le retour reste là.
+        compose.onNodeWithContentDescription("Retour").assertIsDisplayed()
     }
 
     @OptIn(ExperimentalComposeRuntimeApi::class)
