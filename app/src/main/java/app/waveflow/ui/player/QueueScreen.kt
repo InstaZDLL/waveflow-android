@@ -199,8 +199,8 @@ fun PlayQueue(
             QueueRow(
                 track = state.queue[rang],
                 previous = false,
-                onPlay = { actions.onPlayQueueItem(rang) },
-                onRemove = { actions.onRemoveQueueItem(rang) },
+                onPlay = { glissement.ifSettled { actions.onPlayQueueItem(rang) } },
+                onRemove = { glissement.ifSettled { actions.onRemoveQueueItem(rang) } },
                 onMoveUp = if (deplacable && position > 0) ({ actions.onMoveQueueItem(rang, rang - 1) }) else null,
                 onMoveDown = if (deplacable && position < aVenir.lastIndex) {
                     { actions.onMoveQueueItem(rang, rang + 1) }
@@ -303,6 +303,16 @@ private class QueueDrag(
      */
     val reordered: Boolean
         get() = order != upcoming
+
+    /**
+     * Lire et Retirer visent un rang de la file publiée. Un déplacement
+     * accepté, le contrôleur l'a déjà fait : jusqu'à ce que la file déplacée
+     * arrive, ce rang désignerait un autre morceau. Lu à l'appui, l'ordre en
+     * attente rend [action] sans effet.
+     */
+    fun ifSettled(action: () -> Unit) {
+        if (!reordered) action()
+    }
 
     fun start(rang: Int) {
         if (held != null || reordered) return

@@ -556,7 +556,8 @@ Il ne touche aucun écran.
     liste défile d'elle-même au bord, et **un seul** `moveMediaItem` part au
     lâcher. Jusqu'à ce que le lecteur publie la file déplacée, l'écran
     montre un ordre que les rangs de la file ne disent pas encore : aucune
-    autre ligne ne se prend, et Monter et Descendre se retirent. Si rien ne
+    autre ligne ne se prend, Monter et Descendre se retirent, et Lire et
+    Retirer restent sans effet sur ces lignes. Si rien ne
     vient en deux secondes (le lecteur a ignoré le déplacement), l'écran
     revient à la file. Un geste qui meurt en route (l'aléatoire retire les
     poignées, la ligne sort de la liste) relâche la ligne tenue. Monter,

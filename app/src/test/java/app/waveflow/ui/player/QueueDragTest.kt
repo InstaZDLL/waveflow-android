@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -259,6 +260,30 @@ class QueueDragTest {
         compose.onNodeWithText("Aube").performTouchInput { longClick() }
         compose.onNodeWithText("Lire maintenant").assertExists()
         compose.onNodeWithText("Monter").assertDoesNotExist()
+    }
+
+    @Test
+    fun `tant que le deplacement glisse attend sa file, une ligne ne se lit ni ne se retire`() {
+        // Le contrôleur a peut-être déjà déplacé Brise : le rang 1 d'Aube dans
+        // la file publiée y désignerait Brise.
+        val lus = mutableListOf<Int>()
+        val retraits = mutableListOf<Int>()
+        afficher(
+            PlayerUiState(track = suite[0], queue = suite, playOrder = suite.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(
+                onPlayQueueItem = { lus += it },
+                onRemoveQueueItem = { retraits += it },
+            ),
+        )
+        glisser("Brise", "Aube")
+
+        compose.onNodeWithText("Aube").performTouchInput { click() }
+        compose.onNodeWithText("Aube").performTouchInput { longClick() }
+        compose.onNodeWithText("Retirer de la file").performTouchInput { click() }
+        compose.waitForIdle()
+
+        assertEquals(emptyList<Int>(), lus)
+        assertEquals(emptyList<Int>(), retraits)
     }
 
     @Test
