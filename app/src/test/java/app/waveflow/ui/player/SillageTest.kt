@@ -131,8 +131,13 @@ class SillageTest {
 
         // La description et la progression disent la même position : celle du
         // doigt, pas celle du lecteur restée à 0:30.
-        val progression = barre().fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        val config = barre().fetchSemanticsNode().config
+        val progression = config[SemanticsProperties.ProgressBarRangeInfo].current
         assertTrue("progression $progression", progression in 0.7f..0.8f)
+        val etat = config[SemanticsProperties.StateDescription]
+        assertTrue(etat, etat.endsWith(" sur 3:20"))
+        val (minutes, secondes) = etat.substringBefore(" sur ").split(":").map(String::toInt)
+        assertEquals(etat, progression * DUREE / 1_000f, (minutes * 60 + secondes).toFloat(), 1f)
         barre().performTouchInput { up() }
     }
 
