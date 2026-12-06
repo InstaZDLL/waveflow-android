@@ -436,22 +436,39 @@ private fun ScrollAtEdges(glissement: QueueDrag, liste: LazyListState) {
     }
 }
 
-/** La poignée d'une ligne à suivre : elle la prend, la glisse, la lâche. */
+/**
+ * La poignée d'une ligne à suivre : elle la prend, la glisse, la lâche.
+ *
+ * Le geste peut aussi mourir en route : la poignée quitte la composition (la
+ * ligne sort de la liste, l'aléatoire s'allume et retire les poignées) ou sa
+ * clé change. `detectDragGestures` (foundation 1.13) n'appelle
+ * `onDragCancel` que sur un événement d'annulation : Compose en envoie un à
+ * une poignée qui quitte la composition, mais l'annulation du coroutine
+ * elle-même n'appelle rien. Le `finally` relâche donc la ligne tenue dans
+ * tous les cas ; sans l'un ni l'autre, [QueueDrag.held] resterait posé et plus
+ * aucune poignée ne répondrait jusqu'au prochain changement de file. Il ne
+ * touche qu'à la ligne de ce geste : l'ordre qu'un déplacement déjà lâché
+ * attend reste.
+ */
 private fun Modifier.dragHandle(
     rang: Int,
     glissement: QueueDrag,
     liste: LazyListState,
     onMove: (Int, Int) -> Unit,
 ): Modifier = pointerInput(rang, glissement) {
-    detectDragGestures(
-        onDragStart = { glissement.start(rang) },
-        onDrag = { change, delta ->
-            change.consume()
-            glissement.drag(rang, delta.y, liste)
-        },
-        onDragEnd = { glissement.end(rang, onMove) },
-        onDragCancel = { glissement.cancel(rang) },
-    )
+    try {
+        detectDragGestures(
+            onDragStart = { glissement.start(rang) },
+            onDrag = { change, delta ->
+                change.consume()
+                glissement.drag(rang, delta.y, liste)
+            },
+            onDragEnd = { glissement.end(rang, onMove) },
+            onDragCancel = { glissement.cancel(rang) },
+        )
+    } finally {
+        glissement.cancel(rang)
+    }
 }
 
 /**
