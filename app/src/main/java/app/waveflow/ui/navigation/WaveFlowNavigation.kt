@@ -140,111 +140,14 @@ enum class LibraryTab(val route: String, val label: String) {
     Artists(Routes.ARTISTS, "Artistes"),
     Playlists(Routes.PLAYLISTS, "Playlists"),
     Server(Routes.SERVER, "Serveur"),
-    ;
-
-    fun owns(route: String?): Boolean =
-        route == this.route || route?.startsWith("${this.route}/") == true
 }
 
 /**
- * Les sous-onglets de la bibliothèque.
- *
- * Défilants plutôt que répartis : à cinq entrées, un partage égal donnerait des
- * libellés tronqués sur un téléphone étroit ou à grande police.
- *
- * `Secondary` parce qu'ils le sont : le dock ou le rail dit où l'on est, ceux-ci
- * seulement comment on regarde ce qu'on y trouve.
- *
- * Des onglets en texte, l'onde sous celui qui est ouvert : c'est le deuxième
- * rôle que le document donne au motif (« the marker of the open tab »).
- *
- * Rien n'est composé hors de la bibliothèque ([libraryTabShown]).
+ * Titre de la barre du haut, sur les seules routes où elle se dessine
+ * ([showsTopBar]) : l'accueil, quand la porte de la permission en remplace le
+ * salut, et une route que la navigation n'a pas encore posée.
  */
-@Composable
-fun LibraryTabs(
-    openTab: OpenTab?,
-    currentRoute: String?,
-    onSelect: (LibraryTab) -> Unit,
-) {
-    val ouverte = libraryTabShown(openTab, currentRoute) ?: return
-    val selectionne = LibraryTab.entries.indexOf(ouverte)
-
-    SecondaryScrollableTabRow(
-        selectedTabIndex = selectionne,
-        edgePadding = 8.dp,
-        containerColor = MaterialTheme.colorScheme.surface,
-        indicator = { WaveMark(Modifier.tabIndicatorOffset(selectionne, matchContentSize = true)) },
-        divider = {},
-    ) {
-        LibraryTab.entries.forEach { onglet ->
-            MarkedTab(
-                selected = onglet == ouverte,
-                onClick = { onSelect(onglet) },
-                label = onglet.label,
-            )
-        }
-    }
-}
-
-/**
- * La vue de la bibliothèque à marquer dans ses sous-onglets, ou `null` quand
- * ils n'ont pas lieu d'être.
- *
- * Il faut deux conditions. La pile ouverte est celle de la bibliothèque : un
- * album ouvert depuis l'accueil ou la recherche n'y est pas, et ne les montre
- * pas. Et la route ouverte en est une page : les réglages, ouverts depuis la
- * bibliothèque, vivent dans sa pile sans en être une vue.
- *
- * La vue marquée est celle de la pile, pas celle de la route : un album ouvert
- * depuis les artistes laisse « Artistes » marqué.
- */
-fun libraryTabShown(openTab: OpenTab?, currentRoute: String?): LibraryTab? =
-    openTab?.libraryTab?.takeIf { LibraryTab.entries.any { it.owns(currentRoute) } }
-
-/**
- * Un onglet en texte : l'ouvert dans la première encre, les autres dans la
- * troisième. L'accent n'y est pas — l'onde dessous le porte.
- */
-@Composable
-fun MarkedTab(selected: Boolean, onClick: () -> Unit, label: String) {
-    Tab(
-        selected = selected,
-        onClick = onClick,
-        text = { Text(label) },
-        selectedContentColor = MaterialTheme.colorScheme.onSurface,
-        unselectedContentColor = WaveFlowTheme.colors.ink3,
-    )
-}
-
-/**
- * Les pages qui portent leur propre titre : leur en-tête de page
- * (`DetailHeader`) le dit en affichage, et la barre du haut ne le répète pas.
- */
-val PAGE_HEADER_ROUTES = setOf(
-    Routes.ALBUM_DETAIL,
-    Routes.ARTIST_DETAIL,
-    Routes.PLAYLIST_DETAIL,
-)
-
-/**
- * Titre de la barre du haut, ou `null` sur une page qui porte le sien.
- *
- * Une page de détail — album, artiste, playlist, locaux ou du serveur — a son
- * en-tête de page, dont le titre en affichage dit déjà ce qu'on regarde : la
- * barre n'y garde que le retour et les actions. C'est ce que fait le bureau,
- * dont la barre du haut ne porte jamais le titre de la page, pas même une fois
- * l'en-tête sorti de l'écran. Une entité introuvable le dit dans la page.
- */
-fun topBarTitle(currentRoute: String?): String? = when (currentRoute) {
-    in PAGE_HEADER_ROUTES -> null
-    Routes.HOME -> "Accueil"
-    Routes.SEARCH -> "Recherche"
-    Routes.ALBUMS -> "Albums"
-    Routes.ARTISTS -> "Artistes"
-    Routes.PLAYLISTS -> "Playlists"
-    Routes.SETTINGS -> "Réglages"
-    else -> "WaveFlow"
-}
+fun topBarTitle(currentRoute: String?): String = if (currentRoute == Routes.HOME) "Accueil" else "WaveFlow"
 
 /**
  * La barre du haut de l'application se dessine sur [route].

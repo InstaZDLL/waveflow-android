@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -60,8 +58,6 @@ import app.waveflow.ui.library.LibraryScreen
 import app.waveflow.ui.library.LibraryViewModel
 import app.waveflow.ui.library.navigatingSongMenu
 import app.waveflow.ui.navigation.LibraryTab
-import app.waveflow.ui.navigation.LibraryTabs
-import app.waveflow.ui.navigation.PAGE_HEADER_ROUTES
 import app.waveflow.ui.navigation.PlaybackPanel
 import app.waveflow.ui.navigation.Routes
 import app.waveflow.ui.navigation.WaveFlowShell
@@ -85,7 +81,6 @@ import app.waveflow.ui.playlists.PlaylistDetailScreen
 import app.waveflow.ui.playlists.PlaylistsScreen
 import app.waveflow.ui.playlists.PlaylistsViewModel
 import app.waveflow.ui.quality.StreamQualityViewModel
-import app.waveflow.ui.search.SearchField
 import app.waveflow.ui.search.SearchScreen
 import app.waveflow.ui.search.SearchViewModel
 import app.waveflow.ui.server.ServerAccountScreen
@@ -164,9 +159,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Routes affichant une flèche de retour. */
-private val DETAIL_ROUTES = PAGE_HEADER_ROUTES
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WaveFlowRoot(
@@ -206,11 +198,6 @@ private fun WaveFlowRoot(
     var playerExpanded by rememberSaveable { mutableStateOf(false) }
     var songToAdd by remember { mutableStateOf<Song?>(null) }
 
-    // La recherche est une destination, plus un mode : c'est la route qui dit
-    // si l'on cherche, et non un drapeau qu'il faudrait tenir en accord avec
-    // elle.
-    val searchActive = currentRoute == Routes.SEARCH
-
     val nowPlayingId = playerState.track?.localSongId
     val hasTrack = playerState.track != null
 
@@ -233,8 +220,6 @@ private fun WaveFlowRoot(
     }
 
     BackHandler(enabled = playerExpanded) { playerExpanded = false }
-
-    val isDetailRoute = currentRoute in DETAIL_ROUTES
 
     // Le panneau de lecture se masque ; le choix survit à une rotation et à la
     // mort du processus.
@@ -314,72 +299,30 @@ private fun WaveFlowRoot(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = barreDuHaut@{
                     // Une page de Sonic porte son titre, son sélecteur, son champ et
-                    // son retour : ni la barre ni les sous-onglets ne s'y dessinent.
-                    // L'accueil non plus : son salut porte les réglages, sauf
-                    // quand la porte de la permission le remplace.
+                    // son retour : la barre ne s'y dessine pas. L'accueil non plus :
+                    // son salut porte les réglages, sauf quand la porte de la
+                    // permission le remplace.
                     val accueilSansSalut = currentRoute == Routes.HOME && !shell.rail && !homeShown
                     if (!showsTopBar(currentRoute) && !accueilSansSalut) return@barreDuHaut
-                    Column {
-                        TopAppBar(
-                            windowInsets = pageInsets,
-                            title = {
-                                if (searchActive) {
-                                    SearchField(
-                                        query = searchQuery,
-                                        onQueryChange = searchViewModel::onQueryChange,
+                    TopAppBar(
+                        windowInsets = pageInsets,
+                        title = { Text(topBarTitle(currentRoute)) },
+                        actions = {
+                            // Les réglages s'ouvrent d'où qu'on vienne : ils
+                            // gouvernent l'application, ils n'appartiennent pas
+                            // à une section. Le compte du serveur s'y trouve
+                            // désormais, plutôt que dans l'en-tête d'un onglet.
+                            // À côté du rail, c'est lui qui les porte.
+                            if (!shell.rail) {
+                                IconButton(onClick = openSettings) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Settings,
+                                        contentDescription = "Réglages",
                                     )
-                                } else {
-                                    topBarTitle(currentRoute)?.let { Text(it) }
                                 }
-                            },
-                            navigationIcon = {
-                                when {
-                                    isDetailRoute -> IconButton(onClick = { navController.popBackStack() }) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                            contentDescription = "Retour",
-                                        )
-                                    }
-                                }
-                            },
-                            actions = {
-                                if (searchActive) {
-                                    if (searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = searchViewModel::clear) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Close,
-                                                contentDescription = "Effacer la recherche",
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    // Les réglages s'ouvrent d'où qu'on vienne : ils
-                                    // gouvernent l'application, ils n'appartiennent pas
-                                    // à une section. Le compte du serveur s'y trouve
-                                    // désormais, plutôt que dans l'en-tête d'un onglet.
-                                    // À côté du rail, c'est lui qui les porte.
-                                    if (!shell.rail) {
-                                        IconButton(onClick = openSettings) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Settings,
-                                                contentDescription = "Réglages",
-                                            )
-                                        }
-                                    }
-                                }
-                            },
-                        )
-
-                        // Sous la barre du haut, et seulement dans la bibliothèque :
-                        // ces onglets disent comment on la regarde, pas où l'on est.
-                        if (!searchActive) {
-                            LibraryTabs(
-                                openTab = openTab,
-                                currentRoute = currentRoute,
-                                onSelect = navController::selectLibraryTab,
-                            )
-                        }
-                    }
+                            }
+                        },
+                    )
                 },
             ) { innerPadding ->
                 /**

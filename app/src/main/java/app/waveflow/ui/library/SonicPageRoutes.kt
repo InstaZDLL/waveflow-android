@@ -5,13 +5,12 @@ import app.waveflow.ui.navigation.Routes
 /**
  * Les routes dont la page de Sonic Editorial porte elle-même son en-tête :
  * son titre, son sélecteur ou son champ de recherche, sa flèche de retour.
- * La barre du haut de l'application ne s'y dessine pas — ni elle, ni les
- * sous-onglets de la bibliothèque —, sans quoi la page aurait deux
- * sélecteurs, deux champs ou deux retours.
+ * La barre du haut de l'application ne s'y dessine pas, sans quoi la page
+ * aurait deux titres.
  *
- * Ce sont les écrans du lot 5, les réglages depuis le lot 8, les playlists
- * depuis le lot 6 et le serveur depuis le lot 7. L'accueil garde la barre et
- * ses sous-onglets jusqu'au lot 2.
+ * Toutes les routes y sont, sauf l'accueil : son salut porte les réglages, et
+ * la barre ne s'y dessine que lorsque la porte de la permission le remplace
+ * (`showsTopBar`).
  */
 val SONIC_PAGE_ROUTES: Set<String> = setOf(
     Routes.SONGS,

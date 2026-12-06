@@ -242,12 +242,10 @@ private fun SearchSection(title: String, count: Int, gouttiere: Dp) {
 
 /**
  * Le champ de recherche de Sonic : une surface arrondie, la loupe, la saisie,
- * et de quoi l'effacer. [SearchField], fait pour une barre du haut, est
- * transparent : sur la page, il ne se voyait pas.
+ * et de quoi l'effacer.
  *
- * Arrivé sur une recherche vide, le champ prend le focus et le clavier monte,
- * comme le faisait celui de la barre du haut : chercher est la seule chose à
- * faire ici. Une recherche déjà tapée ne le reprend pas, pour qu'on lise ses
+ * Arrivé sur une recherche vide, le champ prend le focus et le clavier monte :
+ * chercher est la seule chose à faire ici. Une recherche déjà tapée ne le reprend pas, pour qu'on lise ses
  * résultats sans clavier.
  */
 @Composable
