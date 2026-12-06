@@ -55,8 +55,8 @@ import app.waveflow.model.Song
 import app.waveflow.ui.components.ArtistPortrait
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.PrimaryPill
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.library.SongMenu
 import app.waveflow.ui.library.formatTotal
@@ -469,7 +469,7 @@ private fun HeaderText(content: HeaderContent, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryPill(text = "Lire", icon = Icons.Rounded.PlayArrow, onClick = lire)
-                PocketPill(text = "Aléatoire", icon = Icons.Rounded.Shuffle, onClick = melanger)
+                SonicPill(text = "Aléatoire", icon = Icons.Rounded.Shuffle, onClick = melanger)
             }
         }
     }

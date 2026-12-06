@@ -105,14 +105,14 @@ class SonicComponentsTest {
         compose.onNodeWithText("Retirer de la playlist").assertDoesNotExist()
     }
 
-    // --- PocketPill -----------------------------------------------------------
+    // --- SonicPill -----------------------------------------------------------
 
     @Test
     fun `une pastille simple n'annonce pas d'etat selectionne, une bascule si`() {
         habiller {
             Column {
-                PocketPill(text = "Tout voir", onClick = {}, description = "Voir tous les albums")
-                PocketPill(text = "Paroles", onClick = {}, selected = false, description = "Afficher les paroles")
+                SonicPill(text = "Tout voir", onClick = {}, description = "Voir tous les albums")
+                SonicPill(text = "Paroles", onClick = {}, selected = false, description = "Afficher les paroles")
             }
         }
 
@@ -128,7 +128,7 @@ class SonicComponentsTest {
         val etiquette = "Ensuite · Un titre bien trop long pour tenir dans la pastille"
         habiller {
             Box(Modifier.width(200.dp)) {
-                PocketPill(text = etiquette, icon = Icons.AutoMirrored.Rounded.QueueMusic, onClick = {})
+                SonicPill(text = etiquette, icon = Icons.AutoMirrored.Rounded.QueueMusic, onClick = {})
             }
         }
 

@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.ui.components.Artwork
-import app.waveflow.ui.components.PocketPill
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.components.WaveFlowSymbol
 import app.waveflow.ui.player.DECK_GLOW_ALPHA
@@ -228,7 +228,7 @@ fun PlaybackPanel(
                                     .weight(1f)
                                     .semantics { heading() },
                             )
-                            PocketPill(text = "Tout voir", onClick = onOpenQueue, compact = true)
+                            SonicPill(text = "Tout voir", onClick = onOpenQueue, compact = true)
                         }
                         if (suite.isEmpty()) {
                             Text(
@@ -331,13 +331,13 @@ private fun PanelTabs(lyricsShown: Boolean, onToggleLyrics: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
     ) {
-        PocketPill(
+        SonicPill(
             text = "À suivre",
             selected = !lyricsShown,
             compact = true,
             onClick = { if (lyricsShown) onToggleLyrics() },
         )
-        PocketPill(
+        SonicPill(
             text = "Paroles",
             selected = lyricsShown,
             compact = true,

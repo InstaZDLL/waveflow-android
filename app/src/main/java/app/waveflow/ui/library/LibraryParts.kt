@@ -30,8 +30,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Song
-import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.RowAction
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.theme.WaveFlowTheme
 
 /*
@@ -123,7 +123,7 @@ internal fun SortRow(
 
 /** « Réessayer », l'action d'un état vide d'échec ; rien sans [onRetry]. */
 internal fun retryAction(onRetry: (() -> Unit)?): (@Composable () -> Unit)? =
-    onRetry?.let { relancer -> { PocketPill(text = "Réessayer", onClick = relancer) } }
+    onRetry?.let { relancer -> { SonicPill(text = "Réessayer", onClick = relancer) } }
 
 /**
  * Étend [amount] de part et d'autre au-delà de la place reçue : une rangée

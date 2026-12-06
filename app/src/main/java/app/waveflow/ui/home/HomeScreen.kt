@@ -75,9 +75,9 @@ import app.waveflow.ui.components.ArtistPortrait
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.PlayButton
-import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.PrimaryPill
 import app.waveflow.ui.components.SectionTitle
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TileCarousel
 import app.waveflow.ui.components.WaveMark
 import app.waveflow.ui.components.carouselTileWidth
@@ -212,7 +212,7 @@ fun HomeScreen(
 
 /** « Réessayer », l'action d'un [EmptyState] d'échec ; rien sans [onRetry]. */
 private fun retryAction(onRetry: (() -> Unit)?): (@Composable () -> Unit)? =
-    onRetry?.let { relancer -> { PocketPill(text = "Réessayer", onClick = relancer) } }
+    onRetry?.let { relancer -> { SonicPill(text = "Réessayer", onClick = relancer) } }
 
 /**
  * La carte de ce qui joue, au-dessus d'un diagnostic de bibliothèque (vide ou
@@ -726,7 +726,7 @@ private fun AlbumShelf(
             text = title,
             modifier = Modifier.padding(horizontal = mise.gouttiere),
             action = onSeeAll?.let { voir ->
-                { PocketPill(text = "Tout voir", compact = true, onClick = voir, description = "Voir tous les albums") }
+                { SonicPill(text = "Tout voir", compact = true, onClick = voir, description = "Voir tous les albums") }
             },
         )
         TileCarousel(items = albums, key = { it.id }, gutter = mise.gouttiere, tileWidth = mise.tuile) { album, m ->

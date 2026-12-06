@@ -48,8 +48,8 @@ import app.waveflow.model.Song
 import app.waveflow.ui.components.AlbumTile
 import app.waveflow.ui.components.ArtistRow
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.SectionTitle
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TileCarousel
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.components.carouselTileWidth
@@ -133,7 +133,7 @@ fun SearchScreen(
                         },
                         horizontalPadding = gouttiere,
                         action = onSearchOnServer?.takeIf { contenu.offerServer }?.let { chercher ->
-                            { PocketPill(text = "Chercher sur le serveur", onClick = chercher) }
+                            { SonicPill(text = "Chercher sur le serveur", onClick = chercher) }
                         },
                     )
                 }

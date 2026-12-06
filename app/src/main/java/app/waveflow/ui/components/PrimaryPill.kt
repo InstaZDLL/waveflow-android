@@ -22,7 +22,7 @@ import app.waveflow.ui.theme.WaveFlowTheme
 
 /**
  * L'action principale d'une page de Sonic Editorial : une pilule pleine
- * d'accent (« Lire »). Les secondaires sont des [PocketPill] tonales.
+ * d'accent (« Lire »). Les secondaires sont des [SonicPill] tonales.
  *
  * Comme [PlayButton], elle prend l'accent de Sonic ([WaveFlowTheme.colors]),
  * et non le `primary` de Material.

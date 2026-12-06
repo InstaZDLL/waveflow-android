@@ -45,7 +45,7 @@ import app.waveflow.ui.theme.WaveFlowTheme
  *   suffit pas (« Tout voir » → « Voir tous les albums »).
  */
 @Composable
-fun PocketPill(
+fun SonicPill(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,

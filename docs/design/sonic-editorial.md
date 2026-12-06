@@ -231,7 +231,7 @@ Un petit système, nommé par intention.
 | `PocketMiniPlayer` | la surface de contenu posée sur la barre de navigation |
 | `PocketNavBar` | trois destinations, l'onde sous l'onglet ouvert |
 | `Dock` | la rangée d'actions secondaires au pouce (paroles, file) |
-| `PocketPill`, `PrimaryPill` | l'action secondaire sur un ton ; l'action principale d'une page, pleine d'accent |
+| `SonicPill`, `PrimaryPill` | l'action secondaire sur un ton ; l'action principale d'une page, pleine d'accent |
 | `SectionTitle` | le titre d'une section (20 sp) et, au besoin, son action à droite |
 | `AlbumTile`, `TileCarousel` | la pochette sans conteneur, titre et artiste dessous ; la rangée qui laisse dépasser une troisième tuile |
 | `TrackRow` | la ligne compacte : vignette au besoin, titre, seconde ligne, durée — ou l'onde pour celle qui joue —, menu |

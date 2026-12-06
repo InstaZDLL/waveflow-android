@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import app.waveflow.model.Playlist
 import app.waveflow.ui.components.CategorySelector
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.PocketPill
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.library.LIBRARY_SELECTOR
 import app.waveflow.ui.library.gutterFor
@@ -175,7 +175,7 @@ private fun PlaylistsHeader(
                 color = colors.ink3,
                 modifier = Modifier.weight(1f),
             )
-            onCreate?.let { PocketPill(text = "Nouvelle playlist", icon = Icons.Rounded.Add, onClick = it) }
+            onCreate?.let { SonicPill(text = "Nouvelle playlist", icon = Icons.Rounded.Add, onClick = it) }
         }
     }
 }

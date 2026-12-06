@@ -67,7 +67,7 @@ import app.waveflow.data.lyrics.LyricsResult
 import app.waveflow.model.Lyrics
 import app.waveflow.model.SyncedLine
 import app.waveflow.playback.TrackSource
-import app.waveflow.ui.components.PocketPill
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.WaveFlowSymbol
 import app.waveflow.ui.formatDuration
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -228,7 +228,7 @@ private fun SyncedLines(
         }
 
         if (parcours) {
-            PocketPill(
+            SonicPill(
                 text = "Revenir à la ligne",
                 onClick = { parcours = false },
                 modifier = Modifier
@@ -353,7 +353,7 @@ private fun LyricsNote(
             }
             if (action != null) {
                 Spacer(Modifier.height(20.dp))
-                PocketPill(text = action.first, selected = null, onClick = action.second)
+                SonicPill(text = action.first, selected = null, onClick = action.second)
             }
         }
     }

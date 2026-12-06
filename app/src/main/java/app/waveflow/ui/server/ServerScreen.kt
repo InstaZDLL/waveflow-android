@@ -54,8 +54,8 @@ import app.waveflow.model.StreamQuality
 import app.waveflow.ui.cache.CacheSection
 import app.waveflow.ui.cache.CacheUiState
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.PrimaryPill
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.quality.StreamQualitySection
@@ -343,7 +343,7 @@ private fun ConnectedAccount(
             color = colors.ink3,
         )
         Spacer(Modifier.height(16.dp))
-        PocketPill(text = "Se déconnecter", icon = Icons.AutoMirrored.Rounded.Logout, onClick = onDisconnect)
+        SonicPill(text = "Se déconnecter", icon = Icons.AutoMirrored.Rounded.Logout, onClick = onDisconnect)
     }
 }
 

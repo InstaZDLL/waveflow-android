@@ -71,9 +71,9 @@ import app.waveflow.ui.browse.coverSideFor
 import app.waveflow.ui.browse.rememberAtmosphere
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.PrimaryPill
 import app.waveflow.ui.components.RowAction
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.library.SongMenu
 import app.waveflow.ui.library.gutterFor
@@ -567,7 +567,7 @@ private fun HeaderText(
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryPill(text = "Lire", icon = Icons.Rounded.PlayArrow, onClick = { onPlay(songs, songs.first()) })
-                PocketPill(text = "Aléatoire", icon = Icons.Rounded.Shuffle, onClick = { onShuffle(songs) })
+                SonicPill(text = "Aléatoire", icon = Icons.Rounded.Shuffle, onClick = { onShuffle(songs) })
             }
         }
     }

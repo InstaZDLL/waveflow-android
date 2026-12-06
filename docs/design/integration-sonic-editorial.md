@@ -408,7 +408,7 @@ Il ne touche aucun écran.
 
 - **Périmètre** : les jetons Sonic dans `ui/theme` (couleurs, formes, styles de
   texte du salut) ; la pochette de secours dans `components/Artwork.kt` (une
-  graine stable) ; `TrackRow`, `AlbumTile`, `PocketPill`, `PlayButton`,
+  graine stable) ; `TrackRow`, `AlbumTile`, `SonicPill`, `PlayButton`,
   `EmptyState`, `SectionTitle`, `WaveMark` en composants partagés.
 - **Fichiers** : `ui/theme/*`, `ui/components/*` (nouveaux fichiers à côté des
   anciens).

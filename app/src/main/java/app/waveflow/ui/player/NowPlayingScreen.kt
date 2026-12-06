@@ -96,9 +96,9 @@ import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.RepeatMode
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.PlayButton
-import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.SheetHeader
 import app.waveflow.ui.components.SheetOption
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.WaveFlowSheet
 import app.waveflow.ui.components.WaveFlowSymbol
 import app.waveflow.ui.library.gutterFor
@@ -593,7 +593,7 @@ private fun StatusPills(state: PlayerUiState, trackKey: String, onOpen: (Feuille
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (vitesse) {
             val libelle = PlaybackSpeed.format(state.playbackSpeed)
-            PocketPill(
+            SonicPill(
                 text = libelle,
                 icon = Icons.Rounded.Speed,
                 compact = true,
@@ -602,7 +602,7 @@ private fun StatusPills(state: PlayerUiState, trackKey: String, onOpen: (Feuille
             )
         }
         if (state.sleepTimerActive) {
-            PocketPill(
+            SonicPill(
                 text = "Veille",
                 icon = Icons.Rounded.Bedtime,
                 compact = true,
@@ -611,7 +611,7 @@ private fun StatusPills(state: PlayerUiState, trackKey: String, onOpen: (Feuille
             )
         }
         if (boucle != AbLoopState.Off) {
-            PocketPill(
+            SonicPill(
                 text = if (boucle is AbLoopState.Started) "A–" else "A–B",
                 icon = Icons.Rounded.Loop,
                 compact = true,
@@ -782,7 +782,7 @@ private fun Dock(state: PlayerUiState, lyricsShown: Boolean, onToggleLyrics: () 
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        PocketPill(
+        SonicPill(
             text = "Paroles",
             icon = Icons.Rounded.Lyrics,
             selected = lyricsShown,
@@ -792,7 +792,7 @@ private fun Dock(state: PlayerUiState, lyricsShown: Boolean, onToggleLyrics: () 
         val sections = queueSections(state)
         val suite = sections.upcoming.size
         val prochain = nextUp(state, sections)?.let(state.queue::getOrNull)
-        PocketPill(
+        SonicPill(
             text = prochain?.let { "Ensuite · ${it.title}" } ?: "File",
             icon = Icons.AutoMirrored.Rounded.QueueMusic,
             onClick = onOpenQueue,
