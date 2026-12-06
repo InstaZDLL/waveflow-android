@@ -352,10 +352,12 @@ internal fun listeningState(player: PlayerUiState, order: List<Int>?): String = 
  *
  * La fin vient du lecteur et non de la position, comme dans l'app
  * (`app.waveflow.ui.player.playbackFinished`) : un morceau mis en pause dans
- * sa dernière seconde, au dernier rang, est en pause.
+ * sa dernière seconde, au dernier rang, est en pause. Une file vide n'a rien
+ * fini : retirer son dernier morceau laisse aussi le lecteur à l'arrêt.
  */
 internal fun playbackFinished(player: PlayerUiState, order: List<Int>?): Boolean =
-    !player.isPlaying &&
+    player.queue.isNotEmpty() &&
+        !player.isPlaying &&
         player.isEnded &&
         (!player.shuffleEnabled || validPlayOrder(player, order) != null) &&
         nextUp(player, queueSections(player, order)) == null &&

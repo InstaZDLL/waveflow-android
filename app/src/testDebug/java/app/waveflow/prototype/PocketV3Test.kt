@@ -405,6 +405,20 @@ class PocketV3Test {
     }
 
     @Test
+    fun `une file videe n'est pas une ecoute terminee`() {
+        // Retirer le dernier morceau laisse le lecteur à l'arrêt, comme une
+        // fin : la règle de l'app ne conclut pas sur une file vide.
+        val piste = file[0]
+        val vide = PlayerUiState(durationMs = 200_000L, positionMs = 200_000L, isEnded = true)
+
+        assertEquals("EN PAUSE", listeningKicker(vide, null))
+        assertEquals(
+            "ÉCOUTE TERMINÉE",
+            listeningKicker(vide.copy(track = piste, queue = listOf(piste), queueIndex = 0), null),
+        )
+    }
+
+    @Test
     fun `une suggestion ecoutee ne se dit plus jamais ecoutee`() {
         val bande = SuggestionBand(morceau(7L), SorteDeSuggestion.JamaisEcoutee, "Jamais écouté", null)
 
