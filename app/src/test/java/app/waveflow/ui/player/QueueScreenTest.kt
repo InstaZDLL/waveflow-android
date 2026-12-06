@@ -605,6 +605,162 @@ class QueueScreenTest {
         assertEquals(listOf(1 to 2, 1 to 2), deplacements)
     }
 
+    /** Glisse la ligne [titre] par sa poignée jusqu'au centre de la ligne [vers], pas à pas, comme un doigt. */
+    private fun glisser(titre: String, vers: String) {
+        val depart = compose.onNodeWithText(titre).getUnclippedBoundsInRoot()
+        val cible = compose.onNodeWithText(vers).getUnclippedBoundsInRoot()
+        val course =
+            with(compose.density) { ((cible.top + cible.bottom) / 2 - (depart.top + depart.bottom) / 2).toPx() }
+        compose.onNodeWithText(titre).performTouchInput { down(Offset(width - 24.dp.toPx(), height / 2f)) }
+        repeat(20) {
+            compose.onNodeWithText(titre).performTouchInput { moveBy(Offset(0f, course / 20f)) }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText(titre).performTouchInput { up() }
+        compose.waitForIdle()
+    }
+
+    /** L'ordre des lignes [titres] à l'écran, de haut en bas. */
+    private fun ordreAffiche(vararg titres: String): List<String> =
+        titres.sortedBy { compose.onNodeWithText(it).getUnclippedBoundsInRoot().top.value }
+
+    private val suite = listOf("Courant", "Aube", "Brise", "Ciel").mapIndexed { i, titre -> piste("s$i", titre) }
+
+    @Test
+    fun `tant que le deplacement glisse attend sa file, aucune ligne ne monte ni ne descend`() {
+        // Prélude déjà joué, Courant en cours ; Brise glissée au-dessus d'Aube.
+        // Le lecteur n'a pas encore publié la file déplacée : ses rangs ne
+        // disent plus l'écran, et « Monter » sur Aube l'enverrait au rang 1,
+        // avant le morceau en cours.
+        val file4 = listOf(piste("p", "Prélude")) + suite.take(3)
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = file4[1], queue = file4, playOrder = file4.indices.toList(), queueIndex = 1),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+
+        glisser("Brise", "Aube")
+        assertEquals(listOf(3 to 2), deplacements)
+        assertEquals(listOf("Brise", "Aube"), ordreAffiche("Aube", "Brise"))
+
+        compose.onAllNodes(actionNommee("Monter")).assertCountEquals(0)
+        compose.onAllNodes(actionNommee("Descendre")).assertCountEquals(0)
+        compose.onNodeWithText("Aube").performTouchInput { longClick() }
+        compose.onNodeWithText("Lire maintenant").assertExists()
+        compose.onNodeWithText("Monter").assertDoesNotExist()
+    }
+
+    @Test
+    fun `un second glissement attend que la file du premier soit publiee`() {
+        var etat by mutableStateOf(
+            PlayerUiState(track = suite[0], queue = suite, playOrder = suite.indices.toList(), queueIndex = 0),
+        )
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        compose.setContent {
+            WaveFlowTheme {
+                PlayQueue(
+                    state = etat,
+                    actions = NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers ->
+                        deplacements +=
+                            de to vers
+                    }),
+                )
+            }
+        }
+
+        // Aube descend en bas : la file publiée est encore Aube, Brise, Ciel.
+        glisser("Aube", "Ciel")
+        assertEquals(listOf(1 to 3), deplacements)
+        assertEquals(listOf("Brise", "Ciel", "Aube"), ordreAffiche("Aube", "Brise", "Ciel"))
+
+        // Ciel remonte sur Brise avant la publication : calculé sur l'ancienne
+        // file, ce geste enverrait (3, 1) et remonterait Aube. Il ne prend pas.
+        glisser("Ciel", "Brise")
+        assertEquals(listOf(1 to 3), deplacements)
+        assertEquals(listOf("Brise", "Ciel", "Aube"), ordreAffiche("Aube", "Brise", "Ciel"))
+
+        // La file déplacée publiée, le même geste part, sur ses rangs.
+        val deplacee = listOf(suite[0], suite[2], suite[3], suite[1])
+        etat = etat.copy(queue = deplacee, playOrder = deplacee.indices.toList())
+        compose.waitForIdle()
+        glisser("Ciel", "Brise")
+        assertEquals(listOf(1 to 3, 2 to 1), deplacements)
+    }
+
+    @Test
+    fun `un deplacement que le lecteur ignore n'immobilise pas la file`() {
+        // Un contrôleur déconnecté (service tué) ignore le déplacement : aucune
+        // file ne vient.
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = suite[0], queue = suite, playOrder = suite.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+        glisser("Aube", "Ciel")
+        assertEquals(listOf(1 to 3), deplacements)
+
+        compose.mainClock.advanceTimeBy(2_500L)
+        compose.waitForIdle()
+
+        // L'écran revient à la file, et la file se réordonne de nouveau.
+        assertEquals(listOf("Aube", "Brise", "Ciel"), ordreAffiche("Aube", "Brise", "Ciel"))
+        glisser("Ciel", "Brise")
+        assertEquals(listOf(1 to 3, 3 to 2), deplacements)
+    }
+
+    @Test
+    fun `une seconde poignee prise pendant qu'une ligne est tenue ne glisse rien`() {
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = suite[0], queue = suite, playOrder = suite.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+        val depart = compose.onNodeWithText("Ciel").getUnclippedBoundsInRoot()
+        val cible = compose.onNodeWithText("Brise").getUnclippedBoundsInRoot()
+        val course =
+            with(compose.density) { ((cible.top + cible.bottom) / 2 - (depart.top + depart.bottom) / 2).toPx() }
+
+        // Un doigt prend Aube et la tient sans lui faire changer de place.
+        compose.onNodeWithText("Aube").performTouchInput {
+            down(0, Offset(width - 24.dp.toPx(), height / 2f))
+            moveBy(0, Offset(0f, viewConfiguration.touchSlop + 4f))
+        }
+        compose.waitForIdle()
+        // Un second doigt glisse Ciel sur Brise : la ligne tenue reste la seule.
+        compose.onNodeWithText("Ciel").performTouchInput { down(1, Offset(width - 24.dp.toPx(), height / 2f)) }
+        repeat(20) {
+            compose.onNodeWithText("Ciel").performTouchInput { moveBy(1, Offset(0f, course / 20f)) }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Ciel").performTouchInput { up(1) }
+        compose.onNodeWithText("Aube").performTouchInput { up(0) }
+        compose.waitForIdle()
+
+        assertEquals(emptyList<Pair<Int, Int>>(), deplacements)
+        assertEquals(listOf("Aube", "Brise", "Ciel"), ordreAffiche("Aube", "Brise", "Ciel"))
+    }
+
+    @Test
+    fun `un geste refuse puis annule n'efface pas l'ordre qui attend sa file`() {
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = suite[0], queue = suite, playOrder = suite.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+        glisser("Aube", "Ciel")
+
+        // Brise est prise pendant l'attente (refusée), puis le geste s'annule.
+        compose.onNodeWithText("Brise").performTouchInput {
+            down(Offset(width - 24.dp.toPx(), height / 2f))
+            moveBy(Offset(0f, viewConfiguration.touchSlop + 4f))
+            cancel()
+        }
+        compose.waitForIdle()
+
+        assertEquals(listOf(1 to 3), deplacements)
+        assertEquals(listOf("Brise", "Ciel", "Aube"), ordreAffiche("Aube", "Brise", "Ciel"))
+    }
+
     @Test
     fun `une ligne de file garde sa cle quand elle change de place`() {
         val a = file[0]

@@ -89,7 +89,10 @@ import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.WaveFlowSymbol
 import app.waveflow.ui.components.WaveMark
 import app.waveflow.ui.theme.WaveFlowTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Sonic Queue — la file de Sonic Editorial (`docs/design/sonic-editorial.md`,
@@ -126,8 +129,12 @@ fun PlayQueue(
     val cles = rememberQueueKeys(state.queue)
     val glissement = remember(sections.upcoming, state.queue) { QueueDrag(sections.upcoming, cles, state.queue) }
     val aVenir = glissement.order
+    // « Monter » et « Descendre » envoient des rangs de la file publiée : tant
+    // que l'écran montre un autre ordre, ils déplaceraient la mauvaise ligne.
+    val deplacable = reordonnable && !glissement.reordered
 
     ScrollAtEdges(glissement, liste)
+    AwaitMovedQueue(glissement)
 
     // La fin de la liste remonte au-dessus de la barre du système.
     LazyColumn(
@@ -194,8 +201,8 @@ fun PlayQueue(
                 played = false,
                 onPlay = { actions.onPlayQueueItem(rang) },
                 onRemove = { actions.onRemoveQueueItem(rang) },
-                onMoveUp = if (reordonnable && position > 0) ({ actions.onMoveQueueItem(rang, rang - 1) }) else null,
-                onMoveDown = if (reordonnable && position < aVenir.lastIndex) {
+                onMoveUp = if (deplacable && position > 0) ({ actions.onMoveQueueItem(rang, rang - 1) }) else null,
+                onMoveDown = if (deplacable && position < aVenir.lastIndex) {
                     { actions.onMoveQueueItem(rang, rang + 1) }
                 } else {
                     null
@@ -267,6 +274,10 @@ private const val QUEUE_SHEET_SHARE = 0.85f
  * Le glissement d'une ligne à suivre : l'ordre affiché ([order]), la ligne en
  * main ([held]) et son décalage sous le doigt ([offset]). La file ne bouge
  * qu'au lâcher, d'un seul déplacement.
+ *
+ * Un glissement par file publiée : tant que l'ordre affiché n'est pas celui de
+ * la file ([reordered]), aucune autre ligne ne se prend. Le geste se
+ * calculerait sur des rangs que le lecteur n'a pas encore déplacés.
  */
 @Stable
 private class QueueDrag(
@@ -284,12 +295,24 @@ private class QueueDrag(
     var offset by mutableFloatStateOf(0f)
         private set
 
+    /**
+     * L'ordre affiché n'est pas celui de la file publiée : pendant un
+     * glissement qui a déjà échangé des places, puis du lâcher jusqu'à ce que
+     * le lecteur publie la file déplacée. Les rangs de la file ne disent plus
+     * alors la place d'une ligne à l'écran.
+     */
+    val reordered: Boolean
+        get() = order != upcoming
+
     fun start(rang: Int) {
+        if (held != null || reordered) return
         held = rang
         offset = 0f
     }
 
     fun drag(rang: Int, dy: Float, liste: LazyListState) {
+        // Un geste refusé par [start] ne déplace rien.
+        if (held != rang) return
         offset += dy
         swapTarget(liste, rang, offset, order, rangs)?.let { (place, rendu) ->
             // La liste garde en place sa première ligne visible, par sa clé :
@@ -351,6 +374,7 @@ private class QueueDrag(
      * alors à celui de la file, qui se lit à l'identique.
      */
     fun end(rang: Int, onMove: (Int, Int) -> Unit) {
+        if (held != rang) return
         val depart = upcoming.indexOf(rang)
         val arrivee = order.indexOf(rang)
         if (depart >= 0 && arrivee >= 0 && depart != arrivee) {
@@ -362,11 +386,38 @@ private class QueueDrag(
         offset = 0f
     }
 
-    fun cancel() {
+    fun cancel(rang: Int) {
+        // Un geste refusé n'efface pas l'ordre qu'un déplacement attend.
+        if (held != rang) return
         order = upcoming
         held = null
         offset = 0f
     }
+
+    /**
+     * Attend, après un lâcher, la file déplacée. Le lecteur peut ignorer le
+     * déplacement : un `MediaController` déconnecté (service tué) l'écarte
+     * sans rien publier. Aucune file ne vient alors, rien ne recrée ce
+     * glissement, et l'écran garderait un ordre faux, aux poignées inertes et
+     * sans « Monter ». Passé [attente], l'ordre revient à celui de la file
+     * publiée. Une file publiée plus tard remplace ce glissement, et l'écran
+     * la montre.
+     */
+    suspend fun awaitMovedQueue(attente: Duration) {
+        snapshotFlow { held == null && reordered }
+            .collectLatest { enAttente ->
+                if (enAttente) {
+                    delay(attente)
+                    order = upcoming
+                }
+            }
+    }
+}
+
+/** Lève l'attente d'une file déplacée que le lecteur ne publie pas ([QueueDrag.awaitMovedQueue]). */
+@Composable
+private fun AwaitMovedQueue(glissement: QueueDrag) {
+    LaunchedEffect(glissement) { glissement.awaitMovedQueue(QUEUE_MOVE_WAIT) }
 }
 
 /**
@@ -399,7 +450,7 @@ private fun Modifier.dragHandle(
             glissement.drag(rang, delta.y, liste)
         },
         onDragEnd = { glissement.end(rang, onMove) },
-        onDragCancel = { glissement.cancel() },
+        onDragCancel = { glissement.cancel(rang) },
     )
 }
 
@@ -686,7 +737,8 @@ private fun RowScope.CurrentRowContent(track: PlayingTrack) {
  * a le focus, Entrée la joue, et la touche Menu ou Maj+F10 ouvre le menu de
  * l'appui long ([menuKeys]). Ce menu, le même au doigt et au clavier, porte
  * « Monter » et « Descendre » quand la ligne se déplace ([onMoveUp],
- * [onMoveDown] : ni en aléatoire, ni au bord), aux mêmes conditions que les
+ * [onMoveDown] : ni en aléatoire, ni au bord, ni tant qu'un déplacement
+ * attend sa file), aux mêmes conditions que les
  * actions du lecteur d'écran — les entrées que porte aussi le menu (⋮) d'une
  * ligne de playlist, qui s'ouvre, lui, par son bouton.
  */
@@ -833,6 +885,13 @@ private val QUEUE_EDGE_ZONE = 64.dp
 
 /** Le défilement le plus rapide, par image, la ligne tout contre le bord. */
 private val QUEUE_EDGE_SPEED = 12.dp
+
+/**
+ * Combien de temps l'ordre lâché attend la file déplacée. Un déplacement
+ * accepté se publie dès que le lecteur l'a fait ; passé ce délai sans file
+ * nouvelle, on le tient pour ignoré.
+ */
+private val QUEUE_MOVE_WAIT = 2.seconds
 
 /** La hauteur d'une ligne de la file, et sa vignette. */
 private val ROW_HEIGHT = 56.dp

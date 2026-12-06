@@ -554,13 +554,19 @@ Il ne touche aucun écran.
     dans l'ordre réel de lecture du lot 1, s'ouvre en feuille
     (`QueueSheet`). Hors aléatoire, une poignée déplace une ligne ; la
     liste défile d'elle-même au bord, et **un seul** `moveMediaItem` part au
-    lâcher. Monter, Descendre et Retirer sont aussi des actions de TalkBack.
+    lâcher. Jusqu'à ce que le lecteur publie la file déplacée, l'écran
+    montre un ordre que les rangs de la file ne disent pas encore : aucune
+    autre ligne ne se prend, et Monter et Descendre se retirent. Si rien ne
+    vient en deux secondes (le lecteur a ignoré le déplacement), l'écran
+    revient à la file. Monter, Descendre et Retirer sont aussi des actions de
+    TalkBack.
     La ligne en cours se retire comme les autres (appui long, action
     « Retirer de la file »), sans se déplacer : un morceau seul dans sa file
     n'en sortait plus, quand `main` le laissait retirer. Au clavier, chaque
     ligne prend le focus, et la touche Menu ou Maj+F10 ouvre le menu de
     l'appui long. Ce menu, le même au doigt et au clavier, porte Monter et
-    Descendre là où la ligne se déplace (ni en aléatoire, ni au bord),
+    Descendre là où la ligne se déplace (ni en aléatoire, ni au bord, ni
+    pendant cette attente),
     aux mêmes conditions que les actions du lecteur d'écran, comme le menu
     (⋮) d'une ligne de playlist (lot 6) : sans écran tactile ni lecteur
     d'écran, on retire et on réordonne encore (`main` avait des boutons
