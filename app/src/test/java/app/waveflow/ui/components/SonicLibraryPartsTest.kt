@@ -26,8 +26,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Artist
 import app.waveflow.model.ThemeChoice
+import app.waveflow.ui.theme.SonicDark
+import app.waveflow.ui.theme.SonicLight
 import app.waveflow.ui.theme.WaveFlowTheme
+import app.waveflow.ui.theme.contrast
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -140,6 +144,17 @@ class SonicLibraryPartsTest {
         assertEquals("?", initialsOf("Artiste inconnu"))
         assertEquals("?", initialsOf(" "))
         assertEquals(artistTint("Twice", dark = true), artistTint("Twice", dark = true))
+    }
+
+    @Test
+    fun `l'encre se lit sur le disque de tout artiste dans les deux apparences`() {
+        val noms = (0 until 200).map { "Artiste numéro $it" } + listOf("TWICE", "Purrple Cat", "Tom Doolie")
+        for (colors in listOf(SonicDark, SonicLight)) {
+            for (nom in noms) {
+                val fond = artistTint(nom, colors.dark)
+                assertTrue("$nom : ${contrast(colors.ink, fond)}", contrast(colors.ink, fond) >= 4.5f)
+            }
+        }
     }
 
     // --- TileCarousel ----------------------------------------------------------

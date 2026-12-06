@@ -231,6 +231,29 @@ class MiniPlayerTest {
     }
 
     @Test
+    fun `un balayage ne saute pas le second passage du meme titre, mais survit a un tic`() {
+        // Le même titre deux fois de suite dans la file.
+        var etat by mutableStateOf(PlayerUiState(track = track, queue = listOf(track, track), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme { MiniPlayer(state = etat, actions = actions, modifier = Modifier.testTag(MINI)) }
+        }
+
+        // Un tic de position pendant le geste : il aboutit.
+        poserEtGlisser(dx = -GESTE, dy = 0.dp)
+        etat = etat.copy(positionMs = 30_500L)
+        compose.waitForIdle()
+        lever()
+        assertEquals(listOf("suivant"), appels)
+
+        // Le second passage arrive sous le doigt : le balayage s'annule.
+        poserEtGlisser(dx = -GESTE, dy = 0.dp)
+        etat = etat.copy(queueIndex = 1, positionMs = 0L)
+        compose.waitForIdle()
+        lever()
+        assertEquals(listOf("suivant"), appels)
+    }
+
+    @Test
     fun `le suivant et le disque gardent leurs propres actions`() {
         afficher(PlayerUiState(track = track))
 

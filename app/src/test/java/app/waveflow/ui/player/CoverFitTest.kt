@@ -52,4 +52,21 @@ class CoverFitTest {
         // Un paysage étroit — une fenêtre partagée — garde une colonne.
         assertFalse(usesTwoPanes(width = 520.dp, height = 360.dp))
     }
+
+    @Test
+    fun `sur un telephone le pont reste au pied de l'ecran`() {
+        // Hauteur 2 000, pochette 800, écart 50, bloc 700 : le bloc touche le bas.
+        val (haut, bloc) = coverAndDetailsTop(2_000, 800, 50, 700, margin = 20, floating = false)
+        assertEquals(2_000 - 700, bloc)
+        assertEquals((2_000 - 800 - 50 - 700) / 2, haut)
+    }
+
+    @Test
+    fun `dans une colonne bornee la pochette et le pont se centrent ensemble`() {
+        val (haut, bloc) = coverAndDetailsTop(2_000, 800, 50, 700, margin = 20, floating = true)
+        // Le bloc suit la pochette au lieu d'attendre au pied de l'écran…
+        assertEquals(haut + 800 + 50, bloc)
+        // … et l'ensemble laisse autant d'air au-dessus qu'au-dessous.
+        assertEquals(haut, 2_000 - (bloc + 700))
+    }
 }

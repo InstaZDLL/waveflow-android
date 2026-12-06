@@ -71,6 +71,13 @@ class SillageTest {
     private fun barre() = compose.onNodeWithContentDescription("Position dans le morceau")
 
     @Test
+    fun `l'avancement est la position sur la duree, borne, nul sans duree`() {
+        assertEquals(0.5f, playbackProgress(50_000L, 100_000L), 0f)
+        assertEquals(1f, playbackProgress(120_000L, 100_000L), 0f)
+        assertEquals(0f, playbackProgress(5_000L, 0L), 0f)
+    }
+
+    @Test
     fun `le temps restant se lit en negatif, sauf dans la derniere seconde`() {
         afficher()
 
