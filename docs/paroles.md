@@ -168,9 +168,9 @@ ligne devient la ligne chantée, y compris en pause (P13).
 défilement garde la ligne chantée vers le tiers haut de la zone. Un défilement
 de l'utilisateur — au doigt, à la molette, au clavier (`PageUp`, `PageDown`) ou
 au lecteur d'écran — suspend ce suivi ; le défilement du suivi lui-même ne
-compte pas. Un bouton *Revenir à la ligne*, dans
-l'accent, le rétablit, et le suivi reprend de lui-même cinq secondes après le
-dernier défilement. Toucher une ligne le rétablit aussi.
+compte pas. Un bouton *Revenir à la ligne*, une pastille ordinaire (P18), le
+rétablit, et le suivi reprend de lui-même cinq secondes après le dernier
+défilement. Toucher une ligne le rétablit aussi.
 
 **P16. Des paroles simples se lisent comme un texte.** Une colonne qui défile,
 sans ligne chantée ni déplacement ; un appui n'importe où ramène la pochette.
