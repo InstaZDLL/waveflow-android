@@ -129,7 +129,7 @@ fun MiniPlayer(state: PlayerUiState, actions: MiniPlayerActions, modifier: Modif
                 )
             }
             PlayButton(
-                playing = state.isPlaying,
+                playing = !state.showsPlay,
                 buffering = state.isBuffering,
                 onClick = actions.onTogglePlayPause,
                 size = 40.dp,

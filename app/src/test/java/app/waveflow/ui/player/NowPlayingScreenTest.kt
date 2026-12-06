@@ -91,6 +91,16 @@ class NowPlayingScreenTest {
 
     @Test
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `un chargement qui va jouer propose la pause`() {
+        // La rangée de transport est aussi celle du panneau de la tablette.
+        afficher(ETAT.copy(isBuffering = true, playWhenReady = true, showsPlay = false))
+
+        compose.onNodeWithContentDescription("Pause").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Lecture").assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
     fun `a vitesse normale aucune pastille d'etat`() {
         afficher()
 

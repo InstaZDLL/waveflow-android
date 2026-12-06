@@ -14,6 +14,9 @@ import app.waveflow.playback.RepeatMode
  * @property playWhenReady la lecture est demandée (voir
  *   `PlaybackState.playWhenReady`) : un chargement ([isBuffering]) n'est une
  *   lecture qui commence que si elle l'est ([playingOrStarting]).
+ * @property showsPlay le bouton de lecture propose « Lecture » plutôt que
+ *   « Pause » (voir `PlaybackState.showsPlay`) : l'icône, et ce qu'en dit le
+ *   lecteur d'écran, suivent la même règle que l'appui.
  * @property isEnded le lecteur est à l'arrêt en fin de file (`Player.STATE_ENDED`,
  *   voir `PlaybackState.isEnded`). C'est l'état brut du lecteur, pas une
  *   déduction de la position : un morceau mis en pause dans sa dernière seconde
@@ -43,6 +46,7 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val playWhenReady: Boolean = false,
+    val showsPlay: Boolean = true,
     val isEnded: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,

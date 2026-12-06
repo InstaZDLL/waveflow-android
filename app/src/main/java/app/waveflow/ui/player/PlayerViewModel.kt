@@ -69,6 +69,7 @@ class PlayerViewModel(
             isPlaying = playback.isPlaying,
             isBuffering = playback.isBuffering,
             playWhenReady = playback.playWhenReady,
+            showsPlay = playback.showsPlay,
             isEnded = playback.isEnded,
             positionMs = playback.positionMs,
             durationMs = playback.durationMs,

@@ -2,9 +2,13 @@ package app.waveflow.playback
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
@@ -37,6 +41,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -654,6 +659,50 @@ class Media3PlaybackControllerTest {
         charges.forEach { assertEquals("EN PAUSE", listeningKicker(it.versUi())) }
     }
 
+    @Test
+    fun `un appui pendant un chargement qui va jouer met en pause`() {
+        // Le morceau est retenu à l'ouverture (`MorceauRetenu`) : le lecteur
+        // reste en chargement, lecture demandée, aussi longtemps qu'il le
+        // faut, quelle que soit la vitesse de la machine. Le bouton basculait
+        // sur le son : `play` sur une lecture déjà demandée, qui ne fait rien,
+        // et le son partait à la fin du chargement.
+        MorceauRetenu.fichier = wav(secondes = 10)
+        Robolectric.setupContentProvider(MorceauRetenu::class.java, MorceauRetenu.AUTORITE)
+        val controleur = controleurConnecte()
+        val morceau = song(1).copy(uri = Uri.parse("content://${MorceauRetenu.AUTORITE}/1"), durationMs = 10_000L)
+
+        try {
+            controleur.play(listOf(morceau), startIndex = 0)
+            attendre("le chargement, lecture demandée") {
+                controleur.state.value.let { it.isBuffering && it.playWhenReady }
+            }
+            // Le bouton propose la pause, comme les libellés disent « en lecture ».
+            assertFalse(controleur.state.value.showsPlay)
+
+            controleur.playPause()
+            attendre("la lecture retirée") { !controleur.state.value.playWhenReady }
+            assertTrue(controleur.state.value.showsPlay)
+        } finally {
+            MorceauRetenu.verrou.countDown()
+        }
+
+        // Le chargement fini, la machine à états du lecteur doit encore
+        // tourner pour se dire prête, et elle vit sur une boucle dont
+        // Robolectric fige l'horloge : sans l'avancer, cette attente a déjà
+        // dépassé son délai. L'avancer ne cache rien : en pause, le lecteur
+        // ne bouge pas, et un son parti à tort se verrait plus tôt.
+        attendre("le morceau prêt", avancerHorloge = true) {
+            controleur.state.value.let { !it.isBuffering && it.durationMs == 10_000L }
+        }
+        // Aucun son ensuite : cinq secondes d'horloge, et rien ne joue.
+        repeat(TOURS_SILENCE) {
+            ecouler(avancerHorloge = true)
+            assertFalse("le son est parti", controleur.state.value.isPlaying)
+        }
+        assertEquals(0L, controleur.state.value.positionMs)
+        assertTrue(controleur.state.value.showsPlay)
+    }
+
     /** Un WAV silencieux de [secondes], dans un fichier temporaire. */
     private fun wav(secondes: Int): File = File.createTempFile("silence", ".wav").apply {
         deleteOnExit()
@@ -732,6 +781,7 @@ class Media3PlaybackControllerTest {
         isPlaying = isPlaying,
         isBuffering = isBuffering,
         playWhenReady = playWhenReady,
+        showsPlay = showsPlay,
         isEnded = isEnded,
         positionMs = positionMs,
         durationMs = durationMs,
@@ -841,9 +891,47 @@ class Media3PlaybackControllerTest {
         const val PAUSE_MS = 5L
         const val TICK_MS = 200L
         const val TOURS_STABLES = 5
+
+        /** Cinq secondes d'horloge, à [TICK_MS] le tour. */
+        const val TOURS_SILENCE = 25
         const val N_ALEATOIRE = 10
 
         /** Une chance sur quatre par essai : ne jamais tomber juste, (3/4)⁸⁰ ≈ 10⁻¹⁰. */
         const val ESSAIS_TIRAGE = 80
+    }
+}
+
+/**
+ * Un morceau local qui ne s'ouvre qu'une fois [verrou] levé : le lecteur reste
+ * en chargement tant que le test le veut. Robolectric appelle le fournisseur
+ * sur le fil du chargement d'ExoPlayer, qui attend seul.
+ */
+class MorceauRetenu : ContentProvider() {
+    override fun onCreate() = true
+
+    override fun getType(uri: Uri) = "audio/wav"
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        check(verrou.await(ATTENTE_MAX_S, TimeUnit.SECONDS)) { "morceau jamais rendu" }
+        return ParcelFileDescriptor.open(fichier, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    override fun query(uri: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?): Cursor? = null
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+    override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
+
+    override fun update(uri: Uri, values: ContentValues?, s: String?, a: Array<String>?) = 0
+
+    companion object {
+        const val AUTORITE = "app.waveflow.test.retenu"
+        private const val ATTENTE_MAX_S = 30L
+
+        @Volatile
+        var verrou = CountDownLatch(1)
+
+        @Volatile
+        lateinit var fichier: File
     }
 }

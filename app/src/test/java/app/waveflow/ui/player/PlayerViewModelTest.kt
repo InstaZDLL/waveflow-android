@@ -215,12 +215,23 @@ class PlayerViewModelTest {
             viewModel.state.collect {}
         }
 
-        controller.emit(PlaybackState(isConnected = true, current = piste, isBuffering = true, playWhenReady = true))
+        controller.emit(
+            PlaybackState(
+                isConnected = true,
+                current = piste,
+                isBuffering = true,
+                playWhenReady = true,
+                showsPlay = false,
+            ),
+        )
         assertTrue(viewModel.state.value.playWhenReady)
+        // Le bouton suit : il propose la pause.
+        assertFalse(viewModel.state.value.showsPlay)
         assertEquals("EN LECTURE", playbackLabel(viewModel.state.value))
 
         controller.emit(PlaybackState(isConnected = true, current = piste, isBuffering = true))
         assertFalse(viewModel.state.value.playWhenReady)
+        assertTrue(viewModel.state.value.showsPlay)
         assertEquals("EN PAUSE", playbackLabel(viewModel.state.value))
 
         job.cancel()

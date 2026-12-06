@@ -323,7 +323,7 @@ private fun ListeningModule(
             subtitle = listOfNotNull(enCours.artist.orUnknownArtist(), enCours.album).joinToString(" · "),
             artworkUri = enCours.artworkUri,
             seed = enCours.album ?: enCours.title,
-            playing = player.isPlaying,
+            playing = !player.showsPlay,
             buffering = player.isBuffering,
             // Le mini-lecteur porte déjà lecture et pause : la carte ouvre le lecteur.
             onPlay = null,

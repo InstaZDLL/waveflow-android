@@ -742,7 +742,7 @@ private fun TransportRow(state: PlayerUiState, actions: NowPlayingActions, modif
             )
         }
         PlayButton(
-            playing = state.isPlaying,
+            playing = !state.showsPlay,
             buffering = state.isBuffering,
             onClick = actions.onTogglePlayPause,
             size = PLAY_SIZE,

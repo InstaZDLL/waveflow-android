@@ -40,6 +40,10 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * reste un bouton pendant l'attente. Sous le doigt, il s'enfonce à 96 % — la
  * réponse au contact, avant le relâcher.
  *
+ * @param playing le disque propose « Pause » plutôt que « Lecture » — l'icône,
+ *   son nom et l'action dite au lecteur d'écran. Pour le morceau chargé, c'est
+ *   l'inverse de `PlayerUiState.showsPlay`, et non le son : un chargement avec
+ *   lecture demandée propose déjà la pause.
  * @param size le diamètre du disque ; l'anneau en prend 6 dp de plus de chaque
  *   côté.
  */

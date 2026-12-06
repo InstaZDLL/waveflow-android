@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -78,8 +79,24 @@ class MiniPlayerTest {
     }
 
     @Test
+    fun `un chargement qui va jouer propose la pause, et le dit`() {
+        // Le son n'est pas encore là, mais la lecture est demandée : le bouton
+        // la retire, et TalkBack l'annonce ainsi.
+        afficher(
+            PlayerUiState(track = track, isBuffering = true, playWhenReady = true, showsPlay = false),
+        )
+
+        compose.onNodeWithContentDescription("Pause").assertIsDisplayed()
+            .assert(
+                SemanticsMatcher("l'action se dit « Mettre en pause »") {
+                    it.config.getOrNull(SemanticsActions.OnClick)?.label == "Mettre en pause"
+                },
+            )
+    }
+
+    @Test
     fun `une lecture en cours montre la pause et non l'attente`() {
-        afficher(PlayerUiState(track = track, isPlaying = true, isBuffering = false))
+        afficher(PlayerUiState(track = track, isPlaying = true, playWhenReady = true, showsPlay = false))
 
         compose.onNodeWithContentDescription("Pause").assertIsDisplayed()
         compose.onNodeWithContentDescription("Chargement du morceau").assertDoesNotExist()

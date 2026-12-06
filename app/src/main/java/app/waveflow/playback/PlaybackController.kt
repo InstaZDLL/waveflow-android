@@ -53,6 +53,10 @@ enum class PlaybackFailure {
  *   [playWhenReady] dit si ce chargement mène à du son.
  * @property playWhenReady la lecture est demandée : le lecteur jouera dès
  *   qu'il le pourra. Faux en pause, même pendant un chargement.
+ * @property showsPlay le bouton de lecture propose « Lecture » plutôt que
+ *   « Pause » ([showsPlayButton]) : la même règle que celle de `playPause`,
+ *   pour que le bouton fasse ce qu'il montre. Vrai tant que rien ne joue ni
+ *   ne se prépare à jouer.
  * @property isEnded le lecteur est allé au bout de ce qu'il avait à jouer
  *   (`Player.STATE_ENDED`) : le dernier morceau de l'ordre de lecture joué
  *   jusqu'à sa fin, sans répétition. Une pause, même dans la dernière
@@ -81,6 +85,7 @@ data class PlaybackState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val playWhenReady: Boolean = false,
+    val showsPlay: Boolean = true,
     val isEnded: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
