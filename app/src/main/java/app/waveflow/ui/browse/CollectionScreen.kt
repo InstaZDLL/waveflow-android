@@ -62,6 +62,8 @@ import app.waveflow.ui.library.SongMenu
 import app.waveflow.ui.library.formatTotal
 import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.library.retryAction
+import app.waveflow.ui.player.POOL_ALPHA
+import app.waveflow.ui.player.rememberAtmosphere
 import app.waveflow.ui.theme.WaveFlowTheme
 import app.waveflow.ui.trackCountLabel
 

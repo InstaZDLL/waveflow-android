@@ -63,12 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.waveflow.model.Playlist
 import app.waveflow.model.Song
-import app.waveflow.ui.browse.POOL_ALPHA
 import app.waveflow.ui.browse.barBackgroundAlpha
 import app.waveflow.ui.browse.barTitleAlpha
 import app.waveflow.ui.browse.collapseProgress
 import app.waveflow.ui.browse.coverSideFor
-import app.waveflow.ui.browse.rememberAtmosphere
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.PrimaryPill
@@ -78,6 +76,8 @@ import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.library.SongMenu
 import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.library.retryAction
+import app.waveflow.ui.player.POOL_ALPHA
+import app.waveflow.ui.player.rememberAtmosphere
 import app.waveflow.ui.theme.WaveFlowTheme
 
 /**

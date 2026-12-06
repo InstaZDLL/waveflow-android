@@ -891,11 +891,17 @@ Il ne touche aucun écran.
   - **La baseline Detekt** ne rétrécit pas : ses deux entrées encore liées
     au lot (`WaveFlowRoot`, `PlayerViewModel`) dépassent toujours leur seuil
     une fois le code mort retiré.
-- **Laissés en place**, faute d'un arbitrage qui le décide : la nappe de
-  `ui/browse/` (`CollectionAtmosphere`), seconde copie de celle du lecteur,
-  dont deux transitions diffèrent ; les pages d'un album et d'une playlist,
-  qui ne partagent que leurs règles ; le `DragState` des playlists, distinct
-  de celui de la file.
+  - **Une seule nappe** : celle de `ui/browse/` (`CollectionAtmosphere`),
+    seconde copie de celle du lecteur, laisse place à
+    `ui/player/Atmosphere.kt`. L'état posé ne change pas ; deux transitions,
+    acceptées par l'utilisateur, prennent celles du lecteur : au changement
+    de pochette, la nappe part de celle par défaut plutôt que de la
+    pochette d'avant (comme le lecteur depuis #123), et une pochette déjà
+    lue par un autre écran s'affiche d'emblée, le cache étant commun. Ce
+    cache garde 64 pochettes, la place des deux caches de 32 d'avant.
+- **Laissés en place** : les pages d'un album et d'une playlist, qui ne
+  partagent que leurs règles ; le `DragState` des playlists, distinct de
+  celui de la file (décidé le 07/12).
 
 ### Ce qui peut avancer en parallèle
 

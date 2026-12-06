@@ -22,7 +22,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * La nappe de la pochette, partagée par Now Playing, le panneau et l'accueil.
+ * La nappe de la pochette, partagée par Now Playing, le panneau, l'accueil et
+ * les pages d'un album, d'un artiste ou d'une playlist.
  * Robolectric pour `HSVToColor`, qui parcourt le cercle des teintes, et pour
  * la composition.
  */
