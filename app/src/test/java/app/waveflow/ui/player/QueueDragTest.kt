@@ -266,24 +266,49 @@ class QueueDragTest {
     fun `tant que le deplacement glisse attend sa file, une ligne ne se lit ni ne se retire`() {
         // Le contrôleur a peut-être déjà déplacé Brise : le rang 1 d'Aube dans
         // la file publiée y désignerait Brise.
+        var etat by mutableStateOf(
+            PlayerUiState(track = suite[0], queue = suite, playOrder = suite.indices.toList(), queueIndex = 0),
+        )
+        val deplacements = mutableListOf<Pair<Int, Int>>()
         val lus = mutableListOf<Int>()
         val retraits = mutableListOf<Int>()
-        afficher(
-            PlayerUiState(track = suite[0], queue = suite, playOrder = suite.indices.toList(), queueIndex = 0),
-            NowPlayingScreenTest.ACTIONS.copy(
-                onPlayQueueItem = { lus += it },
-                onRemoveQueueItem = { retraits += it },
-            ),
-        )
+        compose.setContent {
+            WaveFlowTheme {
+                PlayQueue(
+                    state = etat,
+                    actions = NowPlayingScreenTest.ACTIONS.copy(
+                        onMoveQueueItem = { de, vers -> deplacements += de to vers },
+                        onPlayQueueItem = { lus += it },
+                        onRemoveQueueItem = { retraits += it },
+                    ),
+                )
+            }
+        }
         glisser("Brise", "Aube")
+        // Le déplacement est parti : Brise (rang 2) prend le rang 1.
+        assertEquals(listOf(2 to 1), deplacements)
 
-        compose.onNodeWithText("Aube").performTouchInput { click() }
-        compose.onNodeWithText("Aube").performTouchInput { longClick() }
-        compose.onNodeWithText("Retirer de la file").performTouchInput { click() }
-        compose.waitForIdle()
-
+        lireEtRetirer("Aube")
         assertEquals(emptyList<Int>(), lus)
         assertEquals(emptyList<Int>(), retraits)
+
+        // La file déplacée publiée, Aube est au rang 2 : Lire et Retirer
+        // reviennent, sur ce rang.
+        val deplacee = listOf(suite[0], suite[2], suite[1], suite[3])
+        etat = etat.copy(queue = deplacee, playOrder = deplacee.indices.toList())
+        compose.waitForIdle()
+        lireEtRetirer("Aube")
+        assertEquals(listOf(2), lus)
+        assertEquals(listOf(2), retraits)
+    }
+
+    /** Un appui sur la ligne [titre], puis « Retirer de la file » dans son menu. */
+    private fun lireEtRetirer(titre: String) {
+        compose.onNodeWithText(titre).performTouchInput { click() }
+        compose.waitForIdle()
+        compose.onNodeWithText(titre).performTouchInput { longClick() }
+        compose.onNodeWithText("Retirer de la file").performTouchInput { click() }
+        compose.waitForIdle()
     }
 
     @Test
