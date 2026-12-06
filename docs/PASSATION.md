@@ -4,23 +4,30 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-04**, lot 2 (la coquille de Sonic Editorial :
-le dock, le rail et le panneau de lecture) fusionné, sur `main` = `8709ffb`.
+Dernière mise à jour : **2026-12-06**, lot 6 (les playlists de Sonic
+Editorial) fusionné, sur `main` = `b596bb8`.
 
 ## État du dépôt
 
-- `main` = `8709ffb`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `b596bb8`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
-  le lot 8 (#127) et le lot 2 (#128)**. **Les six lots de la refonte v2 sont
-  livrés.** L'intégration de Sonic Editorial en production est en cours :
-  aucun lot n'est en revue.
-- **1221 tests verts** sur `main` (1116 dans `src/test`, 105 du prototype dans
-  `src/testDebug`), CI verte (workflow `Build & test`, ~4 min). **Les tests
-  sur la vraie chaîne Media3 dépassent parfois leur délai sur les runners
-  partagés** (`TranscodeRelaunchChainTest` le 30/11, `PlaybackServiceHistoryTest`
-  le 02/12, sur une branche qui ne touchait pas la lecture) : relancer le job
-  avant de chercher dans le lot.
+  le lot 8 (#127), le lot 2 (#128) et le lot 6 (#134)**. **Les six lots de la
+  refonte v2 sont livrés.** L'intégration de Sonic Editorial en production est
+  en cours : **le lot 3 (#132) et le lot 7 (#133) sont en revue**, et tous deux
+  rebasent sur le lot 6 (conflits dans `mesures-sonic-editorial.md` pour L3,
+  dans `SonicPageRoutes.kt` et deux tests de la coquille pour L7).
+- **1269 tests verts** au dernier `checks.sh` du lot 6 (`28adf6f`), CI verte
+  (workflow `Build & test`, ~4 min). **Les tests sur la vraie chaîne Media3
+  dépassent parfois leur délai sur les runners partagés**
+  (`TranscodeRelaunchChainTest` le 30/11 et sur `main` le 04/12,
+  `PlaybackServiceHistoryTest` le 02/12 et le 06/12, sur des branches qui ne le
+  touchaient pas) : relancer le job avant de chercher dans le lot. **Le même
+  jour, sur #132, un test du lot 3 tombait aussi, mais pour de vrai** : il
+  attendait mal la fin d'un chargement, et la règle qu'il lisait disait « en
+  écoute » pendant un déplacement en pause. Lire le message du rapport de
+  tests (artefact `test-reports`) avant de conclure à l'instabilité. Une issue
+  sur ces tests instables reste à ouvrir.
 - **Zéro avertissement de compilation**, la propriété du dépôt, tenue depuis
   #94. **Un avertissement ne se voit pas sur un build tiède** :
   `checks.sh avertissements` de la skill `wa-worker` recompile Kotlin, avec un
@@ -204,13 +211,14 @@ deux expressions.
      et #127)**, voir plus bas. Les deux lots ont tourné en même temps sur
      des fichiers disjoints : L8 n'a ajouté qu'une ligne dans `MainActivity`,
      et L2, fusionné en second, a rebasé sans conflit ;
-  7. **ensuite** : L3 (lecture, avec #122), L6 (playlists) et L7 (serveur),
-     tous débloqués. L6 et L7 vont en parallèle entre eux. L3 reprend
-     `ui/player/` après L2 : le mini-lecteur du dock (`MiniPlayer.kt`) et le
-     panneau de lecture (`ui/navigation/PlaybackPanel.kt`) montrent ce que la
-     production a aujourd'hui, et L3 les nourrit (Now Playing, la file, les
-     paroles). Il doit aussi repasser le scénario de mesure
-     `lectureSurNowPlaying`, pas éprouvé sur le dock ;
+  7. L3 (lecture, avec #122), ~~L6 (playlists)~~ et L7 (serveur), lancés
+     ensemble le 04/12 sur des fichiers presque disjoints. **L6 est fait le
+     06/12 (#134)**, voir plus bas. **L3 (PR #132) et L7 (PR #133) sont en
+     revue**, à rebaser sur L6. Deux issues sont nées de leurs revues :
+     **#135** (les pastilles compactes de Now Playing ne répondent pas sur
+     48 dp et prennent 8 dp au sillage) et **#136** (le catalogue du serveur
+     garderait l'ancien compte si une session en remplaçait une autre sans
+     déconnexion ; latent aujourd'hui) ;
   8. L9, le nettoyage et le retrait du prototype.
 
   NavHost reste.
@@ -466,6 +474,41 @@ deux expressions.
     l'interface** des options pour les développeurs. La mort réelle du
     processus s'éprouve par `am kill`, en comparant le PID, puis en rouvrant
     depuis les Récents.
+
+**Le lot 6 (#134, le 06/12) : les playlists.**
+- **La liste des playlists et la page d'une playlist passent à Sonic.**
+  Créer, renommer, supprimer, réordonner et retirer un titre marchent comme
+  avant. `PLAYLISTS` et `PLAYLIST_DETAIL` rejoignent `SONIC_PAGE_ROUTES`,
+  `PlaylistMenu` quitte la barre du haut, et les anciens écrans sont partis.
+- **Le geste de la poignée** lit l'ordre affiché du moment
+  (`rememberUpdatedState`), et son pas est une fonction pure, `dragBy`
+  (`ui/playlists/DragState.kt`) : elle abandonne le geste dès que l'ordre
+  affiché n'est plus **la même instance** que la liste laissée par le geste.
+  Comparer le contenu, ou le seul rang de la ligne saisie, laissait passer un
+  ordre que la base avait refait ailleurs.
+- **Une écriture ratée** ramène l'ordre que la base tient au moment de
+  l'échec, pas celui d'avant le geste, et arrête le geste en cours.
+- **Au clavier** : « Monter » et « Descendre » sont dans le menu de la ligne,
+  par le même chemin d'écriture que la poignée, sauf aux bords.
+- **La mesure** : nouveau scénario 5, `DefilementPlaylistBenchmark`. Contre
+  `main` en ordre contrebalancé, les médianes ne bougent pas ; le P90 du lot
+  est plus lourd de 9,4 % regroupé, mais l'écart tient à une série. Signe à
+  suivre, comme au lot 5. La séance du 05/12 a tourné avec un remplissage qui
+  n'ajoutait probablement que 71 titres sur 72 : elle est gardée, par
+  décision du mainteneur, et la note le dit.
+- **Revues** : une remarque juste sur la MR GitLab (le remplissage du
+  benchmark comptait mal) ; six sur la PR GitHub, cinq justes, une écartée
+  (le sélecteur d'onglets, corrigé par le lot 7 dans `CategorySelector`).
+  Réponses publiées et fils fermés avec l'accord de l'utilisateur.
+- **Quatre pièges** :
+  - **Un glissement UiAutomator lâché en pleine vitesse emporte la liste sur
+    son élan** : une ligne passe sans jamais être entière à l'écran. Garder
+    le doigt immobile au point d'arrivée avant de le lever.
+  - **Sous Robolectric, les entrées d'un menu déroulant ne prennent le focus
+    clavier qu'après `Instrumentation.setInTouchMode(false)`.**
+  - **Ne jamais lancer un relecteur qui build (Gradle) pendant `checks.sh`
+    dans le même worktree** : le compte des tests en sort faux.
+  - **L'émulateur s'arrête par `adb emu kill`** en fin de séance.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
