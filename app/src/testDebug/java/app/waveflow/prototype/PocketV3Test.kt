@@ -100,7 +100,9 @@ class PocketV3Test {
 
         assertEquals("EN LECTURE", playbackLabel(seul.copy(isPlaying = true), null))
         assertEquals("EN PAUSE", playbackLabel(seul.copy(positionMs = 30_000L), null))
-        assertEquals("TERMINÉ", playbackLabel(seul.copy(positionMs = 200_000L), null))
+        assertEquals("TERMINÉ", playbackLabel(seul.copy(positionMs = 200_000L, isEnded = true), null))
+        // Mis en pause dans sa dernière seconde, le lecteur n'est pas au bout.
+        assertEquals("EN PAUSE", playbackLabel(seul.copy(positionMs = 199_500L), null))
     }
 
     @Test
@@ -113,6 +115,7 @@ class PocketV3Test {
             shuffleEnabled = true,
             positionMs = 200_000L,
             durationMs = 200_000L,
+            isEnded = true,
         )
 
         // Sans tirage, ou avec un tirage qui ne décrit plus la file : en pause.
@@ -264,7 +267,7 @@ class PocketV3Test {
         val base = PlayerUiState(track = piste, queue = listOf(piste), queueIndex = 0, durationMs = 200_000L)
         for (etat in listOf(
             base.copy(isBuffering = true),
-            base.copy(positionMs = 200_000L),
+            base.copy(positionMs = 200_000L, isEnded = true),
             base.copy(positionMs = 5_000L),
         )) {
             assertEquals(
@@ -391,9 +394,14 @@ class PocketV3Test {
 
         assertEquals("EN ÉCOUTE", listeningKicker(seul.copy(isPlaying = true), null))
         assertEquals("EN PAUSE", listeningKicker(seul.copy(positionMs = 30_000L), null))
-        assertEquals("ÉCOUTE TERMINÉE", listeningKicker(seul.copy(positionMs = 200_000L), null))
+        assertEquals("ÉCOUTE TERMINÉE", listeningKicker(seul.copy(positionMs = 200_000L, isEnded = true), null))
+        // Mis en pause dans sa dernière seconde, le lecteur n'est pas au bout.
+        assertEquals("EN PAUSE", listeningKicker(seul.copy(positionMs = 199_500L), null))
         // Au bout, mais la file reboucle : en pause, pas terminée.
-        assertEquals("EN PAUSE", listeningKicker(seul.copy(positionMs = 200_000L, repeatMode = RepeatMode.All), null))
+        assertEquals(
+            "EN PAUSE",
+            listeningKicker(seul.copy(positionMs = 200_000L, isEnded = true, repeatMode = RepeatMode.All), null),
+        )
     }
 
     @Test
