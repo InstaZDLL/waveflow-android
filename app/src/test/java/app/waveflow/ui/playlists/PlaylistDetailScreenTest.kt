@@ -6,6 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -26,8 +30,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.test.platform.app.InstrumentationRegistry
 import app.waveflow.model.Playlist
 import app.waveflow.model.Song
 import app.waveflow.model.ThemeChoice
@@ -97,6 +105,24 @@ class PlaylistDetailScreenTest {
     ) {
         this.state = state
         compose.setContent { Page(this.state, libraryError, onRetry) }
+    }
+
+    /**
+     * La page posée en mode clavier, où les boutons et les entrées de menu
+     * prennent le focus et répondent à Entrée et aux flèches.
+     */
+    private fun afficherAuClavier(state: PlaylistsUiState = etat()) {
+        this.state = state
+        lateinit var modes: InputModeManager
+        compose.setContent {
+            modes = LocalInputModeManager.current
+            Page(this.state)
+        }
+        compose.runOnIdle { modes.requestInputMode(InputMode.Keyboard) }
+        // Une touche matérielle sort tout l'appareil du mode tactile, fenêtre
+        // du menu comprise ; sous Robolectric, celle-ci y resterait, et ses
+        // entrées ne prendraient jamais le focus.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
     }
 
     @Composable
@@ -192,6 +218,63 @@ class PlaylistDetailScreenTest {
             listOf(listOf(2L, 1L, 3L), listOf(2L, 3L, 1L)),
             ordersSent.map { order -> order.map { it.id } },
         )
+    }
+
+    @Test
+    fun `deux descentes avant la recomposition suivante partent chacune du rang courant`() {
+        afficher()
+        val descendre = compose.ligne("Alpha").config[SemanticsActions.CustomActions].first { it.label == "Descendre" }
+
+        // Deux appels dans la même fenêtre : aucune recomposition entre eux ne
+        // rafraîchit le rang que la ligne connaît.
+        compose.runOnUiThread {
+            descendre.action()
+            descendre.action()
+        }
+        compose.waitForIdle()
+
+        assertEquals(listOf("Bravo", "Charlie", "Alpha"), compose.titresAffiches())
+        assertEquals(
+            listOf(listOf(2L, 1L, 3L), listOf(2L, 3L, 1L)),
+            ordersSent.map { order -> order.map { it.id } },
+        )
+    }
+
+    @Test
+    fun `au clavier le menu de la premiere ligne la descend, sans proposer de la monter`() {
+        afficherAuClavier()
+
+        compose.ouvrirMenuAuClavier("Alpha")
+        compose.onAllNodesWithText("Monter").assertCountEquals(0)
+        compose.choisirAuClavier("Descendre")
+
+        assertEquals(listOf("Bravo", "Alpha", "Charlie"), compose.titresAffiches())
+        assertEquals(listOf(listOf(2L, 1L, 3L)), ordersSent.map { order -> order.map { it.id } })
+    }
+
+    @Test
+    fun `au clavier le menu de la derniere ligne la monte, sans proposer de la descendre`() {
+        afficherAuClavier()
+
+        compose.ouvrirMenuAuClavier("Charlie")
+        compose.onAllNodesWithText("Descendre").assertCountEquals(0)
+        compose.choisirAuClavier("Monter")
+
+        assertEquals(listOf("Alpha", "Charlie", "Bravo"), compose.titresAffiches())
+        assertEquals(listOf(listOf(1L, 3L, 2L)), ordersSent.map { order -> order.map { it.id } })
+    }
+
+    @Test
+    fun `au clavier une ecriture qui echoue ramene l'ordre de la base`() {
+        afficherAuClavier()
+        compose.ouvrirMenuAuClavier("Bravo")
+        compose.choisirAuClavier("Descendre")
+        assertEquals(listOf("Alpha", "Charlie", "Bravo"), compose.titresAffiches())
+
+        compose.runOnUiThread(requireNotNull(lastFailureCallback))
+        compose.waitForIdle()
+
+        assertEquals(listOf("Alpha", "Bravo", "Charlie"), compose.titresAffiches())
     }
 
     @Test
@@ -548,6 +631,32 @@ class PlaylistDetailScreenTest {
         waitForIdle()
     }
 
+    /** Met le focus sur le bouton de menu de la ligne [titre] et l'ouvre par Entrée. */
+    private fun ComposeContentTestRule.ouvrirMenuAuClavier(titre: String) {
+        val bouton = onNodeWithContentDescription("Options de $titre")
+        bouton.requestFocus()
+        bouton.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+    }
+
+    /**
+     * Descend dans le menu ouvert, flèche après flèche, jusqu'à l'entrée
+     * [libelle], puis la choisit par Entrée.
+     */
+    private fun ComposeContentTestRule.choisirAuClavier(libelle: String) {
+        val entree = onNodeWithText(libelle)
+        repeat(ENTREES_AU_PLUS) {
+            if (entree.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true) {
+                entree.performKeyInput { pressKey(Key.Enter) }
+                waitForIdle()
+                return
+            }
+            entree.performKeyInput { pressKey(Key.DirectionDown) }
+            waitForIdle()
+        }
+        error("l'entrée « $libelle » n'a pas pris le focus après $ENTREES_AU_PLUS flèches")
+    }
+
     /**
      * Saisit la poignée de la ligne [titre] — juste à droite de la ligne de
      * titre, qui s'arrête où elle commence —, la glisse de [rangs] hauteurs
@@ -587,5 +696,8 @@ class PlaylistDetailScreenTest {
         const val POIGNEE_DEMI_PX = 48f
 
         const val PAS_DU_GESTE = 12
+
+        /** Plus d'entrées qu'aucun menu de ligne n'en a. */
+        const val ENTREES_AU_PLUS = 8
     }
 }

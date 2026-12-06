@@ -79,9 +79,15 @@ class PlaylistRulesTest {
     }
 
     @Test
-    fun `le retrait vient apres les actions de toute ligne de titre`() {
-        val actions = playlistRowActions(listOf(RowAction("Ajouter à une playlist") {})) {}
+    fun `le retrait vient apres les actions de toute ligne de titre et les deplacements`() {
+        val actions = playlistRowActions(
+            songActions = listOf(RowAction("Ajouter à une playlist") {}),
+            moveActions = listOf(RowAction("Monter") {}, RowAction("Descendre") {}),
+        ) {}
 
-        assertEquals(listOf("Ajouter à une playlist", "Retirer de la playlist"), actions.map { it.label })
+        assertEquals(
+            listOf("Ajouter à une playlist", "Monter", "Descendre", "Retirer de la playlist"),
+            actions.map { it.label },
+        )
     }
 }

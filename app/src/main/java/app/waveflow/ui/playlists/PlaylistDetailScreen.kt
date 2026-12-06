@@ -91,9 +91,10 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * montrait pas :
  * - **renommer et supprimer**, par le menu de sa barre ([PlaylistMenu]) ;
  * - **retirer un titre**, par le menu de sa ligne, après confirmation ;
- * - **réordonner**, par la poignée de chaque ligne ([DragState]), ou par les
- *   actions « Monter » et « Descendre » de la ligne, seul accès du lecteur
- *   d'écran et du clavier au déplacement.
+ * - **réordonner**, par la poignée de chaque ligne ([DragState]), ou par
+ *   « Monter » et « Descendre » : des actions de la ligne pour le lecteur
+ *   d'écran, et des entrées de son menu pour le clavier, qui n'atteint pas
+ *   les actions d'accessibilité.
  *
  * Comme celle d'un album, la page porte sa barre — le retour, le nom replié,
  * le menu — et la barre de l'application ne se dessine pas au-dessus d'elle.
@@ -228,17 +229,22 @@ fun PlaylistDetailScreen(
                 PlaylistBody.Songs -> itemsIndexed(working, key = { _, song -> song.id }) { index, song ->
                     // Le glissement est hors de portée de TalkBack et du
                     // clavier : les mêmes déplacements sont des actions nommées
-                    // de la ligne, par le même chemin d'écriture, restauration
-                    // comprise.
-                    fun moveTo(target: Int): Boolean {
-                        if (target !in working.indices) return false
-                        val reordered = working.moved(index, target)
+                    // de la ligne et des entrées de son menu, par le même
+                    // chemin d'écriture, restauration comprise. Le rang de la
+                    // ligne se relit à l'appel : deux appels avant la
+                    // recomposition suivante partiraient sinon du même rang,
+                    // et le second défairait le premier.
+                    fun moveBy(delta: Int): Boolean {
+                        val from = working.indexOfFirst { it.id == song.id }
+                        val target = from + delta
+                        if (from < 0 || target !in working.indices) return false
+                        val reordered = working.moved(from, target)
                         working = reordered
                         reorder(reordered, retablir)
                         return true
                     }
 
-                    val moveActions = moveActionsFor(index, working.lastIndex, ::moveTo)
+                    val moves = movesFor(index, working.lastIndex)
 
                     val saisie = saisieId == song.id
                     PlaylistTrack(
@@ -246,9 +252,14 @@ fun PlaylistDetailScreen(
                         current = song.id == nowPlayingId,
                         dragged = saisie,
                         gouttiere = gouttiere,
-                        menu = playlistRowActions(songMenu.actionsFor(song)) { songToRemove = song },
+                        menu = playlistRowActions(
+                            songActions = songMenu.actionsFor(song),
+                            moveActions = moves.map { (label, delta) -> RowAction(label) { moveBy(delta) } },
+                        ) { songToRemove = song },
                         onClick = { onPlay(working, song) },
-                        moveActions = moveActions,
+                        moveActions = moves.map { (label, delta) ->
+                            CustomAccessibilityAction(label) { moveBy(delta) }
+                        },
                         modifier = Modifier
                             // La ligne saisie passe au-dessus de ses voisines,
                             // sans quoi elle glisserait dessous en les croisant.
@@ -343,16 +354,13 @@ private fun PlaylistMessage(body: PlaylistBody, error: String, onRetry: (() -> U
 }
 
 /**
- * Les déplacements d'une ligne offerts à TalkBack et au clavier : monter, sauf
- * la première ; descendre, sauf la dernière.
- *
- * @param moveTo déplace la ligne au rang donné.
+ * Les déplacements d'une ligne offerts à TalkBack et au clavier, chacun avec
+ * son sens : monter, sauf la première ; descendre, sauf la dernière.
  */
-private fun moveActionsFor(index: Int, lastIndex: Int, moveTo: (Int) -> Boolean): List<CustomAccessibilityAction> =
-    buildList {
-        if (index > 0) add(CustomAccessibilityAction("Monter") { moveTo(index - 1) })
-        if (index < lastIndex) add(CustomAccessibilityAction("Descendre") { moveTo(index + 1) })
-    }
+private fun movesFor(index: Int, lastIndex: Int): List<Pair<String, Int>> = buildList {
+    if (index > 0) add("Monter" to -1)
+    if (index < lastIndex) add("Descendre" to 1)
+}
 
 /**
  * Le geste de la poignée : saisir la ligne, la glisser, la lâcher.

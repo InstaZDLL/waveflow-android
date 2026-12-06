@@ -82,8 +82,12 @@ fun playlistCountLabel(state: PlaylistsUiState): String? = when {
 
 /**
  * Les actions du menu d'une ligne de la page : celles de toute ligne de titre
- * ([songActions], « Ajouter à une playlist », « Voir l'album »…), puis le
+ * ([songActions], « Ajouter à une playlist », « Voir l'album »…), les
+ * déplacements de la ligne ([moveActions], « Monter », « Descendre »), puis le
  * retrait, en dernier, comme toute action qui défait.
  */
-fun playlistRowActions(songActions: List<RowAction>, onRemove: () -> Unit): List<RowAction> =
-    songActions + RowAction("Retirer de la playlist", onRemove)
+fun playlistRowActions(
+    songActions: List<RowAction>,
+    moveActions: List<RowAction>,
+    onRemove: () -> Unit,
+): List<RowAction> = songActions + moveActions + RowAction("Retirer de la playlist", onRemove)
