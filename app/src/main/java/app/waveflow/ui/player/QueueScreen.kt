@@ -422,7 +422,9 @@ private fun swapTarget(
 /**
  * La clé de chaque morceau de la file : son identifiant, et son rang parmi les
  * morceaux de même identifiant (une file peut tenir deux fois le même titre).
- * Elle ne dépend pas de la place : un morceau déplacé garde la sienne.
+ * Elle ne dépend pas de la place : un morceau déplacé garde la sienne — sauf
+ * deux occurrences d'un même titre qui se croisent, que rien ne distingue :
+ * elles échangent leurs clés.
  *
  * @param generations pour un identifiant, combien de fois son nombre
  *   d'occurrences a changé ([QueueKeyTracker]) ; absent, zéro.
@@ -447,6 +449,12 @@ internal fun queueKeys(queue: List<PlayingTrack>, generations: Map<String, Int> 
  * nombre d'occurrences d'un titre change, toutes ses clés changent donc : ce
  * qui tenait à l'une d'elles se referme. Les autres titres gardent les leurs,
  * et une file égale à la précédente (un tic, une timeline relue) aussi.
+ *
+ * Une occurrence déplacée par-dessus une autre du même titre ne change pas leur
+ * nombre : elles échangent leurs clés, et un menu ouvert sur l'une passerait à
+ * l'autre. Seul un autre contrôleur peut le faire pendant qu'un menu est
+ * ouvert : ici, un déplacement referme d'abord le menu, et la poignée n'en
+ * ouvre pas.
  */
 internal class QueueKeyTracker {
     private var derniere: List<PlayingTrack>? = null
