@@ -170,6 +170,21 @@ class DragStateTest {
     }
 
     @Test
+    fun `un ordre de meme contenu mais refait par la base abandonne aussi le geste`() {
+        // Un premier geste a écrit cet ordre, et un second a commencé avant la
+        // réponse. La base confirme : le même contenu, dans une nouvelle liste.
+        // L'ordre stocké a changé, la page abandonnera donc le geste ; un pas
+        // dans cette liste montrerait un ordre que personne n'écrira.
+        val pas = saisie(songId = 1L, index = 0).dragBy(
+            deltaY = 60f,
+            shown = listOf(1L, 2L, 3L),
+            expected = listOf(1L, 2L, 3L),
+        )
+
+        assertNull(pas)
+    }
+
+    @Test
     fun `l'ordre change sous le doigt abandonne le geste, meme si la ligne saisie garde son rang`() {
         // Alpha (1) saisi au rang 0 ; la base répond par Alpha, Charlie,
         // Bravo, Delta. Alpha est toujours au rang 0, mais un pas montrerait un
