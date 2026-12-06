@@ -43,9 +43,8 @@ import app.waveflow.model.ThemeChoice
 /**
  * Les couleurs de Sonic Editorial, y compris celles que Material 3 n'a pas.
  * Les composants partagés de Sonic (`TrackRow`, `PlayButton`…) les lisent ici
- * plutôt que dans `MaterialTheme` : le lecteur y pose l'accent de la pochette
- * (`PlayerAccent`), et le `PlayButton` de Sonic reste vert. Les boutons du
- * vieux lecteur, eux, prennent l'accent de la pochette jusqu'au lot 3.
+ * plutôt que dans `MaterialTheme` : un `primary` posé par-dessus ne les change
+ * pas, et le `PlayButton` reste vert.
  *
  * @property canvas la page, ce qui défile.
  * @property raised la barre de navigation.
@@ -63,12 +62,6 @@ import app.waveflow.model.ThemeChoice
  * @property atmosphere la nappe par défaut, quand la pochette n'en donne pas.
  * @property tone une marche au-dessus de [surface] : la piste d'une
  *   progression, l'indicateur de l'onglet ouvert (`secondaryContainer`).
- * @property hairlineStrong le filet appuyé des anciens écrans : l'anneau d'une
- *   puce, d'un champ.
- * @property glow la lumière par défaut des anciens écrans — [atmosphere].
- * @property glowDeep la seconde nappe de cette lumière.
- * @property ghost le fond d'une pilule secondaire des anciens écrans : la
- *   [surface], comme une pastille de Sonic.
  * @property dark l'apparence sombre est en vigueur.
  */
 @Immutable
@@ -86,10 +79,6 @@ class WaveFlowColors(
     val hairline: Color,
     val atmosphere: Color,
     val tone: Color,
-    val hairlineStrong: Color,
-    val glow: Color,
-    val glowDeep: Color,
-    val ghost: Color,
     val dark: Boolean,
 )
 
@@ -114,43 +103,16 @@ internal val WaveFlowRippleAlpha = RippleAlpha(
 @Suppress("DEPRECATION")
 private val WaveFlowRipple = RippleConfiguration(rippleAlpha = WaveFlowRippleAlpha)
 
-/**
- * La matière des anciens écrans. Les jetons suffisent à presque tout ; il
- * reste les composants que Fluid Editorial et Liquid Aurora Glass dessinaient
- * **autrement**, et non seulement dans d'autres couleurs — la progression du
- * lecteur est une onde en Fluid, une ligne de lumière en Liquid ; la lumière
- * de la pochette y fait deux nappes sombres ou trois nappes pastel.
- *
- * Depuis le lot 0, ces composants prennent les couleurs de Sonic Editorial :
- * la matière ne choisit plus que leur dessin. Elle disparaît au lot 9, quand
- * le dernier écran qui la lit est remplacé.
- */
-enum class WaveFlowMaterial {
-    /** Fluid Editorial, le sombre. */
-    Fluid,
-
-    /** Liquid Aurora Glass, le clair. */
-    Liquid,
-}
-
-private val LocalWaveFlowMaterial = staticCompositionLocalOf { WaveFlowMaterial.Fluid }
 private val LocalWaveFlowColors = staticCompositionLocalOf { SonicDark }
 private val LocalWaveFlowMotion = staticCompositionLocalOf { WaveFlowMotion(reduced = false) }
-private val LocalEditorialStyle = staticCompositionLocalOf { FluidEditorial }
 
 /**
  * Habille l'application de **Sonic Editorial**, en sombre comme en clair.
  * Couleurs, formes et typographie passent par [MaterialTheme] ; ce que
  * Material n'a pas, par [WaveFlowTheme].
  *
- * Les anciens écrans gardent leur mise en page et leur typographie jusqu'à
- * leur lot : ils prennent les couleurs et les formes de Sonic, et leur
- * [WaveFlowMaterial] — Fluid en sombre, Liquid en clair — ne choisit plus que
- * le dessin de leurs composants propres.
- *
  * Les couleurs du système (Material You) ne sont pas proposées : la direction
- * n'a qu'un accent, et c'est le sien — dans le lecteur seul, celui de la
- * pochette, que `PlayerAccent` pose par-dessus.
+ * n'a qu'un accent, et c'est le sien.
  *
  * @param theme ce que l'utilisateur a choisi. La traduction en clair ou sombre
  *   se fait ici et nulle part ailleurs : un appelant qui la referait pourrait
@@ -170,10 +132,8 @@ fun WaveFlowTheme(
     val motion = remember(reducedMotion) { WaveFlowMotion(reducedMotion) }
 
     CompositionLocalProvider(
-        LocalWaveFlowMaterial provides if (darkTheme) WaveFlowMaterial.Fluid else WaveFlowMaterial.Liquid,
         LocalWaveFlowColors provides if (darkTheme) SonicDark else SonicLight,
         LocalWaveFlowMotion provides motion,
-        LocalEditorialStyle provides if (darkTheme) FluidEditorial else LiquidEditorial,
     ) {
         MaterialTheme(
             colorScheme = if (darkTheme) SonicDarkScheme else SonicLightScheme,
@@ -189,11 +149,6 @@ fun WaveFlowTheme(
 
 /** Les jetons de WaveFlow que [MaterialTheme] ne porte pas, lus comme les siens. */
 object WaveFlowTheme {
-
-    /** La matière en vigueur, pour les composants que les documents dessinent autrement. */
-    val material: WaveFlowMaterial
-        @Composable @ReadOnlyComposable
-        get() = LocalWaveFlowMaterial.current
 
     /** Les jetons de Sonic Editorial, y compris ceux que Material n'a pas. */
     val colors: WaveFlowColors
@@ -212,15 +167,6 @@ object WaveFlowTheme {
     val motion: WaveFlowMotion
         @Composable @ReadOnlyComposable
         get() = LocalWaveFlowMotion.current
-
-    /**
-     * La ligne éditoriale des anciens écrans, une par page au plus : Playfair
-     * italique en sombre, DM Sans légère en clair. Les écrans de Sonic lisent
-     * [greeting].
-     */
-    val editorial: TextStyle
-        @Composable @ReadOnlyComposable
-        get() = LocalEditorialStyle.current
 
     /**
      * Le salut de l'accueil de Sonic Editorial : Playfair Display italique, la

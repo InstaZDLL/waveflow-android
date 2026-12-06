@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waveflow.model.ThemeChoice
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,11 +29,9 @@ import org.robolectric.annotation.Config
  * lecture.
  *
  * Depuis le lot 0 (décision du 29/11), **Sonic Editorial** habille les deux
- * apparences, anciens écrans compris ; la matière des anciens écrans — Fluid en
- * sombre, Liquid en clair — ne choisit plus que le dessin de leurs composants.
- * Ces tests la tiennent au point où elle se prend — la traduction du choix de
- * l'utilisateur dans [WaveFlowTheme] — en lisant ce qu'un écran lit :
- * `MaterialTheme` et `WaveFlowTheme`.
+ * apparences. Ces tests la tiennent au point où elle se prend — la traduction
+ * du choix de l'utilisateur dans [WaveFlowTheme] — en lisant ce qu'un écran
+ * lit : `MaterialTheme` et `WaveFlowTheme`.
  */
 @RunWith(RobolectricTestRunner::class)
 class WaveFlowThemeTest {
@@ -47,10 +44,8 @@ class WaveFlowThemeTest {
         val colors: WaveFlowColors,
         val shapes: WaveFlowShapes,
         val materialShapes: Shapes,
-        val editorial: TextStyle,
         val greeting: TextStyle,
         val ripple: RippleAlpha?,
-        val material: WaveFlowMaterial,
     )
 
     // `rippleAlpha` est déprécié sans remplaçant ; voir WaveFlowRippleAlpha.
@@ -64,10 +59,8 @@ class WaveFlowThemeTest {
                     colors = WaveFlowTheme.colors,
                     shapes = WaveFlowTheme.shapes,
                     materialShapes = MaterialTheme.shapes,
-                    editorial = WaveFlowTheme.editorial,
                     greeting = WaveFlowTheme.greeting,
                     ripple = LocalRippleConfiguration.current?.rippleAlpha,
-                    material = WaveFlowTheme.material,
                 )
             }
         }
@@ -85,10 +78,6 @@ class WaveFlowThemeTest {
         assertEquals(SonicDark.accent, habit.scheme.primary)
         assertEquals(SonicDark.onAccent, habit.scheme.onPrimary)
         assertSame(SonicShapes, habit.shapes)
-        // Les anciens écrans gardent le dessin de Fluid, sa ligne éditoriale
-        // comprise.
-        assertEquals(WaveFlowMaterial.Fluid, habit.material)
-        assertEquals(FontStyle.Italic, habit.editorial.fontStyle)
     }
 
     @Test
@@ -101,8 +90,6 @@ class WaveFlowThemeTest {
         assertEquals(SonicLight.accent, habit.scheme.primary)
         assertEquals(SonicLight.onAccent, habit.scheme.onPrimary)
         assertSame(SonicShapes, habit.shapes)
-        assertEquals(WaveFlowMaterial.Liquid, habit.material)
-        assertNotEquals(FontStyle.Italic, habit.editorial.fontStyle)
     }
 
     @Test
