@@ -154,8 +154,8 @@ class SonicComponentsTest {
 
     @Test
     fun `le bouton de lecture reste vert sous l'accent d'une pochette`() {
-        // Le lecteur pose l'accent de la pochette sur `primary`
-        // (`PlayerAccent`) : le disque garde l'accent de Sonic.
+        // Un `primary` posé par-dessus le thème : le disque garde l'accent de
+        // Sonic.
         habiller {
             MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = Color.Red)) {
                 PlayButton(

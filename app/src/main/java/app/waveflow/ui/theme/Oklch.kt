@@ -71,21 +71,8 @@ fun contrast(a: Color, b: Color): Float {
     return (clair + 0.05f) / (sombre + 0.05f)
 }
 
-/** Le gris neutre dont la luminance relative vaut [luminance]. */
-fun greyOfLuminance(luminance: Float): Color {
-    val v = versGamma(luminance)
-    return Color(v, v, v)
-}
-
-/**
- * La luma de [couleur] — la pondération du Rec. 709 sur ses canaux encodés,
- * et non la luminance relative : c'est la mesure rapide que le bureau prend
- * pour juger une pochette claire ou sombre (`useCoverGlow`).
- */
-fun luma(couleur: Color): Float = 0.2126f * couleur.red + 0.7152f * couleur.green + 0.0722f * couleur.blue
-
 /** Au-delà, aucune couleur sRGB n'a plus de vivacité, quelle que soit sa clarté. */
-const val MAX_CHROMA = 0.37f
+private const val MAX_CHROMA = 0.37f
 
 private fun versLineaire(v: Float): Float = if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).pow(2.4f)
 
