@@ -899,9 +899,13 @@ Il ne touche aucun écran.
     pochette d'avant (comme le lecteur depuis #123), et une pochette déjà
     lue par un autre écran s'affiche d'emblée, le cache étant commun. Ce
     cache garde 64 pochettes, la place des deux caches de 32 d'avant.
-- **Laissés en place** : les pages d'un album et d'une playlist, qui ne
-  partagent que leurs règles ; le `DragState` des playlists, distinct de
-  celui de la file (décidé le 07/12).
+  - **Un seul en-tête** : la page d'une playlist prend l'en-tête et la
+    barre de celle d'un album (`ui/browse/CollectionHeader.kt` :
+    `CollectionHeader`, `CollectionBar` et son emplacement pour le menu).
+    Sa liste, ses états vide, échec et introuvable, et son attente restent
+    les siens.
+- **Laissés en place** : le `DragState` des playlists, distinct de celui de
+  la file (décidé le 07/12).
 
 ### Ce qui peut avancer en parallèle
 

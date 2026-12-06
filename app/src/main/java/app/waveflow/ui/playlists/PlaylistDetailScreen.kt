@@ -2,32 +2,18 @@ package app.waveflow.ui.playlists
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,42 +27,33 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.waveflow.model.Playlist
 import app.waveflow.model.Song
-import app.waveflow.ui.browse.barBackgroundAlpha
-import app.waveflow.ui.browse.barTitleAlpha
+import app.waveflow.ui.browse.COLLECTION_BAR_HEIGHT
+import app.waveflow.ui.browse.COLLECTION_SIDE_BY_SIDE
+import app.waveflow.ui.browse.CollectionBackButton
+import app.waveflow.ui.browse.CollectionBar
+import app.waveflow.ui.browse.CollectionHeader
+import app.waveflow.ui.browse.HeaderContent
 import app.waveflow.ui.browse.collapseProgress
 import app.waveflow.ui.browse.coverSideFor
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.PrimaryPill
 import app.waveflow.ui.components.RowAction
-import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.library.SongMenu
 import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.library.retryAction
-import app.waveflow.ui.player.POOL_ALPHA
 import app.waveflow.ui.player.rememberAtmosphere
 import app.waveflow.ui.theme.WaveFlowTheme
 
@@ -181,7 +158,9 @@ fun PlaylistDetailScreen(
         // état sauvé est relu au bon moment.
         if (body == PlaylistBody.Waiting) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.heightIn(min = BAR_HEIGHT).padding(horizontal = 4.dp)) { BackButton(onBack) }
+                Row(Modifier.heightIn(min = COLLECTION_BAR_HEIGHT).padding(horizontal = 4.dp)) {
+                    CollectionBackButton(onBack)
+                }
                 EmptyState(
                     "Lecture de la bibliothèque…",
                     "Un instant : l'appareil compte ses morceaux.",
@@ -192,7 +171,7 @@ fun PlaylistDetailScreen(
         }
 
         val liste = rememberLazyListState()
-        val large = maxWidth >= SIDE_BY_SIDE
+        val large = maxWidth >= COLLECTION_SIDE_BY_SIDE
         val cote = coverSideFor(maxWidth, maxHeight, large)
         val repli = with(LocalDensity.current) { cote.toPx() }
         // Lu seulement au dessin de la barre : lu en composition, il
@@ -468,9 +447,10 @@ private fun PlaylistTrack(
 }
 
 /**
- * L'en-tête : la pochette sur sa nappe, le nom, la ligne de compte, Lire et
- * Aléatoire. En défilant, la pochette recule et pâlit avec le geste, comme
- * celle d'un album ; sous « Supprimer les animations », elle défile seulement.
+ * L'en-tête : celui d'une page d'album ([CollectionHeader]), sur la pochette
+ * du premier titre. Sans titre, il ne garde que le nom : « Playlist · 0
+ * titre » ne dirait rien de plus que l'état vide dessous, et il n'y a rien à
+ * lire.
  */
 @Composable
 private fun PlaylistHeader(
@@ -484,101 +464,34 @@ private fun PlaylistHeader(
     onPlay: (List<Song>, Song) -> Unit,
     onShuffle: (List<Song>) -> Unit,
 ) {
-    val reduit = WaveFlowTheme.motion.reduced
     val artworkUri = songs.firstOrNull()?.artworkUri
     val nappe = rememberAtmosphere(artworkUri)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                // La nappe de la pochette, derrière l'en-tête seul : elle défile
-                // avec lui et ne teint pas les titres.
-                drawRect(
-                    Brush.radialGradient(
-                        0f to nappe.copy(alpha = POOL_ALPHA),
-                        1f to Color.Transparent,
-                        center = Offset(size.width / 2f, size.height * HEADER_POOL_Y),
-                        radius = size.width * HEADER_POOL_RADIUS,
-                    ),
-                )
-            }
-            .padding(top = BAR_HEIGHT, start = gouttiere, end = gouttiere),
-    ) {
-        val pochette = Modifier
-            .size(cote)
-            .graphicsLayer {
-                if (reduit) return@graphicsLayer
-                val p = collapseProgress(liste.firstVisibleItemIndex, liste.firstVisibleItemScrollOffset, repli)
-                val echelle = 1f - COLLAPSE_SCALE * p
-                scaleX = echelle
-                scaleY = echelle
-                alpha = 1f - COLLAPSE_FADE * p
-                // Elle recule vers son bord bas, sans mordre sur le titre.
-                transformOrigin = TransformOrigin(0.5f, 1f)
-            }
-            .shadow(24.dp, WaveFlowTheme.shapes.cover, ambientColor = nappe, spotColor = nappe)
+    val content = if (songs.isEmpty()) {
+        HeaderContent(title, subtitle = null, meta = null, onPlay = null, onShuffle = null)
+    } else {
+        HeaderContent(
+            title,
+            subtitle = null,
+            meta = playlistMetaLine(songs),
+            onPlay = { onPlay(songs, songs.first()) },
+            onShuffle = { onShuffle(songs) },
+        )
+    }
+    CollectionHeader(content, nappe, liste, repli, cote, large, gouttiere) { pochette ->
         // La graine est le nom : une playlist sans pochette garde sa teinte
         // quand ses titres changent.
-        val cover: @Composable () -> Unit = {
-            Artwork(artworkUri = artworkUri, seed = title, shape = WaveFlowTheme.shapes.cover, modifier = pochette)
-        }
-        if (large) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                cover()
-                Spacer(Modifier.width(32.dp))
-                HeaderText(title, songs, onPlay, onShuffle, Modifier.weight(1f))
-            }
-        } else {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { cover() }
-            Spacer(Modifier.height(14.dp))
-            HeaderText(title, songs, onPlay, onShuffle)
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun HeaderText(
-    title: String,
-    songs: List<Song>,
-    onPlay: (List<Song>, Song) -> Unit,
-    onShuffle: (List<Song>) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = WaveFlowTheme.colors
-    Column(modifier) {
-        // Sans nom (la page n'a pas pu être lue), pas de titre vide que le
-        // lecteur d'écran annoncerait comme un en-tête.
-        if (title.isNotBlank()) {
-            Text(
-                title,
-                style = MaterialTheme.typography.displaySmall,
-                color = colors.ink,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-        // « Playlist · 0 titre » ne dirait rien de plus que l'état vide dessous.
-        if (songs.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Text(playlistMetaLine(songs), style = MaterialTheme.typography.bodySmall, color = colors.ink3)
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PrimaryPill(text = "Lire", icon = Icons.Rounded.PlayArrow, onClick = { onPlay(songs, songs.first()) })
-                SonicPill(text = "Aléatoire", icon = Icons.Rounded.Shuffle, onClick = { onShuffle(songs) })
-            }
-        }
+        Artwork(
+            artworkUri = artworkUri,
+            seed = title,
+            shape = WaveFlowTheme.shapes.cover,
+            modifier = pochette.shadow(24.dp, WaveFlowTheme.shapes.cover, ambientColor = nappe, spotColor = nappe),
+        )
     }
 }
 
 /**
- * La barre de la page : le retour, toujours ; le nom et un fond, une fois
- * l'en-tête replié ; le menu de la playlist, tant qu'elle existe.
- *
- * Posée par-dessus la liste, elle passerait après tous les titres dans
- * l'ordre du lecteur d'écran, qui range les éléments par position : elle
- * vient en premier, comme une barre.
+ * La barre d'une page de collection ([CollectionBar]), avec le menu de la
+ * playlist tant qu'elle existe.
  *
  * @param progress le repli de l'en-tête, lu au dessin seulement.
  */
@@ -592,68 +505,12 @@ private fun PlaylistBar(
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val colors = WaveFlowTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .semantics {
-                isTraversalGroup = true
-                traversalIndex = -1f
-            }
-            .fillMaxWidth()
-            .drawBehind { drawRect(colors.canvas.copy(alpha = barBackgroundAlpha(progress()))) }
-            .heightIn(min = BAR_HEIGHT)
-            .padding(horizontal = 4.dp),
-    ) {
-        // Côte à côte, la pochette part du bord : un disque de la page garde
-        // la flèche lisible tant que la barre est transparente.
-        BackButton(
-            onBack,
-            if (large) {
-                Modifier.drawBehind {
-                    drawCircle(colors.canvas.copy(alpha = BACK_SCRIM * (1f - barBackgroundAlpha(progress()))))
-                }
-            } else {
-                Modifier
-            },
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            // Le titre de la page le dit déjà : le lecteur d'écran ne le lit
-            // pas deux fois.
-            modifier = Modifier
-                .weight(1f)
-                .graphicsLayer { alpha = barTitleAlpha(progress()) }
-                .semantics { hideFromAccessibility() },
-        )
+    CollectionBar(title = title, progress = progress, large = large, onBack = onBack) {
         playlist?.let { PlaylistMenu(playlist = it, onRename = onRename, onDelete = onDelete) }
     }
 }
 
-@Composable
-private fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick = onBack, modifier = modifier) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = WaveFlowTheme.colors.ink)
-    }
-}
-
 private const val HEADER_KEY = "entete"
-
-/*
- * Les mesures de l'en-tête et de sa barre : celles de la page d'un album
- * (`CollectionScreen`), pour que les deux pages se replient de même.
- */
-private val BAR_HEIGHT = 48.dp
-private const val BACK_SCRIM = 0.7f
-private val SIDE_BY_SIDE = 600.dp
-private const val HEADER_POOL_Y = 0.35f
-private const val HEADER_POOL_RADIUS = 0.9f
-private const val COLLAPSE_SCALE = 0.12f
-private const val COLLAPSE_FADE = 0.5f
 
 /** La marge entre l'icône de la poignée et le bord de sa cible de 48 dp. */
 private val HANDLE_INSET = 12.dp
