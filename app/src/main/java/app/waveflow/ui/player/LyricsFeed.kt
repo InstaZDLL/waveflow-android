@@ -54,9 +54,10 @@ class LyricsFeed(
     private val shown = MutableStateFlow(false)
 
     /**
-     * La zone des paroles est réellement à l'écran. Le choix [shown] tient quand
-     * la file d'attente prend sa place ou qu'on replie le lecteur ; la zone,
-     * elle, n'y est plus, et rien ne se cherche pour elle (P6).
+     * La zone des paroles est réellement à l'écran, dans le lecteur ou dans le
+     * panneau de lecture. Le choix [shown] tient quand on replie le lecteur
+     * sans panneau ; la zone, elle, n'y est plus, et rien ne se cherche pour
+     * elle (P6).
      */
     private val enVue = MutableStateFlow(false)
 

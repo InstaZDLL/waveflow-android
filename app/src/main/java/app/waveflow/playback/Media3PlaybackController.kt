@@ -211,9 +211,15 @@ class Media3PlaybackController(
         ordreAttendu = null
     }
 
+    /**
+     * Bascule selon ce que propose le bouton ([showsPlayButton]), et non selon
+     * le son : un chargement avec lecture demandée se met en pause. « Lecture »
+     * passe par `play`, que la session sait mener depuis une file à l'arrêt ou
+     * finie.
+     */
     override fun playPause() {
         val ctrl = controller ?: return
-        if (ctrl.isPlaying) ctrl.pause() else ctrl.play()
+        if (ctrl.showsPlayButton()) ctrl.play() else ctrl.pause()
     }
 
     override fun skipNext() {
@@ -334,6 +340,9 @@ class Media3PlaybackController(
             current = player.currentMediaItem?.toPlayingTrack(),
             isPlaying = player.isPlaying,
             isBuffering = player.playbackState == Player.STATE_BUFFERING,
+            playWhenReady = player.playWhenReady,
+            showsPlay = player.showsPlayButton(),
+            isEnded = player.playbackState == Player.STATE_ENDED,
             positionMs = player.currentPosition.coerceAtLeast(0L),
             durationMs = player.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L,
             shuffleEnabled = player.shuffleModeEnabled,
@@ -484,3 +493,26 @@ private val NETWORK_ERROR_CODES = setOf(
     PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
     PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
 )
+
+/** [showsPlayButton], lu sur le lecteur. */
+private fun Player.showsPlayButton(): Boolean = showsPlayButton(playWhenReady, playbackState, playbackSuppressionReason)
+
+/**
+ * Le bouton de lecture propose-t-il « Lecture » plutôt que « Pause » ? C'est la
+ * règle de `Util.shouldShowPlayButton` de Media3, relue dans la 1.11.1 et
+ * récrite ici, `Util` étant une API instable. « Lecture » quand la lecture
+ * n'est pas demandée, quand le lecteur est à l'arrêt (`STATE_IDLE` : rien de
+ * préparé, ou une panne), au bout de la file (`STATE_ENDED`), ou quand la
+ * lecture demandée est suspendue (le focus audio perdu un instant, une sortie
+ * audio qui ne convient pas) — sauf pendant un balayage, qui ne l'interrompt
+ * pas. Un chargement avec lecture demandée propose « Pause » : c'est elle qu'on
+ * veut pouvoir retirer, et le son partirait sinon à la fin du chargement.
+ */
+internal fun showsPlayButton(playWhenReady: Boolean, playbackState: Int, suppressionReason: Int): Boolean =
+    !playWhenReady ||
+        playbackState == Player.STATE_IDLE ||
+        playbackState == Player.STATE_ENDED ||
+        (
+            suppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+                suppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_SCRUBBING
+            )

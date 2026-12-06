@@ -75,6 +75,7 @@ import app.waveflow.ui.home.SuggestionBand
 import app.waveflow.ui.home.greetingFor
 import app.waveflow.ui.home.nextGreetingChange
 import app.waveflow.ui.player.PlayerUiState
+import app.waveflow.ui.player.playingOrStarting
 import app.waveflow.ui.trackCountLabel
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -338,22 +339,27 @@ internal fun listeningKicker(player: PlayerUiState, order: List<Int>?): String =
 
 /** L'état du morceau chargé, en toutes lettres : la carte et la suggestion disent le même. */
 internal fun listeningState(player: PlayerUiState, order: List<Int>?): String = when {
-    player.isPlaying || player.isBuffering -> "En écoute"
+    playingOrStarting(player) -> "En écoute"
     playbackFinished(player, order) -> "Écoute terminée"
     else -> "En pause"
 }
 
 /**
- * La file est-elle allée au bout : le morceau courant joué jusqu'à sa fin, rien
- * après lui dans l'ordre de lecture, et aucune répétition qui la relancerait.
- * En aléatoire, sans tirage valide, l'ordre de la file ne dit pas ce qui
- * reste : on ne conclut pas à la fin.
+ * La file est-elle allée au bout : le lecteur le dit (`PlayerUiState.isEnded`),
+ * rien ne suit le morceau courant dans l'ordre de lecture, et aucune
+ * répétition ne la relancerait. En aléatoire, sans tirage valide, l'ordre de
+ * la file ne dit pas ce qui reste : on ne conclut pas à la fin.
+ *
+ * La fin vient du lecteur et non de la position, comme dans l'app
+ * (`app.waveflow.ui.player.playbackFinished`) : un morceau mis en pause dans
+ * sa dernière seconde, au dernier rang, est en pause. Une file vide n'a rien
+ * fini : retirer son dernier morceau laisse aussi le lecteur à l'arrêt.
  */
 internal fun playbackFinished(player: PlayerUiState, order: List<Int>?): Boolean =
-    !player.isPlaying &&
+    player.queue.isNotEmpty() &&
+        !player.isPlaying &&
+        player.isEnded &&
         (!player.shuffleEnabled || validPlayOrder(player, order) != null) &&
-        player.durationMs > 0L &&
-        player.positionMs >= player.durationMs - END_MARGIN_MS &&
         nextUp(player, queueSections(player, order)) == null &&
         player.repeatMode == RepeatMode.Off
 
@@ -401,9 +407,6 @@ internal fun shortReason(band: SuggestionBand, zone: ZoneId = ZoneId.systemDefau
 
 private val SHORT_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
 private const val NBSP = '\u00A0'
-
-/** À moins d'une seconde de la fin, un morceau à l'arrêt est fini. */
-private const val END_MARGIN_MS = 1_000L
 
 /**
  * Le salut, en Playfair italique — la seule ligne éditoriale de

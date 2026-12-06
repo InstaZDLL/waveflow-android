@@ -11,6 +11,19 @@ import app.waveflow.playback.RepeatMode
  * @property track morceau courant, `null` quand rien n'est chargé — dans ce cas
  *   le lecteur ne s'affiche pas du tout. Décrit par le lecteur lui-même et non
  *   résolu dans la bibliothèque : il peut venir d'un serveur.
+ * @property playWhenReady la lecture est demandée (voir
+ *   `PlaybackState.playWhenReady`).
+ * @property showsPlay le bouton de lecture propose « Lecture » plutôt que
+ *   « Pause » (voir `PlaybackState.showsPlay`) : l'icône, et ce qu'en dit le
+ *   lecteur d'écran, suivent la même règle que l'appui. C'est aussi elle qui
+ *   dit si un chargement ([isBuffering]) est une lecture qui commence
+ *   ([playingOrStarting]).
+ * @property isEnded le lecteur est à l'arrêt en fin de file (`Player.STATE_ENDED`,
+ *   voir `PlaybackState.isEnded`). C'est l'état brut du lecteur, pas une
+ *   déduction de la position : un morceau mis en pause dans sa dernière seconde
+ *   n'est pas fini. Il ne dit pas à lui seul que l'écoute est terminée (une
+ *   file vidée y mène aussi, une répétition allumée depuis la relancerait) :
+ *   c'est [playbackFinished] qui le conclut.
  * @property playOrder les rangs de [queue] dans l'ordre réel de lecture,
  *   aléatoire compris, sans boucler (voir `PlaybackState.playOrder`). [queue]
  *   reste dans l'ordre où elle a été posée ; c'est cet ordre-ci qui dit ce qui
@@ -33,6 +46,9 @@ data class PlayerUiState(
     val track: PlayingTrack? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
+    val playWhenReady: Boolean = false,
+    val showsPlay: Boolean = true,
+    val isEnded: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,

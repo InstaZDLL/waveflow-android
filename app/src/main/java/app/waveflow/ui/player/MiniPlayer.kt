@@ -32,8 +32,6 @@ import androidx.compose.ui.unit.dp
 import app.waveflow.model.orUnknownArtist
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.PlayButton
-import app.waveflow.ui.home.CompactSillage
-import app.waveflow.ui.home.playbackProgress
 import app.waveflow.ui.theme.WaveFlowTheme
 import kotlin.math.abs
 
@@ -131,7 +129,7 @@ fun MiniPlayer(state: PlayerUiState, actions: MiniPlayerActions, modifier: Modif
                 )
             }
             PlayButton(
-                playing = state.isPlaying,
+                playing = !state.showsPlay,
                 buffering = state.isBuffering,
                 onClick = actions.onTogglePlayPause,
                 size = 40.dp,

@@ -224,7 +224,7 @@ Un petit système, nommé par intention.
 | --- | --- |
 | `PocketTheme` | les jetons ci-dessus sur Material 3, plus ce que Material n'a pas (`ink3`, `raised`, `floating`, `hairline`) |
 | `Sillage` | la progression : ligne, sillage, tête ; gestes d'appui, de glissement, clavier, et l'action d'accessibilité |
-| `PlayButton` | le disque d'accent, avec l'attente dessinée en anneau autour de lui plutôt qu'à sa place |
+| `PlayButton` | le disque d'accent, avec l'attente dessinée en anneau autour de lui plutôt qu'à sa place ; pendant un chargement qui va jouer, il propose déjà « Pause » (la règle de Media3, `showsPlayButton`) |
 | `ToggleIcon` | une bascule : l'accent et le point quand elle est allumée |
 | `CoverStage` | la grande pochette : ombre teintée, recul en pause, balayage, appui |
 | `Atmosphere` | la nappe de la pochette, bornée |
@@ -641,7 +641,7 @@ toucher (premier commit de la passe) ; ils disent maintenant ce qu'elle a fait.
    pochette descend jusqu'aux commandes, sans bord ni carte. La marque « En
    lecture », le sillage qui ondule et la typographie ne bougent pas.
 2. **La file** — une feuille propre au prototype remplace `QueueScreen` :
-   « Déjà joués » (repliés), « En cours », « À suivre », dans l'ordre réel de
+   « Précédents » (repliés), « En cours », « À suivre », dans l'ordre réel de
    lecture. Une poignée de glisser-déposer hors aléatoire ; des actions
    d'accessibilité (monter, descendre, retirer) ; un menu par ligne (lire
    maintenant, retirer).
@@ -703,7 +703,9 @@ Tout ce que la liste ci-dessus annonçait, avec ces précisions :
   déplacement au lâcher ; vérifié à l'écran. En aléatoire, l'ordre est tiré :
   pas de poignée, ni « Monter » ni « Descendre ».
 - **L'accueil** : la carte du morceau chargé dit « En écoute », « En pause » ou
-  « Écoute terminée » et n'a plus de disque — le dock le porte ; la suggestion
+  « Écoute terminée » (un déplacement en pause, qui recharge le morceau sans
+  rien jouer, reste « En pause », comme « EN PAUSE » au lecteur et dans la
+  file) et n'a plus de disque — le dock le porte ; la suggestion
   qui joue se dit « En écoute » et perd son disque ; une suggestion déjà
   écoutée se dit « Écouté récemment ». Un seul bouton de pause par morceau.
 - **La recherche** a son propre champ (celui de production, transparent, ne se

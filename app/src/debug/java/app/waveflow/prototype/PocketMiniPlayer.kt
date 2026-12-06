@@ -134,7 +134,9 @@ fun PocketMiniPlayer(
                 )
             }
             PlayButton(
-                playing = state.isPlaying,
+                // L'appui passe par le togglePlayPause de production : le disque
+                // suit la même règle que lui.
+                playing = !state.showsPlay,
                 buffering = state.isBuffering,
                 onClick = onTogglePlayPause,
                 size = 40.dp,

@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -35,8 +36,11 @@ import app.waveflow.ui.theme.WaveFlowTheme
  *   bouton, qui n'annonce alors aucun état — posé à faux, il ferait dire « non
  *   sélectionné » au lecteur d'écran.
  * @param compact la pastille serrée (28 dp) : elle ne réserve pas les 48 dp de
- *   la cible minimale dans sa mise en page, Compose étendant déjà le toucher
- *   d'un élément cliquable plus petit jusqu'à elle.
+ *   la cible minimale dans sa mise en page, et Compose ne les lui rend pas
+ *   tous au toucher. Mesurée dans la rangée d'état de Now Playing (vitesse,
+ *   veille, boucle), elle répond sur environ 30 dp de haut et 46 dp de large,
+ *   et la rangée prend au sillage, au-dessus, une bande de 8 dp où c'est la
+ *   pastille qui répond. Une issue à venir traite cette cible.
  * @param description ce que dit le lecteur d'écran, quand l'étiquette seule ne
  *   suffit pas (« Tout voir » → « Voir tous les albums »).
  */
@@ -88,7 +92,11 @@ fun PocketPill(
                     text = text,
                     style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                     color = encre,
+                    // Une étiquette trop longue (« Ensuite · » et un titre,
+                    // une grande police) finit par « … » : coupée net, elle
+                    // tombait au dernier mot entier et semblait complète.
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

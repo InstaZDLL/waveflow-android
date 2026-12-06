@@ -101,6 +101,8 @@ import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.SleepTimerSheet
 import app.waveflow.ui.player.loopMarks
 import app.waveflow.ui.player.loopOfTrack
+import app.waveflow.ui.player.playingOrStarting
+import app.waveflow.ui.player.queueButtonDescription
 import app.waveflow.ui.theme.WaveFlowTheme
 import kotlinx.coroutines.launch
 
@@ -726,7 +728,9 @@ private fun TransportRow(state: PlayerUiState, actions: NowPlayingActions, modif
             )
         }
         PlayButton(
-            playing = state.isPlaying,
+            // L'appui passe par le togglePlayPause de production : le disque
+            // suit la même règle que lui.
+            playing = !state.showsPlay,
             buffering = state.isBuffering,
             onClick = actions.onTogglePlayPause,
             size = PLAY_SIZE,
@@ -780,8 +784,7 @@ private fun Dock(state: PlayerUiState, lyricsShown: Boolean, onToggleLyrics: () 
             text = prochain?.let { "Ensuite · ${it.title}" } ?: "File",
             icon = Icons.AutoMirrored.Rounded.QueueMusic,
             onClick = onOpenQueue,
-            description = "Voir la file — ${countOf(suite, "morceau", "morceaux")} ensuite" +
-                (prochain?.let { " ; ensuite : ${it.title}" } ?: ""),
+            description = queueButtonDescription(suite, prochain?.title),
             modifier = Modifier.weight(1f, fill = false),
         )
     }
@@ -878,11 +881,11 @@ private fun Feuilles(
 
 /**
  * L'état de la lecture, au-dessus du contexte : « EN LECTURE » quand le
- * morceau joue (ou se charge), « TERMINÉ » quand la file est allée au bout,
+ * morceau joue (ou se charge pour jouer, `playingOrStarting`), « TERMINÉ » quand la file est allée au bout,
  * « EN PAUSE » sinon — jamais « en lecture » sur un lecteur arrêté.
  */
 internal fun playbackLabel(state: PlayerUiState, order: List<Int>?): String = when {
-    state.isPlaying || state.isBuffering -> "EN LECTURE"
+    playingOrStarting(state) -> "EN LECTURE"
     playbackFinished(state, order) -> "TERMINÉ"
     else -> "EN PAUSE"
 }
@@ -896,7 +899,7 @@ internal fun playbackLabel(state: PlayerUiState, order: List<Int>?): String = wh
 internal fun playbackContext(state: PlayerUiState, track: PlayingTrack, order: List<Int>? = null): String {
     val ordreConnu = !state.shuffleEnabled || order?.size == state.queue.size
     return if (ordreConnu && state.queue.size > 1 && state.queueIndex >= 0) {
-        "Piste ${queueSections(state, order).played.size + 1} sur ${state.queue.size}"
+        "Piste ${queueSections(state, order).previous.size + 1} sur ${state.queue.size}"
     } else {
         track.album ?: track.source.label
     }

@@ -1,35 +1,54 @@
 package app.waveflow.ui.player
 
+import android.net.Uri
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Loop
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,502 +59,884 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.PlaybackSpeed
 import app.waveflow.model.orUnknownArtist
+import app.waveflow.playback.AbLoopState
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.RepeatMode
 import app.waveflow.ui.components.Artwork
+import app.waveflow.ui.components.PlayButton
+import app.waveflow.ui.components.PocketPill
+import app.waveflow.ui.components.SheetHeader
+import app.waveflow.ui.components.SheetOption
+import app.waveflow.ui.components.WaveFlowSheet
 import app.waveflow.ui.components.WaveFlowSymbol
+import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.theme.WaveFlowTheme
+import kotlinx.coroutines.launch
+
+/** Les feuilles du lecteur : une à la fois. */
+private enum class Feuille { Plus, File, Vitesse, Minuterie }
 
 /**
- * Lecteur plein écran.
+ * Now Playing — l'écran qui définit WaveFlow sur un téléphone
+ * (`docs/design/sonic-editorial.md`), porté du prototype au lot 3.
  *
- * La pochette éclaire la page : sa lumière, en nappes derrière tout
- * ([playerLight]), et son accent, qui remplace celui du thème sur la
- * progression, le W et les commandes ([PlayerAccent]). C'est ce qui donne
- * l'impression que l'écran « habite » l'album en cours — et seulement ici : le
- * reste de l'application garde l'accent fixe (décision du 25/11).
+ * Deux étages. En haut, sur la nappe de la pochette : une barre légère
+ * (réduire, le contexte de lecture, « Plus »), la pochette, qui prend toute la
+ * hauteur qui reste, et le titre en grand. En bas, **le pont** : le sillage,
+ * les commandes et la rangée des paroles et de la suite, posés sur l'écran
+ * même, que la lumière de la pochette rejoint par un lavis continu — sans
+ * carte ni bord. La lumière n'est jamais l'accent :
+ * le disque de lecture reste vert, quelle que soit la pochette.
  *
- * La lumière, la respiration du W et l'ondulation tournent sur l'horloge
- * d'images, jamais sur les tics de position : ceux-ci s'arrêtent en pause.
+ * La pochette n'a pas de taille fixe ([fitCover]) : sur un petit écran ou à
+ * police agrandie, l'écran passe en disposition compacte ; en paysage large,
+ * en deux volets.
  */
 @Composable
 fun NowPlayingScreen(
     state: PlayerUiState,
-    onCollapse: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onSkipNext: () -> Unit,
-    onSkipPrevious: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit,
-    onPlayQueueItem: (Int) -> Unit,
-    onMoveQueueItem: (from: Int, to: Int) -> Unit,
-    onRemoveQueueItem: (Int) -> Unit,
-    onStartSleepTimer: (Long) -> Unit,
-    onCancelSleepTimer: () -> Unit,
-    onSleepTimerRemainingMs: () -> Long?,
-    onSetPlaybackSpeed: (Float) -> Unit,
-    onMarkAbLoop: () -> Unit,
     lyrics: LyricsUiState,
-    onToggleLyrics: () -> Unit,
-    onRetryLyrics: () -> Unit,
-    onLyricsOnScreen: (Boolean) -> Unit,
+    actions: NowPlayingActions,
     modifier: Modifier = Modifier,
 ) {
-    // Local et non remonté : voir la file est une façon de regarder le lecteur,
-    // pas un état de l'application. Refermer le lecteur la referme.
-    var queueShown by rememberSaveable { mutableStateOf(false) }
+    // La file peut se vider pendant que l'écran redescend : on garde le
+    // dernier morceau connu plutôt que de le faire disparaître d'un coup.
+    var dernier by remember { mutableStateOf(state.track) }
+    LaunchedEffect(state.track) { state.track?.let { dernier = it } }
+    val track = state.track ?: dernier ?: return
 
-    // Même raison : la feuille est un geste en cours, pas un état à conserver.
-    var sleepSheetShown by rememberSaveable { mutableStateOf(false) }
-    var speedSheetShown by rememberSaveable { mutableStateOf(false) }
+    var feuille by rememberSaveable { mutableStateOf<Feuille?>(null) }
+    val colors = WaveFlowTheme.colors
+    val nappe = rememberAtmosphere(track.artworkUri)
 
-    // La file peut se vider pendant l'animation de fermeture : on continue
-    // d'afficher le dernier morceau connu le temps que l'écran redescende,
-    // plutôt que de le faire disparaître d'un coup.
-    var lastKnownTrack by remember { mutableStateOf(state.track) }
-    LaunchedEffect(state.track) {
-        state.track?.let { lastKnownTrack = it }
+    // Les paroles ne se cherchent que tant que leur zone est à l'écran (P6).
+    // Le signal vit ici, une fois, et non dans la zone : elle change
+    // d'emplacement selon la place, et l'ancien emplacement, effacé après le
+    // nouveau, aurait dit « hors de l'écran » en dernier.
+    if (lyrics.shown) {
+        val signaler by rememberUpdatedState(actions.onLyricsOnScreen)
+        DisposableEffect(Unit) {
+            signaler(true)
+            onDispose { signaler(false) }
+        }
     }
 
-    val track = state.track ?: lastKnownTrack ?: return
-    val light = rememberPlayerLight(track.artworkUri)
-    val material = WaveFlowTheme.material
-    val ground = MaterialTheme.colorScheme.background
-
-    PlayerAccent(light) {
-        Box(
-            modifier = modifier
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .atmosphere(nappe, colors.canvas)
+            .deckWash(nappe)
+            // Le lecteur recouvre la bibliothèque : ses taps ne la traversent pas.
+            .pointerInput(Unit) { detectTapGestures {} },
+    ) {
+        Column(
+            modifier = Modifier
                 .fillMaxSize()
-                .playerLight(light, material, ground)
-                // Le lecteur recouvre la bibliothèque : on absorbe les taps pour
-                // qu'ils n'atteignent pas la liste en dessous.
-                .pointerInput(Unit) { detectTapGestures {} },
+                // Le bas n'est pas réservé ici : le pont descend sous la barre
+                // du système et s'en écarte lui-même.
+                .windowInsetsPadding(
+                    // Avec l'encoche : en paysage, elle passe à côté des barres du
+                    // système, sur la barre du haut.
+                    WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                ),
         ) {
-            Column(
+            TopBar(state = state, track = track, onCollapse = actions.onCollapse, onMore = { feuille = Feuille.Plus })
+            BoxWithConstraints(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.systemBars)
-                    .padding(horizontal = 24.dp),
+                    .weight(1f)
+                    .fillMaxWidth(),
             ) {
-                PlayerHeader(
-                    track = track,
-                    playing = state.isPlaying,
-                    onCollapse = onCollapse,
-                    queueShown = queueShown,
-                    upNextCount = state.upNextCount,
-                    onToggleQueue = { queueShown = !queueShown },
-                    sleepTimerActive = state.sleepTimerActive,
-                    onOpenSleepTimer = { sleepSheetShown = true },
-                    playbackSpeed = state.playbackSpeed,
-                    onOpenPlaybackSpeed = { speedSheetShown = true },
-                )
-
-                if (queueShown) {
-                    // La file prend la place de la pochette et non celle de tout
-                    // l'écran : on garde sous les yeux ce qui joue et de quoi
-                    // l'arrêter pendant qu'on remanie la suite.
-                    QueueScreen(
-                        state = state,
-                        onPlayAt = onPlayQueueItem,
-                        onMove = onMoveQueueItem,
-                        onRemove = onRemoveQueueItem,
-                        modifier = Modifier.weight(1f),
+                val gouttiere = gutterFor(maxWidth)
+                val corps = Modifier.padding(horizontal = gouttiere)
+                val details: @Composable (
+                    Boolean,
+                    Boolean,
+                    @Composable () -> Unit,
+                ) -> Unit = { mesure, flottant, header ->
+                    Details(
+                        gouttiere = gouttiere,
+                        flottant = flottant,
+                        // La copie qui ne sert qu'à mesurer ne joue pas : son
+                        // sillage ne coule pas, et la hauteur ne dépend pas de
+                        // la lecture.
+                        state = if (mesure) state.copy(isPlaying = false, isBuffering = false) else state,
+                        track = track,
+                        lyricsShown = lyrics.shown,
+                        actions = actions,
+                        header = header,
+                        onOpen = { feuille = it },
                     )
-                } else if (lyrics.shown) {
-                    // Les paroles prennent toute la place de la pochette et de
-                    // ses marges : plus de lignes se lisent d'un regard.
-                    // Elles ne se cherchent que tant que cette zone est là :
-                    // la file ouverte ou le lecteur replié l'ôtent (P6).
-                    val signaler by rememberUpdatedState(onLyricsOnScreen)
-                    DisposableEffect(Unit) {
-                        signaler(true)
-                        onDispose { signaler(false) }
-                    }
-                    LyricsPane(
-                        state = lyrics,
-                        trackKey = track.mediaId,
-                        source = track.source,
-                        positionMs = state.positionMs,
-                        playing = state.isPlaying,
-                        playbackSpeed = state.playbackSpeed,
-                        glow = light.glow,
-                        onSeek = onSeek,
-                        onHide = onToggleLyrics,
-                        onRetry = onRetryLyrics,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
-
-                    // La seule ombre que la direction permet : sous une
-                    // pochette, et teintée de sa lumière plutôt que grise. Un
-                    // appui la remplace par les paroles (P11 de
-                    // `docs/paroles.md`) : l'en-tête n'a plus de place.
-                    Artwork(
+                }
+                val cover: @Composable (Modifier) -> Unit = { m ->
+                    CoverStage(
+                        trackKey = rememberPlayingOccurrence(state, track),
                         artworkUri = track.artworkUri,
-                        shape = WaveFlowTheme.shapes.cover,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .shadow(
-                                elevation = 24.dp,
-                                shape = WaveFlowTheme.shapes.cover,
-                                ambientColor = light.glow,
-                                spotColor = light.glow,
-                            )
-                            .clip(WaveFlowTheme.shapes.cover)
-                            .clickable(
-                                onClickLabel = "Afficher les paroles",
-                                role = Role.Button,
-                                onClick = onToggleLyrics,
-                            )
-                            .semantics { contentDescription = "Pochette" },
+                        seed = track.album ?: track.title,
+                        playing = state.isPlaying,
+                        glow = nappe,
+                        lyricsShown = lyrics.shown,
+                        onTap = actions.onToggleLyrics,
+                        onNext = actions.onSkipNext,
+                        onPrevious = actions.onSkipPrevious,
+                        modifier = m,
                     )
-
-                    Spacer(Modifier.weight(1f))
+                }
+                val paroles: @Composable (Modifier) -> Unit = { m ->
+                    Paroles(state, lyrics, track, actions, m)
                 }
 
-                TrackTitle(track = track)
-
-                Spacer(Modifier.height(12.dp))
-
-                PlayerSeekBar(
-                    positionMs = state.positionMs,
-                    durationMs = state.durationMs,
-                    trackKey = track.mediaId,
-                    playing = state.isPlaying,
-                    abLoop = state.abLoop,
-                    onSeek = onSeek,
-                    onMarkAbLoop = onMarkAbLoop,
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                PlayerControls(
-                    isPlaying = state.isPlaying,
-                    isBuffering = state.isBuffering,
-                    shuffleEnabled = state.shuffleEnabled,
-                    repeatMode = state.repeatMode,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onSkipNext = onSkipNext,
-                    onSkipPrevious = onSkipPrevious,
-                    onToggleShuffle = onToggleShuffle,
-                    onCycleRepeat = onCycleRepeat,
-                )
-
-                Spacer(Modifier.height(32.dp))
+                // La fenêtre entière dit si l'on est en paysage ; le corps, lui,
+                // a déjà perdu la barre du haut et celles du système.
+                val fenetre = LocalWindowInfo.current.containerSize
+                val (largeur, hauteur) = with(LocalDensity.current) { fenetre.width.toDp() to fenetre.height.toDp() }
+                if (usesTwoPanes(largeur, hauteur)) {
+                    TwoPanes(maxHeight, lyrics.shown, corps, cover, paroles) {
+                        details(false, true) { TitleBlock(track) }
+                    }
+                } else {
+                    OnePane(lyrics.shown, gouttiere, cover, paroles) { compact, mesure ->
+                        // Sur une tablette, la colonne est bornée : le pont y
+                        // flotte, arrondi de tous côtés, au lieu de toucher le bas.
+                        details(mesure, maxWidth > DETAILS_MAX + gouttiere * 2) {
+                            if (compact) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    cover(Modifier.size(COMPACT_COVER))
+                                    Spacer(Modifier.width(16.dp))
+                                    TitleBlock(track, modifier = Modifier.weight(1f))
+                                }
+                            } else {
+                                TitleBlock(track)
+                            }
+                        }
+                    }
+                }
             }
+        }
 
-            if (sleepSheetShown) {
-                SleepTimerSheet(
-                    remainingMs = onSleepTimerRemainingMs,
-                    onPick = { duree ->
-                        onStartSleepTimer(duree)
-                        sleepSheetShown = false
-                    },
-                    onCancelTimer = {
-                        onCancelSleepTimer()
-                        sleepSheetShown = false
-                    },
-                    onDismiss = { sleepSheetShown = false },
-                )
+        Feuilles(feuille, state, track, actions, onChange = { feuille = it })
+    }
+}
+
+/**
+ * Une colonne : la pochette prend ce que [content] (le titre, la progression,
+ * les commandes, le dock) lui laisse ; en disposition compacte, la vignette
+ * passe à côté du titre et la colonne défile au besoin.
+ */
+@Composable
+private fun OnePane(
+    lyricsShown: Boolean,
+    gouttiere: Dp,
+    cover: @Composable (Modifier) -> Unit,
+    paroles: @Composable (Modifier) -> Unit,
+    content: @Composable (compact: Boolean, measuring: Boolean) -> Unit,
+) {
+    val density = LocalDensity.current
+    val corps = Modifier.padding(horizontal = gouttiere)
+    SubcomposeLayout(Modifier.fillMaxSize()) { contraintes ->
+        val w = contraintes.maxWidth
+        val h = contraintes.maxHeight
+        val ecart = COVER_GAP.roundToPx()
+        // Le haut de la pochette respire aussi : elle ne colle pas à la barre.
+        val marge = COVER_TOP.roundToPx()
+        // Sur une tablette, le titre et les commandes ne s'étirent pas sur
+        // toute la largeur : leur colonne est bornée, et centrée.
+        val largeur = minOf(w, (DETAILS_MAX + gouttiere * 2).roundToPx())
+        val x0 = (w - largeur) / 2
+        val libre = Constraints(maxWidth = largeur, maxHeight = h)
+        // Une copie sans sémantique, pour mesurer seulement : la disposition
+        // compacte ne doit pas laisser au lecteur d'écran une seconde rangée de
+        // commandes, jamais placée.
+        val hauteurBloc = subcompose("mesure") { Box(Modifier.clearAndSetSemantics {}) { content(false, true) } }
+            .map { it.measure(libre) }
+            .maxOfOrNull { it.height } ?: 0
+        val details = { subcompose("details") { content(false, false) }.map { it.measure(libre) } }
+
+        val zoneParoles = h - hauteurBloc - ecart
+        if (lyricsShown && zoneParoles < LYRICS_MIN.roundToPx()) {
+            // Les détails prennent presque tout l'écran (police agrandie sur une
+            // fenêtre basse) : les paroles gardent leur hauteur lisible au-dessus
+            // d'eux, et l'ensemble défile.
+            val serre = subcompose("parolesSerrees") {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        paroles(corps.fillMaxWidth().height(LYRICS_MIN))
+                        content(false, false)
+                    }
+                }
+            }.map { it.measure(Constraints.fixed(largeur, h)) }
+            return@SubcomposeLayout layout(w, h) { serre.forEach { it.place(x0, 0) } }
+        }
+        if (lyricsShown) {
+            val zone = zoneParoles
+            val texte = subcompose("paroles") { paroles(corps.fillMaxSize()) }
+                .map { it.measure(Constraints.fixed(largeur, zone)) }
+            val bloc = details()
+            return@SubcomposeLayout layout(w, h) {
+                texte.forEach { it.place(x0, 0) }
+                bloc.forEach { it.place(x0, h - hauteurBloc) }
             }
+        }
 
-            if (speedSheetShown) {
-                PlaybackSpeedSheet(
-                    speed = state.playbackSpeed,
-                    onPick = { vitesse ->
-                        onSetPlaybackSpeed(vitesse)
-                        speedSheetShown = false
-                    },
-                    onDismiss = { speedSheetShown = false },
+        val ajustement = with(density) {
+            fitCover(
+                width = largeur.toDp() - gouttiere * 2,
+                height = h.toDp() - COVER_TOP,
+                details = hauteurBloc.toDp(),
+                gap = COVER_GAP,
+            )
+        }
+        when (ajustement) {
+            is CoverFit.Full -> {
+                val cote = ajustement.side.roundToPx()
+                val pochette = subcompose("pochette") {
+                    cover(Modifier)
+                }.map { it.measure(Constraints.fixed(cote, cote)) }
+                val bloc = details()
+                val (haut, basBloc) = coverAndDetailsTop(
+                    height = h,
+                    cover = cote,
+                    gap = ecart,
+                    details = hauteurBloc,
+                    margin = marge,
+                    floating = largeur < w,
                 )
+                layout(w, h) {
+                    pochette.forEach { it.place((w - cote) / 2, haut) }
+                    bloc.forEach { it.place(x0, basBloc) }
+                }
+            }
+            CoverFit.Compact -> {
+                val compacte = subcompose("compacte") {
+                    // Aligné au pied, à portée du pouce ; s'il déborde
+                    // encore (police doublée sur un petit écran), il défile.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        Box(Modifier.verticalScroll(rememberScrollState())) { content(true, false) }
+                    }
+                }.map { it.measure(Constraints.fixed(largeur, h)) }
+                layout(w, h) { compacte.forEach { it.place(x0, 0) } }
             }
         }
     }
 }
 
+/**
+ * Le haut de la pochette et celui du bloc des détails, en pixels. Sur un
+ * téléphone, le pont reste au pied de l'écran et la pochette se centre dans ce
+ * qu'il laisse. Dans une colonne bornée (tablette en portrait), le pont flotte :
+ * la pochette, le titre et le pont se centrent ensemble, sans grand vide entre
+ * la pochette et son titre. Jamais collés à la barre du haut ([margin]).
+ */
+@Suppress("LongParameterList")
+internal fun coverAndDetailsTop(
+    height: Int,
+    cover: Int,
+    gap: Int,
+    details: Int,
+    margin: Int,
+    floating: Boolean,
+): Pair<Int, Int> {
+    val haut = ((height - cover - gap - details) / 2).coerceAtLeast(margin)
+    if (floating) return haut to haut + cover + gap
+    return haut to height - details
+}
+
+/** En paysage large : la pochette à gauche, le reste à droite, centrés. */
 @Composable
-private fun PlayerHeader(
-    track: PlayingTrack,
-    playing: Boolean,
-    onCollapse: () -> Unit,
-    queueShown: Boolean,
-    upNextCount: Int,
-    onToggleQueue: () -> Unit,
-    sleepTimerActive: Boolean,
-    onOpenSleepTimer: () -> Unit,
-    playbackSpeed: Float,
-    onOpenPlaybackSpeed: () -> Unit,
+private fun TwoPanes(
+    hauteur: Dp,
+    lyricsShown: Boolean,
+    modifier: Modifier,
+    cover: @Composable (Modifier) -> Unit,
+    paroles: @Composable (Modifier) -> Unit,
+    details: @Composable () -> Unit,
 ) {
+    BoxWithConstraints(modifier.fillMaxSize().navigationBarsPadding()) {
+        // Assez large (une tablette en paysage), les paroles prennent un volet
+        // à elles, entre la pochette et les commandes : la pochette reste.
+        val troisVolets = lyricsShown && maxWidth >= THREE_PANES_MIN_WIDTH
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {
+            val cote = minOf(hauteur - 32.dp, COVER_CAP)
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                // Carrée, et bornée par son volet autant que par la hauteur.
+                if (lyricsShown && !troisVolets) {
+                    paroles(Modifier.fillMaxSize())
+                } else {
+                    cover(Modifier.widthIn(max = cote).aspectRatio(1f))
+                }
+            }
+            if (troisVolets) {
+                Spacer(Modifier.width(32.dp))
+                Box(Modifier.weight(LYRICS_PANE_WEIGHT).fillMaxHeight()) { paroles(Modifier.fillMaxSize()) }
+            }
+            Spacer(Modifier.width(32.dp))
+            TwoPanesDetails(details)
+        }
+    }
+}
+
+/** Le volet des détails : il défile, à police agrandie sur une fenêtre basse. */
+@Composable
+private fun RowScope.TwoPanesDetails(details: @Composable () -> Unit) {
+    // Le poids donne au volet sa largeur, imposée : le plafond de 480 dp ne
+    // tient que sur ce qu'il contient, centré dans le volet.
+    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        Box(Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState())) { details() }
+    }
+}
+
+@Composable
+private fun TopBar(state: PlayerUiState, track: PlayingTrack, onCollapse: () -> Unit, onMore: () -> Unit) {
+    val colors = WaveFlowTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 4.dp),
     ) {
         IconButton(onClick = onCollapse) {
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowDown,
-                contentDescription = "Réduire le lecteur",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Réduire le lecteur", tint = colors.ink2)
         }
-
         Column(
-            modifier = Modifier.weight(1f),
             horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.weight(1f),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Le symbole avant l'étiquette, comme sur le rail du bureau :
-                // il respire pendant la lecture et retombe en pause. Décoratif,
-                // l'étiquette dit ce qu'il marque. Sa taille est fixe : grossi
-                // avec la police, il prenait à police doublée la place de
-                // l'étiquette, qui se tronquait — c'est elle qui se lit.
-                WaveFlowSymbol(playing = playing, modifier = Modifier.size(14.dp))
+                // Le W de la marque, au repos : sa respiration redessinait
+                // l'en-tête trente fois par seconde pendant toute l'écoute.
+                WaveFlowSymbol(playing = false, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (queueShown) "FILE D'ATTENTE" else "EN LECTURE",
+                    text = playbackLabel(state),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.ink3,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
-                text = track.album ?: track.source.label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                text = playbackContext(state, track),
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
         }
-
-        PlaybackSpeedButton(speed = playbackSpeed, onClick = onOpenPlaybackSpeed)
-
-        IconButton(onClick = onOpenSleepTimer) {
-            Icon(
-                imageVector = Icons.Filled.Bedtime,
-                // L'état, pas le décompte : celui-ci ne se rafraîchit qu'au
-                // rythme des tics de position, donc plus du tout en pause, et
-                // annoncer « arrêt dans 30 minutes » un quart d'heure après
-                // vaudrait moins que de ne rien annoncer. Le chiffre à jour est
-                // dans la feuille, qui, elle, tique.
-                contentDescription = if (sleepTimerActive) {
-                    "Minuterie de veille active"
-                } else {
-                    "Minuterie de veille"
-                },
-                tint = if (sleepTimerActive) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-        }
-
-        // Le contrepoids du bouton de gauche devient utile : il ouvre la file.
-        IconButton(onClick = onToggleQueue) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                contentDescription = if (queueShown) {
-                    "Revenir à la pochette"
-                } else {
-                    // Le nombre est dans la description plutôt qu'affiché : au
-                    // volant comme au lecteur d'écran, « trois morceaux
-                    // ensuite » vaut mieux qu'une pastille.
-                    "Voir la file — $upNextCount ${if (upNextCount > 1) "morceaux" else "morceau"} ensuite"
-                },
-                tint = if (queueShown) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
+        IconButton(onClick = onMore) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = "Plus d'options de lecture", tint = colors.ink2)
         }
     }
 }
 
 /**
- * Le titre en voix d'affichage — serré, deux lignes au plus —, l'artiste en
- * seconde encre dessous : la page d'un album plutôt qu'une fiche.
+ * La grande pochette. Elle recule à 92 % en pause et revient à la lecture —
+ * le seul mouvement de taille de l'écran, qui dit l'état d'un regard. Un
+ * appui montre les paroles (ou les cache, quand elles ont leur volet à côté
+ * d'elle) ; un balayage horizontal change de morceau,
+ * passé [SWIPE_THRESHOLD], et la pochette suit le doigt, amortie.
+ *
+ * Son ombre est teintée de la nappe : la seule ombre de la direction.
  */
 @Composable
-private fun TrackTitle(track: PlayingTrack) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+private fun CoverStage(
+    trackKey: String,
+    artworkUri: Uri?,
+    seed: String,
+    playing: Boolean,
+    glow: Color,
+    lyricsShown: Boolean,
+    onTap: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val motion = WaveFlowTheme.motion
+    // Sous mouvement réduit, la pochette ne recule pas : un changement de taille
+    // sans transition serait un saut.
+    val echelle by animateFloatAsState(
+        if (playing || motion.reduced) 1f else PAUSED_SCALE,
+        motion.shape(),
+        label = "recul",
+    )
+    // Un décalage par occurrence : le geste relancé à son changement ne passe
+    // ni par onDragEnd ni par onDragCancel, et la pochette suivante resterait
+    // décalée de ce que le doigt avait parcouru.
+    val decalage = remember(trackKey) { Animatable(0f) }
+    val portee = rememberCoroutineScope()
+    val seuil = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
+    val suivant by rememberUpdatedState(onNext)
+    val precedent by rememberUpdatedState(onPrevious)
+
+    Artwork(
+        artworkUri = artworkUri,
+        seed = seed,
+        shape = WaveFlowTheme.shapes.cover,
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = echelle
+                scaleY = echelle
+                translationX = if (motion.reduced) 0f else decalage.value * SWIPE_FOLLOW
+            }
+            .shadow(elevation = 28.dp, shape = WaveFlowTheme.shapes.cover, ambientColor = glow, spotColor = glow)
+            .clip(WaveFlowTheme.shapes.cover)
+            // Relancé à chaque occurrence de la file : un balayage commencé sur
+            // la fin d'un morceau ne saute pas le suivant, arrivé sous le doigt,
+            // même quand c'est le même titre.
+            .pointerInput(trackKey) {
+                // Le geste compte sa propre course : commencé pendant le retour
+                // du précédent, il ne reprend pas ce qui en restait.
+                var course = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { course = 0f },
+                    onDragEnd = {
+                        when {
+                            course <= -seuil -> suivant()
+                            course >= seuil -> precedent()
+                        }
+                        portee.launch { decalage.animateTo(0f, motion.shape()) }
+                    },
+                    onDragCancel = { portee.launch { decalage.animateTo(0f, motion.shape()) } },
+                ) { change, glisse ->
+                    change.consume()
+                    course += glisse
+                    portee.launch { decalage.snapTo(course) }
+                }
+            }
+            .clickable(
+                onClickLabel = if (lyricsShown) "Masquer les paroles" else "Afficher les paroles",
+                role = Role.Button,
+                onClick = onTap,
+            )
+            .semantics {
+                contentDescription = "Pochette"
+                customActions = listOf(
+                    CustomAccessibilityAction("Morceau suivant") { suivant().let { true } },
+                    CustomAccessibilityAction("Morceau précédent") { precedent().let { true } },
+                )
+            },
+    )
+}
+
+/** Le titre, l'artiste et l'album, collés à la pochette. */
+@Composable
+private fun TitleBlock(
+    track: PlayingTrack,
+    modifier: Modifier = Modifier,
+) {
+    val colors = WaveFlowTheme.colors
+    Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = track.title,
             style = MaterialTheme.typography.displaySmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = colors.ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = track.artist.orUnknownArtist(),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = listOfNotNull(track.artist.orUnknownArtist(), track.album).joinToString(" · "),
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.ink2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
+/**
+ * Les pastilles d'état : **seulement** quand un réglage s'écarte de
+ * l'ordinaire. Une vitesse active et invisible est un défaut qu'on cherche
+ * longtemps ; une minuterie, une boucle aussi.
+ *
+ * Elles vivent entre les deux durées, sur une rangée de hauteur constante :
+ * une pastille qui paraît ne déplace ni la pochette ni les commandes. La
+ * boucle y est chez elle — A et B sont des positions, et se posent en
+ * regardant celle qui défile.
+ */
 @Composable
-private fun PlayerControls(
-    isPlaying: Boolean,
-    isBuffering: Boolean,
-    shuffleEnabled: Boolean,
-    repeatMode: RepeatMode,
-    onTogglePlayPause: () -> Unit,
-    onSkipNext: () -> Unit,
-    onSkipPrevious: () -> Unit,
-    onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit,
+private fun StatusPills(state: PlayerUiState, trackKey: String, onOpen: (Feuille) -> Unit) {
+    val vitesse = state.playbackSpeed != PlaybackSpeed.NORMALE
+    val boucle = loopOfTrack(state.abLoop, trackKey)
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (vitesse) {
+            val libelle = PlaybackSpeed.format(state.playbackSpeed)
+            PocketPill(
+                text = libelle,
+                icon = Icons.Rounded.Speed,
+                compact = true,
+                onClick = { onOpen(Feuille.Vitesse) },
+                description = "Vitesse de lecture : $libelle",
+            )
+        }
+        if (state.sleepTimerActive) {
+            PocketPill(
+                text = "Veille",
+                icon = Icons.Rounded.Bedtime,
+                compact = true,
+                onClick = { onOpen(Feuille.Minuterie) },
+                description = "Minuterie de veille active",
+            )
+        }
+        if (boucle != AbLoopState.Off) {
+            PocketPill(
+                text = if (boucle is AbLoopState.Started) "A–" else "A–B",
+                icon = Icons.Rounded.Loop,
+                compact = true,
+                onClick = { onOpen(Feuille.Plus) },
+                // Les bornes avec l'état : seul le dessin du sillage les montrait.
+                description = "Boucle A-B : ${loopBoundsDescription(boucle)}",
+            )
+        }
+    }
+}
+
+/**
+ * Le titre, dans la gouttière, puis le pont.
+ *
+ * @param flottant le pont ne touche pas le bas de l'écran (une colonne bornée,
+ *   deux volets) : il garde une marge au-dessus de la barre du système.
+ */
+@Composable
+private fun Details(
+    gouttiere: Dp,
+    flottant: Boolean,
+    state: PlayerUiState,
+    track: PlayingTrack,
+    lyricsShown: Boolean,
+    actions: NowPlayingActions,
+    header: @Composable () -> Unit,
+    onOpen: (Feuille) -> Unit,
 ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.padding(horizontal = gouttiere)) { header() }
+        Spacer(Modifier.height(DECK_GAP))
+        Deck(gouttiere = gouttiere, flottant = flottant) {
+            Sillage(
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                trackKey = rememberPlayingOccurrence(state, track),
+                playing = state.isPlaying,
+                onSeek = actions.onSeek,
+                loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
+                loopDescription = loopBoundsDescription(loopOfTrack(state.abLoop, track.mediaId)),
+                center = { StatusPills(state = state, trackKey = track.mediaId, onOpen = onOpen) },
+            )
+            Transport(state, actions)
+            Spacer(Modifier.height(8.dp))
+            Dock(state = state, lyricsShown = lyricsShown, onToggleLyrics = actions.onToggleLyrics, onOpenQueue = {
+                onOpen(Feuille.File)
+            })
+        }
+    }
+}
+
+/**
+ * Le pont : ce qui porte les commandes. Il n'a plus de surface à lui — la
+ * troisième version a retiré la carte arrondie, qui faisait feuille ouverte en
+ * permanence : la lumière de la pochette descend jusqu'à lui ([deckWash]), et
+ * les commandes se posent sur l'écran même. Il s'écarte lui-même de la barre
+ * du système ; flottant (colonne bornée, deux volets), avec une marge en plus.
+ */
+@Composable
+private fun Deck(gouttiere: Dp, flottant: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .navigationBarsPadding()
+            .then(if (flottant) Modifier.padding(bottom = DECK_FLOAT_MARGIN) else Modifier)
+            .fillMaxWidth()
+            .padding(start = gouttiere, end = gouttiere, top = 4.dp, bottom = 12.dp),
+        content = content,
+    )
+}
+
+/**
+ * Le lavis qui relie la pochette aux commandes : la lumière de la pochette,
+ * faible, descend sur toute la hauteur et s'éteint au pied de l'écran. Pas de
+ * bord, pas de bande : un seul dégradé, préparé une fois par couleur et par
+ * taille.
+ */
+internal fun Modifier.deckWash(glow: Color): Modifier = drawWithCache {
+    val lavis = Brush.verticalGradient(
+        0f to glow.copy(alpha = WASH_TOP_ALPHA),
+        WASH_MIDDLE to glow.copy(alpha = WASH_MIDDLE_ALPHA),
+        1f to Color.Transparent,
+    )
+    onDrawBehind { drawRect(lavis) }
+}
+
+/**
+ * Les cinq commandes de lecture. Elles s'écartent sur la largeur du volet
+ * (plafonnée à [TRANSPORT_MAX]) ; un volet plus étroit qu'elles — les deux
+ * volets d'un téléphone bas en paysage — les fait défiler plutôt que de
+ * réduire à rien les dernières.
+ */
+@Composable
+internal fun Transport(state: PlayerUiState, actions: NowPlayingActions) {
+    BoxWithConstraints(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+        // La largeur du volet devient un minimum, après le défilement : la
+        // rangée s'écarte jusqu'à elle, et la dépasse si ses commandes l'exigent.
+        TransportRow(
+            state,
+            actions,
+            Modifier
+                .horizontalScroll(rememberScrollState())
+                .widthIn(min = minOf(maxWidth, TRANSPORT_MAX)),
+        )
+    }
+}
+
+@Composable
+private fun TransportRow(state: PlayerUiState, actions: NowPlayingActions, modifier: Modifier) {
+    val colors = WaveFlowTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
     ) {
-        ToggleControl(
-            icon = Icons.Filled.Shuffle,
-            contentDescription =
-            if (shuffleEnabled) "Désactiver la lecture aléatoire" else "Activer la lecture aléatoire",
-            active = shuffleEnabled,
-            onClick = onToggleShuffle,
+        ToggleIcon(
+            icon = Icons.Rounded.Shuffle,
+            label = "Lecture aléatoire",
+            active = state.shuffleEnabled,
+            onClick = actions.onToggleShuffle,
         )
-
-        IconButton(onClick = onSkipPrevious) {
+        IconButton(onClick = actions.onSkipPrevious, modifier = Modifier.size(56.dp)) {
             Icon(
-                imageVector = Icons.Filled.SkipPrevious,
+                Icons.Rounded.SkipPrevious,
                 contentDescription = "Morceau précédent",
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = colors.ink,
                 modifier = Modifier.size(36.dp),
             )
         }
+        PlayButton(
+            playing = !state.showsPlay,
+            buffering = state.isBuffering,
+            onClick = actions.onTogglePlayPause,
+            size = PLAY_SIZE,
+        )
+        IconButton(onClick = actions.onSkipNext, modifier = Modifier.size(56.dp)) {
+            Icon(
+                Icons.Rounded.SkipNext,
+                contentDescription = "Morceau suivant",
+                tint = colors.ink,
+                modifier = Modifier.size(36.dp),
+            )
+        }
+        ToggleIcon(
+            icon = if (state.repeatMode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+            label = when (state.repeatMode) {
+                RepeatMode.Off -> "Répétition"
+                RepeatMode.All -> "Répétition de la file"
+                RepeatMode.One -> "Répétition de ce morceau"
+            },
+            active = state.repeatMode != RepeatMode.Off,
+            onClick = actions.onCycleRepeat,
+        )
+    }
+}
 
-        // Le bouton reste en place et garde sa taille pendant l'attente : sa
-        // disparition ferait sauter toute la rangée de commandes. Plein, dans
-        // l'accent : c'est l'action principale, la seule que l'accent remplit.
-        FilledIconButton(
-            onClick = onTogglePlayPause,
-            enabled = !isBuffering,
-            shape = WaveFlowTheme.shapes.pill,
-            modifier = Modifier.size(72.dp),
-        ) {
-            if (isBuffering) {
-                CircularProgressIndicator(
-                    strokeWidth = 3.dp,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .semantics { contentDescription = "Chargement du morceau" },
+/**
+ * La rangée au pouce : les paroles, et la suite. La suite nomme le prochain
+ * morceau — « Ensuite · Wonderful Day » — plutôt que de compter la file : c'est
+ * ce qu'on se demande en écoutant —, dans l'ordre réel de lecture
+ * (`PlayerUiState.playOrder`), aléatoire compris. En répétition d'un titre, ou en fin de
+ * file, elle s'appelle « File ». Elle ouvre la file.
+ */
+@Composable
+private fun Dock(state: PlayerUiState, lyricsShown: Boolean, onToggleLyrics: () -> Unit, onOpenQueue: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        PocketPill(
+            text = "Paroles",
+            icon = Icons.Rounded.Lyrics,
+            selected = lyricsShown,
+            onClick = onToggleLyrics,
+            description = if (lyricsShown) "Masquer les paroles" else "Afficher les paroles",
+        )
+        val sections = queueSections(state)
+        val suite = sections.upcoming.size
+        val prochain = nextUp(state, sections)?.let(state.queue::getOrNull)
+        PocketPill(
+            text = prochain?.let { "Ensuite · ${it.title}" } ?: "File",
+            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+            onClick = onOpenQueue,
+            description = queueButtonDescription(suite, prochain?.title),
+            modifier = Modifier.weight(1f, fill = false),
+        )
+    }
+}
+
+@Composable
+private fun Paroles(
+    state: PlayerUiState,
+    lyrics: LyricsUiState,
+    track: PlayingTrack,
+    actions: NowPlayingActions,
+    modifier: Modifier,
+) {
+    LyricsPane(
+        state = lyrics,
+        trackKey = track.mediaId,
+        source = track.source,
+        positionMs = state.positionMs,
+        playing = state.isPlaying,
+        playbackSpeed = state.playbackSpeed,
+        onSeek = actions.onSeek,
+        onHide = actions.onToggleLyrics,
+        onRetry = actions.onRetryLyrics,
+        modifier = modifier.testTag(LYRICS_TAG),
+    )
+}
+
+/** Les feuilles du bas : « Plus », la file, la vitesse, la minuterie. */
+@Composable
+private fun Feuilles(
+    feuille: Feuille?,
+    state: PlayerUiState,
+    track: PlayingTrack,
+    actions: NowPlayingActions,
+    onChange: (Feuille?) -> Unit,
+) {
+    val fermer = { onChange(null) }
+    when (feuille) {
+        null -> Unit
+        Feuille.Plus -> WaveFlowSheet(onDismissRequest = fermer) {
+            // Elle défile : dans une fenêtre basse à police doublée, la boucle
+            // passerait sous le bord sans qu'on puisse l'atteindre.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SheetHeader(title = "Lecture", supporting = null)
+                Spacer(Modifier.height(8.dp))
+                SheetOption(
+                    text = "Vitesse",
+                    supporting = PlaybackSpeed.format(state.playbackSpeed),
+                    leading = Icons.Rounded.Speed,
+                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Vitesse) },
                 )
-            } else {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Lecture",
-                    modifier = Modifier.size(36.dp),
+                SheetOption(
+                    text = "Minuterie de veille",
+                    supporting = if (state.sleepTimerActive) "Active" else "Arrêter la lecture plus tard",
+                    leading = Icons.Rounded.Bedtime,
+                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Minuterie) },
                 )
+                val boucle = loopOfTrack(state.abLoop, track.mediaId)
+                SheetOption(
+                    text = "Boucle A-B",
+                    supporting = when (boucle) {
+                        AbLoopState.Off -> "Poser A à la position actuelle"
+                        is AbLoopState.Started -> "Poser B à la position actuelle"
+                        is AbLoopState.Armed -> "Effacer la boucle"
+                    },
+                    leading = Icons.Rounded.Loop,
+                    interaction = Modifier
+                        .clickable(role = Role.Button) {
+                            actions.onMarkAbLoop()
+                            fermer()
+                        }
+                        // Les bornes posées, pour le lecteur d'écran : rien ne change à l'œil.
+                        .semantics { loopBoundsDescription(boucle)?.let { stateDescription = it } },
+                )
+                Spacer(Modifier.height(24.dp))
             }
         }
-
-        IconButton(onClick = onSkipNext) {
-            Icon(
-                imageVector = Icons.Filled.SkipNext,
-                contentDescription = "Morceau suivant",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(36.dp),
-            )
-        }
-
-        ToggleControl(
-            icon = if (repeatMode == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-            contentDescription = when (repeatMode) {
-                RepeatMode.Off -> "Activer la répétition de la file"
-                RepeatMode.All -> "Répéter uniquement ce morceau"
-                RepeatMode.One -> "Désactiver la répétition"
+        Feuille.File -> QueueSheet(state, actions, onDismiss = fermer)
+        Feuille.Vitesse -> PlaybackSpeedSheet(
+            speed = state.playbackSpeed,
+            onPick = { vitesse ->
+                actions.onSetPlaybackSpeed(vitesse)
+                fermer()
             },
-            active = repeatMode != RepeatMode.Off,
-            onClick = onCycleRepeat,
+            onDismiss = fermer,
+        )
+        Feuille.Minuterie -> SleepTimerSheet(
+            remainingMs = actions.onSleepTimerRemainingMs,
+            onPick = { duree ->
+                actions.onStartSleepTimer(duree)
+                fermer()
+            },
+            onCancelTimer = {
+                actions.onCancelSleepTimer()
+                fermer()
+            },
+            onDismiss = fermer,
         )
     }
 }
 
-/**
- * La vitesse de lecture : le bouton **est** son affichage.
- *
- * Le chiffre plutôt qu'une icône, contrairement à ses voisins. Une vitesse
- * active et invisible est un défaut qu'on cherche longtemps — « pourquoi cette
- * voix est-elle pressée ? » — et aucune icône ne dit ×1,5. Elle tient dans la
- * même empreinte que les autres boutons de la rangée : `IconButton` et non
- * `TextButton`, dont la largeur minimale creuserait un trou dans l'alignement.
- *
- * La teinte reprend la grammaire du reste de l'en-tête : accentuée quand le
- * réglage s'écarte de l'ordinaire, éteinte sinon.
- */
-@Composable
-private fun PlaybackSpeedButton(speed: Float, onClick: () -> Unit) {
-    val libelle = PlaybackSpeed.format(speed)
-    val ordinaire = speed == PlaybackSpeed.NORMALE
+/** La pochette en pause : elle recule, sans disparaître. */
+private const val PAUSED_SCALE = 0.92f
 
-    IconButton(
-        onClick = onClick,
-        // Le texte seul se lirait « fois un virgule cinq » sans qu'on sache de
-        // quoi ; la description dit la grandeur, et prend le pas sur lui.
-        modifier = Modifier.semantics { contentDescription = "Vitesse de lecture : $libelle" },
-    ) {
-        Text(
-            text = libelle,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            color = if (ordinaire) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.primary
-            },
-        )
-    }
-}
+/** Le balayage qui change de morceau. */
+private val SWIPE_THRESHOLD = 96.dp
 
-/**
- * Bouton secondaire dont la teinte signale l'état actif : l'accent quand il
- * est allumé, la seconde encre au repos — jamais l'accent sous le doigt d'un
- * bouton éteint.
- */
-@Composable
-private fun ToggleControl(
-    icon: ImageVector,
-    contentDescription: String,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
-    val tint: Color = if (active) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+/** La part du geste que la pochette suit : elle résiste, elle ne glisse pas. */
+private const val SWIPE_FOLLOW = 0.35f
 
-    IconButton(onClick = onClick) {
-        Icon(imageVector = icon, contentDescription = contentDescription, tint = tint)
-    }
-}
+private val COVER_GAP = 24.dp
+
+/** L'air au-dessus de la pochette, sous la barre du haut. */
+private val COVER_TOP = 8.dp
+
+/** Entre le titre et le pont. */
+private val DECK_GAP = 20.dp
+
+/** Sous le pont flottant, au-dessus de la barre du système. */
+private val DECK_FLOAT_MARGIN = 16.dp
+
+/** La lumière de la pochette au bord haut du pont, et où elle s'éteint. */
+internal const val DECK_GLOW_ALPHA = 0.55f
+
+/** Le lavis de la pochette vers les commandes : faible en haut, éteint au pied. */
+private const val WASH_TOP_ALPHA = 0.16f
+private const val WASH_MIDDLE = 0.62f
+private const val WASH_MIDDLE_ALPHA = 0.10f
+
+/** L'étiquette de test de la zone des paroles. */
+internal const val LYRICS_TAG = "paroles"
+
+/** La hauteur sous laquelle les paroles ne se lisent plus : quatre lignes environ. */
+internal val LYRICS_MIN = 160.dp
+private val PLAY_SIZE = 72.dp
+private val TRANSPORT_MAX = 420.dp
+
+/** La colonne du titre et des commandes, au plus : une tablette ne l'étire pas. */
+private val DETAILS_MAX = 560.dp
+
+/** Trois volets (pochette, paroles, commandes) à partir de cette largeur. */
+private val THREE_PANES_MIN_WIDTH = 1000.dp
+private const val LYRICS_PANE_WEIGHT = 1.2f

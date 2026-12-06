@@ -100,7 +100,9 @@ class PocketV3Test {
 
         assertEquals("EN LECTURE", playbackLabel(seul.copy(isPlaying = true), null))
         assertEquals("EN PAUSE", playbackLabel(seul.copy(positionMs = 30_000L), null))
-        assertEquals("TERMINÉ", playbackLabel(seul.copy(positionMs = 200_000L), null))
+        assertEquals("TERMINÉ", playbackLabel(seul.copy(positionMs = 200_000L, isEnded = true), null))
+        // Mis en pause dans sa dernière seconde, le lecteur n'est pas au bout.
+        assertEquals("EN PAUSE", playbackLabel(seul.copy(positionMs = 199_500L), null))
     }
 
     @Test
@@ -113,6 +115,7 @@ class PocketV3Test {
             shuffleEnabled = true,
             positionMs = 200_000L,
             durationMs = 200_000L,
+            isEnded = true,
         )
 
         // Sans tirage, ou avec un tirage qui ne décrit plus la file : en pause.
@@ -264,7 +267,7 @@ class PocketV3Test {
         val base = PlayerUiState(track = piste, queue = listOf(piste), queueIndex = 0, durationMs = 200_000L)
         for (etat in listOf(
             base.copy(isBuffering = true),
-            base.copy(positionMs = 200_000L),
+            base.copy(positionMs = 200_000L, isEnded = true),
             base.copy(positionMs = 5_000L),
         )) {
             assertEquals(
@@ -289,15 +292,15 @@ class PocketV3Test {
     }
 
     @Test
-    fun `la file separe deja joues, en cours et a suivre`() {
+    fun `la file separe precedents, en cours et a suivre`() {
         afficherFile(PlayerUiState(track = file[2], queue = file, queueIndex = 2))
 
-        compose.onNodeWithText("DÉJÀ JOUÉS · 2").assertExists()
+        compose.onNodeWithText("PRÉCÉDENTS · 2").assertExists()
         compose.onNodeWithText("EN COURS").assertExists()
         compose.onNodeWithText("À SUIVRE").assertExists()
-        // Déjà joués : repliés, ils ne s'affichent qu'à la demande.
+        // Précédents : repliés, ils ne s'affichent qu'à la demande.
         compose.onAllNodesWithText("Alpha").assertCountEquals(0)
-        compose.onNodeWithText("DÉJÀ JOUÉS · 2").performClick()
+        compose.onNodeWithText("PRÉCÉDENTS · 2").performClick()
         compose.onNodeWithText("Alpha").assertExists()
     }
 
@@ -391,9 +394,28 @@ class PocketV3Test {
 
         assertEquals("EN ÉCOUTE", listeningKicker(seul.copy(isPlaying = true), null))
         assertEquals("EN PAUSE", listeningKicker(seul.copy(positionMs = 30_000L), null))
-        assertEquals("ÉCOUTE TERMINÉE", listeningKicker(seul.copy(positionMs = 200_000L), null))
+        assertEquals("ÉCOUTE TERMINÉE", listeningKicker(seul.copy(positionMs = 200_000L, isEnded = true), null))
+        // Mis en pause dans sa dernière seconde, le lecteur n'est pas au bout.
+        assertEquals("EN PAUSE", listeningKicker(seul.copy(positionMs = 199_500L), null))
         // Au bout, mais la file reboucle : en pause, pas terminée.
-        assertEquals("EN PAUSE", listeningKicker(seul.copy(positionMs = 200_000L, repeatMode = RepeatMode.All), null))
+        assertEquals(
+            "EN PAUSE",
+            listeningKicker(seul.copy(positionMs = 200_000L, isEnded = true, repeatMode = RepeatMode.All), null),
+        )
+    }
+
+    @Test
+    fun `une file videe n'est pas une ecoute terminee`() {
+        // Retirer le dernier morceau laisse le lecteur à l'arrêt, comme une
+        // fin : la règle de l'app ne conclut pas sur une file vide.
+        val piste = file[0]
+        val vide = PlayerUiState(durationMs = 200_000L, positionMs = 200_000L, isEnded = true)
+
+        assertEquals("EN PAUSE", listeningKicker(vide, null))
+        assertEquals(
+            "ÉCOUTE TERMINÉE",
+            listeningKicker(vide.copy(track = piste, queue = listOf(piste), queueIndex = 0), null),
+        )
     }
 
     @Test

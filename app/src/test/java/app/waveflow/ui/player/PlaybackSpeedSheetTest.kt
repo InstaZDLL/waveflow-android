@@ -1,15 +1,18 @@
 package app.waveflow.ui.player
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** Ce que la feuille de vitesse montre, et ce qu'elle rend en retour. */
 @RunWith(RobolectricTestRunner::class)
@@ -63,5 +66,18 @@ class PlaybackSpeedSheetTest {
         }
 
         compose.onNodeWithText("×1 (normale)").assertIsNotSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h240dp-xhdpi", fontScale = 2f)
+    fun `dans une fenetre basse a police doublee la derniere vitesse s'atteint`() {
+        var choisie: Float? = null
+        compose.setContent {
+            PlaybackSpeedSheet(speed = 1f, onPick = { choisie = it }, onDismiss = {})
+        }
+
+        compose.onNodeWithText("×2").performScrollTo().assertIsDisplayed().performClick()
+
+        assertEquals(2f, choisie!!, 0f)
     }
 }

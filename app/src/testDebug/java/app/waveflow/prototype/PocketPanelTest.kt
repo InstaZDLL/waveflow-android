@@ -93,7 +93,7 @@ class PocketPanelTest {
         )
 
         compose.onNodeWithText("À SUIVRE").assertExists()
-        // Charlie, déjà joué dans cet ordre, n'est plus à suivre…
+        // Charlie, qui précède le morceau courant dans cet ordre, n'est plus à suivre…
         compose.onAllNodesWithText("Charlie").assertCountEquals(0)
         // … Alpha, le premier de la liste, l'est, et un appui le lance à sa vraie place.
         compose.onNodeWithText("Alpha").performClick()

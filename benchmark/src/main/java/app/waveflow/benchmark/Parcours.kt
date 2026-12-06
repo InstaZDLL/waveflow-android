@@ -6,6 +6,7 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 
 /*
  * Les gestes que partagent les scénarios : rejoindre un écran, lancer la
@@ -99,13 +100,15 @@ internal fun MacrobenchmarkScope.deplierLeLecteur() {
 }
 
 /**
- * La file d'attente : la surface qui défile et porte les boutons « Retirer … de
- * la file ». La plus grande ne convient pas ici : la liste des titres reste
- * dans l'arbre d'accessibilité sous le lecteur déplié, plus haute que la file,
- * et un geste à ses coordonnées tomberait sur les commandes du lecteur.
+ * La file d'attente : la liste que l'application nomme « file-d-attente »
+ * (`QueueScreen.kt`). La plus grande surface qui défile ne convient pas ici :
+ * la liste des titres reste dans l'arbre d'accessibilité sous le lecteur
+ * déplié, plus haute que la file, et un geste à ses coordonnées tomberait sur
+ * les commandes du lecteur. Les lignes de la file ne portent plus de boutons
+ * « Retirer … » : ce sont des actions du lecteur d'écran, que UiAutomator ne
+ * voit pas.
  */
-internal val FILE_D_ATTENTE: BySelector =
-    By.scrollable(true).hasDescendant(By.descStartsWith("Retirer "))
+internal val FILE_D_ATTENTE: BySelector = By.res("file-d-attente")
 
 /** N'importe quelle surface qui défile : la plus grande est retenue. */
 private val QUI_DEFILE: BySelector = By.scrollable(true)
@@ -113,7 +116,9 @@ private val QUI_DEFILE: BySelector = By.scrollable(true)
 /** Dans le lecteur déplié, montre la file d'attente. */
 internal fun MacrobenchmarkScope.ouvrirLaFile() {
     attendre(By.descStartsWith("Voir la file"), "le bouton de la file").click()
-    attendre(By.text("FILE D'ATTENTE"), "la file d'attente")
+    // L'en-tête de la file : en capitales dans le lecteur d'avant Sonic
+    // Editorial, en titre de la feuille depuis.
+    attendre(By.text(Pattern.compile("FILE D'ATTENTE|File d'attente")), "la file d'attente")
     listePrincipale(FILE_D_ATTENTE)
 }
 

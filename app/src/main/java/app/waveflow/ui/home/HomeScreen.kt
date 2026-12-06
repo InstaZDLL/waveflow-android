@@ -71,15 +71,24 @@ import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.RepeatMode
 import app.waveflow.ui.albumCountLabel
 import app.waveflow.ui.components.AlbumTile
+import app.waveflow.ui.components.ArtistPortrait
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.PlayButton
 import app.waveflow.ui.components.PocketPill
+import app.waveflow.ui.components.PrimaryPill
 import app.waveflow.ui.components.SectionTitle
+import app.waveflow.ui.components.TileCarousel
 import app.waveflow.ui.components.WaveMark
+import app.waveflow.ui.components.carouselTileWidth
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.navigation.SettingsButton
+import app.waveflow.ui.player.CompactSillage
+import app.waveflow.ui.player.POOL_ALPHA
 import app.waveflow.ui.player.PlayerUiState
+import app.waveflow.ui.player.countOf
+import app.waveflow.ui.player.playbackProgress
+import app.waveflow.ui.player.rememberAtmosphere
 import app.waveflow.ui.theme.WaveFlowTheme
 import app.waveflow.ui.trackCountLabel
 import kotlinx.coroutines.delay
@@ -314,7 +323,7 @@ private fun ListeningModule(
             subtitle = listOfNotNull(enCours.artist.orUnknownArtist(), enCours.album).joinToString(" · "),
             artworkUri = enCours.artworkUri,
             seed = enCours.album ?: enCours.title,
-            playing = player.isPlaying,
+            playing = !player.showsPlay,
             buffering = player.isBuffering,
             // Le mini-lecteur porte déjà lecture et pause : la carte ouvre le lecteur.
             onPlay = null,

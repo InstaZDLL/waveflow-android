@@ -3,8 +3,9 @@ package app.waveflow.ui.home
 import app.waveflow.model.Album
 import app.waveflow.model.Library
 import app.waveflow.model.Song
-import app.waveflow.playback.RepeatMode
 import app.waveflow.ui.player.PlayerUiState
+import app.waveflow.ui.player.playbackFinished
+import app.waveflow.ui.player.playingOrStarting
 import java.util.Locale
 
 /*
@@ -41,58 +42,16 @@ internal fun listenedIds(state: HomeUiState): Set<Long> = listenedSongs(state).m
 
 /**
  * Ce que la carte du morceau chargé dit de lui : en écoute (ou en train de se
- * charger), en pause, ou l'écoute terminée — le dernier morceau de la file
+ * charger pour jouer, [playingOrStarting]), en pause, ou l'écoute terminée — le dernier morceau de la file
  * joué jusqu'au bout, rien à suivre.
  */
 internal fun listeningKicker(player: PlayerUiState): String = listeningState(player).uppercase(Locale.FRENCH)
 
 /** L'état du morceau chargé, en toutes lettres, tel que la carte de lecture le dit. */
 internal fun listeningState(player: PlayerUiState): String = when {
-    player.isPlaying || player.isBuffering -> "En écoute"
+    playingOrStarting(player) -> "En écoute"
     playbackFinished(player) -> "Écoute terminée"
     else -> "En pause"
-}
-
-/**
- * La file est-elle allée au bout : le morceau courant joué jusqu'à sa fin, rien
- * après lui dans l'ordre de lecture, et aucune répétition qui la relancerait.
- */
-internal fun playbackFinished(player: PlayerUiState): Boolean =
-    !player.isPlaying &&
-        player.durationMs > 0L &&
-        player.positionMs >= player.durationMs - END_MARGIN_MS &&
-        isLastToPlay(player) &&
-        player.repeatMode == RepeatMode.Off
-
-/**
- * Le morceau courant est-il le dernier à jouer ?
- *
- * Sans aléatoire, l'ordre de la file le dit. En aléatoire, c'est l'ordre réel
- * de lecture (`PlayerUiState.playOrder`, #117) : le dernier rang qu'il tire.
- * Un ordre qui ne décrit pas la file (vide, d'une autre taille, sans le morceau
- * courant) ne dit pas ce qui reste : on ne conclut alors à la fin que pour un
- * morceau seul dans sa file, que l'aléatoire ne change pas.
- */
-private fun isLastToPlay(player: PlayerUiState): Boolean = when {
-    !player.shuffleEnabled -> nextInQueueOrder(player) == null
-    playOrderDescribesQueue(player) -> player.playOrder.last() == player.queueIndex
-    else -> player.queue.size <= 1
-}
-
-/** L'ordre de lecture couvre-t-il la file, chaque rang une fois, morceau courant compris ? */
-private fun playOrderDescribesQueue(player: PlayerUiState): Boolean =
-    player.queueIndex in player.queue.indices &&
-        player.playOrder.size == player.queue.size &&
-        player.playOrder.toSet() == player.queue.indices.toSet()
-
-/**
- * Le rang qui jouera après le morceau courant dans l'ordre de la file, sans
- * répétition ; nul au dernier. Un rang courant hors de la file laisse toute la
- * file à venir, comme les sections de la file du prototype.
- */
-private fun nextInQueueOrder(player: PlayerUiState): Int? {
-    val suivant = if (player.queueIndex in player.queue.indices) player.queueIndex + 1 else 0
-    return suivant.takeIf { it in player.queue.indices }
 }
 
 /**
@@ -106,6 +65,3 @@ internal fun suggestionShownByCard(band: SuggestionBand, player: PlayerUiState, 
         null -> resume?.song?.id == band.song.id
         else -> charge.localSongId == band.song.id
     }
-
-/** À moins d'une seconde de la fin, un morceau à l'arrêt est fini. */
-private const val END_MARGIN_MS = 1_000L

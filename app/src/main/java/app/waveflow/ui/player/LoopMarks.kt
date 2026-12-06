@@ -1,6 +1,7 @@
 package app.waveflow.ui.player
 
 import app.waveflow.playback.AbLoopState
+import app.waveflow.ui.formatDuration
 
 /**
  * Les bornes d'une boucle A-B, en part de la durée du morceau.
@@ -33,3 +34,15 @@ fun loopMarks(abLoop: AbLoopState, mediaId: String, durationMs: Long): LoopMarks
  */
 fun loopOfTrack(abLoop: AbLoopState, mediaId: String): AbLoopState =
     if (abLoop.mediaId == mediaId) abLoop else AbLoopState.Off
+
+/**
+ * Les bornes posées de [boucle], dites au lecteur d'écran : le sillage les
+ * dessine, et la pastille comme la feuille « Lecture » ne montrent que l'état.
+ * Le sillage (Now Playing et le panneau), la pastille et la feuille les
+ * disent. `null` sans boucle.
+ */
+fun loopBoundsDescription(boucle: AbLoopState): String? = when (boucle) {
+    AbLoopState.Off -> null
+    is AbLoopState.Started -> "A à ${formatDuration(boucle.startMs)}, B à poser"
+    is AbLoopState.Armed -> "de ${formatDuration(boucle.startMs)} à ${formatDuration(boucle.endMs)}"
+}

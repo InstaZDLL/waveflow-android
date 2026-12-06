@@ -536,6 +536,80 @@ Il ne touche aucun écran.
     avant et après (environ 2 images par seconde attendues en lecture) ;
   - TalkBack sur la file ;
   - des paroles synchronisées réelles.
+- **Fait au lot 3** :
+  - **Le lecteur plein écran est celui du prototype** (`NowPlayingScreen`) :
+    la nappe de la pochette et le lavis sous les commandes, la pochette qui
+    prend ce que le reste lui laisse (`fitCover`, une vignette sous 120 dp,
+    deux volets en paysage large), le sillage, les pastilles d'état (vitesse,
+    minuterie) entre les durées, le pied *Paroles* / *Ensuite · …*, et le
+    menu ⋮ (vitesse, minuterie, boucle A-B). Ses actions tiennent dans
+    `NowPlayingActions`. L'accent est le vert de Sonic partout : la lumière
+    de la pochette ne teinte plus aucun bouton.
+  - **Le sillage remplace la barre et la ligne de progression**
+    (`PlayerSeekBar`, `PlayerProgress`, retirés) : il ne se redessine
+    qu'aux tics de position, garde les gestes de la barre (appui, glissement
+    appliqué au lâcher, clavier, lecteur d'écran) et oublie un geste commencé
+    sur une autre occurrence du morceau.
+  - **La file en trois parties** (précédents repliés, en cours, à suivre),
+    dans l'ordre réel de lecture du lot 1, s'ouvre en feuille
+    (`QueueSheet`). Hors aléatoire, une poignée déplace une ligne ; la
+    liste défile d'elle-même au bord, et **un seul** `moveMediaItem` part au
+    lâcher. Arrêtée au bout de la liste, elle repart quand la ligne est
+    portée à l'autre bord, même d'un seul mouvement. La ligne en main n'échange sa place que sur une mise en page qui
+    suit l'ordre affiché : un second mouvement dans la même image attend la
+    mesure suivante, au lieu de lire les positions d'avant l'échange et de
+    ramener la ligne d'où elle part ; un doigt au-delà des lignes visibles
+    vise la dernière, ou la première. Un lâcher qui tombe avant cette mesure
+    l'attend aussi : le déplacement part une fois la ligne à sa place. Jusqu'à ce que le lecteur publie la file déplacée, l'écran
+    montre un ordre que les rangs de la file ne disent pas encore : aucune
+    autre ligne ne se prend, Monter et Descendre se retirent, et Lire et
+    Retirer restent sans effet sur ces lignes. Si rien ne
+    vient en deux secondes (le lecteur a ignoré le déplacement), l'écran
+    revient à la file. Un geste qui meurt en route (l'aléatoire retire les
+    poignées, la ligne sort de la liste) relâche la ligne tenue. Monter,
+    Descendre et Retirer sont aussi des actions de TalkBack. Un titre présent
+    plusieurs fois dans la file change de clés quand ses occurrences changent
+    de place : un menu ouvert sur l'une se ferme plutôt que de passer à
+    l'autre, et le lecteur d'écran ne suit plus la ligne déplacée. Un titre
+    présent une seule fois garde ce suivi.
+    La ligne en cours se retire comme les autres (appui long, action
+    « Retirer de la file »), sans se déplacer : un morceau seul dans sa file
+    n'en sortait plus, quand `main` le laissait retirer. Au clavier, chaque
+    ligne prend le focus, et la touche Menu ou Maj+F10 ouvre le menu de
+    l'appui long. Ce menu, le même au doigt et au clavier, porte Monter et
+    Descendre là où la ligne se déplace (ni en aléatoire, ni au bord, ni
+    pendant cette attente),
+    aux mêmes conditions que les actions du lecteur d'écran, comme le menu
+    (⋮) d'une ligne de playlist (lot 6) : sans écran tactile ni lecteur
+    d'écran, on retire et on réordonne encore (`main` avait des boutons
+    « Monter … », « Descendre … » et « Retirer … » par ligne). En aléatoire, la file ne se réorganise pas (voir 2.1) : ni poignée ni action
+    de déplacement, le retrait reste.
+  - **Les paroles de Sonic** (`LyricsPane`) : `docs/paroles.md`, P6, P11 et
+    P18, dit ce qui a changé.
+  - **Le panneau de lecture** porte maintenant le sillage où l'on se déplace,
+    le transport du lecteur (aléatoire et répétition compris), et deux
+    onglets : *À suivre*, la suite de la file avec « Tout voir » qui ouvre la
+    feuille, et *Paroles*. La coquille lui fait sa place (largeur, charnière,
+    condition d'affichage, inchangées) et le reçoit en paramètre (`panel`) ;
+    `MainActivity` y compose `PlaybackPanel` avec les actions du lecteur
+    plein écran et les paroles.
+  - **Le parcours de mesure** de la file (`ouvrirLaFile`, module
+    `benchmark`) repère l'en-tête « File d'attente » ou « FILE D'ATTENTE »,
+    et la liste par son identifiant `file-d-attente` : les lignes ne portent
+    plus de boutons « Retirer … ».
+  - **La fin réelle (#122)** : `PlayerUiState.isEnded` porte
+    `Player.STATE_ENDED`. « TERMINÉ », et « Écoute terminée » sur l'accueil,
+    ne se disent qu'au bout de la file ; une pause dans la dernière seconde
+    reste une pause.
+  - **La lumière du lecteur (#123)** suit la pochette : la teinte de la
+    précédente n'est plus reprise quand la nouvelle n'est pas encore lue.
+  - **La nappe** de l'accueil et du lecteur est une seule recette
+    (`ui/player/Atmosphere.kt`) ; les copies de l'accueil (`HomeParts.kt`,
+    `HomeAtmosphere.kt`) laissent place aux composants partagés.
+  - **Restent pour le lot 9** : `PlayerAccent` et `playerLight`, que plus
+    aucun écran du lecteur ne lit (`DetailHeader` garde
+    `rememberPlayerLight`) ; la nappe de `ui/browse/`, seconde copie de la
+    même recette ; le `DragState` des playlists, distinct de celui de la file.
 
 ### Lot 4 — L'accueil
 
@@ -632,6 +706,7 @@ Il ne touche aucun écran.
     puisse déclencher. Une playlist d'un titre n'en a pas.
   - **Le menu d'une ligne** est celui de toute ligne de titre (« Ajouter à
     une playlist », « Voir l'album », « Voir l'artiste »), suivi de
+    « Monter » et « Descendre » là où la ligne se déplace, puis de
     « Retirer de la playlist ».
   - **Une page restaurée attend** que les playlists et la bibliothèque
     soient relues, au lieu de dire « Cette playlist n'existe plus », ce que

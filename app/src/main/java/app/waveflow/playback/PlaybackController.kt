@@ -49,6 +49,19 @@ enum class PlaybackFailure {
  * @property isBuffering le lecteur travaille sans encore produire de son. Pour
  *   une piste distante, cela couvre l'obtention du ticket, qui précède toute
  *   requête de diffusion — c'est là que se joue l'essentiel de l'attente.
+ *   Il travaille aussi en pause, le temps d'un déplacement : seul
+ *   [showsPlay] dit si ce chargement mène à du son.
+ * @property playWhenReady la lecture est demandée : le lecteur jouera dès
+ *   qu'il le pourra. Faux en pause, même pendant un chargement.
+ * @property showsPlay le bouton de lecture propose « Lecture » plutôt que
+ *   « Pause » ([showsPlayButton]) : la même règle que celle de `playPause`,
+ *   pour que le bouton fasse ce qu'il montre. Vrai sans lecture demandée, et
+ *   quand elle ne peut pas avoir lieu : lecteur à l'arrêt, au bout de la
+ *   file, ou suspendu.
+ * @property isEnded le lecteur est allé au bout de ce qu'il avait à jouer
+ *   (`Player.STATE_ENDED`) : le dernier morceau de l'ordre de lecture joué
+ *   jusqu'à sa fin, sans répétition. Une pause, même dans la dernière
+ *   seconde, ne l'est pas ; un déplacement ou une nouvelle file en sortent.
  * @property positionMs position de lecture en millisecondes.
  * @property durationMs durée du morceau courant, 0 si inconnue.
  * @property shuffleEnabled lecture aléatoire active.
@@ -72,6 +85,9 @@ data class PlaybackState(
     val current: PlayingTrack? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
+    val playWhenReady: Boolean = false,
+    val showsPlay: Boolean = true,
+    val isEnded: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,

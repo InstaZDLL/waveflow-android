@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -30,14 +31,16 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * La barre de position du lecteur plein écran, qui remplace le `Slider` de
- * Material : ce qu'il faisait sans qu'on le demande — aller où l'on touche,
- * suivre le doigt et ne déplacer la lecture qu'au lâcher, se laisser lire et
- * régler par un lecteur d'écran — doit se faire encore.
+ * Le sillage, la progression du lecteur plein écran et du panneau de
+ * lecture. Il remplace la barre qui remplaçait le `Slider` de Material : ce
+ * que celui-ci faisait sans qu'on le demande — aller où l'on touche, suivre
+ * le doigt et ne déplacer la lecture qu'au lâcher, se laisser lire et régler
+ * par un lecteur d'écran ou au clavier — doit se faire encore, et un geste
+ * commencé sur un morceau ne finit pas dans le suivant.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
-class PlayerSeekBarTest {
+class SillageTest {
 
     @get:Rule
     val compose = createComposeRule()
@@ -50,24 +53,31 @@ class PlayerSeekBarTest {
     /** La durée annoncée par le lecteur : elle aussi peut changer sous la barre. */
     private var duree by mutableStateOf(DUREE)
 
-    private fun afficher(durationMs: Long = DUREE, abLoop: AbLoopState = AbLoopState.Off) {
+    private fun afficher(durationMs: Long = DUREE) {
         duree = durationMs
         compose.setContent {
             WaveFlowTheme {
-                PlayerSeekBar(
+                Sillage(
                     positionMs = 30_000L,
                     durationMs = duree,
                     trackKey = piste,
                     playing = false,
-                    abLoop = abLoop,
                     onSeek = { sauts += it },
-                    onMarkAbLoop = {},
                 )
             }
         }
     }
 
     private fun barre() = compose.onNodeWithContentDescription("Position dans le morceau")
+
+    @Test
+    fun `le temps restant se lit en negatif, sauf dans la derniere seconde`() {
+        afficher()
+
+        compose.onNodeWithText("−2:50").assertExists()
+        assertEquals("0:00", remainingTimeLabel(DUREE, DUREE - 400L))
+        assertEquals("−0:01", remainingTimeLabel(DUREE, DUREE - 1_000L))
+    }
 
     @Test
     fun `un lecteur d'ecran lit la position et la regle`() {
@@ -111,6 +121,27 @@ class PlayerSeekBarTest {
     }
 
     @Test
+    fun `pendant un glissement le lecteur d'ecran lit la position du doigt`() {
+        afficher()
+
+        barre().performTouchInput {
+            down(centerLeft + Offset(width * 0.1f, 0f))
+            moveTo(centerLeft + Offset(width * 0.75f, 0f))
+        }
+
+        // La description et la progression disent la même position : celle du
+        // doigt, pas celle du lecteur restée à 0:30.
+        val config = barre().fetchSemanticsNode().config
+        val progression = config[SemanticsProperties.ProgressBarRangeInfo].current
+        assertTrue("progression $progression", progression in 0.7f..0.8f)
+        val etat = config[SemanticsProperties.StateDescription]
+        assertTrue(etat, etat.endsWith(" sur 3:20"))
+        val (minutes, secondes) = etat.substringBefore(" sur ").split(":").map(String::toInt)
+        assertEquals(etat, progression * DUREE / 1_000f, (minutes * 60 + secondes).toFloat(), 1f)
+        barre().performTouchInput { up() }
+    }
+
+    @Test
     fun `sans duree, la barre ne se regle pas`() {
         afficher(durationMs = 0L)
 
@@ -140,14 +171,6 @@ class PlayerSeekBarTest {
     fun `une touche etrangere au curseur ne deplace rien`() {
         assertNull(keyboardSeekTarget(Key.Spacebar, 30_000L, DUREE))
         assertEquals(DUREE, keyboardSeekTarget(Key.PageUp, DUREE - 1_000L, DUREE))
-    }
-
-    @Test
-    fun `une boucle posee se dit avec ses deux bornes`() {
-        afficher(abLoop = AbLoopState.Armed(PISTE, startMs = 10_000L, endMs = 20_000L))
-
-        compose.onNodeWithContentDescription("Boucle active de 0:10 à 0:20 — appuyer pour l'effacer")
-            .assertIsEnabled()
     }
 
     @Test
@@ -212,13 +235,6 @@ class PlayerSeekBarTest {
 
         assertTrue("sauts : $sauts", sauts.isEmpty())
         barre().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0:30 sur 3:20"))
-    }
-
-    @Test
-    fun `une boucle d'un autre morceau n'allume pas le bouton`() {
-        afficher(abLoop = AbLoopState.Armed("autre", startMs = 10_000L, endMs = 20_000L))
-
-        compose.onNodeWithContentDescription("Boucle A-B : poser le début").assertIsEnabled()
     }
 
     private companion object {
