@@ -1,19 +1,30 @@
 package app.waveflow.ui.player
 
+import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import app.waveflow.playback.AbLoopState
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.TrackSource
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -213,6 +224,130 @@ class NowPlayingScreenTest {
         balayerAGauche(pochette) { etat = etat.copy(queueIndex = 1, positionMs = 0L) }
 
         assertEquals(auRepos.value, pochette.getUnclippedBoundsInRoot().left.value, 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `un glissement s'annule quand l'occurrence qui joue est retiree au profit d'un doublon`() {
+        val sauts = mutableListOf<Long>()
+        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme {
+                NowPlayingScreen(
+                    state = etat,
+                    lyrics = LyricsUiState(),
+                    actions = ACTIONS.copy(onSeek = {
+                        sauts += it
+                    }),
+                )
+            }
+        }
+        val sillage = compose.onNodeWithContentDescription("Position dans le morceau")
+
+        sillage.performTouchInput {
+            down(Offset(width * 0.2f, height / 2f))
+            moveTo(Offset(width * 0.5f, height / 2f))
+        }
+        // Un autre contrôleur retire l'occurrence qui joue : la seconde commence,
+        // au même rang, et prendrait la clé de la première.
+        etat = etat.copy(queue = listOf(PISTE), queueIndex = 0, positionMs = 0L)
+        compose.waitForIdle()
+        sillage.performTouchInput { up() }
+
+        assertEquals("$sauts", 0, sauts.size)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `un balayage s'annule quand l'occurrence qui joue est retiree au profit d'un doublon`() {
+        var suivants = 0
+        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme {
+                NowPlayingScreen(
+                    state = etat,
+                    lyrics = LyricsUiState(),
+                    actions = ACTIONS.copy(onSkipNext = { suivants++ }),
+                )
+            }
+        }
+
+        balayerAGauche(compose.onNodeWithContentDescription("Pochette")) {
+            etat = etat.copy(queue = listOf(PISTE), queueIndex = 0, positionMs = 0L)
+        }
+
+        assertEquals(0, suivants)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `la pastille de la boucle dit ses bornes au lecteur d'ecran`() {
+        var etat by mutableStateOf(ETAT.copy(abLoop = AbLoopState.Started(PISTE.mediaId, 12_000L)))
+        compose.setContent {
+            WaveFlowTheme {
+                NowPlayingScreen(state = etat, lyrics = LyricsUiState(), actions = ACTIONS)
+            }
+        }
+
+        compose.onNodeWithContentDescription("Boucle A-B : A à 0:12, B à poser").assertExists()
+        etat = etat.copy(abLoop = AbLoopState.Armed(PISTE.mediaId, 12_000L, 27_000L))
+        compose.onNodeWithContentDescription("Boucle A-B : de 0:12 à 0:27").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `la feuille lecture dit les bornes de la boucle qu'elle efface`() {
+        afficher(ETAT.copy(abLoop = AbLoopState.Armed(PISTE.mediaId, 12_000L, 27_000L)))
+
+        compose.onNodeWithContentDescription("Plus d'options de lecture").performClick()
+
+        compose.onNodeWithText("Boucle A-B")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "de 0:12 à 0:27"))
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h240dp-xhdpi", fontScale = 2f)
+    fun `dans une fenetre basse a police doublee la feuille lecture defile jusqu'a la boucle`() {
+        var marques = 0
+        compose.setContent {
+            WaveFlowTheme {
+                NowPlayingScreen(
+                    state = ETAT,
+                    lyrics = LyricsUiState(),
+                    actions = ACTIONS.copy(onMarkAbLoop = {
+                        marques++
+                    }),
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("Plus d'options de lecture").performClick()
+        compose.onNodeWithText("Boucle A-B").performScrollTo().assertIsDisplayed().performClick()
+
+        assertEquals(1, marques)
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    fun `en paysage la barre du haut s'ecarte de l'encoche`() {
+        lateinit var vue: View
+        compose.setContent {
+            vue = LocalView.current
+            WaveFlowTheme {
+                NowPlayingScreen(state = ETAT, lyrics = LyricsUiState(), actions = ACTIONS)
+            }
+        }
+        // Une encoche à gauche, de 60 dp (120 px en xhdpi), hors des barres du système.
+        compose.runOnIdle {
+            val encoche = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(120, 0, 0, 0))
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(vue, encoche)
+        }
+        compose.waitForIdle()
+
+        val reduire = compose.onNodeWithContentDescription("Réduire le lecteur").getUnclippedBoundsInRoot()
+        assertTrue("$reduire", reduire.left >= 60.dp)
     }
 
     /** Un balayage vers la gauche, avec [pendant] entre le départ et le lâcher. */

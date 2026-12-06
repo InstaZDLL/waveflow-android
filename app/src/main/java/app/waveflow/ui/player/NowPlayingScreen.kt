@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -81,6 +83,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -164,7 +167,10 @@ fun NowPlayingScreen(
                 // Le bas n'est pas réservé ici : le pont descend sous la barre
                 // du système et s'en écarte lui-même.
                 .windowInsetsPadding(
-                    WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    // Avec l'encoche : en paysage, elle passe à côté des barres du
+                    // système, sur la barre du haut.
+                    WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 ),
         ) {
             TopBar(state = state, track = track, onCollapse = actions.onCollapse, onMore = { feuille = Feuille.Plus })
@@ -610,7 +616,8 @@ private fun StatusPills(state: PlayerUiState, trackKey: String, onOpen: (Feuille
                 icon = Icons.Rounded.Loop,
                 compact = true,
                 onClick = { onOpen(Feuille.Plus) },
-                description = if (boucle is AbLoopState.Started) "Boucle : A posé" else "Boucle A-B active",
+                // Les bornes avec l'état : seul le dessin du sillage les montrait.
+                description = "Boucle A-B : ${loopBoundsDescription(boucle)}",
             )
         }
     }
@@ -830,35 +837,42 @@ private fun Feuilles(
     when (feuille) {
         null -> Unit
         Feuille.Plus -> WaveFlowSheet(onDismissRequest = fermer) {
-            SheetHeader(title = "Lecture", supporting = null)
-            Spacer(Modifier.height(8.dp))
-            SheetOption(
-                text = "Vitesse",
-                supporting = PlaybackSpeed.format(state.playbackSpeed),
-                leading = Icons.Rounded.Speed,
-                interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Vitesse) },
-            )
-            SheetOption(
-                text = "Minuterie de veille",
-                supporting = if (state.sleepTimerActive) "Active" else "Arrêter la lecture plus tard",
-                leading = Icons.Rounded.Bedtime,
-                interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Minuterie) },
-            )
-            val boucle = loopOfTrack(state.abLoop, track.mediaId)
-            SheetOption(
-                text = "Boucle A-B",
-                supporting = when (boucle) {
-                    AbLoopState.Off -> "Poser A à la position actuelle"
-                    is AbLoopState.Started -> "Poser B à la position actuelle"
-                    is AbLoopState.Armed -> "Effacer la boucle"
-                },
-                leading = Icons.Rounded.Loop,
-                interaction = Modifier.clickable(role = Role.Button) {
-                    actions.onMarkAbLoop()
-                    fermer()
-                },
-            )
-            Spacer(Modifier.height(24.dp))
+            // Elle défile : dans une fenêtre basse à police doublée, la boucle
+            // passerait sous le bord sans qu'on puisse l'atteindre.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SheetHeader(title = "Lecture", supporting = null)
+                Spacer(Modifier.height(8.dp))
+                SheetOption(
+                    text = "Vitesse",
+                    supporting = PlaybackSpeed.format(state.playbackSpeed),
+                    leading = Icons.Rounded.Speed,
+                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Vitesse) },
+                )
+                SheetOption(
+                    text = "Minuterie de veille",
+                    supporting = if (state.sleepTimerActive) "Active" else "Arrêter la lecture plus tard",
+                    leading = Icons.Rounded.Bedtime,
+                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Minuterie) },
+                )
+                val boucle = loopOfTrack(state.abLoop, track.mediaId)
+                SheetOption(
+                    text = "Boucle A-B",
+                    supporting = when (boucle) {
+                        AbLoopState.Off -> "Poser A à la position actuelle"
+                        is AbLoopState.Started -> "Poser B à la position actuelle"
+                        is AbLoopState.Armed -> "Effacer la boucle"
+                    },
+                    leading = Icons.Rounded.Loop,
+                    interaction = Modifier
+                        .clickable(role = Role.Button) {
+                            actions.onMarkAbLoop()
+                            fermer()
+                        }
+                        // Les bornes posées, pour le lecteur d'écran : rien ne change à l'œil.
+                        .semantics { loopBoundsDescription(boucle)?.let { stateDescription = it } },
+                )
+                Spacer(Modifier.height(24.dp))
+            }
         }
         Feuille.File -> QueueSheet(state, actions, onDismiss = fermer)
         Feuille.Vitesse -> PlaybackSpeedSheet(
