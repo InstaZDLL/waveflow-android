@@ -18,6 +18,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import app.waveflow.ui.server.SessionStatus
+import app.waveflow.ui.server.openServerFromSettings
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -74,6 +76,7 @@ class TabNavigationTest {
                         Text("Artiste ${entry.arguments?.getLong(Routes.ARG_ARTIST_ID)}")
                     }
                     composable(Routes.SETTINGS) { Text("Page Réglages") }
+                    composable(Routes.SERVER_ACCOUNT) { Text("Page Compte") }
                 }
                 SonicNavigationBar(selected = openTab?.destination, onSelect = controller::selectTab)
             }
@@ -274,6 +277,43 @@ class TabNavigationTest {
 
         compose.onNodeWithText("Album 3").assertExists()
         assertEquals(listOf(Routes.HOME, Routes.SERVER, Routes.ALBUM_DETAIL), pile())
+    }
+
+    /** Un album du serveur ouvert, puis les réglages par-dessus, dans la pile du serveur. */
+    private fun reglagesSurUnAlbumDuServeur() {
+        afficher()
+        toucher("Bibliothèque")
+        compose.runOnIdle { nav.selectLibraryTab(LibraryTab.Server) }
+        ouvrirAlbum(3)
+        compose.runOnIdle { nav.navigate(Routes.SETTINGS) }
+    }
+
+    @Test
+    fun `Serveur des reglages, pendant la relecture de la session, garde l'album du serveur`() {
+        reglagesSurUnAlbumDuServeur()
+
+        compose.runOnIdle { nav.openServerFromSettings(SessionStatus.Restoring) }
+
+        assertEquals(listOf(Routes.HOME, Routes.SERVER, Routes.ALBUM_DETAIL), pile())
+    }
+
+    @Test
+    fun `Serveur des reglages, la session fermee, mene a l'ecran de connexion`() {
+        reglagesSurUnAlbumDuServeur()
+
+        compose.runOnIdle { nav.openServerFromSettings(SessionStatus.Closed) }
+
+        assertEquals(listOf(Routes.HOME, Routes.SERVER), pile())
+    }
+
+    @Test
+    fun `Serveur des reglages, connecte, ouvre le compte`() {
+        reglagesSurUnAlbumDuServeur()
+
+        compose.runOnIdle { nav.openServerFromSettings(SessionStatus.Connected) }
+
+        compose.onNodeWithText("Page Compte").assertExists()
+        assertEquals(Routes.SERVER_ACCOUNT, pile().last())
     }
 
     @Test

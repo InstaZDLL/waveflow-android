@@ -65,11 +65,9 @@ import app.waveflow.ui.navigation.PAGE_HEADER_ROUTES
 import app.waveflow.ui.navigation.Routes
 import app.waveflow.ui.navigation.WaveFlowShell
 import app.waveflow.ui.navigation.currentShellLayout
-import app.waveflow.ui.navigation.leaveToLibraryTab
 import app.waveflow.ui.navigation.openTabAsState
 import app.waveflow.ui.navigation.rememberTabNavController
 import app.waveflow.ui.navigation.selectLibraryTab
-import app.waveflow.ui.navigation.selectLibraryTabRoot
 import app.waveflow.ui.navigation.selectTab
 import app.waveflow.ui.navigation.showsTopBar
 import app.waveflow.ui.navigation.topBarTitle
@@ -89,12 +87,12 @@ import app.waveflow.ui.search.SearchViewModel
 import app.waveflow.ui.server.ServerAccountScreen
 import app.waveflow.ui.server.ServerSignInScreen
 import app.waveflow.ui.server.ServerViewModel
-import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.server.catalog.CatalogActions
 import app.waveflow.ui.server.catalog.CatalogViewModel
 import app.waveflow.ui.server.catalog.RemoteAlbumScreen
 import app.waveflow.ui.server.catalog.RemoteArtistScreen
 import app.waveflow.ui.server.catalog.ServerCatalogScreen
+import app.waveflow.ui.server.openServerFromSettings
 import app.waveflow.ui.settings.SettingsScreen
 import app.waveflow.ui.settings.SettingsViewModel
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -545,18 +543,9 @@ private fun WaveFlowRoot(
                             // Connecté, la ligne mène au compte ; sinon à la
                             // vue Serveur de la bibliothèque, qui permet de s'y
                             // connecter. Une seule ligne pour les deux : c'est
-                            // le même sujet. Session fermée, à sa racine,
-                            // l'écran de connexion : une page du serveur restée
-                            // dans sa pile ne dirait que « Session fermée ».
-                            // Pendant la relecture, la pile garde ses pages,
-                            // qui attendent la session au lieu d'être perdues.
-                            onOpenServer = {
-                                when (serverState.sessionStatus) {
-                                    SessionStatus.Connected -> navController.navigate(Routes.SERVER_ACCOUNT)
-                                    SessionStatus.Restoring -> navController.leaveToLibraryTab(LibraryTab.Server)
-                                    SessionStatus.Closed -> navController.selectLibraryTabRoot(LibraryTab.Server)
-                                }
-                            },
+                            // le même sujet. Le détail selon la session :
+                            // [openServerFromSettings].
+                            onOpenServer = { navController.openServerFromSettings(serverState.sessionStatus) },
                         )
                     }
 
