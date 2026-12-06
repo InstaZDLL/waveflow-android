@@ -134,6 +134,7 @@ fun PlayQueue(
     val deplacable = reordonnable && !glissement.reordered
 
     ScrollAtEdges(glissement, liste)
+    SwapAfterLayout(glissement, liste)
     AwaitMovedQueue(glissement)
 
     // La fin de la liste remonte au-dessus de la barre du système.
@@ -424,6 +425,21 @@ private class QueueDrag(
     }
 }
 
+/**
+ * Un mouvement lu sur une mise en page en retard n'échange rien
+ * ([swapTarget]) : à chaque mesure, la ligne en main reprend l'échange, même
+ * si le doigt ne bouge plus. Le lâcher le reprend aussi ([dragHandle]) ; un
+ * test ne les prouve qu'ensemble (« deux mouvements dans la même image »
+ * tombe sans l'un ni l'autre, passe avec l'un des deux).
+ */
+@Composable
+private fun SwapAfterLayout(glissement: QueueDrag, liste: LazyListState) {
+    LaunchedEffect(glissement, liste) {
+        snapshotFlow { glissement.held?.let { it to liste.layoutInfo } }
+            .collect { tenue -> if (tenue != null) glissement.drag(tenue.first, 0f, liste) }
+    }
+}
+
 /** Lève l'attente d'une file déplacée que le lecteur ne publie pas ([QueueDrag.awaitMovedQueue]). */
 @Composable
 private fun AwaitMovedQueue(glissement: QueueDrag) {
@@ -473,7 +489,18 @@ private fun Modifier.dragHandle(
                 change.consume()
                 glissement.drag(rang, delta.y, liste)
             },
-            onDragEnd = { glissement.end(rang, onMove) },
+            onDragEnd = {
+                // Un mouvement écarté sur une mise en page en retard
+                // ([swapTarget]) attend la reprise de [SwapAfterLayout], qui
+                // peut ne venir qu'à l'image suivante. Le lâcher, un message
+                // à part, peut la précéder : il le résout d'abord, sur la
+                // mise en page de la dernière image. Éprouvé seulement avec
+                // la reprise : sous Robolectric, la liste ne se remesure
+                // qu'en écoulant tout, reprise comprise, et le test tombe
+                // quand les deux manquent, pas quand l'une reste.
+                glissement.drag(rang, 0f, liste)
+                glissement.end(rang, onMove)
+            },
             onDragCancel = { glissement.cancel(rang) },
         )
     } finally {
@@ -484,7 +511,8 @@ private fun Modifier.dragHandle(
 /**
  * La ligne sous laquelle passe le centre de la ligne glissée, et ce qu'il faut
  * rendre au décalage pour qu'elle reste sous le doigt une fois la place
- * échangée ; nul tant que le centre reste sur sa propre ligne.
+ * échangée ; nul tant que le centre reste sur sa propre ligne, ou que la
+ * mise en page ne suit pas encore [aVenir].
  */
 private fun swapTarget(
     liste: LazyListState,
@@ -494,10 +522,24 @@ private fun swapTarget(
     rangs: Map<String, Int>,
 ): Pair<Int, Float>? {
     val visibles = liste.layoutInfo.visibleItemsInfo
-    val moi = visibles.firstOrNull { rangs[it.key] == rang } ?: return null
-    val centre = moi.offset + decalage + moi.size / 2f
-    val cible = visibles.firstOrNull { info ->
-        info.key != moi.key && info.key in rangs && centre > info.offset && centre < info.offset + info.size
+    // Un échange n'est mesuré qu'à l'image suivante. D'ici là, les positions
+    // disent l'ordre d'avant, et un second mouvement dans la même image (un
+    // défilement au bord, un événement de plus) y lirait la mauvaise ligne :
+    // la ligne en main reviendrait d'où elle part. Il attend la mesure
+    // ([SwapAfterLayout]), le décalage cumulé garde où est le doigt.
+    val suite = visibles.filter { it.key in rangs }
+    val vus = suite.map { rangs.getValue(it.key as String) }
+    val ensemble = vus.toHashSet()
+    if (aVenir.filter { it in ensemble } != vus) return null
+    val moi = suite.firstOrNull { rangs[it.key] == rang } ?: return null
+    // Un doigt au-delà des lignes visibles (plusieurs mouvements cumulés, ou
+    // sous le bas de la liste) vise la dernière, ou la première : sans quoi
+    // le centre ne passerait sur aucune ligne, et la ligne en main resterait
+    // à sa place pendant que la liste défile.
+    val centre = (moi.offset + decalage + moi.size / 2f)
+        .coerceIn(suite.first().offset + 1f, suite.last().let { it.offset + it.size - 1f })
+    val cible = suite.firstOrNull { info ->
+        info.key != moi.key && centre > info.offset && centre < info.offset + info.size
     }
     return cible?.let { aVenir.indexOf(rangs.getValue(it.key as String)) to (moi.offset - it.offset).toFloat() }
 }

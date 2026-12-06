@@ -435,6 +435,42 @@ class QueueDragTest {
     }
 
     @Test
+    fun `deux mouvements dans la meme image menent la ligne ou le doigt l'a portee`() {
+        // Courant joue, Aube, Brise et Ciel suivent. Un premier mouvement
+        // porte le centre d'Aube sur Brise : elles échangent leurs places. Le
+        // second arrive avant que la liste ne soit remesurée — un défilement
+        // au bord, un événement de plus dans l'image — et porte le doigt sur
+        // Ciel. Lu sur la mise en page d'avant l'échange, il ramenait Aube
+        // en tête, et le lâcher n'envoyait rien.
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = suite[0], queue = suite, playOrder = suite.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+        )
+        val aube = compose.onNodeWithText("Aube").getUnclippedBoundsInRoot()
+        val brise = compose.onNodeWithText("Brise").getUnclippedBoundsInRoot()
+        val ligne = with(compose.density) { (brise.top - aube.top).toPx() }
+
+        val poignee = compose.onNodeWithText("Aube")
+        poignee.performTouchInput {
+            down(Offset(width - 24.dp.toPx(), height / 2f))
+            // Le seuil du geste franchi, la ligne est en main.
+            moveBy(Offset(0f, viewConfiguration.touchSlop + 1f))
+        }
+        compose.waitForIdle()
+        poignee.performTouchInput {
+            moveBy(Offset(0f, ligne * 0.75f))
+            moveBy(Offset(0f, ligne * 1.6f))
+        }
+        compose.waitForIdle()
+        poignee.performTouchInput { up() }
+        compose.waitForIdle()
+
+        // Aube (rang 1) part derrière Ciel : le rang 3 de la file.
+        assertEquals(listOf(1 to 3), deplacements)
+    }
+
+    @Test
     fun `une ligne glissee prend sa nouvelle place`() {
         assertEquals(listOf(2, 0, 1), listOf(0, 1, 2).moved(2, 0))
         assertEquals(listOf(1, 2, 0), listOf(0, 1, 2).moved(0, 5))
