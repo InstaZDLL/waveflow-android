@@ -744,12 +744,14 @@ Ce que disent ces chiffres :
   passer une ligne. Ce qui est connu : les deux côtés passaient par le même
   remplissage, sur le même écran des titres, et la mesure lance la liste de
   la même façon. Ce qui ne l'est pas : le nombre exact de titres de chaque
-  série, probablement 71, peut-être différent d'une série ou d'un côté à
-  l'autre ; et l'effet de cet écart sur les chiffres, que rien ne mesure.
-  Avec les glissements sans élan, le même jour et sur le même AVD, le
-  remplissage a ajouté les 72 titres : le contrôle d'égalité est passé, et
-  la page de la playlist affichait « 72 titres », 72 titres distincts
-  relevés ligne à ligne, les mêmes que ceux du MediaStore.
+  série, probablement 71 sur 72, peut-être différent d'une série ou d'un
+  côté à l'autre ; et l'effet de cet écart sur les chiffres, que rien ne
+  mesure. Avec les glissements sans élan, le lendemain et sur le même AVD,
+  le remplissage a ajouté les 72 titres : le contrôle d'égalité est passé,
+  et la page de la playlist affichait « 72 titres », 72 titres distincts
+  relevés ligne à ligne, les mêmes que ceux du MediaStore. La séance est
+  gardée telle quelle et n'est pas refaite : c'est la décision du
+  mainteneur, prise le 06/12 en connaissance de cet écart.
 - **Appareil et hôte** : ceux de la ligne de départ (AVD `Pixel_8`, image
   `google_apis_playstore_ps16k`, démarré en lecture seule et redémarré avant
   chaque série, ici sur le port 5556 ; Ryzen 5 5600X). Serveur de WaveFlow mis
