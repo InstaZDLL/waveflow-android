@@ -88,6 +88,7 @@ import app.waveflow.ui.search.SearchViewModel
 import app.waveflow.ui.server.ServerAccountScreen
 import app.waveflow.ui.server.ServerSignInScreen
 import app.waveflow.ui.server.ServerViewModel
+import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.server.catalog.CatalogActions
 import app.waveflow.ui.server.catalog.CatalogViewModel
 import app.waveflow.ui.server.catalog.RemoteAlbumScreen
@@ -543,14 +544,16 @@ private fun WaveFlowRoot(
                             // Connecté, la ligne mène au compte ; sinon à la
                             // vue Serveur de la bibliothèque, qui permet de s'y
                             // connecter. Une seule ligne pour les deux : c'est
-                            // le même sujet. À sa racine, l'écran de connexion :
-                            // une page du serveur restée dans sa pile ne dirait
-                            // que « Session fermée ».
+                            // le même sujet. Session fermée, à sa racine,
+                            // l'écran de connexion : une page du serveur restée
+                            // dans sa pile ne dirait que « Session fermée ».
+                            // Pendant la relecture, la pile garde ses pages,
+                            // qui attendent la session au lieu d'être perdues.
                             onOpenServer = {
-                                if (serverState.isConnected) {
-                                    navController.navigate(Routes.SERVER_ACCOUNT)
-                                } else {
-                                    navController.selectLibraryTabRoot(LibraryTab.Server)
+                                when (serverState.sessionStatus) {
+                                    SessionStatus.Connected -> navController.navigate(Routes.SERVER_ACCOUNT)
+                                    SessionStatus.Restoring -> navController.selectLibraryTab(LibraryTab.Server)
+                                    SessionStatus.Closed -> navController.selectLibraryTabRoot(LibraryTab.Server)
                                 }
                             },
                         )

@@ -705,8 +705,10 @@ Il ne touche aucun écran.
   - **Les pages d'album et d'artiste reprennent la page de collection**
     du lot 5 : `CollectionScreen` délègue désormais son cadre à
     `CollectionPage` (en-tête, nappe, repli, barre), que les pages du
-    serveur reprennent avec leurs propres éléments. Les pages de l'appareil
-    ne changent pas. L'album du serveur a Lire et Aléatoire ; l'artiste du
+    serveur reprennent avec leurs propres éléments. Cette délégation ne
+    change rien aux pages de l'appareil ; seul leur échec de lecture se dit
+    désormais hors de la liste (plus bas). L'album du serveur a Lire et
+    Aléatoire ; l'artiste du
     serveur montre ses albums en tuiles, sans Lire : le serveur rend ses
     albums, pas ses pistes. Un écart de 16 dp, celui de deux rangées, sépare
     la première rangée de l'en-tête, dont elle touchait la nappe. Une page
@@ -729,9 +731,10 @@ Il ne touche aucun écran.
     page d'une collection du serveur comme sur celle de l'appareil. La
     position sauvée survit donc à une première réponse en échec, puis à
     Réessayer. La grille du catalogue garde de même son état sauvé de côté
-    tant que la liste n'a rien, pas seulement pendant le chargement. Sans
-    session, « Serveur » dans les réglages mène à l'écran de connexion, à la
-    racine de la vue, et non à une page restée dans sa pile.
+    tant que la liste n'a rien, pas seulement pendant le chargement. La
+    session fermée, « Serveur » dans les réglages mène à l'écran de
+    connexion, à la racine de la vue, et non à une page restée dans sa pile ;
+    pendant la relecture de la session, la pile garde ses pages.
   - **Les quatre routes du serveur rejoignent `SONIC_PAGE_ROUTES`** : la
     barre du haut ne s'y dessine plus. Le compte devient une page de Sonic
     (la flèche fixe, le titre qui défile, comme les réglages) ; sans
