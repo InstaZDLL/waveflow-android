@@ -224,7 +224,7 @@ Un petit système, nommé par intention.
 | --- | --- |
 | `PocketTheme` | les jetons ci-dessus sur Material 3, plus ce que Material n'a pas (`ink3`, `raised`, `floating`, `hairline`) |
 | `Sillage` | la progression : ligne, sillage, tête ; gestes d'appui, de glissement, clavier, et l'action d'accessibilité |
-| `PlayButton` | le disque d'accent, avec l'attente dessinée en anneau autour de lui plutôt qu'à sa place |
+| `PlayButton` | le disque d'accent, avec l'attente dessinée en anneau autour de lui plutôt qu'à sa place ; pendant un chargement qui va jouer, il propose déjà « Pause » (la règle de Media3, `showsPlayButton`) |
 | `ToggleIcon` | une bascule : l'accent et le point quand elle est allumée |
 | `CoverStage` | la grande pochette : ombre teintée, recul en pause, balayage, appui |
 | `Atmosphere` | la nappe de la pochette, bornée |
