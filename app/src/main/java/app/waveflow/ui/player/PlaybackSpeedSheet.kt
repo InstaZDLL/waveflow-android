@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -38,7 +40,9 @@ fun PlaybackSpeedSheet(
     modifier: Modifier = Modifier,
 ) {
     WaveFlowSheet(onDismissRequest = onDismiss, modifier = modifier) {
-        Column(modifier = Modifier.padding(bottom = 24.dp)) {
+        // Elle défile : dans une fenêtre basse à police doublée, les dernières
+        // lignes passeraient sous le bord sans qu'on puisse les atteindre.
+        Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             SheetHeader(
                 title = "Vitesse de lecture",
                 // Ce que le réglage engage, dit une fois ici plutôt que deviné :
