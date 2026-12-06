@@ -224,8 +224,6 @@ val PAGE_HEADER_ROUTES = setOf(
     Routes.ALBUM_DETAIL,
     Routes.ARTIST_DETAIL,
     Routes.PLAYLIST_DETAIL,
-    Routes.SERVER_ALBUM_DETAIL,
-    Routes.SERVER_ARTIST_DETAIL,
 )
 
 /**
@@ -244,9 +242,7 @@ fun topBarTitle(currentRoute: String?): String? = when (currentRoute) {
     Routes.ALBUMS -> "Albums"
     Routes.ARTISTS -> "Artistes"
     Routes.PLAYLISTS -> "Playlists"
-    Routes.SERVER -> "Serveur"
     Routes.SETTINGS -> "Réglages"
-    Routes.SERVER_ACCOUNT -> "Compte"
     else -> "WaveFlow"
 }
 

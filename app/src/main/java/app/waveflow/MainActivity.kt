@@ -87,10 +87,12 @@ import app.waveflow.ui.search.SearchViewModel
 import app.waveflow.ui.server.ServerAccountScreen
 import app.waveflow.ui.server.ServerSignInScreen
 import app.waveflow.ui.server.ServerViewModel
+import app.waveflow.ui.server.catalog.CatalogActions
 import app.waveflow.ui.server.catalog.CatalogViewModel
-import app.waveflow.ui.server.catalog.RemoteAlbumDetailScreen
-import app.waveflow.ui.server.catalog.RemoteArtistDetailScreen
+import app.waveflow.ui.server.catalog.RemoteAlbumScreen
+import app.waveflow.ui.server.catalog.RemoteArtistScreen
 import app.waveflow.ui.server.catalog.ServerCatalogScreen
+import app.waveflow.ui.server.openServerFromSettings
 import app.waveflow.ui.settings.SettingsScreen
 import app.waveflow.ui.settings.SettingsViewModel
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -159,9 +161,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Routes affichant une flèche de retour. */
-private val DETAIL_ROUTES = PAGE_HEADER_ROUTES + setOf(
-    Routes.SERVER_ACCOUNT,
-)
+private val DETAIL_ROUTES = PAGE_HEADER_ROUTES
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -429,7 +429,7 @@ private fun WaveFlowRoot(
 
                     // Les trois vues de la bibliothèque qu'a remplacées Sonic :
                     // un même écran, la vue donnée par la route. Les playlists
-                    // ont le leur (lot 6) ; le serveur garde le sien jusqu'au lot 7.
+                    // (lot 6) et le serveur (lot 7) ont le leur.
                     for (tab in listOf(LibraryTab.Songs, LibraryTab.Albums, LibraryTab.Artists)) {
                         composable(tab.route) {
                             gated {
@@ -489,13 +489,14 @@ private fun WaveFlowRoot(
                     }
 
                     composable(Routes.SERVER) {
-                        // Connecté, l'onglet montre le catalogue ; le compte
-                        // devient un écran qu'on ouvre depuis la barre du haut.
+                        // Connecté, la vue montre le catalogue ; le compte
+                        // s'ouvre depuis elle, ou depuis les réglages.
                         val connected = serverState.connected
                         if (connected == null) {
                             ServerSignInScreen(
                                 state = serverState,
                                 onConnect = serverViewModel::connect,
+                                onSelectTab = navController::selectLibraryTab,
                             )
                         } else {
                             val remoteAlbums by catalogViewModel.albums
@@ -509,20 +510,23 @@ private fun WaveFlowRoot(
                                 albums = remoteAlbums,
                                 artists = remoteArtists,
                                 search = remoteSearch,
-                                onSearchQueryChange = catalogViewModel::onSearchQueryChange,
-                                // Un résultat de recherche se lit seul : la file
-                                // est ce morceau, faute de contexte d'album.
-                                onSongClick = { playerViewModel.playRemoteFrom(listOf(it), it) },
-                                onAlbumClick = {
-                                    navController.navigate(Routes.serverAlbumDetail(it.id))
-                                },
-                                onArtistClick = {
-                                    navController.navigate(Routes.serverArtistDetail(it.id))
-                                },
-                                onLoadMoreAlbums = catalogViewModel::loadMoreAlbums,
-                                onLoadMoreArtists = catalogViewModel::loadMoreArtists,
-                                onRetryAlbums = catalogViewModel::retryAlbums,
-                                onRetryArtists = catalogViewModel::retryArtists,
+                                nowPlayingMediaId = playerState.track?.mediaId,
+                                actions = CatalogActions(
+                                    onSelectTab = navController::selectLibraryTab,
+                                    onOpenAccount = {
+                                        navController.navigate(Routes.SERVER_ACCOUNT) { launchSingleTop = true }
+                                    },
+                                    onSearchQueryChange = catalogViewModel::onSearchQueryChange,
+                                    // Un résultat de recherche se lit seul : la file
+                                    // est ce morceau, faute de contexte d'album.
+                                    onPlaySong = { playerViewModel.playRemoteFrom(listOf(it), it) },
+                                    onOpenAlbum = { navController.navigate(Routes.serverAlbumDetail(it.id)) },
+                                    onOpenArtist = { navController.navigate(Routes.serverArtistDetail(it.id)) },
+                                    onLoadMoreAlbums = catalogViewModel::loadMoreAlbums,
+                                    onLoadMoreArtists = catalogViewModel::loadMoreArtists,
+                                    onRetryAlbums = catalogViewModel::retryAlbums,
+                                    onRetryArtists = catalogViewModel::retryArtists,
+                                ),
                             )
                         }
                     }
@@ -536,46 +540,41 @@ private fun WaveFlowRoot(
                             onThemeChange = onThemeChange,
                             onSonChange = settingsViewModel::regler,
                             onBack = { navController.popBackStack() },
-                            // Connecté, la ligne mène au compte ; sinon à
-                            // l'écran qui permet de s'y connecter. Une seule
-                            // ligne pour les deux : c'est le même sujet.
-                            onOpenServer = {
-                                navController.navigate(
-                                    if (serverState.isConnected) {
-                                        Routes.SERVER_ACCOUNT
-                                    } else {
-                                        Routes.SERVER
-                                    },
-                                )
-                            },
+                            // Connecté, la ligne mène au compte ; sinon à la
+                            // vue Serveur de la bibliothèque, qui permet de s'y
+                            // connecter. Une seule ligne pour les deux : c'est
+                            // le même sujet. Le détail selon la session :
+                            // [openServerFromSettings].
+                            onOpenServer = { navController.openServerFromSettings(serverState.sessionStatus) },
                         )
                     }
 
                     composable(Routes.SERVER_ACCOUNT) {
-                        serverState.connected?.let { session ->
-                            val qualityState by qualityViewModel.state.collectAsStateWithLifecycle()
+                        val qualityState by qualityViewModel.state.collectAsStateWithLifecycle()
 
-                            // La taille bouge à chaque piste lue : elle se relève
-                            // à l'ouverture, pas une fois pour toutes.
-                            LaunchedEffect(Unit) {
-                                cacheViewModel.refresh()
-                            }
-
-                            ServerAccountScreen(
-                                session = session,
-                                quality = qualityState,
-                                cache = cacheState,
-                                onDisconnect = {
-                                    serverViewModel.disconnect()
-                                    navController.popBackStack()
-                                },
-                                onChooseQuality = qualityViewModel::choose,
-                                onChooseAutomaticQuality = qualityViewModel::chooseAutomatic,
-                                onChooseQualityOn = qualityViewModel::chooseOn,
-                                onClearCache = cacheViewModel::clear,
-                                onDismissCacheError = cacheViewModel::dismissError,
-                            )
+                        // La taille bouge à chaque piste lue : elle se relève
+                        // à l'ouverture, pas une fois pour toutes.
+                        LaunchedEffect(Unit) {
+                            cacheViewModel.refresh()
                         }
+
+                        // Sans session, la page garde son retour : elle n'a
+                        // plus de barre du haut pour le porter.
+                        ServerAccountScreen(
+                            session = serverState.connected,
+                            quality = qualityState,
+                            cache = cacheState,
+                            onBack = { navController.popBackStack() },
+                            onDisconnect = {
+                                serverViewModel.disconnect()
+                                navController.popBackStack()
+                            },
+                            onChooseQuality = qualityViewModel::choose,
+                            onChooseAutomaticQuality = qualityViewModel::chooseAutomatic,
+                            onChooseQualityOn = qualityViewModel::chooseOn,
+                            onClearCache = cacheViewModel::clear,
+                            onDismissCacheError = cacheViewModel::dismissError,
+                        )
                     }
 
                     composable(
@@ -584,26 +583,22 @@ private fun WaveFlowRoot(
                     ) { entry ->
                         val albumId = entry.arguments?.getString(Routes.ARG_ALBUM_ID)
                             ?: return@composable
-                        LaunchedEffect(albumId) { catalogViewModel.openAlbum(albumId) }
                         val detail by catalogViewModel.albumDetail.collectAsStateWithLifecycle()
 
-                        RemoteAlbumDetailScreen(
+                        // La page demande l'album d'elle-même dès qu'il y a
+                        // une session : après la mort du processus, celle-ci
+                        // peut se relire après l'ouverture de la page.
+                        RemoteAlbumScreen(
+                            albumId = albumId,
                             state = detail,
+                            session = serverState.sessionStatus,
                             nowPlayingMediaId = playerState.track?.mediaId,
+                            onBack = { navController.popBackStack() },
                             // La file de lecture est l'album affiché, comme
                             // pour un album local.
-                            onSongClick = { song ->
-                                detail.value?.songs?.let {
-                                    playerViewModel.playRemoteFrom(it, song)
-                                }
-                            },
-                            onPlay = {
-                                detail.value?.songs?.let(playerViewModel::playRemoteFirst)
-                            },
-                            onShuffle = {
-                                detail.value?.songs?.let(playerViewModel::playRemoteShuffled)
-                            },
-                            onRetry = { catalogViewModel.openAlbum(albumId) },
+                            onPlay = playerViewModel::playRemoteFrom,
+                            onShuffle = playerViewModel::playRemoteShuffled,
+                            onLoad = { catalogViewModel.openAlbum(albumId) },
                         )
                     }
 
@@ -613,15 +608,15 @@ private fun WaveFlowRoot(
                     ) { entry ->
                         val artistId = entry.arguments?.getString(Routes.ARG_ARTIST_ID)
                             ?: return@composable
-                        LaunchedEffect(artistId) { catalogViewModel.openArtist(artistId) }
                         val detail by catalogViewModel.artistDetail.collectAsStateWithLifecycle()
 
-                        RemoteArtistDetailScreen(
+                        RemoteArtistScreen(
+                            artistId = artistId,
                             state = detail,
-                            onAlbumClick = {
-                                navController.navigate(Routes.serverAlbumDetail(it.id))
-                            },
-                            onRetry = { catalogViewModel.openArtist(artistId) },
+                            session = serverState.sessionStatus,
+                            onBack = { navController.popBackStack() },
+                            onOpenAlbum = { navController.navigate(Routes.serverAlbumDetail(it.id)) },
+                            onLoad = { catalogViewModel.openArtist(artistId) },
                         )
                     }
 

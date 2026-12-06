@@ -1,310 +1,494 @@
 package app.waveflow.ui.server.catalog
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteArtist
-import app.waveflow.model.RemoteSong
+import app.waveflow.model.RemoteSearchResults
 import app.waveflow.model.orUnknownArtist
+import app.waveflow.playback.mediaId
 import app.waveflow.ui.albumCountLabel
-import app.waveflow.ui.components.CenteredMessage
-import app.waveflow.ui.components.CoverTile
-import app.waveflow.ui.components.CoverTileMinWidth
-import app.waveflow.ui.components.MediaRow
-import app.waveflow.ui.components.PortraitTile
-import app.waveflow.ui.components.PortraitTileMinWidth
-import app.waveflow.ui.components.TileGutter
-import app.waveflow.ui.components.TileRowSpacing
-import app.waveflow.ui.components.TileSpacing
-import app.waveflow.ui.components.WaveMark
-import app.waveflow.ui.navigation.MarkedTab
-import app.waveflow.ui.search.SearchField
+import app.waveflow.ui.components.AlbumTile
+import app.waveflow.ui.components.ArtistPortrait
+import app.waveflow.ui.components.CAROUSEL_SPACING
+import app.waveflow.ui.components.EmptyState
+import app.waveflow.ui.components.PocketPill
+import app.waveflow.ui.components.SectionTitle
+import app.waveflow.ui.components.TRACK_ROW_HEIGHT
+import app.waveflow.ui.components.TileCarousel
+import app.waveflow.ui.components.TrackRow
+import app.waveflow.ui.components.carouselTileWidth
+import app.waveflow.ui.library.bleed
+import app.waveflow.ui.library.gutterFor
+import app.waveflow.ui.library.retryAction
+import app.waveflow.ui.server.ServerLibraryHeader
 import app.waveflow.ui.theme.WaveFlowTheme
 
-private enum class CatalogTab(val label: String) {
-    Albums("Albums"),
-    Artists("Artistes"),
-}
-
 /**
- * Catalogue d'un serveur connecté.
+ * La vue Serveur de la bibliothèque, connectée : le catalogue distant dans la
+ * grammaire de Sonic Editorial.
  *
- * En tuiles, comme la bibliothèque de l'appareil : la direction met des
- * tuiles partout où l'on parcourt des disques, et le catalogue ne s'en
- * distingue que par sa source. La recherche, elle, reste en lignes — elle
- * mêle morceaux, albums et artistes dans une seule liste.
+ * L'en-tête de la bibliothèque (son titre, son sélecteur), le champ qui
+ * cherche **sur le serveur**, puis le choix entre ses albums et ses artistes
+ * et l'accès au compte ; dessous, les albums en tuiles ou les artistes en
+ * lignes, page par page. Une recherche remplace la liste par ses résultats :
+ * titres, albums, artistes.
+ *
+ * Tout tient dans **une seule grille**, l'en-tête et le champ compris : passer
+ * de la liste aux résultats en tapant la première lettre ne recompose pas le
+ * champ ailleurs, et il garde le clavier. Chaque contenu a son propre état de
+ * défilement, gardé avec la route : l'effacement d'une recherche ramène la
+ * liste là où on l'avait laissée.
+ *
+ * La pagination suit [PagedList] : la page suivante se demande à l'approche
+ * de la fin ; son échec se dit au pied de la liste, sans effacer ce qui est
+ * déjà là, et « Réessayer » n'y redemande que la page manquante.
  */
 @Composable
 fun ServerCatalogScreen(
     albums: PagedList<RemoteAlbum>,
     artists: PagedList<RemoteArtist>,
     search: RemoteSearchState,
-    onSearchQueryChange: (String) -> Unit,
-    onSongClick: (RemoteSong) -> Unit,
-    onAlbumClick: (RemoteAlbum) -> Unit,
-    onArtistClick: (RemoteArtist) -> Unit,
-    onLoadMoreAlbums: () -> Unit,
-    onLoadMoreArtists: () -> Unit,
-    onRetryAlbums: () -> Unit,
-    onRetryArtists: () -> Unit,
+    nowPlayingMediaId: String?,
+    actions: CatalogActions,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
 ) {
-    var tab by rememberSaveable { mutableStateOf(CatalogTab.Albums) }
+    var vue by rememberSaveable { mutableStateOf(CatalogView.Albums) }
+    val grilleAlbums = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val grilleArtistes = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val grilleRecherche = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    // Tant que la liste n'a rien, la grille ne prend pas l'état gardé : à la
+    // mort du processus, il tient une position que la grille vide ramènerait
+    // en haut. Il n'est confié qu'une fois des tuiles à y placer. Rien, et non
+    // seulement « en chargement » : l'échec de la première page se dit dans
+    // la grille, et Réessayer aurait rendu la liste en haut.
+    val grilleEnAttente = remember { LazyGridState() }
 
-    // Remontés ici : l'onglet masqué quitte la composition, et un état déclaré
-    // à l'intérieur repartirait donc du haut à chaque retour. `rememberSaveable`
-    // les fait aussi survivre à une rotation.
-    val albumsGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
-    val artistsGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val liste: PagedList<*> = if (vue == CatalogView.Albums) albums else artists
+    val grille = when {
+        search.isActive -> grilleRecherche
+        !liste.hasContent -> grilleEnAttente
+        vue == CatalogView.Albums -> grilleAlbums
+        else -> grilleArtistes
+    }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        // Le champ vit dans la section Serveur : aucune ambiguïté sur ce qu'il
-        // cherche, contrairement à la loupe de la barre du haut qui, elle,
-        // reste locale.
-        SearchField(
-            query = search.query,
-            onQueryChange = onSearchQueryChange,
-            autoFocus = false,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+    // Une autre requête, d'autres résultats : on les lit depuis le premier. La
+    // dernière requête vue est gardée avec la route, si bien que revenir sur
+    // les mêmes résultats (d'un album ouvert parmi eux) retrouve sa position.
+    val requete = search.query.trim()
+    var requeteVue by rememberSaveable { mutableStateOf(requete) }
+    LaunchedEffect(requete) {
+        if (requete != requeteVue) {
+            requeteVue = requete
+            grilleRecherche.scrollToItem(0)
+        }
+    }
+
+    // La première page appartient au ViewModel : tant qu'aucune entrée n'est
+    // lue, son chargement et son échec se disent dans la liste, et rien ne la
+    // redemande en douce. Sans cette garde, l'échec de la première page, qui
+    // tient dans l'écran, la ferait redemander aussitôt, et sans fin.
+    if (!search.isActive && liste.hasContent) {
+        LoadMoreOnApproachingEnd(
+            gridState = grille,
+            itemCount = liste.items.size,
+            onLoadMore = if (vue == CatalogView.Albums) actions.onLoadMoreAlbums else actions.onLoadMoreArtists,
         )
+    }
 
-        if (search.isActive) {
-            RemoteSearchResultsList(
-                state = search,
-                onSongClick = onSongClick,
-                onAlbumClick = onAlbumClick,
-                onArtistClick = onArtistClick,
-                bottomPadding = bottomPadding,
-            )
-            return@Column
-        }
-
-        // Les mêmes onglets que ceux de la bibliothèque : du texte, l'onde
-        // sous l'ouvert, aucun filet dessous.
-        PrimaryTabRow(
-            selectedTabIndex = tab.ordinal,
-            indicator = { WaveMark(Modifier.tabIndicatorOffset(tab.ordinal, matchContentSize = true)) },
-            divider = {},
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val gouttiere = gutterFor(maxWidth)
+        val colonnes = albumColumnsFor(maxWidth, gouttiere)
+        val tuile = carouselTileWidth(maxWidth, gouttiere)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(colonnes),
+            state = grille,
+            contentPadding = PaddingValues(start = gouttiere, end = gouttiere, bottom = bottomPadding + 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(CAROUSEL_SPACING),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            CatalogTab.entries.forEach { entry ->
-                MarkedTab(
-                    selected = tab == entry,
-                    onClick = { tab = entry },
-                    label = entry.label,
+            full("entete") {
+                ServerLibraryHeader(onSelectTab = actions.onSelectTab, gutter = gouttiere, inset = gouttiere)
+            }
+            full("champ") {
+                ServerSearchBox(
+                    query = search.query,
+                    onQueryChange = actions.onSearchQueryChange,
+                    modifier = Modifier.padding(vertical = 4.dp),
                 )
             }
-        }
-
-        when (tab) {
-            CatalogTab.Albums -> AlbumsTab(
-                state = albums,
-                gridState = albumsGridState,
-                onAlbumClick = onAlbumClick,
-                onLoadMore = onLoadMoreAlbums,
-                onRetry = onRetryAlbums,
-                bottomPadding = bottomPadding,
-            )
-
-            CatalogTab.Artists -> ArtistsTab(
-                state = artists,
-                gridState = artistsGridState,
-                onArtistClick = onArtistClick,
-                onLoadMore = onLoadMoreArtists,
-                onRetry = onRetryArtists,
-                bottomPadding = bottomPadding,
-            )
+            if (search.isActive) {
+                searchResults(search, nowPlayingMediaId, gouttiere, tuile, actions)
+            } else {
+                full("vues") {
+                    ViewRow(selected = vue, onSelect = { vue = it }, onOpenAccount = actions.onOpenAccount)
+                }
+                when (vue) {
+                    CatalogView.Albums -> albumTiles(albums, actions)
+                    CatalogView.Artistes -> artistRows(artists, gouttiere, actions)
+                }
+            }
         }
     }
 }
 
-@Composable
-private fun AlbumsTab(
-    state: PagedList<RemoteAlbum>,
-    gridState: LazyGridState,
-    onAlbumClick: (RemoteAlbum) -> Unit,
-    onLoadMore: () -> Unit,
-    onRetry: () -> Unit,
-    bottomPadding: Dp,
-) {
-    LoadMoreOnApproachingEnd(gridState, state.items.size, onLoadMore)
-
-    PagedListContainer(
-        state = state,
-        emptyMessage = "Ce serveur n'a aucun album. Lancez une analyse depuis son administration.",
-        onRetry = onRetry,
-    ) {
-        TileGrid(gridState = gridState, minTileWidth = CoverTileMinWidth, bottomPadding = bottomPadding) {
-            items(state.items, key = { it.id }) { album ->
-                CoverTile(
-                    artworkUri = album.artworkUri,
-                    title = album.title,
-                    subtitle = album.artist.orUnknownArtist(),
-                    onClick = { onAlbumClick(album) },
-                )
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) { PagedListFooter(state = state, onRetry = onRetry) }
-        }
-    }
-}
-
-@Composable
-private fun ArtistsTab(
-    state: PagedList<RemoteArtist>,
-    gridState: LazyGridState,
-    onArtistClick: (RemoteArtist) -> Unit,
-    onLoadMore: () -> Unit,
-    onRetry: () -> Unit,
-    bottomPadding: Dp,
-) {
-    LoadMoreOnApproachingEnd(gridState, state.items.size, onLoadMore)
-
-    PagedListContainer(
-        state = state,
-        emptyMessage = "Ce serveur n'a aucun artiste.",
-        onRetry = onRetry,
-    ) {
-        TileGrid(gridState = gridState, minTileWidth = PortraitTileMinWidth, bottomPadding = bottomPadding) {
-            items(state.items, key = { it.id }) { artist ->
-                PortraitTile(
-                    artworkUri = artist.artworkUri,
-                    name = artist.name,
-                    subtitle = artist.albumCount?.let(::albumCountLabel),
-                    onClick = { onArtistClick(artist) },
-                )
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) { PagedListFooter(state = state, onRetry = onRetry) }
-        }
-    }
-}
-
-/** La trame commune des deux onglets : celle des grilles de la bibliothèque. */
-@Composable
-private fun TileGrid(
-    gridState: LazyGridState,
-    minTileWidth: Dp,
-    bottomPadding: Dp,
-    content: LazyGridScope.() -> Unit,
-) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = minTileWidth),
-        state = gridState,
-        contentPadding = PaddingValues(
-            start = TileGutter,
-            end = TileGutter,
-            top = 16.dp,
-            bottom = bottomPadding + TileGutter,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(TileSpacing),
-        verticalArrangement = Arrangement.spacedBy(TileRowSpacing),
-        modifier = Modifier.fillMaxSize(),
-        content = content,
-    )
+/** Un élément qui prend toute la largeur de la grille. */
+private fun LazyGridScope.full(key: String, content: @Composable LazyGridItemScope.() -> Unit) {
+    item(key = key, span = { GridItemSpan(maxLineSpan) }, content = content)
 }
 
 /**
- * Résultats d'une recherche sur le serveur.
- *
- * Les trois types partagent une seule liste, comme la recherche locale : un
- * album qui n'apparaît qu'après vingt titres reste atteignable en continuant de
- * faire défiler.
+ * Le choix entre les albums et les artistes du serveur, et le compte. Deux
+ * pastilles serrées sous le sélecteur : elles ne pèsent pas autant que lui.
  */
 @Composable
-private fun RemoteSearchResultsList(
-    state: RemoteSearchState,
-    onSongClick: (RemoteSong) -> Unit,
-    onAlbumClick: (RemoteAlbum) -> Unit,
-    onArtistClick: (RemoteArtist) -> Unit,
-    bottomPadding: Dp,
+private fun ViewRow(selected: CatalogView, onSelect: (CatalogView) -> Unit, onOpenAccount: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+    ) {
+        CatalogView.entries.forEach { entree ->
+            PocketPill(
+                text = entree.label,
+                onClick = { onSelect(entree) },
+                selected = entree == selected,
+                compact = true,
+                // Le sélecteur de la bibliothèque, juste au-dessus, a aussi ses
+                // « Albums » et « Artistes » : ceux de l'appareil.
+                description = "${entree.label} du serveur",
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onOpenAccount) {
+            Icon(
+                Icons.Rounded.AccountCircle,
+                contentDescription = "Compte du serveur",
+                tint = WaveFlowTheme.colors.ink2,
+            )
+        }
+    }
+}
+
+private fun LazyGridScope.albumTiles(state: PagedList<RemoteAlbum>, actions: CatalogActions) {
+    pagedStates(
+        state = state,
+        loading = "Chargement des albums…",
+        empty = CollectionEmpty("Ce serveur n'a aucun album.", "Lancez une analyse depuis son administration."),
+        onRetry = actions.onRetryAlbums,
+    )
+    items(state.items, key = { "album-${it.id}" }, contentType = { "album" }) { album ->
+        AlbumTile(
+            title = album.title,
+            subtitle = album.artist.orUnknownArtist(),
+            artworkUri = album.artworkUri,
+            onClick = { actions.onOpenAlbum(album) },
+            modifier = Modifier.padding(bottom = 16.dp),
+        )
+    }
+    footer(state, actions.onLoadMoreAlbums)
+}
+
+private fun LazyGridScope.artistRows(state: PagedList<RemoteArtist>, gouttiere: Dp, actions: CatalogActions) {
+    pagedStates(
+        state = state,
+        loading = "Chargement des artistes…",
+        empty = CollectionEmpty("Ce serveur n'a aucun artiste.", "Lancez une analyse depuis son administration."),
+        onRetry = actions.onRetryArtists,
+    )
+    items(
+        state.items,
+        key = { "artiste-${it.id}" },
+        span = { GridItemSpan(maxLineSpan) },
+        contentType = { "artiste" },
+    ) { artist ->
+        RemoteArtistRow(artist, gouttiere, onClick = { actions.onOpenArtist(artist) })
+    }
+    footer(state, actions.onLoadMoreArtists)
+}
+
+private class CollectionEmpty(val title: String, val detail: String)
+
+/**
+ * Ce qu'une liste paginée dit tant qu'elle n'a rien à montrer : elle se
+ * charge, elle a échoué (« Réessayer » repart de la première page), ou elle
+ * est vide.
+ */
+private fun LazyGridScope.pagedStates(
+    state: PagedList<*>,
+    loading: String,
+    empty: CollectionEmpty,
+    onRetry: () -> Unit,
 ) {
+    val erreur = state.errorMessage
     when {
-        state.errorMessage != null -> Box(modifier = Modifier.fillMaxSize()) {
-            CenteredMessage(
-                message = state.errorMessage,
-                modifier = Modifier.align(Alignment.Center),
+        state.hasContent -> Unit
+        state.isInitialLoad -> full("attente") {
+            EmptyState(loading, "Le serveur envoie son catalogue page par page.", horizontalPadding = 0.dp)
+        }
+        erreur != null -> full("echec") {
+            EmptyState(
+                "Le catalogue n'a pas pu être lu.",
+                erreur,
+                action = retryAction(onRetry),
+                horizontalPadding = 0.dp,
             )
         }
+        state.isEmpty -> full("vide") { EmptyState(empty.title, empty.detail, horizontalPadding = 0.dp) }
+    }
+}
 
-        // L'indicateur n'apparaît qu'à défaut de résultats : pendant une frappe
-        // suivante, les précédents restent lisibles plutôt que de clignoter.
-        state.isSearching && state.results.isEmpty -> Box(modifier = Modifier.fillMaxSize()) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-        }
-
-        state.foundNothing -> Box(modifier = Modifier.fillMaxSize()) {
-            CenteredMessage(
-                message = "Aucun résultat sur le serveur pour « ${state.query.trim()} ».",
-                modifier = Modifier.align(Alignment.Center),
+/**
+ * Le pied d'une liste qui a déjà du contenu : la page suivante en route, ou
+ * son échec. « Réessayer » y redemande cette seule page ([onLoadMore]) : repartir
+ * de la première effacerait tout ce qui est lu, et ramènerait la liste en haut.
+ */
+private fun LazyGridScope.footer(state: PagedList<*>, onLoadMore: () -> Unit) {
+    if (!state.hasContent) return
+    val erreur = state.errorMessage
+    when {
+        state.isLoading -> full("pied") { PageProgress() }
+        erreur != null -> full("pied") {
+            EmptyState(
+                "La suite n'a pas pu être lue.",
+                erreur,
+                action = retryAction(onLoadMore),
+                horizontalPadding = 0.dp,
             )
         }
+    }
+}
 
-        else -> {
-            val listState = rememberLazyListState()
+/**
+ * Un artiste du serveur en ligne de 56 dp, comme ceux de la bibliothèque : son
+ * disque, son nom, ses albums quand le serveur les compte.
+ */
+@Composable
+private fun RemoteArtistRow(artist: RemoteArtist, gouttiere: Dp, onClick: () -> Unit) {
+    val colors = WaveFlowTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .bleed(gouttiere)
+            .fillMaxWidth()
+            .heightIn(min = TRACK_ROW_HEIGHT)
+            .clickable(onClickLabel = "Ouvrir l'artiste", onClick = onClick)
+            .padding(horizontal = gouttiere, vertical = 6.dp),
+    ) {
+        ArtistPortrait(name = artist.name, artworkUri = artist.artworkUri, size = 44.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                artist.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            artist.albumCount?.let {
+                Text(albumCountLabel(it), style = MaterialTheme.typography.bodySmall, color = colors.ink2)
+            }
+        }
+    }
+}
 
-            // Une nouvelle requête donne une autre liste : rester au milieu de
-            // l'ancienne ferait manquer les premiers résultats, ceux que le
-            // serveur juge les plus pertinents.
-            LaunchedEffect(state.query.trim()) { listState.scrollToItem(0) }
+/**
+ * Les résultats d'une recherche sur le serveur, groupés comme ceux de
+ * l'appareil : titres, albums en carrousel, artistes. Le serveur les a déjà
+ * classés ; rien n'est retrié ici.
+ */
+private fun LazyGridScope.searchResults(
+    search: RemoteSearchState,
+    nowPlayingMediaId: String?,
+    gouttiere: Dp,
+    tuile: Dp,
+    actions: CatalogActions,
+) {
+    val resultats = search.results
+    val erreur = search.errorMessage
+    when {
+        erreur != null -> full("recherche-echec") {
+            EmptyState("La recherche n'a pas abouti.", erreur, horizontalPadding = 0.dp)
+        }
+        // Pendant une frappe suivante, les résultats précédents restent
+        // lisibles plutôt que de clignoter.
+        search.isSearching && resultats.isEmpty -> full("recherche-attente") {
+            EmptyState("Recherche sur le serveur…", "« ${search.query.trim()} »", horizontalPadding = 0.dp)
+        }
+        search.foundNothing -> full("recherche-vide") {
+            EmptyState(
+                "Aucun résultat sur le serveur pour « ${search.query.trim()} ».",
+                "Essayez un autre mot, ou une partie du nom.",
+                horizontalPadding = 0.dp,
+            )
+        }
+        else -> foundResults(resultats, nowPlayingMediaId, gouttiere, tuile, actions)
+    }
+}
 
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(bottom = bottomPadding),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(state.results.songs, key = { "song-${it.id}" }) { song ->
-                    MediaRow(
-                        artworkUri = song.artworkUri,
-                        title = song.title,
-                        subtitle = song.artist.orUnknownArtist(),
-                        onClick = { onSongClick(song) },
-                    )
-                }
-                items(state.results.albums, key = { "album-${it.id}" }) { album ->
-                    MediaRow(
-                        artworkUri = album.artworkUri,
+/** Ce que la recherche a trouvé, section par section ; une section vide se tait. */
+private fun LazyGridScope.foundResults(
+    resultats: RemoteSearchResults,
+    nowPlayingMediaId: String?,
+    gouttiere: Dp,
+    tuile: Dp,
+    actions: CatalogActions,
+) {
+    // Les identifiants du serveur d'un titre, d'un album et d'un
+    // artiste peuvent coïncider : chaque clé porte sa section.
+    if (resultats.songs.isNotEmpty()) {
+        full("titres") { Section("Titres", resultats.songs.size) }
+        items(resultats.songs, key = { "titre-${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { song ->
+            TrackRow(
+                title = song.title,
+                subtitle = song.artist.orUnknownArtist(),
+                durationMs = song.durationMs,
+                current = song.mediaId == nowPlayingMediaId,
+                artworkUri = song.artworkUri,
+                coverSeed = song.album ?: song.title,
+                // Un résultat se lit seul : la file est ce morceau,
+                // faute de contexte d'album.
+                onClick = { actions.onPlaySong(song) },
+                horizontalPadding = gouttiere,
+                modifier = Modifier.bleed(gouttiere),
+            )
+        }
+    }
+    if (resultats.albums.isNotEmpty()) {
+        full("albums") {
+            Column {
+                Section("Albums", resultats.albums.size)
+                TileCarousel(
+                    items = resultats.albums,
+                    key = { it.id },
+                    gutter = gouttiere,
+                    tileWidth = tuile,
+                    modifier = Modifier.bleed(gouttiere),
+                ) { album, m ->
+                    AlbumTile(
                         title = album.title,
                         subtitle = album.artist.orUnknownArtist(),
-                        onClick = { onAlbumClick(album) },
-                    )
-                }
-                items(state.results.artists, key = { "artist-${it.id}" }) { artist ->
-                    MediaRow(
-                        artworkUri = artist.artworkUri,
-                        title = artist.name,
-                        subtitle = artist.albumCount?.let(::albumCountLabel).orEmpty(),
-                        onClick = { onArtistClick(artist) },
-                        artworkShape = WaveFlowTheme.shapes.portrait,
+                        artworkUri = album.artworkUri,
+                        onClick = { actions.onOpenAlbum(album) },
+                        modifier = m,
                     )
                 }
             }
+        }
+    }
+    if (resultats.artists.isNotEmpty()) {
+        full("artistes") { Section("Artistes", resultats.artists.size) }
+        items(resultats.artists, key = { "artiste-${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { artist ->
+            RemoteArtistRow(artist, gouttiere, onClick = { actions.onOpenArtist(artist) })
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, count: Int) {
+    SectionTitle(text = "$title · $count", modifier = Modifier.padding(top = 16.dp))
+}
+
+/**
+ * Le champ qui cherche sur le serveur : celui de la recherche de Sonic, une
+ * surface arrondie, la loupe, la saisie, de quoi l'effacer. Il ne prend pas le
+ * focus de lui-même : on vient ici parcourir le catalogue, pas forcément
+ * chercher.
+ */
+@Composable
+private fun ServerSearchBox(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val colors = WaveFlowTheme.colors
+    val focus = LocalFocusManager.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(WaveFlowTheme.shapes.pill)
+            .background(colors.surface)
+            .padding(start = 16.dp, end = 4.dp),
+    ) {
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.ink2)
+        TextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text("Chercher sur le serveur", style = MaterialTheme.typography.bodyLarge) },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                focusedTextColor = colors.ink,
+                unfocusedTextColor = colors.ink,
+                focusedPlaceholderColor = colors.ink3,
+                unfocusedPlaceholderColor = colors.ink3,
+                cursorColor = colors.accent,
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .semantics { contentDescription = "Chercher sur le serveur" },
+        )
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQueryChange("") }) {
+                Icon(Icons.Rounded.Close, contentDescription = "Effacer la recherche", tint = colors.ink2)
+            }
+        } else {
+            Spacer(Modifier.width(12.dp))
         }
     }
 }

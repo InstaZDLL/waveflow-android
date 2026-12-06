@@ -18,6 +18,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import app.waveflow.ui.server.SessionStatus
+import app.waveflow.ui.server.openServerFromSettings
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -74,6 +76,7 @@ class TabNavigationTest {
                         Text("Artiste ${entry.arguments?.getLong(Routes.ARG_ARTIST_ID)}")
                     }
                     composable(Routes.SETTINGS) { Text("Page Réglages") }
+                    composable(Routes.SERVER_ACCOUNT) { Text("Page Compte") }
                 }
                 SonicNavigationBar(selected = openTab?.destination, onSelect = controller::selectTab)
             }
@@ -233,6 +236,108 @@ class TabNavigationTest {
 
         // Deux entrées de la même route : la plus haute n'est pas la racine.
         toucher("Bibliothèque")
+
+        assertEquals(listOf(Routes.HOME, Routes.SERVER), pile())
+    }
+
+    @Test
+    fun `mener a la racine d'une vue ne rouvre pas les pages gardees dans sa pile`() {
+        // Un album ouvert dans la vue Serveur, puis l'accueil : la pile du
+        // serveur est gardée. « Serveur », dans les réglages, sans session,
+        // demande l'écran de connexion, pas l'album resté dans la pile.
+        afficher()
+        toucher("Bibliothèque")
+        compose.runOnIdle { nav.selectLibraryTab(LibraryTab.Server) }
+        ouvrirAlbum(3)
+        toucher("Accueil")
+        compose.runOnIdle { nav.navigate(Routes.SETTINGS) }
+
+        compose.runOnIdle { nav.selectLibraryTabRoot(LibraryTab.Server) }
+
+        compose.onNodeWithText("Page Serveur").assertExists()
+        compose.onNodeWithText("Album 3").assertDoesNotExist()
+        assertEquals(listOf(Routes.HOME, Routes.SERVER), pile())
+
+        // Le retour mène à l'accueil, sans repasser par l'album.
+        compose.runOnIdle { nav.popBackStack() }
+        assertEquals(listOf(Routes.HOME), pile())
+    }
+
+    @Test
+    fun `des reglages ouverts sur un album du serveur, revenir a la vue retrouve l'album`() {
+        // Les réglages, ouverts au-dessus de l'album, vivent dans la pile du
+        // serveur : revenir à la vue les quitte, sans dépiler l'album.
+        afficher()
+        toucher("Bibliothèque")
+        compose.runOnIdle { nav.selectLibraryTab(LibraryTab.Server) }
+        ouvrirAlbum(3)
+        compose.runOnIdle { nav.navigate(Routes.SETTINGS) }
+
+        compose.runOnIdle { nav.leaveToLibraryTab(LibraryTab.Server) }
+
+        compose.onNodeWithText("Album 3").assertExists()
+        assertEquals(listOf(Routes.HOME, Routes.SERVER, Routes.ALBUM_DETAIL), pile())
+    }
+
+    /** Un album du serveur ouvert, puis les réglages par-dessus, dans la pile du serveur. */
+    private fun reglagesSurUnAlbumDuServeur() {
+        afficher()
+        toucher("Bibliothèque")
+        compose.runOnIdle { nav.selectLibraryTab(LibraryTab.Server) }
+        ouvrirAlbum(3)
+        compose.runOnIdle { nav.navigate(Routes.SETTINGS) }
+    }
+
+    @Test
+    fun `Serveur des reglages, pendant la relecture de la session, garde l'album du serveur`() {
+        reglagesSurUnAlbumDuServeur()
+
+        compose.runOnIdle { nav.openServerFromSettings(SessionStatus.Restoring) }
+
+        assertEquals(listOf(Routes.HOME, Routes.SERVER, Routes.ALBUM_DETAIL), pile())
+    }
+
+    @Test
+    fun `Serveur des reglages, la session fermee, mene a l'ecran de connexion`() {
+        reglagesSurUnAlbumDuServeur()
+
+        compose.runOnIdle { nav.openServerFromSettings(SessionStatus.Closed) }
+
+        assertEquals(listOf(Routes.HOME, Routes.SERVER), pile())
+    }
+
+    @Test
+    fun `Serveur des reglages, connecte, ouvre le compte`() {
+        reglagesSurUnAlbumDuServeur()
+
+        compose.runOnIdle { nav.openServerFromSettings(SessionStatus.Connected) }
+
+        compose.onNodeWithText("Page Compte").assertExists()
+        assertEquals(Routes.SERVER_ACCOUNT, pile().last())
+    }
+
+    @Test
+    fun `d'une autre pile, revenir a la vue rouvre sa pile la ou on l'avait laissee`() {
+        afficher()
+        toucher("Bibliothèque")
+        compose.runOnIdle { nav.selectLibraryTab(LibraryTab.Server) }
+        ouvrirAlbum(3)
+        toucher("Accueil")
+        compose.runOnIdle { nav.navigate(Routes.SETTINGS) }
+
+        compose.runOnIdle { nav.leaveToLibraryTab(LibraryTab.Server) }
+
+        compose.onNodeWithText("Album 3").assertExists()
+        assertEquals(listOf(Routes.HOME, Routes.SERVER, Routes.ALBUM_DETAIL), pile())
+    }
+
+    @Test
+    fun `revenir a la vue depuis sa racine ne bouge rien`() {
+        afficher()
+        toucher("Bibliothèque")
+        compose.runOnIdle { nav.selectLibraryTab(LibraryTab.Server) }
+
+        compose.runOnIdle { nav.leaveToLibraryTab(LibraryTab.Server) }
 
         assertEquals(listOf(Routes.HOME, Routes.SERVER), pile())
     }

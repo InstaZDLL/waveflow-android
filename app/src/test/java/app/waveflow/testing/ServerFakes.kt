@@ -255,6 +255,10 @@ class PagingCatalogApi(
     var artistCalls = 0
         private set
 
+    /** Détails d'album et d'artiste demandés : ce que coûte une relecture. */
+    var detailCalls = 0
+        private set
+
     fun stopFailing() {
         failFromCall = 0
     }
@@ -288,6 +292,7 @@ class PagingCatalogApi(
         accessToken: String,
         albumId: String,
     ): RemoteAlbumDetail {
+        detailCalls++
         detailGate?.await()
         detailFailure?.let { throw it }
         return RemoteAlbumDetail(
@@ -302,6 +307,7 @@ class PagingCatalogApi(
         accessToken: String,
         artistId: String,
     ): RemoteArtistDetail {
+        detailCalls++
         detailGate?.await()
         detailFailure?.let { throw it }
         return RemoteArtistDetail(
@@ -356,6 +362,8 @@ class FakeSessionStore(
     private var stored: ServerSession = ServerSession.Disconnected,
     /** Si non nul, toute écriture ou effacement échoue avec cette exception. */
     private val writeFailure: Throwable? = null,
+    /** Si non nul, la lecture échoue avec cette exception, comme le vrai magasin hors IOException. */
+    private val readFailure: Throwable? = null,
 ) : SessionStore {
 
     var written: ServerSession? = null
@@ -363,7 +371,10 @@ class FakeSessionStore(
     var cleared = false
         private set
 
-    override suspend fun read(): ServerSession = stored
+    override suspend fun read(): ServerSession {
+        readFailure?.let { throw it }
+        return stored
+    }
 
     override suspend fun write(session: ServerSession) {
         when (session) {

@@ -41,8 +41,9 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 
 /**
- * Les pages du lot 5, celle des réglages (lot 8) et celles des playlists
- * (lot 6) dans la vraie coquille de [MainActivity] : chacune porte son
+ * Les pages du lot 5, celle des réglages (lot 8), celles des playlists
+ * (lot 6) et la vue Serveur (lot 7) dans la vraie coquille de
+ * [MainActivity] : chacune porte son
  * en-tête, et la barre de l'application ne s'y ajoute pas. Sans cette règle,
  * la recherche avait deux champs, la page d'un album et celle des réglages
  * deux flèches de retour, et la bibliothèque deux sélecteurs.
@@ -199,9 +200,22 @@ class SonicPagesShellTest {
     }
 
     @Test
+    fun `la vue Serveur n'a qu'un selecteur, le sien, et ni barre ni reglages`() {
+        toucher("Bibliothèque")
+        attendre(hasText("Serveur") and estUnOnglet)
+        compose.onNode(hasText("Serveur") and estUnOnglet).performClick()
+        attendre(hasText("Se connecter à un serveur"))
+
+        // Avec la barre, ses sous-onglets portaient un second « Serveur ».
+        assertEquals(1, compose.onAllNodes(hasText("Serveur") and estUnOnglet).fetchSemanticsNodes().size)
+        compose.onNode(hasText("Serveur") and estUnOnglet).assertIsSelected()
+        assertEquals(0, compose.onAllNodes(hasContentDescription("Réglages")).fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun `seules les pages de Sonic se passent de la barre`() {
         SONIC_PAGE_ROUTES.forEach { assertFalse(it, showsAppBar(it)) }
-        listOf(Routes.HOME, Routes.SERVER, null)
+        listOf(Routes.HOME, null)
             .forEach { assertTrue("$it", showsAppBar(it)) }
     }
 

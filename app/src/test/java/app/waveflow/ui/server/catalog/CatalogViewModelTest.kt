@@ -159,6 +159,28 @@ class CatalogViewModelTest {
         }
 
     @Test
+    fun `reprendre une page suivante qui a echoue ne relit pas les precedentes`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // C'est ce que fait « Réessayer » au pied de la grille : la page
+            // manquante seule, à la suite de celles déjà lues.
+            val catalog = PagingCatalogApi(albums = albums(CATALOG_PAGE_SIZE + 3), failFromCall = 2)
+            val viewModel = viewModel(catalog)
+            advanceUntilIdle()
+            viewModel.loadMoreAlbums()
+            advanceUntilIdle()
+            assertTrue(viewModel.albums.value.errorMessage != null)
+
+            catalog.stopFailing()
+            viewModel.loadMoreAlbums()
+            advanceUntilIdle()
+
+            val state = viewModel.albums.value
+            assertEquals(CATALOG_PAGE_SIZE + 3, state.items.size)
+            assertNull(state.errorMessage)
+            assertEquals("la première page n'est pas relue", 3, catalog.albumCalls)
+        }
+
+    @Test
     fun `reessayer repart de la premiere page`() =
         runTest(mainDispatcherRule.dispatcher) {
             val catalog = PagingCatalogApi(albums = albums(3), failFromCall = 1)
@@ -228,6 +250,29 @@ class CatalogViewModelTest {
         }
 
     @Test
+    fun `un detail dit pour quelle page il vaut, du chargement au resultat`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // Un seul détail d'album pour toute la pile : sans l'identifiant,
+            // la page de l'album A ne saurait pas que l'état est celui de B.
+            val portail = CompletableDeferred<Unit>()
+            val viewModel = viewModel(PagingCatalogApi(albums = albums(2), detailGate = portail))
+            advanceUntilIdle()
+
+            viewModel.openAlbum("id-2")
+            runCurrent()
+            assertEquals("id-2", viewModel.albumDetail.value.id)
+            assertTrue(viewModel.albumDetail.value.isLoading)
+
+            portail.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("id-2", viewModel.albumDetail.value.id)
+
+            viewModel.openArtist("id-1")
+            advanceUntilIdle()
+            assertEquals("id-1", viewModel.artistDetail.value.id)
+        }
+
+    @Test
     fun `un detail qui echoue devient un message`() =
         runTest(mainDispatcherRule.dispatcher) {
             val catalog = PagingCatalogApi(
@@ -242,5 +287,52 @@ class CatalogViewModelTest {
 
             assertEquals("Session expirée. Reconnectez-vous.", viewModel.albumDetail.value.errorMessage)
             assertNull(viewModel.albumDetail.value.value)
+            // Sans son identifiant, l'échec resterait « Chargement… » sur sa page.
+            assertEquals("id-1", viewModel.albumDetail.value.id)
+
+            viewModel.openArtist("id-1")
+            advanceUntilIdle()
+            assertEquals("id-1", viewModel.artistDetail.value.id)
+            assertEquals("Session expirée. Reconnectez-vous.", viewModel.artistDetail.value.errorMessage)
+        }
+
+    @Test
+    fun `revenir sur un detail deja lu ne le relit pas, un echec si`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // Revenir d'un album ouvert depuis la page d'un artiste relançait
+            // l'artiste : la page passait par « Chargement… » et sa liste
+            // revenait en haut.
+            val catalog = PagingCatalogApi(albums = albums(1))
+            val viewModel = viewModel(catalog)
+            advanceUntilIdle()
+
+            viewModel.openArtist("id-1")
+            advanceUntilIdle()
+            viewModel.openArtist("id-1")
+            advanceUntilIdle()
+
+            assertEquals("un artiste déjà lu ne se relit pas", 1, catalog.detailCalls)
+            assertEquals("id-1", viewModel.artistDetail.value.value?.artist?.id)
+        }
+
+    @Test
+    fun `la session fermee sous une page de detail le dit a cette page`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // Le jeton refusé pendant qu'on écoute depuis la page d'un album :
+            // vidé sans son identifiant, le détail laissait la page sur
+            // « Chargement… », sans rien pour réessayer.
+            val session = MutableStateFlow<ServerSession>(connected)
+            val viewModel = viewModel(PagingCatalogApi(albums = albums(1)), session)
+            advanceUntilIdle()
+            viewModel.openAlbum("id-1")
+            advanceUntilIdle()
+
+            session.value = ServerSession.Disconnected
+            advanceUntilIdle()
+
+            val detail = viewModel.albumDetail.value
+            assertEquals("id-1", detail.id)
+            assertNull("le détail d'un compte fermé ne reste pas", detail.value)
+            assertEquals("Session fermée. Reconnectez-vous depuis la vue Serveur.", detail.errorMessage)
         }
 }
