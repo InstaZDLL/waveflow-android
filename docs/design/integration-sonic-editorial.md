@@ -554,7 +554,8 @@ Il ne touche aucun écran.
     dans l'ordre réel de lecture du lot 1, s'ouvre en feuille
     (`QueueSheet`). Hors aléatoire, une poignée déplace une ligne ; la
     liste défile d'elle-même au bord, et **un seul** `moveMediaItem` part au
-    lâcher. La ligne en main n'échange sa place que sur une mise en page qui
+    lâcher. Arrêtée au bout de la liste, elle repart quand la ligne est
+    portée à l'autre bord, même d'un seul mouvement. La ligne en main n'échange sa place que sur une mise en page qui
     suit l'ordre affiché : un second mouvement dans la même image attend la
     mesure suivante, au lieu de lire les positions d'avant l'échange et de
     ramener la ligne d'où elle part ; un doigt au-delà des lignes visibles

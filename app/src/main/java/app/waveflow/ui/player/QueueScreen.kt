@@ -457,8 +457,16 @@ private fun ScrollAtEdges(glissement: QueueDrag, liste: LazyListState) {
     val bord = with(densite) { QUEUE_EDGE_ZONE.toPx() }
     val vitesse = with(densite) { QUEUE_EDGE_SPEED.toPx() }
     LaunchedEffect(glissement, liste, bord, vitesse) {
-        snapshotFlow { glissement.held?.takeIf { glissement.edgeSpeed(liste, it, bord, vitesse) != 0f } }
-            .collectLatest { rang -> if (rang != null) glissement.scrollAtEdge(liste, rang, bord, vitesse) }
+        // Le bord visé fait partie de la valeur : une ligne portée d'un bord à
+        // l'autre en une seule image ne passe par aucune valeur nulle, et le
+        // défilement arrêté au bout de la liste ne repartirait pas vers
+        // l'autre bord.
+        snapshotFlow {
+            glissement.held?.let { rang ->
+                val v = glissement.edgeSpeed(liste, rang, bord, vitesse)
+                if (v == 0f) null else rang to (v > 0f)
+            }
+        }.collectLatest { tenue -> if (tenue != null) glissement.scrollAtEdge(liste, tenue.first, bord, vitesse) }
     }
 }
 

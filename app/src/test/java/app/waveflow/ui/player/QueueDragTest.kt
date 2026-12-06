@@ -118,6 +118,40 @@ class QueueDragTest {
     }
 
     @Test
+    fun `portee d'un bord a l'autre en une image, la ligne fait defiler la liste vers l'autre bord`() {
+        val longue = List(30) { i -> piste("l$i", "T%02d".format(i)) }
+        val deplacements = mutableListOf<Pair<Int, Int>>()
+        afficher(
+            PlayerUiState(track = longue[0], queue = longue, playOrder = longue.indices.toList(), queueIndex = 0),
+            NowPlayingScreenTest.ACTIONS.copy(onMoveQueueItem = { de, vers -> deplacements += de to vers }),
+            Modifier.height(HAUTEUR),
+        )
+        val ligne = compose.onNodeWithText("T02")
+        val bas = HAUTEUR.value * compose.density.density
+        ligne.performTouchInput {
+            down(Offset(width - 24.dp.toPx(), height / 2f))
+            val pas = (bas - visibleSize.height) / 40f
+            repeat(40) { moveBy(Offset(0f, pas)) }
+        }
+        // Au bord du bas, la liste défile jusqu'au bout, puis s'arrête : le
+        // doigt y reste.
+        compose.mainClock.advanceTimeBy(6_000L)
+        // D'un seul mouvement, le doigt porte la ligne au bord du haut : aucune
+        // image ne la voit loin des bords. La liste repart, vers le haut.
+        val haut = with(compose.density) { ligne.getUnclippedBoundsInRoot().top.toPx() }
+        ligne.performTouchInput { moveBy(Offset(0f, 8.dp.toPx() - haut)) }
+        compose.mainClock.advanceTimeBy(6_000L)
+        ligne.performTouchInput { up() }
+        compose.waitForIdle()
+
+        assertEquals("$deplacements", 1, deplacements.size)
+        val (de, vers) = deplacements.single()
+        assertEquals(2, de)
+        // Revenue en tête de la file, pas restée là où la liste s'était arrêtée.
+        assertTrue("$vers", vers <= 3)
+    }
+
+    @Test
     fun `tenue en tete de la liste, la ligne la fait defiler et reste sous le doigt`() {
         val longue = List(30) { i -> piste("l$i", "T%02d".format(i)) }
         val deplacements = mutableListOf<Pair<Int, Int>>()
