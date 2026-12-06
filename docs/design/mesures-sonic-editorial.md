@@ -85,9 +85,17 @@ Ce qu'il faut savoir pour lire les chiffres :
   la relit quand un nœud est périmé, et retrouve chaque menu par sa
   description au moment de le toucher. Cette description ne porte que le
   titre : deux morceaux de même titre ne se distinguent pas. Le remplissage
-  exige donc autant de titres distincts dans la playlist que l'accueil en
-  compte sur l'appareil, et arrête le scénario sinon. Ses glissements
-  s'arrêtent sans élan, le doigt immobile avant de se lever : lâchée en
+  exige donc autant de menus distincts touchés que l'accueil compte de
+  titres sur l'appareil, et arrête le scénario sinon. Un menu touché ne
+  prouve pas un titre enregistré — la feuille se ferme avant la fin de
+  l'écriture, et un ajout raté n'affiche qu'un message — : le remplissage
+  attend ensuite que la vue des playlists compte autant de titres dans la
+  playlist du banc, ce que l'ancienne vue et celle du lot affichent toutes
+  deux, et n'arrête l'application qu'alors ; il arrête le scénario si le
+  compte n'y vient pas en dix secondes. Ce contrôle date du 06/12 : la
+  séance du 05/12 ne l'avait pas (voir plus bas). Les glissements du
+  remplissage s'arrêtent sans élan, le doigt immobile avant de se lever :
+  lâchée en
   pleine vitesse, la liste dépassait la course voulue et laissait passer une
   ligne sans qu'elle soit jamais entière à l'écran. Le remplissage prend
   quelques minutes par passe, hors mesure.

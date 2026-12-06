@@ -19,6 +19,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.regex.Pattern
 
 /**
  * Scénario 5 (lot 6) : le défilement d'une longue playlist, qui tient toute la
@@ -87,6 +88,9 @@ private const val ETAPES_DU_GLISSEMENT = 20
 /** Deux glissements sans menu nouveau : la liste est au bout. */
 private const val GLISSEMENTS_A_VIDE = 2
 
+/** Le compte d'une playlist dans la vue des playlists : « 1 titre », « 72 titres ». */
+private val COMPTE_DE_TITRES = Pattern.compile("""\d+ titres?""")
+
 /** Les lectures de la liste qu'une recomposition peut périmer avant d'abandonner. */
 private const val RELECTURES = 5
 
@@ -108,7 +112,7 @@ internal fun MacrobenchmarkScope.ouvrirLaPlaylist() {
  * Crée la playlist du banc et y met chaque titre de la liste des titres, dans
  * leur ordre, par le menu de chaque ligne : « Ajouter à une playlist », puis
  * « Nouvelle playlist » pour le premier et le nom de la playlist pour les
- * suivants. L'application est ensuite arrêtée.
+ * suivants. L'application est arrêtée une fois la playlist enregistrée.
  *
  * Une ligne se reconnaît à son menu (« Options de … ») ; seul un menu entier à
  * l'écran est touché, pour que l'appui ne tombe pas sur la barre voisine. Le
@@ -119,6 +123,12 @@ internal fun MacrobenchmarkScope.ouvrirLaPlaylist() {
  * se distinguent pas, et le second ne serait jamais ajouté. Le remplissage
  * exige donc autant de menus distincts que l'accueil compte de titres, et
  * s'arrête sinon, plutôt que de laisser mesurer une playlist incomplète.
+ *
+ * Un menu touché ne prouve pas pour autant un titre enregistré : la feuille se
+ * ferme avant que l'écriture ne finisse, et un ajout raté n'affiche qu'un
+ * message. Le remplissage attend donc que la vue des playlists compte autant
+ * de titres dans celle du banc ([attendreLaPlaylistComplete]) : l'application
+ * n'est arrêtée qu'ensuite, et aucune écriture ne meurt avec elle.
  */
 internal fun remplirLaPlaylist() {
     val appareil = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
@@ -160,7 +170,25 @@ internal fun remplirLaPlaylist() {
         "${faits.size} titres distincts dans la playlist, pour $titres sur l'appareil : deux morceaux " +
             "portent-ils le même titre, ou une ligne a-t-elle échappé au défilement ?"
     }
+    appareil.attendreLaPlaylistComplete(titres)
     appareil.executeShellCommand("am force-stop $PAQUET")
+}
+
+/**
+ * Depuis la liste des titres, ouvre la vue des playlists et attend que la
+ * playlist du banc y compte [titres] titres. Ce compte est celui que la base
+ * tient, titres résolus dans la bibliothèque — l'ancienne vue et celle du lot 6
+ * l'affichent toutes deux sous le nom. L'attente laisse finir les dernières
+ * écritures ; au-delà, le remplissage s'arrête sur le compte lu.
+ */
+private fun UiDevice.attendreLaPlaylistComplete(titres: Int) {
+    attendre(By.text("Playlists"), "la pastille Playlists").click()
+    attendre(By.text(PLAYLIST), "la playlist « $PLAYLIST » dans la vue des playlists")
+    // Les données de l'application sont effacées avant le remplissage
+    // (`pm clear`) : la playlist du banc est la seule, ce compte est le sien.
+    if (wait(Until.hasObject(By.text("$titres titres")), ATTENTE_MS)) return
+    val lus = findObjects(By.text(COMPTE_DE_TITRES)).map { it.text }
+    error("La playlist « $PLAYLIST » compte $lus dans la vue des playlists, pour $titres titres ajoutés")
 }
 
 /**
