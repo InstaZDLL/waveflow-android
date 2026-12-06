@@ -1,8 +1,9 @@
 # Intégrer Sonic Editorial en production
 
-**Statut : découpage validé le 29/11.** Les lots P (le prototype) et M (la
-mesure de départ) sont faits ; les lots d'intégration attendent d'être
-lancés.
+**Statut : intégration achevée.** Découpage validé le 29/11 ; les lots P, M
+et 0 à 8 sont faits, et le lot 9 retire le prototype et ce que plus rien
+n'emploie (#139). Les sections ci-dessous gardent l'état de chaque lot à sa
+date.
 
 Les quatre décisions de l'utilisateur (29/11) :
 
@@ -16,8 +17,9 @@ Les quatre décisions de l'utilisateur (29/11) :
 
 Sonic Editorial V3 est la direction artistique définitive de WaveFlow Android
 (29/11, 9,3/10) ; le design est figé (`docs/design/sonic-editorial.md`). Le
-prototype vit dans `src/debug` (`app/src/debug/java/app/waveflow/prototype/`,
-`PocketActivity`), la production dans `src/main`. L'intégration ne refait
+prototype vivait dans `src/debug` (`app/src/debug/java/app/waveflow/prototype/`,
+`PocketActivity`), la production dans `src/main` ; il est retiré au lot 9,
+et seule la production reste. L'intégration ne refait
 pas le design : elle porte le prototype dans l'architecture existante, écran
 par écran, **sans jamais remplacer une logique de production par une
 logique de prototype** — les ViewModels, Media3, le MediaStore, le serveur et
@@ -267,6 +269,10 @@ voir plus bas). Ses tests rejoignent
 `src/test` à mesure que leur écran y arrive. Au dernier lot, une fois la
 production à parité, on supprime le dossier `prototype/`, `PocketActivity`,
 son manifeste, son libellé (`pocket_name`) et `src/testDebug/…/prototype/`.
+
+**Fait au lot 9** : `src/debug` et `src/testDebug` sont retirés en entier.
+Ce que seuls leurs tests gardaient encore est porté dans `src/test` avant
+(voir le lot 9).
 
 ### 2.6 Le point d'attache des fonctions optionnelles
 
@@ -859,6 +865,37 @@ Il ne touche aucun écran.
   devenus orphelins, puis le prototype (2.5).
 - **Vérifications** : `checks.sh`, baseline Detekt qui rétrécit, aucune
   référence restante.
+- **Fait (#139)**, sans rien changer à l'écran :
+  - **Les tests d'abord** : ce que seuls les tests du prototype gardaient
+    passe dans `src/test` (le contraste de la teinte d'un artiste, la
+    progression du sillage, la place de la pochette, le balayage du
+    mini-lecteur sur le second passage d'un titre, la relance de la
+    bibliothèque, les albums récents de l'accueil).
+  - **Le prototype** : `src/debug` et `src/testDebug` (2.5).
+  - **Le thème** : `WaveFlowMaterial` et ses deux locaux, `Color.kt`,
+    `FluidEditorial` et `LiquidEditorial`, et les champs de
+    `WaveFlowColors` que seuls Fluid et Liquid lisaient (`hairlineStrong`,
+    `glow`, `glowDeep`, `ghost`). Sonic est la seule apparence.
+  - **La lumière de l'ancien lecteur** : `PlayerAccent`, `playerLight`,
+    `rememberPlayerLight` et les couleurs de pochette qui les nourrissaient.
+  - **La barre du haut** : elle ne se dessine plus que sur l'accueil derrière
+    la demande de permission ; elle garde son titre et la roue des réglages,
+    et perd `SearchField`, `LibraryTabs`, `PAGE_HEADER_ROUTES` et la
+    détection des pages de détail.
+  - **Les composants orphelins** : `DetailHeader`, `CoverTile`,
+    `PortraitTile`, `Kicker`, `AccentPill`, `GhostPill` et leurs pièces,
+    `SongRow`, `MediaRow`, `LibraryStateContainer`, l'ancienne `Artwork`,
+    `PlayerViewModel.playFirst`.
+  - **Les noms** : `PocketPill` devient `SonicPill` ; les réglages ont
+    toujours une flèche de retour, que seul le prototype omettait.
+  - **La baseline Detekt** ne rétrécit pas : ses deux entrées encore liées
+    au lot (`WaveFlowRoot`, `PlayerViewModel`) dépassent toujours leur seuil
+    une fois le code mort retiré.
+- **Laissés en place**, faute d'un arbitrage qui le décide : la nappe de
+  `ui/browse/` (`CollectionAtmosphere`), seconde copie de celle du lecteur,
+  dont deux transitions diffèrent ; les pages d'un album et d'une playlist,
+  qui ne partagent que leurs règles ; le `DragState` des playlists, distinct
+  de celui de la file.
 
 ### Ce qui peut avancer en parallèle
 

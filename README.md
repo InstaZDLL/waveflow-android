@@ -9,9 +9,8 @@ local-first music player. Kotlin + Jetpack Compose + Media3.
 ## Stack
 
 - **Language:** Kotlin
-- **UI:** Jetpack Compose + Material 3, in the WaveFlow 2.0 design language —
-  Fluid Editorial when dark, Liquid Aurora Glass when light; DM Sans and
-  Playfair Display bundled
+- **UI:** Jetpack Compose + Material 3, in the Sonic Editorial design
+  language, dark and light; DM Sans and Playfair Display bundled
 - **Audio:** [Media3](https://developer.android.com/media/media3) / ExoPlayer via
   a `MediaSessionService` — background playback + lock-screen / notification
   controls out of the box
