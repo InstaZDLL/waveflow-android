@@ -1,15 +1,16 @@
 package app.waveflow.ui.playlists
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /**
  * Arithmétique du glisser-déposer.
  *
- * Le geste lui-même demanderait un appareil ; le calcul de destination et de
- * décalage visuel, non. C'est aussi la partie où une erreur se verrait le
- * moins à la relecture.
+ * Le geste lui-même se pilote sur la page (`PlaylistDetailScreenTest`) ; le
+ * calcul de destination et de décalage visuel s'éprouve ici, cas par cas.
+ * C'est aussi la partie où une erreur se verrait le moins à la relecture.
  */
 class DragStateTest {
 
@@ -112,6 +113,89 @@ class DragStateTest {
         val state = dragFrom(0).advance(deltaY = 60f, lastIndex = 5)
 
         assertEquals(0f, state.translationFor(99L), 0.01f)
+    }
+
+    // --- Un pas du geste sur l'ordre affiché ---------------------------------
+    // Les lignes sont ici leurs identifiants.
+
+    private fun saisie(songId: Long, index: Int) = DragState(
+        songId = songId,
+        fromIndex = index,
+        toIndex = index,
+        offset = 0f,
+        rowHeight = rowHeight,
+    )
+
+    @Test
+    fun `un pas qui franchit la demi-hauteur permute la ligne saisie avec sa voisine`() {
+        val affiche = listOf(1L, 2L, 3L)
+        val pas = saisie(songId = 1L, index = 0).dragBy(deltaY = 60f, shown = affiche, expected = affiche)
+
+        assertEquals(listOf(2L, 1L, 3L), pas?.order)
+        assertEquals(1, pas?.state?.toIndex)
+    }
+
+    @Test
+    fun `un pas sous la demi-hauteur garde l'ordre`() {
+        val affiche = listOf(1L, 2L, 3L)
+        val pas = saisie(songId = 1L, index = 0).dragBy(deltaY = 30f, shown = affiche, expected = affiche)
+
+        assertEquals(listOf(1L, 2L, 3L), pas?.order)
+        assertEquals(30f, pas?.state?.offset)
+    }
+
+    @Test
+    fun `la liste raccourcie sous le doigt abandonne le geste au lieu de lever`() {
+        // Charlie (3) saisi au rang 2 ; Bravo disparaît, la liste n'a plus que
+        // deux lignes. Le rang 2 n'existe plus : permuter depuis lui lèverait.
+        val pas = saisie(
+            songId = 3L,
+            index = 2,
+        ).dragBy(deltaY = -10f, shown = listOf(1L, 3L), expected = listOf(1L, 2L, 3L))
+
+        assertNull(pas)
+    }
+
+    @Test
+    fun `l'ordre change sous le doigt abandonne le geste au lieu d'entrainer une autre ligne`() {
+        // Alpha (1) saisi au rang 0 ; la base répond par Bravo, Alpha,
+        // Charlie. Au rang 0 est désormais Bravo, que le pas emporterait.
+        val pas = saisie(songId = 1L, index = 0).dragBy(
+            deltaY = 60f,
+            shown = listOf(2L, 1L, 3L),
+            expected = listOf(1L, 2L, 3L),
+        )
+
+        assertNull(pas)
+    }
+
+    @Test
+    fun `un ordre de meme contenu mais refait par la base abandonne aussi le geste`() {
+        // Un premier geste a écrit cet ordre, et un second a commencé avant la
+        // réponse. La base confirme : le même contenu, dans une nouvelle liste.
+        // L'ordre stocké a changé, la page abandonnera donc le geste ; un pas
+        // dans cette liste montrerait un ordre que personne n'écrira.
+        val pas = saisie(songId = 1L, index = 0).dragBy(
+            deltaY = 60f,
+            shown = listOf(1L, 2L, 3L),
+            expected = listOf(1L, 2L, 3L),
+        )
+
+        assertNull(pas)
+    }
+
+    @Test
+    fun `l'ordre change sous le doigt abandonne le geste, meme si la ligne saisie garde son rang`() {
+        // Alpha (1) saisi au rang 0 ; la base répond par Alpha, Charlie,
+        // Bravo, Delta. Alpha est toujours au rang 0, mais un pas montrerait un
+        // ordre que la page, abandonnant le geste juste après, n'écrirait pas.
+        val pas = saisie(songId = 1L, index = 0).dragBy(
+            deltaY = 60f,
+            shown = listOf(1L, 3L, 2L, 4L),
+            expected = listOf(1L, 2L, 3L, 4L),
+        )
+
+        assertNull(pas)
     }
 
     @Test

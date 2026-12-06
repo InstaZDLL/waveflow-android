@@ -9,9 +9,9 @@ import app.waveflow.ui.navigation.Routes
  * sous-onglets de la bibliothèque —, sans quoi la page aurait deux
  * sélecteurs, deux champs ou deux retours.
  *
- * Ce sont les écrans du lot 5, et les réglages depuis le lot 8. Les playlists
- * et le serveur gardent la barre et ses sous-onglets jusqu'aux lots 6 et 7 ;
- * l'accueil, jusqu'au lot 2.
+ * Ce sont les écrans du lot 5, les réglages depuis le lot 8 et les playlists
+ * depuis le lot 6. Le serveur garde la barre et ses sous-onglets jusqu'au
+ * lot 7 ; l'accueil, jusqu'au lot 2.
  */
 val SONIC_PAGE_ROUTES: Set<String> = setOf(
     Routes.SONGS,
@@ -21,6 +21,8 @@ val SONIC_PAGE_ROUTES: Set<String> = setOf(
     Routes.ARTIST_DETAIL,
     Routes.SEARCH,
     Routes.SETTINGS,
+    Routes.PLAYLISTS,
+    Routes.PLAYLIST_DETAIL,
 )
 
 /** Faux sur une page de Sonic, qui porte son en-tête ([SONIC_PAGE_ROUTES]). */
