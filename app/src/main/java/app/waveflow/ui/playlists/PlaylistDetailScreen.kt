@@ -381,18 +381,27 @@ private fun Modifier.dragHandle(
     geste: MutableState<DragState?>,
     onEnd: (List<Song>?) -> Unit,
 ): Modifier = pointerInput(songId) {
+    // La liste que le geste a laissée à l'écran : à la saisie, puis à chaque
+    // pas. Un ordre affiché qui n'est plus elle a changé sans le geste.
+    var laissee: List<Song>? = null
     detectDragGestures(
-        onDragStart = { geste.value = startDrag(songId, ordre().value, liste) },
+        onDragStart = {
+            laissee = ordre().value
+            geste.value = startDrag(songId, ordre().value, liste)
+        },
         onDrag = { change, amount ->
             // La poignée s'approprie le geste : sans ça, la liste le prendrait
             // pour un défilement.
             change.consume()
             val affiche = ordre()
             geste.value?.let { current ->
-                // Null quand la base a changé l'ordre sous le doigt avant que
-                // la page n'abandonne le geste : il l'est ici, sans permuter.
-                val pas = current.dragBy(amount.y, affiche.value) { it.id }
-                if (pas != null) affiche.value = pas.order
+                // Null quand l'ordre a changé sous le doigt avant que la page
+                // n'abandonne le geste : il l'est ici, sans permuter.
+                val pas = current.dragBy(amount.y, affiche.value, expected = laissee ?: return@let)
+                if (pas != null) {
+                    affiche.value = pas.order
+                    laissee = affiche.value
+                }
                 geste.value = pas?.state
             }
         },

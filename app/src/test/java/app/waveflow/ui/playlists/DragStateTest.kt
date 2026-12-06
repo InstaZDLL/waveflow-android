@@ -116,7 +116,7 @@ class DragStateTest {
     }
 
     // --- Un pas du geste sur l'ordre affiché ---------------------------------
-    // Les lignes sont ici leurs identifiants : `idOf` les rend tels quels.
+    // Les lignes sont ici leurs identifiants.
 
     private fun saisie(songId: Long, index: Int) = DragState(
         songId = songId,
@@ -128,7 +128,8 @@ class DragStateTest {
 
     @Test
     fun `un pas qui franchit la demi-hauteur permute la ligne saisie avec sa voisine`() {
-        val pas = saisie(songId = 1L, index = 0).dragBy(deltaY = 60f, shown = listOf(1L, 2L, 3L)) { it }
+        val affiche = listOf(1L, 2L, 3L)
+        val pas = saisie(songId = 1L, index = 0).dragBy(deltaY = 60f, shown = affiche, expected = affiche)
 
         assertEquals(listOf(2L, 1L, 3L), pas?.order)
         assertEquals(1, pas?.state?.toIndex)
@@ -136,7 +137,8 @@ class DragStateTest {
 
     @Test
     fun `un pas sous la demi-hauteur garde l'ordre`() {
-        val pas = saisie(songId = 1L, index = 0).dragBy(deltaY = 30f, shown = listOf(1L, 2L, 3L)) { it }
+        val affiche = listOf(1L, 2L, 3L)
+        val pas = saisie(songId = 1L, index = 0).dragBy(deltaY = 30f, shown = affiche, expected = affiche)
 
         assertEquals(listOf(1L, 2L, 3L), pas?.order)
         assertEquals(30f, pas?.state?.offset)
@@ -146,7 +148,10 @@ class DragStateTest {
     fun `la liste raccourcie sous le doigt abandonne le geste au lieu de lever`() {
         // Charlie (3) saisi au rang 2 ; Bravo disparaît, la liste n'a plus que
         // deux lignes. Le rang 2 n'existe plus : permuter depuis lui lèverait.
-        val pas = saisie(songId = 3L, index = 2).dragBy(deltaY = -10f, shown = listOf(1L, 3L)) { it }
+        val pas = saisie(
+            songId = 3L,
+            index = 2,
+        ).dragBy(deltaY = -10f, shown = listOf(1L, 3L), expected = listOf(1L, 2L, 3L))
 
         assertNull(pas)
     }
@@ -155,7 +160,25 @@ class DragStateTest {
     fun `l'ordre change sous le doigt abandonne le geste au lieu d'entrainer une autre ligne`() {
         // Alpha (1) saisi au rang 0 ; la base répond par Bravo, Alpha,
         // Charlie. Au rang 0 est désormais Bravo, que le pas emporterait.
-        val pas = saisie(songId = 1L, index = 0).dragBy(deltaY = 60f, shown = listOf(2L, 1L, 3L)) { it }
+        val pas = saisie(songId = 1L, index = 0).dragBy(
+            deltaY = 60f,
+            shown = listOf(2L, 1L, 3L),
+            expected = listOf(1L, 2L, 3L),
+        )
+
+        assertNull(pas)
+    }
+
+    @Test
+    fun `l'ordre change sous le doigt abandonne le geste, meme si la ligne saisie garde son rang`() {
+        // Alpha (1) saisi au rang 0 ; la base répond par Alpha, Charlie,
+        // Bravo, Delta. Alpha est toujours au rang 0, mais un pas montrerait un
+        // ordre que la page, abandonnant le geste juste après, n'écrirait pas.
+        val pas = saisie(songId = 1L, index = 0).dragBy(
+            deltaY = 60f,
+            shown = listOf(1L, 3L, 2L, 4L),
+            expected = listOf(1L, 2L, 3L, 4L),
+        )
 
         assertNull(pas)
     }

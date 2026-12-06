@@ -86,20 +86,21 @@ internal fun startDrag(songId: Long, songs: List<Song>, listState: LazyListState
 internal data class DragStep<T>(val state: DragState, val order: List<T>)
 
 /**
- * Avance le geste de [deltaY] sur l'ordre affiché [shown], dont [idOf] donne
- * l'identifiant de chaque ligne.
+ * Avance le geste de [deltaY] sur l'ordre affiché [shown].
  *
- * Null quand la ligne saisie n'est plus au rang que le geste lui donne : la
- * base a changé l'ordre affiché sous le doigt (une écriture précédente, un
- * fichier disparu), et la page n'a pas encore abandonné le geste — elle le
- * fait après la composition qui montre le nouvel ordre, et un mouvement du
- * doigt peut arriver entre les deux. Les rangs du geste ne disent alors plus
- * rien : permuter déplacerait une autre ligne, ou tomberait au-delà du bout
- * d'une liste raccourcie. Le geste est à abandonner.
+ * [expected] est la liste que le geste a laissée à l'écran : celle de la
+ * saisie, puis celle de son dernier pas. Null quand l'ordre affiché n'est plus
+ * cette liste-là — la même instance, pas seulement le même contenu : la base
+ * l'a remplacé sous le doigt (une écriture précédente, un fichier disparu), ou
+ * un déplacement par le menu l'a changé, et la page n'a pas encore abandonné
+ * le geste — elle le fait après la composition qui montre le nouvel ordre, et
+ * un mouvement du doigt peut arriver entre les deux. Les rangs du geste ne
+ * disent alors plus rien : permuter déplacerait une autre ligne, tomberait
+ * au-delà du bout d'une liste raccourcie, ou montrerait un ordre que personne
+ * n'écrira. Le geste est à abandonner.
  */
-internal fun <T> DragState.dragBy(deltaY: Float, shown: List<T>, idOf: (T) -> Long): DragStep<T>? {
-    val saisie = shown.getOrNull(toIndex) ?: return null
-    if (idOf(saisie) != songId) return null
+internal fun <T> DragState.dragBy(deltaY: Float, shown: List<T>, expected: List<T>): DragStep<T>? {
+    if (shown !== expected) return null
     val next = advance(deltaY, shown.lastIndex)
     val order = if (next.toIndex == toIndex) shown else shown.moved(toIndex, next.toIndex)
     return DragStep(next, order)
