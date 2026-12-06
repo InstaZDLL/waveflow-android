@@ -82,13 +82,12 @@ import app.waveflow.ui.theme.WaveFlowTheme
 
 /**
  * La page d'une playlist de Sonic Editorial, dans la grammaire de celle d'un
- * album (`CollectionScreen`, `PocketCollection` du prototype) : la pochette de
- * son premier titre sur sa nappe, le nom en titre d'écran, « Playlist ·
- * 9 titres · 42 min », **Lire** et **Aléatoire**, puis les titres — chacun
- * avec sa vignette, son artiste et son album.
+ * album (`CollectionScreen`) : la pochette de son premier titre sur sa nappe,
+ * le nom en titre d'écran, « Playlist · 9 titres · 42 min », **Lire** et
+ * **Aléatoire**, puis les titres — chacun avec sa vignette, son artiste et
+ * son album.
  *
- * Elle garde ce que la production savait faire et que le prototype ne
- * montrait pas :
+ * Elle a en plus ce qu'une page d'album n'a pas :
  * - **renommer et supprimer**, par le menu de sa barre ([PlaylistMenu]) ;
  * - **retirer un titre**, par le menu de sa ligne, après confirmation ;
  * - **réordonner**, par la poignée de chaque ligne ([DragState]), ou par

@@ -239,7 +239,7 @@ class WaveFlowThemeTest {
      * trois encres, et l'accent, qui s'écrit aussi en texte — le titre du
      * morceau courant dans une ligne. L'encre du bouton de lecture tient le
      * même seuil sur l'accent : le palier 700 du clair donne 5,5:1 sous le
-     * blanc, là où le palier 600 de Liquid ne donnait que 3,77.
+     * blanc, là où le palier 600 ne donnerait que 3,77.
      */
     private fun assertJetonsAA(c: WaveFlowColors) {
         for (fond in listOf(c.canvas, c.raised)) {
@@ -269,8 +269,8 @@ class WaveFlowThemeTest {
      * d'une barre de progression sur la carte (`surfaceContainerHighest`) —
      * celle du cache, dans les réglages —, l'indicateur de l'onglet ouvert sur
      * la barre de navigation (`surfaceContainer`). Le ton doit s'en détacher
-     * d'au moins une marche : 1,2:1, le blanc 8 % que Fluid posait sur sa
-     * `surface` (1,22:1). Le `tone` de Sonic donne 1,27:1 sur la carte en
+     * d'au moins une marche : 1,2:1, à peu près un blanc 8 % sur une surface
+     * sombre (1,22:1). Le `tone` de Sonic donne 1,27:1 sur la carte en
      * sombre, 1,22:1 en clair.
      */
     private fun assertPistesVisibles(scheme: ColorScheme) {
@@ -321,7 +321,7 @@ class WaveFlowThemeTest {
     private companion object {
         const val TEXTE = 4.5f
 
-        /** Une marche de ton : blanc 8 % sur la `surface` de Fluid, 1,22:1. */
+        /** Une marche de ton : à peu près un blanc 8 % sur une surface sombre, 1,22:1. */
         const val MARCHE = 1.2f
 
         /** Les neutres de Sonic sont à peine teintés ; l'accent dépasse 0,1. */

@@ -98,8 +98,7 @@ import java.util.Locale
 
 /**
  * L'accueil de Sonic Editorial : dire tout de suite quoi écouter, même avec
- * trois albums (`docs/design/sonic-editorial.md`). C'est l'accueil du
- * prototype (`PocketHome`) porté en production.
+ * trois albums (`docs/design/sonic-editorial.md`).
  *
  * De haut en bas :
  * - le salut, la seule ligne éditoriale de l'application, souligné de

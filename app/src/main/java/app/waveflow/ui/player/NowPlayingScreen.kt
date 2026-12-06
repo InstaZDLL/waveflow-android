@@ -110,7 +110,7 @@ private enum class Feuille { Plus, File, Vitesse, Minuterie }
 
 /**
  * Now Playing — l'écran qui définit WaveFlow sur un téléphone
- * (`docs/design/sonic-editorial.md`), porté du prototype au lot 3.
+ * (`docs/design/sonic-editorial.md`).
  *
  * Deux étages. En haut, sur la nappe de la pochette : une barre légère
  * (réduire, le contexte de lecture, « Plus »), la pochette, qui prend toute la

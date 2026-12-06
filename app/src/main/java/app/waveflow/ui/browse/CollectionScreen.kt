@@ -67,8 +67,7 @@ import app.waveflow.ui.trackCountLabel
 
 /**
  * La page d'un album ou d'un artiste de Sonic Editorial
- * (`docs/design/sonic-editorial.md`, « Album »), sur le modèle de
- * `PocketCollection` du prototype.
+ * (`docs/design/sonic-editorial.md`, « Album »).
  *
  * La pochette sur sa nappe, le nom en titre d'écran, une ligne « Album ·
  * 9 titres · 42 min », **Lire** (l'accent) et **Aléatoire** (un ton), puis les

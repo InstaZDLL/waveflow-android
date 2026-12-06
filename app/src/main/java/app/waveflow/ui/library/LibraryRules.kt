@@ -22,7 +22,7 @@ import app.waveflow.ui.trackCountLabel
  * Ce sont les vues de [LibraryTab], chacune sa route : une pastille ouvre la
  * route de sa vue, et la pile de navigation, que `NavHost` restaure après la
  * mort du processus, dit laquelle est ouverte. Les playlists et le serveur
- * gardent leurs anciens écrans jusqu'à leurs lots (6 et 7).
+ * ont leurs propres écrans, qui reprennent ce sélecteur.
  */
 val LIBRARY_SELECTOR: List<LibraryTab> = listOf(
     LibraryTab.Albums,

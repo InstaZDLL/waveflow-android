@@ -58,16 +58,16 @@ import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.theme.WaveFlowTheme
 
 /**
- * La recherche de Sonic Editorial, sur le modèle de `PocketSearch` du
- * prototype : le titre d'écran, le champ, puis les titres, les albums en
- * carrousel et les artistes en lignes ; chaque partie seulement si elle a des
- * résultats. Un appui sur un titre lit les titres trouvés, à partir de lui.
+ * La recherche de Sonic Editorial : le titre d'écran, le champ, puis les
+ * titres, les albums en carrousel et les artistes en lignes ; chaque partie
+ * seulement si elle a des résultats. Un appui sur un titre lit les titres
+ * trouvés, à partir de lui.
  *
  * Elle cherche sur l'appareil. Quand rien n'y répond et qu'un serveur est
- * connecté, elle propose **« Chercher sur le serveur »** ([searchContentOf]),
- * que le prototype n'a pas : un bouton explicite plutôt que des résultats
- * distants qui s'ajouteraient d'eux-mêmes, pour que les deux sources restent
- * séparées et que l'utilisateur sache toujours où il cherche.
+ * connecté, elle propose **« Chercher sur le serveur »** ([searchContentOf]) :
+ * un bouton explicite plutôt que des résultats distants qui s'ajouteraient
+ * d'eux-mêmes, pour que les deux sources restent séparées et que
+ * l'utilisateur sache toujours où il cherche.
  *
  * @param onSearchOnServer mène au catalogue du serveur avec la requête ; nul
  *   sans serveur connecté, le bouton mènerait sinon à un écran de connexion

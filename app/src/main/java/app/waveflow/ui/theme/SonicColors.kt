@@ -8,8 +8,8 @@ import androidx.compose.ui.graphics.Color
 /*
  * Les jetons de Sonic Editorial, la direction de WaveFlow Android
  * (`docs/design/sonic-editorial.md`, qui fait foi et donne les contrastes
- * mesurés). Ils remplacent Fluid Editorial et Liquid Aurora Glass sur toute
- * l'application depuis le lot 0 (décision du 29/11).
+ * mesurés). Ils habillent toute l'application depuis le lot 0 (décision du
+ * 29/11).
  *
  * Deux apparences d'une seule identité : elles partagent l'accent (à son
  * palier), la teinte des neutres — un gris très légèrement vert-bleu — et les
@@ -76,8 +76,7 @@ internal val SonicLight = WaveFlowColors(
  * **`secondaryContainer` vaut `tone`, et non `surface`** : sur `surface`, la
  * piste du cache, dans les réglages, disparaissait, et l'indicateur d'un
  * onglet ouvert ne se détachait plus de sa barre. `tone` est une marche
- * au-dessus de `surface`, comme le ton de Fluid l'était (voir
- * `WaveFlowThemeTest`).
+ * au-dessus de `surface` (voir `WaveFlowThemeTest`).
  *
  * `surfaceTint` est transparent : une élévation tonale ne verdit pas.
  *

@@ -25,8 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.min
 
 /*
- * La nappe de l'en-tête d'une collection, reprise du prototype
- * (`Atmosphere.kt`) : **une seule nappe** de lumière derrière la pochette, et
+ * La nappe de l'en-tête d'une collection : **une seule nappe** de lumière derrière la pochette, et
  * jamais l'accent.
  *
  * La nappe prend le ton d'ensemble de la pochette (la nuance dominante de

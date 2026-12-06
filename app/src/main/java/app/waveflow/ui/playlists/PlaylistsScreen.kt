@@ -40,8 +40,7 @@ import app.waveflow.ui.trackCountLabel
 
 /**
  * Les playlists, une vue de la bibliothèque de Sonic Editorial
- * (`docs/design/sonic-editorial.md`, « Bibliothèque »), sur le modèle de
- * `PocketLibrary` du prototype.
+ * (`docs/design/sonic-editorial.md`, « Bibliothèque »).
  *
  * Le même en-tête que les autres vues — le titre d'écran, le sélecteur de
  * catégorie, la pastille « Playlists » ouverte —, puis la rangée du compte, où

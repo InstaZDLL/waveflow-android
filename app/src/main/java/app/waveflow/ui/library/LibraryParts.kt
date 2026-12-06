@@ -36,9 +36,9 @@ import app.waveflow.ui.theme.WaveFlowTheme
 
 /*
  * Les pièces que partagent la bibliothèque, les pages d'album et d'artiste,
- * et la recherche de Sonic (lot 5), reprises du prototype (`PocketParts.kt`,
- * `PocketLibrary.kt`). Celles qui servent aussi ailleurs — le sélecteur, la
- * ligne d'artiste, la pilule d'accent — sont dans `ui/components/`.
+ * et la recherche de Sonic (lot 5). Celles qui servent aussi ailleurs — le
+ * sélecteur, la ligne d'artiste, la pilule d'accent — sont dans
+ * `ui/components/`.
  */
 
 /** La gouttière d'une page de Sonic : 20 dp sur un écran étroit, 24 au-delà. */
@@ -146,7 +146,7 @@ class SongMenu(
     val onOpenAlbum: ((Song) -> Unit)?,
     val onOpenArtist: ((Song) -> Unit)?,
 ) {
-    /** Les actions du menu de [song], dans l'ordre du prototype. */
+    /** Les actions du menu de [song], dans leur ordre d'affichage. */
     fun actionsFor(song: Song): List<RowAction> = buildList {
         add(RowAction("Ajouter à une playlist") { onAddToPlaylist(song) })
         onOpenAlbum?.let { ouvrir -> add(RowAction("Voir l'album") { ouvrir(song) }) }

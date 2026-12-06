@@ -74,8 +74,8 @@ internal fun shellLayout(window: ShellWindow, hasTrack: Boolean, panelHidden: Bo
 }
 
 /**
- * La coquille de l'application, celle du prototype : la navigation, la page,
- * et la lecture, selon [layout].
+ * La coquille de l'application : la navigation, la page et la lecture, selon
+ * [layout].
  *
  * - **Le dock**, sous 600 dp de large : le mini-lecteur et la barre de
  *   navigation d'un seul tenant, sur le fond levé ;

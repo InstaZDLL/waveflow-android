@@ -111,8 +111,8 @@ internal fun <T> List<T>.moved(from: Int, to: Int): List<T> =
     toMutableList().apply { add(to, removeAt(from)) }
 
 /**
- * La poignée d'une ligne, comme celles de la file du prototype : une cible de
- * 48 dp, l'icône dans la troisième encre — un doigt ne vise pas 24 dp.
+ * La poignée d'une ligne, comme celles de la file : une cible de 48 dp,
+ * l'icône dans la troisième encre — un doigt ne vise pas 24 dp.
  *
  * Sans libellé pour le lecteur d'écran : elle ne fait rien qu'il puisse
  * déclencher, et la ligne porte « Monter » et « Descendre », le même

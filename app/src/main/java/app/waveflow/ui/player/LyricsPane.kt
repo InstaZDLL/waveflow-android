@@ -76,8 +76,8 @@ import kotlinx.coroutines.flow.collectLatest
 
 /**
  * Sonic Lyrics — les paroles de Sonic Editorial
- * (`docs/design/sonic-editorial.md`, troisième version), portées du prototype
- * au lot 3 ; leurs règles sont celles de `docs/paroles.md` (P11 à P19).
+ * (`docs/design/sonic-editorial.md`, troisième version) ; leurs règles sont
+ * celles de `docs/paroles.md` (P11 à P19).
  *
  * La ligne chantée est **forte** : l'encre pleine, un peu plus grande. Les
  * autres s'effacent par **opacité**, jamais par flou : les lignes passées plus

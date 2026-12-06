@@ -38,8 +38,8 @@ import org.robolectric.annotation.Config
  * demandée, ce qui invite à retaper plutôt qu'à patienter. Le disque de Sonic
  * dessine l'attente en anneau autour de lui (lot 0).
  *
- * Les gestes sont ceux du prototype : un balayage vers le haut ouvre le
- * lecteur, un balayage horizontal change de morceau, au-delà de 48 dp.
+ * Les gestes : un balayage vers le haut ouvre le lecteur, un balayage
+ * horizontal change de morceau, au-delà de 48 dp.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
