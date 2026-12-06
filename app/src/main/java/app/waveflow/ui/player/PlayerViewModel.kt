@@ -161,11 +161,6 @@ class PlayerViewModel(
         playbackController.play(queue, startIndex)
     }
 
-    /** Démarre [queue] par son premier morceau. Sans effet si elle est vide. */
-    fun playFirst(queue: List<Song>) {
-        queue.firstOrNull()?.let { playFrom(queue, it) }
-    }
-
     fun playShuffled(queue: List<Song>) = playbackController.playShuffled(queue)
 
     /** Une demande vocale du téléphone (« joue Nevermind »), relayée au service. */

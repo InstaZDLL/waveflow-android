@@ -101,15 +101,6 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun `playFirst sur une file vide ne declenche rien`() = runTest {
-        val viewModel = playerViewModel()
-
-        viewModel.playFirst(emptyList())
-
-        assertTrue(controller.playCalls.isEmpty())
-    }
-
-    @Test
     fun `jouer un morceau distant passe par la file distante`() = runTest {
         // Chemin distinct : les deux catalogues ne partagent ni type ni
         // identifiant, et la file distante remplace la locale.

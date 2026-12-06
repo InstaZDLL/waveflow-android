@@ -1,19 +1,13 @@
 package app.waveflow.ui.components
 
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -32,44 +26,6 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Pochette d'album des anciens écrans, avec un placeholder dessous : la note
- * de musique reste visible tant que l'URI ne résout pas (tag absent, fichier
- * sans image). Les composants de Sonic Editorial prennent l'autre [Artwork],
- * qui dessine une pochette de secours.
- *
- * La taille vient du [modifier] de l'appelant — `size(48.dp)` pour une ligne
- * de liste, `fillMaxWidth().aspectRatio(1f)` pour le lecteur plein écran.
- */
-@Composable
-fun Artwork(
-    artworkUri: Uri?,
-    modifier: Modifier = Modifier,
-    shape: Shape = WaveFlowTheme.shapes.thumbnail,
-) {
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Filled.MusicNote,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxSize(PLACEHOLDER_FRACTION),
-        )
-        AsyncImage(
-            model = artworkUri,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-private const val PLACEHOLDER_FRACTION = 0.4f
-
-/**
  * Une pochette de Sonic Editorial : l'image quand elle existe et se charge,
  * sinon une **pochette de secours** dessinée — jamais la grande note de
  * musique générique.
@@ -81,7 +37,8 @@ private const val PLACEHOLDER_FRACTION = 0.4f
  * dessine sur un canevas, préparée une fois par taille : ni réseau, ni image
  * générée, ni shader, ni animation.
  *
- * La taille vient du [modifier] de l'appelant, comme pour l'autre [Artwork].
+ * La taille vient du [modifier] de l'appelant — `size(48.dp)` pour une ligne
+ * de liste, `fillMaxWidth().aspectRatio(1f)` pour une grande pochette.
  */
 @Composable
 fun Artwork(
