@@ -495,12 +495,13 @@ private fun swapTarget(
 /**
  * La clé de chaque morceau de la file : son identifiant, et son rang parmi les
  * morceaux de même identifiant (une file peut tenir deux fois le même titre).
- * Elle ne dépend pas de la place : un morceau déplacé garde la sienne — sauf
- * deux occurrences d'un même titre qui se croisent, que rien ne distingue :
- * elles échangent leurs clés.
+ * Elle ne dépend pas de la place : un morceau déplacé garde la sienne. Les
+ * occurrences d'un titre présent plusieurs fois, que rien ne distingue,
+ * prennent une génération nouvelle à chaque déplacement ([QueueKeyTracker]).
  *
  * @param generations pour un identifiant, combien de fois son nombre
- *   d'occurrences a changé ([QueueKeyTracker]) ; absent, zéro.
+ *   d'occurrences ou leurs places ont changé ([QueueKeyTracker]) ; absent,
+ *   zéro.
  */
 internal fun queueKeys(queue: List<PlayingTrack>, generations: Map<String, Int> = emptyMap()): List<String> {
     val vus = HashMap<String, Int>()
@@ -523,28 +524,37 @@ internal fun queueKeys(queue: List<PlayingTrack>, generations: Map<String, Int> 
  * qui tenait à l'une d'elles se referme. Les autres titres gardent les leurs,
  * et une file égale à la précédente (un tic, une timeline relue) aussi.
  *
- * Une occurrence déplacée par-dessus une autre du même titre ne change pas leur
- * nombre : elles échangent leurs clés, et un menu ouvert sur l'une passerait à
- * l'autre. Seul un autre contrôleur peut le faire pendant qu'un menu est
- * ouvert : ici, un déplacement referme d'abord le menu, et la poignée n'en
- * ouvre pas.
+ * Les occurrences d'un titre présent au moins deux fois ne se distinguent pas
+ * non plus quand elles changent de place : une occurrence passée par-dessus
+ * une autre prendrait sa clé, et un menu ouvert sur l'une passerait à l'autre,
+ * prêt à agir sur la mauvaise. Dès que les places de ses occurrences changent,
+ * leurs clés changent donc aussi : ce qui tenait à l'une d'elles se referme,
+ * même quand elles ne se sont pas croisées, ce que la file seule ne dit pas.
+ * Pour un tel titre, le lecteur d'écran ne suit plus la ligne après « Monter »
+ * ou « Descendre ». Un titre présent une seule fois garde sa clé quand il se
+ * déplace, et ce suivi avec. Une identité propre à chaque occurrence dans la
+ * file lèverait cette limite (#137).
  */
 internal class QueueKeyTracker {
     private var derniere: List<PlayingTrack>? = null
-    private var comptes: Map<String, Int> = emptyMap()
+    private var places: Map<String, List<Int>> = emptyMap()
     private val generations = HashMap<String, Int>()
     private var cles: List<String> = emptyList()
 
     fun keysOf(queue: List<PlayingTrack>): List<String> {
         if (queue == derniere) return cles
-        val nouveaux = queue.groupingBy { it.mediaId }.eachCount()
+        val nouvelles = queue.indices.groupBy { queue[it].mediaId }
         if (derniere != null) {
-            for (id in nouveaux.keys + comptes.keys) {
-                if (nouveaux[id] != comptes[id]) generations[id] = (generations[id] ?: 0) + 1
+            for (id in nouvelles.keys + places.keys) {
+                val avant = places[id].orEmpty()
+                val apres = nouvelles[id].orEmpty()
+                // Un nombre qui change, ou des doublons qui changent de place.
+                val change = avant.size != apres.size || (apres.size > 1 && avant != apres)
+                if (change) generations[id] = (generations[id] ?: 0) + 1
             }
         }
         derniere = queue
-        comptes = nouveaux
+        places = nouvelles
         cles = queueKeys(queue, generations)
         return cles
     }

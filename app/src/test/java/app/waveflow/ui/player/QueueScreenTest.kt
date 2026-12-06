@@ -270,6 +270,55 @@ class QueueScreenTest {
     }
 
     @Test
+    fun `un titre unique deplace garde sa cle, un doublon deplace en change`() {
+        val a = file[0]
+        val b = file[1]
+        val x = file[2]
+        val c = file[3]
+        val suivi = QueueKeyTracker()
+
+        val avant = suivi.keysOf(listOf(a, b, x, c, x))
+        // B part au bout : A, B et C, présents une fois, gardent leur clé, et le
+        // lecteur d'écran les suit. Les X ont changé de place : leurs clés aussi.
+        val apres = suivi.keysOf(listOf(a, x, c, x, b))
+        assertEquals(avant[0], apres[0])
+        assertEquals(avant[1], apres[4])
+        assertEquals(avant[3], apres[2])
+        assertTrue("$apres", apres[1] !in avant && apres[3] !in avant)
+    }
+
+    @Test
+    fun `un menu ouvert sur une occurrence se ferme quand l'autre passe par-dessus`() {
+        val retraits = mutableListOf<Int>()
+        val doublons = listOf(file[0], file[2], file[1], file[2])
+        var etat by mutableStateOf(
+            PlayerUiState(track = file[0], queue = doublons, playOrder = doublons.indices.toList(), queueIndex = 0),
+        )
+        compose.setContent {
+            WaveFlowTheme {
+                PlayQueue(
+                    state = etat,
+                    actions = NowPlayingScreenTest.ACTIONS.copy(onRemoveQueueItem = {
+                        retraits += it
+                    }),
+                )
+            }
+        }
+        // Le menu du second Charlie, au rang 3.
+        compose.onAllNodesWithText("Charlie")[1].performTouchInput { longClick() }
+        compose.onNodeWithText("Retirer de la file").assertExists()
+
+        // Un autre contrôleur passe le premier Charlie par-dessus lui (1 → 3) :
+        // le menu resterait au rang 3, sur l'autre occurrence.
+        val deplacee = listOf(file[0], file[1], file[2], file[2])
+        etat = PlayerUiState(track = file[0], queue = deplacee, playOrder = deplacee.indices.toList(), queueIndex = 0)
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Retirer de la file").assertDoesNotExist()
+        assertEquals(emptyList<Int>(), retraits)
+    }
+
+    @Test
     fun `un menu ouvert sur une occurrence a suivre se ferme quand un doublon est retire`() {
         val retraits = mutableListOf<Int>()
         val doublons = listOf(file[0], file[2], file[2], file[3])
