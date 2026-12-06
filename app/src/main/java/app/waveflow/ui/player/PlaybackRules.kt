@@ -121,6 +121,19 @@ fun upcomingNote(state: PlayerUiState, count: Int): String {
  */
 fun queueHeaderCount(total: Int, upcoming: Int): String = countOf(total, "titre", "titres") + " · $upcoming à suivre"
 
+/**
+ * Ce que le bouton de la file dit au lecteur d'écran : combien de morceaux
+ * suivent, puis le prochain, [next]. Le passage fini, en répétition de la
+ * file, le prochain ne vient pas « ensuite » d'un compte nul : la file
+ * reprend avec lui.
+ */
+fun queueButtonDescription(upcoming: Int, next: String?): String = "Voir la file — " +
+    if (upcoming == 0 && next != null) {
+        "la file reprend avec $next"
+    } else {
+        countOf(upcoming, "morceau", "morceaux") + " ensuite" + (next?.let { " ; ensuite : $it" } ?: "")
+    }
+
 /** Ce qui vient quand plus rien n'est à suivre : le titre qui se répète, la file qui reprend, ou la fin. */
 fun queueEndNote(repeatMode: RepeatMode): String = when (repeatMode) {
     RepeatMode.One -> "Ce titre se répète ensuite."

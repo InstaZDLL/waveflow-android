@@ -102,6 +102,7 @@ import app.waveflow.ui.player.SleepTimerSheet
 import app.waveflow.ui.player.loopMarks
 import app.waveflow.ui.player.loopOfTrack
 import app.waveflow.ui.player.playingOrStarting
+import app.waveflow.ui.player.queueButtonDescription
 import app.waveflow.ui.theme.WaveFlowTheme
 import kotlinx.coroutines.launch
 
@@ -783,8 +784,7 @@ private fun Dock(state: PlayerUiState, lyricsShown: Boolean, onToggleLyrics: () 
             text = prochain?.let { "Ensuite · ${it.title}" } ?: "File",
             icon = Icons.AutoMirrored.Rounded.QueueMusic,
             onClick = onOpenQueue,
-            description = "Voir la file — ${countOf(suite, "morceau", "morceaux")} ensuite" +
-                (prochain?.let { " ; ensuite : ${it.title}" } ?: ""),
+            description = queueButtonDescription(suite, prochain?.title),
             modifier = Modifier.weight(1f, fill = false),
         )
     }

@@ -149,6 +149,15 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun `le bouton de la file dit que la file reprend quand le passage est fini`() {
+        assertEquals("Voir la file — 2 morceaux ensuite ; ensuite : B", queueButtonDescription(2, "B"))
+        assertEquals("Voir la file — 0 morceau ensuite", queueButtonDescription(0, null))
+        // RepeatMode.All, B joue en dernier de [A, B] : rien ne suit dans ce
+        // passage, et A revient.
+        assertEquals("Voir la file — la file reprend avec A", queueButtonDescription(0, "A"))
+    }
+
+    @Test
     fun `la fin de la file dit ce qui vient selon la repetition`() {
         assertEquals("Fin de la file.", queueEndNote(RepeatMode.Off))
         assertEquals("La file reprend ensuite au début.", queueEndNote(RepeatMode.All))
