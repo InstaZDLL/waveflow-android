@@ -45,7 +45,7 @@ class FauxMediaStore : ContentProvider() {
             addRow(
                 arrayOf<Any?>(
                     song.id, song.title, song.artist, song.artistId, song.album,
-                    song.albumId, song.durationMs, "${song.title}.flac", song.addedAtMs / 1_000L,
+                    song.albumId, song.albumArtist, song.durationMs, "${song.title}.flac", song.addedAtMs / 1_000L,
                 ),
             )
         }
@@ -72,6 +72,7 @@ class FauxMediaStore : ContentProvider() {
             MediaStore.Audio.Media.ARTIST_ID,
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
+            "album_artist",
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.DATE_ADDED,

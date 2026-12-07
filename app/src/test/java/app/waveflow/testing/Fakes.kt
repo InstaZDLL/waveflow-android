@@ -42,6 +42,7 @@ fun song(
     albumId: Long = id,
     durationMs: Long = 60_000L,
     addedAtMs: Long = 0L,
+    albumArtist: String? = null,
 ): Song = Song(
     id = id,
     uri = Uri.parse("content://media/external/audio/media/$id"),
@@ -53,6 +54,7 @@ fun song(
     durationMs = durationMs,
     artworkUri = null,
     addedAtMs = addedAtMs,
+    albumArtist = albumArtist,
 )
 
 /** Fabrique de morceaux distants pour les tests. */

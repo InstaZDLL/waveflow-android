@@ -34,6 +34,7 @@ class BrowseTreeTest {
         albumId: Long = 10L,
         artist: String = "Artiste",
         artistId: Long = 100L,
+        albumArtist: String? = null,
     ) = Song(
         id = id,
         uri = "content://media/external/audio/media/$id".toUri(),
@@ -44,6 +45,7 @@ class BrowseTreeTest {
         albumId = albumId,
         durationMs = 180_000L,
         artworkUri = null,
+        albumArtist = albumArtist,
     )
 
     private fun tree(
@@ -195,6 +197,22 @@ class BrowseTreeTest {
         assertEquals(emptyList<Any>(), arbre.resolve("${BrowseTree.BROWSE_PREFIX}albums"))
         assertEquals(emptyList<Any>(), arbre.resolve("${BrowseTree.BROWSE_PREFIX}artists"))
         assertEquals(emptyList<Any>(), arbre.resolve(BrowseTree.ROOT_ID))
+    }
+
+    @Test
+    fun `un album se sous-titre de son artiste d album`() {
+        // La première piste dans l'ordre des titres est celle de l'invité :
+        // c'est elle qui nommait l'album avant #107.
+        val arbre = tree(
+            listOf(
+                song(1, "A", artist = "Invité", artistId = 2L, albumArtist = "Groupe"),
+                song(2, "B", artist = "Groupe", artistId = 1L, albumArtist = "Groupe"),
+            ),
+        )
+
+        val album = arbre.children("${BrowseTree.BROWSE_PREFIX}albums").single()
+
+        assertEquals("Groupe", album.mediaMetadata.subtitle.toString())
     }
 
     @Test

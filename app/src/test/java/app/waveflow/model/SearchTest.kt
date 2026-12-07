@@ -52,6 +52,20 @@ class SearchTest {
     }
 
     @Test
+    fun `un album ressort par son artiste d album et non par l invite de sa premiere piste`() {
+        val compilation = Library(
+            isLoading = false,
+            songs = listOf(
+                song(id = 1L, title = "A", artist = "Invité", artistId = 2L, albumId = 7L, albumArtist = "Groupe"),
+                song(id = 2L, title = "B", artist = "Groupe", artistId = 1L, albumId = 7L, albumArtist = "Groupe"),
+            ),
+        )
+
+        assertEquals(listOf(7L), compilation.search("groupe").albums.map { it.id })
+        assertEquals(emptyList<Long>(), compilation.search("invité").albums.map { it.id })
+    }
+
+    @Test
     fun `un morceau ressort par son artiste`() {
         val results = library.search("zoé")
 
