@@ -230,7 +230,7 @@ private fun LazyListScope.albumRows(
 private fun noticeOf(page: RemotePage<*>, wait: CollectionNotice, onRetry: () -> Unit): CollectionNotice? =
     when (page) {
         RemotePage.Waiting -> wait
-        is RemotePage.Failed -> failureNotice(page.message, onRetry)
+        is RemotePage.Failed -> failureNotice(page.message, onRetry.takeIf { page.canRetry })
         is RemotePage.Ready -> null
     }
 

@@ -248,10 +248,25 @@ class PagingCatalogApi(
     private val searchGate: CompletableDeferred<Unit>? = null,
     private val searchFailure: Throwable? = null,
     private val searchResults: List<RemoteSong> = emptyList(),
+    /**
+     * Si non nul, les albums que sert le compte qui appelle, d'après
+     * l'adresse et le jeton reçus, à la place de [albums].
+     *
+     * Deux comptes rendent alors des albums distincts sous les mêmes
+     * identifiants, comme deux serveurs : un test voit de quel compte vient
+     * chaque album affiché.
+     */
+    private val albumsOf: ((serverUrl: String, accessToken: String) -> List<RemoteAlbum>)? = null,
 ) : CatalogApi {
 
     var albumCalls = 0
         private set
+
+    /**
+     * L'adresse et le jeton de chaque appel aux listes et aux détails, dans
+     * l'ordre : à qui le catalogue a été demandé.
+     */
+    val requests = mutableListOf<Pair<String, String>>()
     var artistCalls = 0
         private set
 
@@ -270,9 +285,10 @@ class PagingCatalogApi(
         limit: Int,
     ): List<RemoteAlbum> {
         albumCalls++
+        requests += serverUrl to accessToken
         gate?.await()
         failIfDue(albumCalls)
-        return albums.page(offset, limit)
+        return albumsFor(serverUrl, accessToken).page(offset, limit)
     }
 
     override suspend fun artists(
@@ -282,6 +298,7 @@ class PagingCatalogApi(
         limit: Int,
     ): List<RemoteArtist> {
         artistCalls++
+        requests += serverUrl to accessToken
         gate?.await()
         failIfDue(artistCalls)
         return artists.page(offset, limit)
@@ -293,10 +310,11 @@ class PagingCatalogApi(
         albumId: String,
     ): RemoteAlbumDetail {
         detailCalls++
+        requests += serverUrl to accessToken
         detailGate?.await()
         detailFailure?.let { throw it }
         return RemoteAlbumDetail(
-            album = albums.firstOrNull { it.id == albumId }
+            album = albumsFor(serverUrl, accessToken).firstOrNull { it.id == albumId }
                 ?: RemoteAlbum(albumId, "Album", null, null, null, null),
             songs = emptyList(),
         )
@@ -308,6 +326,7 @@ class PagingCatalogApi(
         artistId: String,
     ): RemoteArtistDetail {
         detailCalls++
+        requests += serverUrl to accessToken
         detailGate?.await()
         detailFailure?.let { throw it }
         return RemoteArtistDetail(
@@ -346,6 +365,9 @@ class PagingCatalogApi(
     ): String = "$serverUrl/api/v2/stream/ticket-$trackId"
 
     override suspend fun lyrics(serverUrl: String, accessToken: String, trackId: String): Lyrics? = null
+
+    private fun albumsFor(serverUrl: String, accessToken: String): List<RemoteAlbum> =
+        albumsOf?.invoke(serverUrl, accessToken) ?: albums
 
     private fun failIfDue(call: Int) {
         if (failFromCall > 0 && call >= failFromCall) {

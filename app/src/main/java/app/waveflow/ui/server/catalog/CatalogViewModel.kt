@@ -35,7 +35,11 @@ import kotlinx.coroutines.launch
  * Parcours du catalogue distant : albums et artistes, page par page.
  *
  * Les pages ne sont pas conservées à la déconnexion : elles appartiennent à un
- * compte, et l'écran suivant pourrait être celui d'un autre.
+ * compte, et l'écran suivant pourrait être celui d'un autre. Pour la même
+ * raison, une session qui en remplace une autre sans déconnexion
+ * (`ServerSessionRepository.connect`) vide tout et recharge, dès que le compte
+ * change ([AccountKey]) ; un jeton renouvelé, lui, ne recharge rien. Un détail
+ * ouvert se relit s'il vient du serveur du nouveau compte, et se ferme sinon.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CatalogViewModel(
@@ -72,11 +76,30 @@ class CatalogViewModel(
     private var albumDetailJob: Job? = null
     private var artistDetailJob: Job? = null
 
+    /** Le compte dont les listes et les détails sont tirés, nul sans session. */
+    private var account: AccountKey? = null
+
+    /**
+     * Le serveur d'où vient chaque détail tenu, fixé à son chargement : un
+     * identifiant ne vaut que pour lui. La déconnexion ne l'efface pas, le
+     * message de la page change, pas la provenance de son identifiant.
+     */
+    private var albumServer: String? = null
+    private var artistServer: String? = null
+
     init {
         session
-            .map { it is ServerSession.Connected }
+            .map(::accountOf)
             .distinctUntilChanged()
-            .onEach { connected -> if (connected) loadFirstPages() else clear() }
+            .onEach { next ->
+                val previous = account
+                account = next
+                when {
+                    next == null -> clear()
+                    previous == null -> loadFirstPages()
+                    else -> switchAccount(next)
+                }
+            }
             .launchIn(viewModelScope)
 
         // Contrairement à la recherche locale, qui filtre en mémoire à chaque
@@ -205,6 +228,11 @@ class CatalogViewModel(
      */
     fun openAlbum(albumId: String) {
         if (_albumDetail.value.let { it.id == albumId && it.value != null }) return
+        loadAlbum(albumId)
+    }
+
+    private fun loadAlbum(albumId: String) {
+        albumServer = account?.serverUrl
         albumDetailJob?.cancel()
         _albumDetail.value = AlbumDetailState(id = albumId, isLoading = true)
         albumDetailJob = viewModelScope.launch {
@@ -221,6 +249,11 @@ class CatalogViewModel(
     /** Comme [openAlbum], pour la page d'un artiste. */
     fun openArtist(artistId: String) {
         if (_artistDetail.value.let { it.id == artistId && it.value != null }) return
+        loadArtist(artistId)
+    }
+
+    private fun loadArtist(artistId: String) {
+        artistServer = account?.serverUrl
         artistDetailJob?.cancel()
         _artistDetail.value = ArtistDetailState(id = artistId, isLoading = true)
         artistDetailJob = viewModelScope.launch {
@@ -240,18 +273,61 @@ class CatalogViewModel(
     }
 
     private fun clear() {
-        albumsJob?.cancel()
-        artistsJob?.cancel()
-        albumDetailJob?.cancel()
-        artistDetailJob?.cancel()
-        _albums.value = PagedList()
-        _artists.value = PagedList()
+        dropLists()
         // Une page de détail encore ouverte garde son identifiant et dit que
         // la session est fermée : sans lui, elle attendrait un détail qui ne
         // viendra plus, sans rien pour réessayer.
         _albumDetail.value = AlbumDetailState(id = _albumDetail.value.id, errorMessage = SESSION_CLOSED)
         _artistDetail.value = ArtistDetailState(id = _artistDetail.value.id, errorMessage = SESSION_CLOSED)
         _search.value = RemoteSearchState()
+    }
+
+    /**
+     * Une session en a remplacé une autre, d'un autre compte : rien de ce qui
+     * venait de l'ancien ne reste. Les listes repartent de la première page.
+     *
+     * Un détail tenu qui vient du serveur du nouveau compte se relit sous
+     * celui-ci, sans quoi sa page, encore dans la pile, garderait l'album de
+     * l'ancien (la session reste connectée, la page ne redemande rien
+     * d'elle-même).
+     *
+     * Venu d'un autre serveur, il se ferme : un identifiant ne vaut que pour le
+     * serveur qui l'a donné, et le relire ailleurs rendrait une erreur, ou une
+     * ressource étrangère qui porte le même. Sa page garde son identifiant et
+     * le dit, sans proposer de réessayer. La provenance, et non le message,
+     * en décide : après une déconnexion, ou un second changement de compte sur
+     * le nouveau serveur, l'identifiant vient toujours de l'ancien.
+     */
+    private fun switchAccount(next: AccountKey) {
+        val album = _albumDetail.value.id
+        val artist = _artistDetail.value.id
+        dropLists()
+        _search.value = RemoteSearchState()
+        if (album != null) {
+            if (albumServer == next.serverUrl) {
+                loadAlbum(album)
+            } else {
+                _albumDetail.value = AlbumDetailState(id = album, errorMessage = OTHER_SERVER)
+            }
+        }
+        if (artist != null) {
+            if (artistServer == next.serverUrl) {
+                loadArtist(artist)
+            } else {
+                _artistDetail.value = ArtistDetailState(id = artist, errorMessage = OTHER_SERVER)
+            }
+        }
+        loadFirstPages()
+    }
+
+    /** Arrête tout chargement en vol et vide les deux listes. */
+    private fun dropLists() {
+        albumsJob?.cancel()
+        artistsJob?.cancel()
+        albumDetailJob?.cancel()
+        artistDetailJob?.cancel()
+        _albums.value = PagedList()
+        _artists.value = PagedList()
     }
 
     private fun Exception.toMessage(): String = when (this) {
@@ -265,6 +341,13 @@ class CatalogViewModel(
             "Une erreur inattendue est survenue."
         }
     }
+
+    /**
+     * Ce qui distingue un compte d'un autre : l'adresse du serveur et
+     * l'utilisateur. Le jeton n'en est pas : renouvelé, il ne change pas de
+     * compte.
+     */
+    private data class AccountKey(val serverUrl: String, val username: String)
 
     companion object {
         private const val TAG = "CatalogViewModel"
@@ -282,5 +365,8 @@ class CatalogViewModel(
                 )
             }
         }
+
+        private fun accountOf(session: ServerSession): AccountKey? =
+            (session as? ServerSession.Connected)?.let { AccountKey(it.serverUrl, it.username) }
     }
 }

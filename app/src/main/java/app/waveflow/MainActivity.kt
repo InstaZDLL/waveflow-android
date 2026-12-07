@@ -90,6 +90,7 @@ import app.waveflow.ui.server.catalog.ServerCatalogScreen
 import app.waveflow.ui.server.openServerFromSettings
 import app.waveflow.ui.settings.SettingsScreen
 import app.waveflow.ui.settings.SettingsViewModel
+import app.waveflow.ui.theme.SystemBarsFollowTheme
 import app.waveflow.ui.theme.WaveFlowTheme
 
 class MainActivity : ComponentActivity() {
@@ -116,6 +117,9 @@ class MainActivity : ComponentActivity() {
             val preferences by settingsViewModel.preferences.collectAsStateWithLifecycle()
 
             WaveFlowTheme(theme = preferences.theme) {
+                // L'appel d'`onCreate` suit le système ; les icônes des barres
+                // suivent ensuite le thème choisi (#109).
+                SystemBarsFollowTheme()
                 WaveFlowRoot(
                     preferences = preferences,
                     onThemeChange = settingsViewModel::setTheme,

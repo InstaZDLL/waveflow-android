@@ -139,7 +139,11 @@ in-memory SQLite for Room, so the DAO is exercised without a device.
 | `GroupingTest` | album / artist derivation, sorting, missing tags |
 | `DurationFormatTest` | `m:ss` / `h:mm:ss` formatting |
 | `AtmosphereTest` | the cover's light pool: readable second ink over the whole hue wheel, a new cover never starts from the previous one |
-| `PlayerSeekBarTest` | tap, drag-then-release, gestures dropped on a track or duration change, screen-reader seeking, A-B marks |
+| `SillageTest` | the player's progress line: tap, drag-then-release, gestures dropped on a track or duration change, screen-reader and keyboard seeking, remaining time, A-B loop marks |
+| `NowPlayingScreenTest` | cover fitting by window and font size, status pills shown only off the defaults, gestures on a repeated track |
+| `NowPlayingStatusPillsTest` | each status pill answers on 48 dp, below the progress line's own 48, down to a narrow window at doubled font while the times leave room for them (see #144); the elapsed and remaining times stay in place |
+| `QueueScreenTest` | previous / current / up next, row menus by long press and keyboard, keys of repeated tracks |
+| `PlaybackRulesTest` | player label, place in the queue, end of queue under shuffle and repeat, French plurals |
 | `WaveFlowSymbolTest` | the W's breath: when, how deep, settling on pause |
 | `HttpServerApiTest` | request shapes, error classes, URL handling, unknown fields |
 | `ServerSessionRepositoryTest` | token refresh and rotation, session lifetime, sign-out |
@@ -147,12 +151,13 @@ in-memory SQLite for Room, so the DAO is exercised without a device.
 | `ServerScreenTest` | sign-in form, connected account, no token on screen |
 | `HttpCatalogApiTest` | paging params, flattened details, track ordering |
 | `CatalogRepositoryTest` | token plumbing, retry after a refused token |
-| `CatalogViewModelTest` | paging, end of list, in-flight guard, clear on sign-out |
+| `CatalogViewModelTest` | paging, end of list, in-flight guard, clear on sign-out, reload on an account switch but not on a token refresh |
 | `CatalogSearchTest` | debounce pinned both ways, blank queries, failures, sign-out |
 | `MediaItemMapperTest` | local vs remote track identity, unreachable marker URI |
 | `RemoteStreamResolverTest` | ticket swap, local passthrough, DataSpec preserved |
 | `RemoteMediaCacheTest` | second read costs no bytes and no ticket, local bypass |
-| `RemoteAlbumDetailScreenTest` | Play and Shuffle are distinct, empty album, track tap |
+| `ServerCatalogScreenTest` | catalogue grid paging, retry of a failed page, search results, position kept after process death |
+| `RemoteCollectionScreensTest` | server album and artist pages: Play and Shuffle, empty album, track tap, waiting for the session, retry |
 | `ArtworkUrlsTest` | URL only when a cover exists, proxy prefix, invalid address |
 | `ServerImageAuthInterceptorTest` | signing scope, third-party host, refresh on 401 |
 
@@ -160,7 +165,7 @@ Fakes and the `Dispatchers.Main` rule live in `src/test/java/app/waveflow/testin
 
 Compose tests run on the JVM too: `createComposeRule()` works under Robolectric,
 so a screen can be composed and driven without a device, pointer gestures
-included: `PlayerSeekBarTest` taps and drags the seek bar with
+included: `SillageTest` taps and drags the progress line with
 `performTouchInput`. Only the playlist reorder keeps its arithmetic apart, in
 `DragState`, tested on its own.
 
