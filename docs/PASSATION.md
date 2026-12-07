@@ -4,21 +4,23 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-07**, lot 10 de la vague 5 (la lecture)
-fusionné, sur `main` = `0213e59`. Les lots 11 (#146) et 12 (#147) attendent
-leur fusion.
+Dernière mise à jour : **2026-12-07**, lots 10 (la lecture) et 11
+(l'interface) de la vague 5 fusionnés, sur `main` = `548b585`. Le lot 12
+(#147) se rebase avant sa fusion.
 
 ## État du dépôt
 
-- `main` = `0213e59`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `548b585`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
-  lot 3 (#132) et le lot 9 (#140)**, puis **le lot 10 de la vague 5
-  (#145)**. **Les six lots de la refonte v2 sont
+  lot 3 (#132) et le lot 9 (#140)**, puis **les lots 10 (#145) et 11
+  (#146) de la vague 5**. **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1319 tests verts** au dernier `checks.sh` du lot 10 (`bb4dcae`). La CI
+- **1319 tests verts** au dernier `checks.sh` du lot 10 (`bb4dcae`), 1320
+  pour le lot 11 sur sa propre base ; `main` n'a pas été recompté après les
+  deux fusions. La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -112,8 +114,8 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les MR et les PR.
    **Faite le 27/11** — voir « Ce que la vague 4 a livré ».
 
 5. Lot 10, la lecture (#138, #102, #137), **fusionné le 07/12 (#145)** ·
-   lot 11, l'interface (#135, #109, #136, #141), en PR (#146) · lot 12, la
-   bibliothèque (#107, #111, #103), en PR (#147) — voir « La vague 5 ».
+   lot 11, l'interface (#135, #109, #136, #141), **fusionné le 07/12 (#146)** ·
+   lot 12, la bibliothèque (#107, #111, #103), en PR (#147) — voir « La vague 5 ».
 
 **Ouvertes, hors vague** :
 - les écoutes faites sur le téléphone ne remontent pas au serveur
@@ -219,14 +221,18 @@ les lots 11 et 12, qui ajoutent tous deux du code au même endroit de
   #145 : quatre remarques de CodeRabbit, toutes écartées dans leurs fils avec
   l'accord de l'utilisateur. **Rien n'a été vu sur l'émulateur.**
 
-**Le lot 11 (#146) : l'interface**, en PR. Les pastilles de Now Playing à
+**Le lot 11 (#146, le 07/12) : l'interface.** Les pastilles de Now Playing à
 48 dp (#135, limite des durées longues suivie dans #144), les barres système
 qui suivent le thème choisi (#109), le catalogue du serveur qui suit le
 compte (#136) et le README (#141). Les remarques de revue sur la provenance
 d'une page après une reconnexion sont écartées : les identifiants du serveur
 sont des UUID, et l'app ne permet pas de changer de compte directement.
+Sur la PR, le contrôle des issues liées de CodeRabbit voulait la garantie des
+48 dp à 320 dp avec des durées longues : le périmètre réduit de #135, choisi
+par le mainteneur, est consigné dans l'issue, avec un renvoi à #144.
 
-**Le lot 12 (#147) : la bibliothèque**, en PR. L'artiste d'album (#107),
+**Le lot 12 (#147) : la bibliothèque**, en PR, à rebaser sur `main` après
+le lot 11 (conflit dans `ServerFakes.kt`). L'artiste d'album (#107),
 Android Auto en grille de pochettes (#111) et la suggestion du jour tirée du
 serveur (#103, règles dans `docs/suggestion-du-jour.md`). La suggestion du
 serveur est rangée par compte (`adresse#utilisateur`).
