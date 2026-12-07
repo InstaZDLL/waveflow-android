@@ -264,8 +264,10 @@ dernière lecture réussie, qui ne disent plus ce que l'appareil contient.
 L'appareil n'est alors pas une source : ni ses morceaux ni son épinglée ne sont
 proposés, et le serveur seul est tiré. Ce tirage se montre, mais **ne s'épingle
 pas**, comme celui de S22 : il ne sait pas si l'épinglée de l'appareil vaut
-encore, et elle revient quand la bibliothèque se relit. Sans connexion au
-serveur, une bibliothèque illisible n'a pas de suggestion (S13).
+encore, et elle revient quand la bibliothèque se relit. Sans session ouverte
+sur un serveur, une bibliothèque illisible n'a pas de suggestion (S13). Hors
+ligne, la session reste ouverte : une épinglée du serveur qui vaut encore se
+montre, comme en S23.
 
 ## Les vecteurs de test
 
