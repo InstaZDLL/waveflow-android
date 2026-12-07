@@ -1,6 +1,7 @@
 package app.waveflow.playback
 
 import androidx.core.net.toUri
+import androidx.media3.session.MediaConstants
 import app.waveflow.model.Library
 import app.waveflow.model.Playlist
 import app.waveflow.model.PlaylistEntry
@@ -200,6 +201,49 @@ class BrowseTreeTest {
     }
 
     @Test
+    fun `les albums et les artistes demandent la grille, le reste la liste`() {
+        // #111 : sans ces extras, Android Auto montre tout en liste.
+        val arbre = tree(
+            songs = listOf(song(1, "Une")),
+            playlists = listOf(Playlist(id = 7L, name = "Route")),
+        )
+        val sections = arbre.children(BrowseTree.ROOT_ID).associateBy { it.mediaMetadata.title.toString() }
+
+        assertEquals(GRILLE, sections.getValue("Albums").styleNavigable())
+        assertEquals(GRILLE, sections.getValue("Artistes").styleNavigable())
+        assertEquals(LISTE, sections.getValue("Playlists").styleNavigable())
+        assertEquals(LISTE, sections.getValue("Toutes les pistes").styleJouable())
+    }
+
+    @Test
+    fun `les pistes d un album, d un artiste ou d une playlist s affichent en liste`() {
+        val arbre = tree(
+            songs = listOf(song(1, "Une")),
+            playlists = listOf(Playlist(id = 7L, name = "Route")),
+        )
+        val noeuds = listOf("albums", "artists", "playlists")
+            .map { arbre.children("${BrowseTree.BROWSE_PREFIX}$it").single() }
+
+        assertEquals(listOf(LISTE, LISTE, LISTE), noeuds.map { it.styleJouable() })
+        // Le même nœud, redemandé par son identifiant, garde son style.
+        assertEquals(noeuds.map { it.styleJouable() }, noeuds.map { arbre.item(it.mediaId)?.styleJouable() })
+    }
+
+    @Test
+    fun `la racine propose la liste par defaut`() {
+        val racine = tree().root()
+
+        assertEquals(LISTE, racine.styleNavigable())
+        assertEquals(LISTE, racine.styleJouable())
+    }
+
+    private fun androidx.media3.common.MediaItem.styleNavigable(): Int? =
+        mediaMetadata.extras?.takeIf { it.containsKey(STYLE_NAVIGABLE) }?.getInt(STYLE_NAVIGABLE)
+
+    private fun androidx.media3.common.MediaItem.styleJouable(): Int? =
+        mediaMetadata.extras?.takeIf { it.containsKey(STYLE_JOUABLE) }?.getInt(STYLE_JOUABLE)
+
+    @Test
     fun `un album se sous-titre de son artiste d album`() {
         // La première piste dans l'ordre des titres est celle de l'invité :
         // c'est elle qui nommait l'album avant #107.
@@ -235,5 +279,12 @@ class BrowseTreeTest {
 
         assertFalse(piste.mediaId.startsWith(BrowseTree.BROWSE_PREFIX))
         assertTrue(album.mediaId.startsWith(BrowseTree.BROWSE_PREFIX))
+    }
+
+    private companion object {
+        const val STYLE_NAVIGABLE = MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE
+        const val STYLE_JOUABLE = MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE
+        const val GRILLE = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        const val LISTE = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM
     }
 }

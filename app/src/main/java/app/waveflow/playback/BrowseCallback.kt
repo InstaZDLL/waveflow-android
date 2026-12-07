@@ -92,12 +92,29 @@ class BrowseCallback(
         }
     }
 
+    /**
+     * La racine, avec le style par défaut de l'arbre joint aux extras reçus.
+     *
+     * L'ancien protocole, celui d'Android Auto, ne transmet de la racine que
+     * son identifiant et ces extras : le style que porte son [MediaItem] n'y
+     * arrive pas. Les extras de l'hôte sont gardés, et le style s'y ajoute.
+     */
     override fun onGetLibraryRoot(
         session: MediaLibrarySession,
         browser: MediaSession.ControllerInfo,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<MediaItem>> =
-        Futures.immediateFuture(LibraryResult.ofItem(tree.root(), params))
+        Futures.immediateFuture(LibraryResult.ofItem(tree.root(), params.withRootStyle()))
+
+    private fun LibraryParams?.withRootStyle(): LibraryParams {
+        val extras = Bundle(this?.extras ?: Bundle.EMPTY).apply { putAll(BrowseTree.ROOT_CONTENT_STYLE.toExtras()) }
+        return LibraryParams.Builder()
+            .setExtras(extras)
+            .setOffline(this?.isOffline ?: false)
+            .setRecent(this?.isRecent ?: false)
+            .setSuggested(this?.isSuggested ?: false)
+            .build()
+    }
 
     override fun onGetChildren(
         session: MediaLibrarySession,

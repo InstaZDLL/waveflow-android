@@ -1,7 +1,9 @@
 package app.waveflow.playback
 
+import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.session.MediaConstants
 import app.waveflow.model.Library
 import app.waveflow.model.Playlist
 import app.waveflow.model.PlaylistEntry
@@ -21,6 +23,12 @@ import app.waveflow.model.voiceSearch
  * Les identifiants de navigation portent le préfixe [BROWSE_PREFIX], que rien
  * d'autre n'emploie : une feuille garde le `mediaId` que [toMediaItem] lui
  * donne, si bien qu'un nœud et une piste ne peuvent pas se confondre.
+ *
+ * Chaque nœud dit à l'hôte comment montrer ses enfants (#111) : les albums et
+ * les artistes, qu'on reconnaît à leur pochette, en grille ; les playlists et
+ * toutes les pistes, qu'on lit à leur titre, en liste. Ce ne sont que des
+ * indications : un hôte qui ne les connaît pas montre tout en liste, comme
+ * avant. La racine pose la liste par défaut, voir [ROOT_CONTENT_STYLE].
  */
 class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
 
@@ -31,7 +39,7 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
      * un nœud vide au motif que le chargement n'est pas fini afficherait une
      * voiture sans musique jusqu'au prochain balayage.
      */
-    fun root(): MediaItem = browsableNode(ROOT_ID, "Bibliothèque")
+    fun root(): MediaItem = browsableNode(ROOT_ID, "Bibliothèque", childrenStyle = ROOT_CONTENT_STYLE)
 
     /**
      * Les enfants de [parentId], ou une liste vide si le nœud n'existe pas.
@@ -102,51 +110,62 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
         snapshot().library.voiceSearch(request).map { it.toMediaItem() }
 
     private fun rootSections(state: BrowseSnapshot): List<MediaItem> = buildList {
-        add(browsableNode(ALBUMS_ID, "Albums"))
-        add(browsableNode(ARTISTS_ID, "Artistes"))
+        add(browsableNode(ALBUMS_ID, "Albums", childrenStyle = GRILLE_DE_POCHETTES))
+        add(browsableNode(ARTISTS_ID, "Artistes", childrenStyle = GRILLE_DE_POCHETTES))
         // Une section de playlists vide n'apprend rien et occupe une place que
-        // la voiture n'a pas.
-        if (state.playlists.isNotEmpty()) add(browsableNode(PLAYLISTS_ID, "Playlists"))
-        add(browsableNode(SONGS_ID, "Toutes les pistes"))
+        // la voiture n'a pas. Une playlist n'a pas de pochette à elle : en liste.
+        if (state.playlists.isNotEmpty()) {
+            add(browsableNode(PLAYLISTS_ID, "Playlists", childrenStyle = LISTE_DE_NOEUDS))
+        }
+        add(browsableNode(SONGS_ID, "Toutes les pistes", childrenStyle = LISTE_DE_PISTES))
     }
 
     private fun albumNode(album: app.waveflow.model.Album): MediaItem = browsableNode(
         mediaId = albumId(album.id),
         title = album.title,
-        subtitle = album.displayArtist,
-        artworkUri = album.artworkUri,
+        childrenStyle = LISTE_DE_PISTES,
         mediaType = MediaMetadata.MEDIA_TYPE_ALBUM,
-    )
+    ) {
+        setSubtitle(album.displayArtist)
+        setArtworkUri(album.artworkUri)
+    }
 
     private fun artistNode(artist: app.waveflow.model.Artist): MediaItem = browsableNode(
         mediaId = artistId(artist.id),
         title = artist.name,
-        artworkUri = artist.artworkUri,
+        childrenStyle = LISTE_DE_PISTES,
         mediaType = MediaMetadata.MEDIA_TYPE_ARTIST,
-    )
+    ) {
+        setArtworkUri(artist.artworkUri)
+    }
 
     private fun playlistNode(playlist: Playlist): MediaItem = browsableNode(
         mediaId = playlistId(playlist.id),
         title = playlist.name,
+        childrenStyle = LISTE_DE_PISTES,
         mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST,
     )
 
+    /**
+     * Un nœud navigable. [details] ajoute ce que seuls certains nœuds ont : le
+     * sous-titre d'un album, la pochette d'un album ou d'un artiste.
+     */
     private fun browsableNode(
         mediaId: String,
         title: String,
-        subtitle: String? = null,
-        artworkUri: android.net.Uri? = null,
+        childrenStyle: ContentStyle,
         mediaType: Int = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+        details: MediaMetadata.Builder.() -> Unit = {},
     ): MediaItem = MediaItem.Builder()
         .setMediaId(mediaId)
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)
-                .setSubtitle(subtitle)
-                .setArtworkUri(artworkUri)
+                .apply(details)
                 .setIsBrowsable(true)
                 .setIsPlayable(false)
                 .setMediaType(mediaType)
+                .setExtras(childrenStyle.toExtras())
                 .build(),
         )
         .build()
@@ -242,6 +261,41 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
         private const val ALBUM_PREFIX = "${BROWSE_PREFIX}album/"
         private const val ARTIST_PREFIX = "${BROWSE_PREFIX}artist/"
         private const val PLAYLIST_PREFIX = "${BROWSE_PREFIX}playlist/"
+
+        /**
+         * Le style par défaut de tout l'arbre : la liste, pour les nœuds comme
+         * pour les pistes. La racine le porte, et [BrowseCallback] le joint aux
+         * extras de la racine, seul endroit où l'ancien protocole d'Android
+         * Auto le lit : il n'y voit pas les métadonnées de la racine.
+         */
+        val ROOT_CONTENT_STYLE = ContentStyle(
+            browsable = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+            playable = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+        )
+
+        /** Les albums et les artistes : leurs enfants navigables en grille. */
+        private val GRILLE_DE_POCHETTES = ContentStyle(browsable = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
+
+        /** Les playlists : leurs enfants navigables en liste. */
+        private val LISTE_DE_NOEUDS = ContentStyle(browsable = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+
+        /** Un nœud de pistes : ses pistes en liste, lues à leur titre. */
+        private val LISTE_DE_PISTES = ContentStyle(playable = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+    }
+}
+
+/**
+ * Comment un nœud demande à l'hôte de montrer ses enfants : les navigables
+ * ([browsable]) et les jouables ([playable]), chacun par une valeur
+ * `EXTRAS_VALUE_CONTENT_STYLE_*` de [MediaConstants]. `null` laisse le choix à
+ * l'hôte, ou au style hérité d'un parent.
+ */
+data class ContentStyle(val browsable: Int? = null, val playable: Int? = null) {
+
+    /** Les extras qui portent ce style, dans les clés que lit Android Auto. */
+    fun toExtras(): Bundle = Bundle().apply {
+        browsable?.let { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, it) }
+        playable?.let { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, it) }
     }
 }
 
