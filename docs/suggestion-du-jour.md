@@ -300,8 +300,9 @@ celles des cinq artistes récents de S6.
 
 **E9. *Jamais écoutée* du serveur suit l'ordre du serveur.** Le mix
 `never-played` a son propre classement et son plafond (un dixième des pistes
-par artiste) ; S19 le reprend tel quel, sans le compte d'écoutes par artiste de
-S7, que l'historique ne sait pas faire pour le serveur.
+par artiste) ; S19 garde son ordre, mais y applique son propre plafond d'une
+piste par artiste, et non le compte d'écoutes par artiste de S7, que
+l'historique ne sait pas faire pour le serveur.
 
 **E10. L'historique ne dit pas de quel serveur vient une écoute.** Une ligne
 `remote:<id>` ne porte que l'identifiant de la piste. Après un changement de

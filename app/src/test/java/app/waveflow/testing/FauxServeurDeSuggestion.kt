@@ -17,7 +17,7 @@ const val SERVEUR_DE_TEST = "https://musique.example"
  * vide) et n'a pas de détail (nul). Une piste qu'il a rendue dans un mix ou
  * parmi des voisines, il la connaît aussi en détail. [panne] fait échouer
  * chaque demande comme un serveur injoignable ; [attente], tant qu'elle n'est
- * pas tenue, retient le mix comme un réseau lent. Il compte ce qu'on lui
+ * pas tenue, retient chaque réponse comme un réseau lent. Il compte ce qu'on lui
  * demande : c'est ce que coûte un tirage (S25 de `docs/suggestion-du-jour.md`).
  */
 class FauxServeurDeSuggestion(
@@ -44,12 +44,14 @@ class FauxServeurDeSuggestion(
 
     override suspend fun voisines(trackId: String, limite: Int): List<RemoteSong> {
         demandesDeVoisines += trackId
+        attente?.await()
         echouerSiEnPanne()
         return voisinesDe[trackId].orEmpty().take(limite)
     }
 
     override suspend fun piste(trackId: String): RemoteSong? {
         demandesDePiste += trackId
+        attente?.await()
         echouerSiEnPanne()
         return pistes[trackId]
             ?: jamais.firstOrNull { it.id == trackId }

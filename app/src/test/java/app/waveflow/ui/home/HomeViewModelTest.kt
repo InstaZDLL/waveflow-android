@@ -654,6 +654,33 @@ class HomeViewModelTest {
         }
 
     @Test
+    fun `une verification revenue apres un changement de serveur ne retire rien`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : la vérification de « p » part vers le premier serveur ; on
+            // passe au second avant la réponse, qui ne vaut donc pas pour le
+            // premier. De retour sur lui, « p » est vérifiée de nouveau.
+            val tirages = FakeTirageStore(epingleeDuServeur("p"))
+            val attente = CompletableDeferred<Unit>()
+            val faux = FauxServeurDeSuggestion(attente = attente)
+            val vue = accueil(bibliotheque(song(1)), FakeHistory(emptyList()), tirages, serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+            assertEquals("p", vue.state.value.suggestion?.idDuServeur)
+
+            faux.serveur.value = AUTRE_SERVEUR
+            attente.complete(Unit)
+            runCurrent()
+
+            faux.pistes = mapOf("p" to remoteSong("p"))
+            faux.serveur.value = SERVEUR_DE_TEST
+            tirages.flux.value = epingleeDuServeur("p")
+            runCurrent()
+
+            assertEquals("p", vue.state.value.suggestion?.idDuServeur)
+            assertEquals(listOf("p", "p"), faux.demandesDePiste)
+        }
+
+    @Test
     fun `au premier chargement de la bibliotheque rien n'est tire ni demande au serveur`() =
         runTest(mainDispatcherRule.dispatcher) {
             // S8 : tant que le MediaStore n'a pas répondu, la bibliothèque paraît

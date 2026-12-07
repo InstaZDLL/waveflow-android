@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -289,7 +290,9 @@ class HomeViewModel(
      * tant que l'accueil vit (S23). Inconnue, elle est retirée pour son serveur,
      * et l'on tire de nouveau ; une demande en échec laisse la bande, et sera
      * refaite au calcul suivant. Une épinglée ne revient que pour le serveur de
-     * la session : c'est lui que la demande interroge.
+     * la session : c'est lui que la demande interroge. Une réponse arrivée
+     * après un passage à un autre serveur ne dit rien du sien : elle est
+     * ignorée, et la vérification se refera au retour sur lui.
      */
     private fun verifier(cle: PisteDuServeur.Identite) {
         if (!verifiees.add(cle)) return
@@ -300,6 +303,10 @@ class HomeViewModel(
                 throw annulation
             } catch (echec: Exception) {
                 Log.w(TAG, "Épinglée du serveur non vérifiée", echec)
+                verifiees -= cle
+                return@launch
+            }
+            if (serveur.serveur.first() != cle.serveur) {
                 verifiees -= cle
                 return@launch
             }
