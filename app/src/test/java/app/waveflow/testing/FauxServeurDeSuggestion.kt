@@ -13,9 +13,10 @@ const val SERVEUR_DE_TEST = "https://musique.example"
  *
  * Il se comporte comme le catalogue : il rend au plus ce qu'on lui demande, une
  * piste qu'il ne connaît pas n'a pas de voisines (le 404 du serveur, rendu
- * vide) et n'a pas de détail (nul). [panne] fait échouer chaque demande comme
- * un serveur injoignable. Il compte ce qu'on lui demande : c'est ce que coûte un
- * tirage (S25 de `docs/suggestion-du-jour.md`).
+ * vide) et n'a pas de détail (nul). Une piste qu'il a rendue dans un mix ou
+ * parmi des voisines, il la connaît aussi en détail. [panne] fait échouer
+ * chaque demande comme un serveur injoignable. Il compte ce qu'on lui
+ * demande : c'est ce que coûte un tirage (S25 de `docs/suggestion-du-jour.md`).
  */
 class FauxServeurDeSuggestion(
     adresse: String? = SERVEUR_DE_TEST,
@@ -47,6 +48,8 @@ class FauxServeurDeSuggestion(
         demandesDePiste += trackId
         echouerSiEnPanne()
         return pistes[trackId]
+            ?: jamais.firstOrNull { it.id == trackId }
+            ?: voisinesDe.values.flatten().firstOrNull { it.id == trackId }
     }
 
     private fun echouerSiEnPanne() {
