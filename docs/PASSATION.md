@@ -4,32 +4,33 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-07**, lot 9 (le nettoyage de Sonic Editorial)
-fusionné, sur `main` = `12b8cd0`. **L'intégration de Sonic Editorial est
-achevée.**
+Dernière mise à jour : **2026-12-07**, lot 10 de la vague 5 (la lecture)
+fusionné, sur `main` = `0213e59`. Les lots 11 (#146) et 12 (#147) attendent
+leur fusion.
 
 ## État du dépôt
 
-- `main` = `12b8cd0`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `0213e59`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
-  lot 3 (#132) et le lot 9 (#140)**. **Les six lots de la refonte v2 sont
+  lot 3 (#132) et le lot 9 (#140)**, puis **le lot 10 de la vague 5
+  (#145)**. **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1302 tests verts** au dernier `checks.sh` du lot 9 (`29fe0d4`). Les 125
-  tests de moins sont ceux de `src/testDebug`, partis avec le prototype. La CI
+- **1319 tests verts** au dernier `checks.sh` du lot 10 (`bb4dcae`). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
-  Media3 dépassent parfois leur délai sur les runners partagés** :
+  Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
     #132 le 06/12 ;
   - `PlaybackServiceHistoryTest` le 02/12 et le 06/12 ;
   - `Media3PlaybackControllerTest` (« un deplacement en pause publie sa
     position ») sur #140 le 07/12.
 
-  Chaque fois, c'était sur une branche qui ne touchait pas ces tests. Relancer
-  le job avant de chercher dans le lot.
-  **Suivi dans #138.** **Le même jour, sur #132, un test du lot 3 tombait
+  Chaque fois, c'était sur une branche qui ne touchait pas ces tests.
+  **Le lot 10 a fermé #138** : sous charge (24 fils), la branche passe 300 fois
+  sur 300 là où `main` ratait 5 fois sur 20. Si l'un d'eux retombe, lire le
+  rapport avant de relancer : ce serait un défaut nouveau. **Le même jour, sur #132, un test du lot 3 tombait
   aussi, mais pour de vrai** : il attendait mal la fin d'un chargement, et la
   règle qu'il lisait disait « en écoute » pendant un déplacement en pause. Lire
   le message du rapport de tests (artefact `test-reports`) avant de conclure à
@@ -47,7 +48,6 @@ achevée.**
   leur seuil.
 - **Tout le reste à faire est suivi en issues** — voir « Le mode
   orchestration ». Cette note dit le pourquoi ; les issues disent le quoi.
-  Aucune n'est encore rangée dans une vague 5.
 
 ## Le mode orchestration (depuis le 24/11)
 
@@ -111,28 +111,21 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les MR et les PR.
    « Nouvelle playlist » (#96, #97, #98) · la première écoute non notée (#99).~~
    **Faite le 27/11** — voir « Ce que la vague 4 a livré ».
 
+5. Lot 10, la lecture (#138, #102, #137), **fusionné le 07/12 (#145)** ·
+   lot 11, l'interface (#135, #109, #136, #141), en PR (#146) · lot 12, la
+   bibliothèque (#107, #111, #103), en PR (#147) — voir « La vague 5 ».
+
 **Ouvertes, hors vague** :
-- suites de la vague 4, le 27/11 : mesurer l'écoute sur la position du lecteur,
-  la cause restante de #99 (**#102**) ; la suggestion du jour pour une
-  bibliothèque du serveur (**#103**) ;
-- défauts de production relevés pendant le design, le 28/11 : `ALBUM_ARTIST`
-  non lu, si bien qu'un album prend l'artiste de son premier morceau
-  (**#107**) ; « <unknown> » dans la file (**#108**) ; les icônes des barres
-  système qui ignorent le thème choisi (**#109**) ;
-- Android Auto en grille de pochettes pour les albums et les artistes
-  (**#111**, le 29/11) ;
-- relevés par les revues des lots 7 et 3, le 06/12 : les pastilles compactes
-  de Now Playing sous 48 dp (**#135**) ; le catalogue du serveur après un
-  changement de session (**#136**, latent) ; une identité unique par
-  occurrence dans la file (**#137**) ; les tests instables de la chaîne Media3
-  (**#138**) ;
-- relevé par le lot 9, le 07/12 : le README cite deux suites de tests
-  disparues (**#141**).
+- les écoutes faites sur le téléphone ne remontent pas au serveur
+  (`POST /api/v2/scrobbles`) : **#142**, le 07/12 ;
+- les pastilles de Now Playing sous 48 dp quand les durées s'allongent, en
+  fenêtre étroite à grande police, limite laissée par le lot 11 : **#144** ;
+- le bump Dependabot du groupe `gradle-all` : **#143**, pas encore regardé.
 
-#122 et #123, relevées par la revue du lot 4, sont fermées par le lot 3.
+#108 (« <unknown> » dans la file) est fermée le 07/12 : plus reproduite.
 
-Plus aucun lot n'est en cours. Une vague se trace à la demande de
-l'utilisateur.
+Aucune vague n'est tracée après la vague 5 : la suivante se trace à la
+demande de l'utilisateur.
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
 
@@ -182,6 +175,61 @@ Six lots, dans cet ordre :
 
 Le fondu enchaîné **est hors plan** : Media3 ne le fournit pas, il faudrait deux
 lecteurs ou une chaîne audio maison.
+
+## La vague 5 (depuis le 07/12)
+
+Trois lots en parallèle, tracés le 07/12 à partir des issues ouvertes « hors
+vague ». Chacun regroupe les issues d'un même domaine, pour que les branches
+ne se touchent presque pas. Elles se fusionnent deux à deux sans conflit, sauf
+les lots 11 et 12, qui ajoutent tous deux du code au même endroit de
+`ServerFakes.kt` : le second fusionné se rebase.
+
+**Le lot 10 (#145, le 07/12) : la lecture.**
+- **#138, les tests de la chaîne Media3 tiennent sous charge.** Sous
+  Robolectric en mode PAUSED, ExoPlayer replanifie son travail sur l'horloge
+  globale : un test qui attend sans l'avancer dépend du rythme réel de la
+  machine. `Media3PlaybackControllerTest` attend désormais en avançant
+  l'horloge. **La position d'un vrai lecteur ne vaut rien sous Robolectric** :
+  elle suit le temps réel, et il fallait environ 35 s réelles pour dépasser
+  la coupure de `TranscodeRelaunchChainTest`. Ce test lit maintenant ce qui
+  est chargé (`bufferedPosition`) et les plages demandées au réseau. Le
+  lecteur y est assemblé par le code de production (`assemblerLeLecteur`),
+  qui n'accepte pas d'horloge injectée.
+- **#102, l'écoute se mesure sur la position du lecteur.** Le seuil est de
+  **20 s du morceau**, comptées sur l'avance continue de la position pendant
+  la lecture, comme sur le bureau : à ×2, 10 s entendues suffisent ; à ×0,5,
+  il en faut 40. Les sauts ne comptent pas. Le minuteur ne fait que réveiller
+  le compteur, et se recale quand la vitesse change. La garde `onEvents` de
+  `listeningListener` n'est pas éprouvée : aucune suite d'événements de
+  `SimpleBasePlayer` n'y mène.
+- **#137, une identité unique par occurrence dans la file.** Elle vit dans
+  `requestMetadata.extras` (clé `app.waveflow.occurrence`,
+  `playback/Occurrence.kt`) ; `mediaId` garde le lien avec le modèle.
+  C'est `TranscodeSeekingPlayer` qui la pose, pour tout ce qui entre dans la
+  file : le chargement et l'ajout en donnent toujours une neuve ; le
+  remplacement garde celle du rang pour le même titre (relances, changement de
+  qualité) et en donne une neuve pour un autre titre. Les lignes de la file
+  prennent leur clé sur elle, et `QueueKeyTracker` est retiré. **Le temps
+  que la session publie sa file, le contrôleur en masque une sans
+  identités** : ces lignes prennent une clé de repli (titre et rang) qui
+  porte une génération par titre (`FallbackKeyGenerations`), si bien qu'un
+  menu ouvert sur un doublon retiré se ferme au lieu de passer à son voisin.
+- **Revues** : MR GitLab !32, trois passes ; une remarque écartée (la
+  position au-delà de la coupure, que Robolectric ne fait pas avancer). PR
+  #145 : quatre remarques de CodeRabbit, toutes écartées dans leurs fils avec
+  l'accord de l'utilisateur. **Rien n'a été vu sur l'émulateur.**
+
+**Le lot 11 (#146) : l'interface**, en PR. Les pastilles de Now Playing à
+48 dp (#135, limite des durées longues suivie dans #144), les barres système
+qui suivent le thème choisi (#109), le catalogue du serveur qui suit le
+compte (#136) et le README (#141). Les remarques de revue sur la provenance
+d'une page après une reconnexion sont écartées : les identifiants du serveur
+sont des UUID, et l'app ne permet pas de changer de compte directement.
+
+**Le lot 12 (#147) : la bibliothèque**, en PR. L'artiste d'album (#107),
+Android Auto en grille de pochettes (#111) et la suggestion du jour tirée du
+serveur (#103, règles dans `docs/suggestion-du-jour.md`). La suggestion du
+serveur est rangée par compte (`adresse#utilisateur`).
 
 ## Le chantier Sonic Editorial (du 27/11 au 07/12, achevé)
 
@@ -583,11 +631,12 @@ deux expressions.
     annulée) ;
   - Monter et Descendre sont dans le menu de la ligne, à l'appui long comme
     au clavier (Menu ou Maj+F10) ;
-  - les clés des lignes (`QueueKeyTracker`) changent quand le nombre
-    d'occurrences d'un titre change, ou quand ses occurrences changent de
-    place : ce qui tenait à l'une (un menu, un geste) se ferme au lieu de
-    passer à l'autre. TalkBack perd son suivi après « Monter » sur un
-    doublon. **La solution propre, une identité par occurrence, est #137.**
+  - les clés des lignes changeaient, avec `QueueKeyTracker`, quand le nombre
+    d'occurrences d'un titre changeait, ou quand ses occurrences changeaient de
+    place : ce qui tenait à l'une (un menu, un geste) se fermait au lieu de
+    passer à l'autre, et TalkBack perdait son suivi après « Monter » sur un
+    doublon. **Le lot 10 l'a remplacé par une identité par occurrence
+    (#137)** : voir « La vague 5 ».
 - **Décisions du mainteneur sur ce lot** : « DÉJÀ JOUÉS » devient
   « PRÉCÉDENTS » et l'en-tête dit « 7 titres · 2 à suivre » ; un menu
   ambigu se ferme plutôt que d'agir sur la mauvaise occurrence ; **le design
