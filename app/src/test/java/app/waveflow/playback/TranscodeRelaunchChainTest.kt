@@ -356,8 +356,22 @@ class TranscodeRelaunchChainTest {
         }
     }
 
+    /**
+     * Le flux rouvert à l'octet atteint, puis lu au-delà de la coupure.
+     *
+     * Le témoin est ce que le lecteur a chargé, pas sa position : seule la
+     * plage peut lui avoir apporté le son d'après la coupure, le premier flux
+     * s'arrêtant à elle. Sa position ne dit rien de tel sous Robolectric. La
+     * tête de lecture d'un `AudioTrack` y compte les octets reçus, et
+     * `AudioTrackPositionTracker` (media3 1.11.1) extrapole la position sur
+     * `Clock.nanoTime`, le temps réel, quand la boucle du lecteur suit une
+     * horloge que le test pousse. Selon la charge, la position bondit au bout
+     * de ce qui est chargé, ou avance au pas du temps réel : il fallait alors
+     * trente-cinq secondes réelles pour dépasser la coupure, plus que le délai
+     * de [attendre], le flux étant lu en entier dès les premiers tours (#138).
+     */
     private fun assertRouvertALOctetAtteint() {
-        attendre("la lecture au-delà de la coupure") { lecteur.currentPosition > COUPURE_MS + 5_000L }
+        attendre("le flux lu au-delà de la coupure") { lecteur.bufferedPosition > COUPURE_MS + 5_000L }
 
         assertTrue("rouvert par une plage", demandes.any { it.rouvreEnRoute() })
         assertEquals("aucune relance", emptyList<Demande>(), demandes.filter { it.decalageMs > 0L })
@@ -431,6 +445,14 @@ class TranscodeRelaunchChainTest {
                     .setHeader("Accept-Ranges", "bytes")
                     .setHeader("Content-Range", "bytes $debut-${octets.size - 1}/${octets.size}")
                     .setBody(Buffer().write(octets, debut, octets.size - debut))
+                    // Le lecteur ouvre l'original au début, le temps d'en lire
+                    // l'en-tête, puis se place à la coupure. Servi d'un bloc,
+                    // ce début arrivait parfois assez vite pour que la coupure
+                    // tombe dans ce qui était déjà chargé : le lecteur s'y
+                    // plaçait sans plage, et l'attente qui suit dépassait son
+                    // délai (#138). Au compte-gouttes, l'en-tête arrive, la
+                    // coupure jamais.
+                    .apply { if (debut == 0) throttleBody(DEBUT_LENT_OCTETS, 1L, TimeUnit.SECONDS) }
             } else {
                 MockResponse().setResponseCode(429).setHeader("Retry-After", "1")
             }
@@ -499,6 +521,7 @@ class TranscodeRelaunchChainTest {
         }
         fail(
             "Délai dépassé en attendant : $quoi (position ${lecteur.currentPosition}, " +
+                "chargé jusqu'à ${lecteur.bufferedPosition}, état ${lecteur.playbackState}, " +
                 "erreur ${lecteur.playerError}, demandes : ${demandes.toList()})",
         )
     }
@@ -521,6 +544,9 @@ class TranscodeRelaunchChainTest {
         const val PREMIER_FLUX_S = 60
         const val COUPURE_MS = PREMIER_FLUX_S * 1_000L / 2
         const val TAILLE_DES_MORCEAUX = 4_096
+
+        /** Un kilo-octet par seconde : l'en-tête d'un WAV, et un seizième de seconde de son. */
+        const val DEBUT_LENT_OCTETS = 1_024L
     }
 }
 

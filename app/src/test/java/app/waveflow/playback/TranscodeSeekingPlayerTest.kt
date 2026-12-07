@@ -15,6 +15,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +57,105 @@ class TranscodeSeekingPlayerTest {
 
     private val FauxLecteur.dernierDecalage: Long
         get() = streamOffsetOfRemoteUri(remplacements.last().second.localConfiguration!!.uri)
+
+    @Test
+    fun `chaque entree de la file recoit sa propre identite, meme un titre en double`() {
+        // #137 : le titre est le même, l'occurrence non. Le lecteur enveloppé
+        // les reçoit telles quelles : la timeline qui remonte les porte.
+        jouer(original("a"), original("a"), original("b"))
+
+        val identites = (0 until lecteur.mediaItemCount).map { lecteur.getMediaItemAt(it).occurrence }
+        assertEquals("$identites", 3, identites.filterNotNull().toSet().size)
+    }
+
+    @Test
+    fun `un element ajoute, meme relu dans la file, recoit une identite neuve`() {
+        jouer(original("a"))
+
+        lecteur.addMediaItem(lecteur.getMediaItemAt(0))
+        ecouler()
+
+        assertNotEquals(lecteur.getMediaItemAt(0).occurrence, lecteur.getMediaItemAt(1).occurrence)
+    }
+
+    @Test
+    fun `une file reposee avec des elements relus recoit des identites neuves`() {
+        // Un contrôleur peut renvoyer des éléments copiés de la timeline, qui
+        // portent déjà une identité : la garder ferait naître des doublons.
+        jouer(original("a"))
+        val relu = lecteur.getMediaItemAt(0)
+        val avant = relu.occurrence
+        assertNotNull(avant)
+
+        jouer(relu, relu)
+
+        val identites = (0 until lecteur.mediaItemCount).map { lecteur.getMediaItemAt(it).occurrence }
+        assertEquals("$identites", 2, identites.filterNotNull().toSet().size)
+        assertFalse("$identites", avant in identites)
+    }
+
+    @Test
+    fun `un remplacement garde l'identite du rang, pas celle de l'element recu`() {
+        // L'élément reçu porte l'identité d'une autre entrée du même titre :
+        // c'est celle du rang remplacé qui reste, sans quoi deux lignes de la
+        // file auraient la même.
+        jouer(original("a"), original("a"))
+        val premiere = lecteur.getMediaItemAt(0).occurrence
+        val seconde = lecteur.getMediaItemAt(1).occurrence
+        assertNotNull(seconde)
+
+        lecteur.replaceMediaItem(1, lecteur.getMediaItemAt(0))
+        ecouler()
+
+        assertEquals(premiere, lecteur.getMediaItemAt(0).occurrence)
+        assertEquals(seconde, lecteur.getMediaItemAt(1).occurrence)
+    }
+
+    @Test
+    fun `une entree remplacee garde son identite`() {
+        // La qualité réécrite d'une piste à venir la remplace : c'est la même
+        // occurrence, sous un autre rendu.
+        jouer(original("a"), original("b"))
+        val avant = lecteur.getMediaItemAt(1).occurrence
+        assertNotNull(avant)
+
+        lecteur.replaceMediaItem(1, original("b").withRendering(StreamRendering("opus", 96)))
+        ecouler()
+
+        assertEquals(avant, lecteur.getMediaItemAt(1).occurrence)
+    }
+
+    @Test
+    fun `une entree remplacee par un autre titre est une occurrence neuve`() {
+        // Un contrôleur peut mettre un autre titre à la place : ce n'est plus
+        // la même occurrence, et rien de ce qui suivait l'ancienne (un menu
+        // ouvert, un geste) ne doit passer à la nouvelle.
+        jouer(original("a"), original("b"))
+        val avant = lecteur.getMediaItemAt(1).occurrence
+        assertNotNull(avant)
+
+        lecteur.replaceMediaItem(1, original("c"))
+        ecouler()
+
+        val apres = lecteur.getMediaItemAt(1).occurrence
+        assertNotNull(apres)
+        assertNotEquals(avant, apres)
+    }
+
+    @Test
+    fun `une relance garde l'identite de l'occurrence`() {
+        jouer(transcode())
+        // Exposée par la timeline logique, qui la réécrit sans décalage : elle
+        // doit déjà y garder son identité.
+        val avant = lecteur.getMediaItemAt(0).occurrence
+        assertNotNull(avant)
+
+        lecteur.seekTo(133_000L)
+        ecouler()
+
+        assertEquals(avant, faux.remplacements.single().second.occurrence)
+        assertEquals(avant, lecteur.getMediaItemAt(0).occurrence)
+    }
 
     @Test
     fun `un transcodage sans duree annonce celle du catalogue`() {
@@ -259,7 +360,9 @@ class TranscodeSeekingPlayerTest {
         lecteur.seekTo(133_000L)
         ecouler()
 
-        assertEquals(transcode(), lecteur.currentMediaItem)
+        // Sans son identité d'occurrence (#137), qu'un élément neuf n'a pas.
+        val expose = lecteur.currentMediaItem?.buildUpon()?.setRequestMetadata(MediaItem.RequestMetadata.EMPTY)?.build()
+        assertEquals(transcode(), expose)
     }
 
     @Test
@@ -675,6 +778,11 @@ private class FauxLecteur : SimpleBasePlayer(Looper.getMainLooper()) {
         remplacements += fromIndex to mediaItems.single()
         pistes = pistes.toMutableList().apply { this[fromIndex] = piste(mediaItems.single()) }
         if (fromIndex == index) positionMs = 0L
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleAddMediaItems(index: Int, mediaItems: MutableList<MediaItem>): ListenableFuture<*> {
+        pistes = pistes.toMutableList().apply { addAll(index.coerceAtMost(size), mediaItems.map(::piste)) }
         return Futures.immediateVoidFuture()
     }
 

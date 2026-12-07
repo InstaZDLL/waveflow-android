@@ -1,98 +1,202 @@
 package app.waveflow.playback
 
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
+ * Branche un [ListeningCounter] sur [player].
+ *
+ * Media3 annonce un saut avant le changement de piste qu'il provoque, dans le
+ * même lot. Le saut clôt la piste quittée à l'ancienne position qu'il porte,
+ * et la nouvelle position qu'il porte est celle où commence la suivante :
+ * toutes deux datées par le fil de lecture, quand la position lue à l'annonce,
+ * si elle vient en retard, a déjà avancé. Sans saut dans le lot (une première
+ * file, posée sur un lecteur vide), la piste commence où le lecteur en est.
+ */
+internal fun listeningListener(
+    player: Player,
+    scope: CoroutineScope,
+    thresholdMs: Long,
+    onListened: suspend (mediaId: String) -> Unit,
+): Player.Listener {
+    val compteur = ListeningCounter(
+        scope = scope,
+        thresholdMs = thresholdMs,
+        positionMs = player::getCurrentPosition,
+        speed = { player.playbackParameters.speed },
+        onListened = onListened,
+    )
+
+    return object : Player.Listener {
+        /** Où commence la piste suivante, si un saut du lot l'a dit. */
+        private var debutAnnonce: Long? = null
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            compteur.jumped(oldPosition.positionMs, newPosition.positionMs)
+            debutAnnonce = newPosition.positionMs
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            compteur.trackChanged(mediaItem?.mediaId, debutAnnonce ?: player.currentPosition)
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            compteur.playingChanged(isPlaying)
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            compteur.speedChanged()
+        }
+
+        // Le lot est fini : un saut qu'il annonçait ne dit plus rien des
+        // pistes qui viendront. Garde non éprouvée : aucun test ne fait venir
+        // un changement de piste sans saut après le saut d'un autre lot.
+        override fun onEvents(player: Player, events: Player.Events) {
+            debutAnnonce = null
+        }
+    }
+}
+
+/**
  * Décide qu'une piste a été écoutée, et non seulement traversée.
  *
- * Le compte n'avance que pendant la lecture. Un `delay` posé au changement de
- * piste compterait aussi bien le temps passé en pause, le tampon qui se
- * remplit, ou une piste seulement préparée que personne n'a lancée — trois
- * façons d'inscrire dans l'historique ce que l'utilisateur n'a pas entendu.
+ * L'écoute se mesure sur la **position du lecteur** : vingt secondes du
+ * morceau parcourues en lecture, en une fois ou en plusieurs, sauts exclus.
+ * La position est datée par le fil de lecture, pas par la boucle qui livre
+ * les événements : une lecture annoncée trois secondes en retard a déjà
+ * avancé la position de trois secondes, et un enchaînement annoncé en retard
+ * dit, dans l'ancienne position qu'il porte, où la piste quittée s'est
+ * arrêtée (#102).
  *
- * Le temps déjà accompli est retenu : mettre en pause à quinze secondes puis
- * reprendre demande cinq secondes de plus, pas vingt. Changer de piste, en
- * revanche, remet tout à zéro — c'est une autre écoute.
+ * Ce qui avance compte, ce qui saute non. Entre deux sauts, la position
+ * n'avance que pendant la lecture : la pause, le tampon qui se remplit ou une
+ * piste seulement préparée ne la font pas bouger, et rien n'est compté. Un saut
+ * ([jumped]) clôt le tronçon parcouru à l'ancienne position et repart de la
+ * nouvelle : avancer d'une minute dans le morceau n'est pas l'avoir écouté, et
+ * revenir en arrière ne retire rien de ce qui l'a été.
  *
- * Une piste déjà comptée ne l'est pas deux fois tant qu'on ne la quitte pas :
- * revenir en arrière dans un morceau ne le fait pas compter davantage.
+ * « Vingt secondes » est du temps du morceau : l'avance continue de la position
+ * pendant la lecture. À ×2, elles s'entendent en dix ; à ×0,5, en quarante.
+ * C'est le choix du bureau, qui compte de même la part du morceau parcourue.
  *
- * Le minuteur ne fait que réveiller le compteur : c'est le temps mesuré par
- * [nowMs] qui décide. Une pause ou un changement de piste traité quand ce temps
- * a atteint le seuil compte la piste, même si le minuteur n'a pas encore sonné.
+ * Changer de piste remet tout à zéro — c'est une autre écoute. Une piste déjà
+ * comptée ne l'est pas deux fois tant qu'on ne la quitte pas.
  *
- * Ce temps se mesure entre les **livraisons** des événements, pas entre les
- * instants où le lecteur a commencé et cessé de jouer. Sur une boucle
- * encombrée, une lecture annoncée en retard raccourcit donc l'écoute mesurée
- * — une écoute réelle de plus de vingt secondes peut encore être perdue — et un
- * enchaînement annoncé en retard l'allonge : une piste de moins de vingt
- * secondes peut être comptée. Seule une mesure sur la position du lecteur
- * lèverait ces deux écarts (#102).
+ * Le minuteur ne fait que réveiller le compteur, réglé sur la vitesse pour
+ * sonner quand le seuil devrait être atteint, et recalé quand elle change
+ * ([speedChanged]) : c'est la position qui décide.
+ * Un réveil trop tôt se rendort, un réveil de trop ne compte rien.
  *
- * @param nowMs horloge injectée pour que les tests mesurent le même temps que
- *   celui où leurs `delay` s'écoulent.
+ * @param positionMs la position de lecture, lue à l'instant de la demande.
+ * @param speed la vitesse de lecture, pour régler le réveil ; elle ne change
+ *   rien à ce qui est compté.
  */
 internal class ListeningCounter(
     private val scope: CoroutineScope,
     private val thresholdMs: Long,
-    private val nowMs: () -> Long,
+    private val positionMs: () -> Long,
+    private val speed: () -> Float,
     private val onListened: suspend (mediaId: String) -> Unit,
 ) {
 
     private var mediaId: String? = null
     private var isPlaying = false
+    private var counted = false
 
-    /** Ce qu'il reste à écouter avant de compter ; `0` une fois compté. */
-    private var remainingMs = 0L
+    /** Ce qui a été parcouru avant [anchorMs], sauts exclus. */
+    private var coveredMs = 0L
 
-    private var job: Job? = null
-    private var startedAt = 0L
+    /** La position d'où se mesure ce qui avance encore. */
+    private var anchorMs = 0L
 
-    /** Une autre piste : le compte repart de zéro. */
-    fun trackChanged(mediaId: String?) {
-        suspend()
+    private var wakeUp: Job? = null
+
+    /**
+     * Une autre piste, ou la même reprise depuis le début : le compte repart
+     * de zéro, à [startMs].
+     */
+    fun trackChanged(mediaId: String?, startMs: Long) {
         this.mediaId = mediaId
-        remainingMs = thresholdMs
-        // Passer d'une piste à l'autre ne rappelle pas la lecture : si elle
-        // était en cours, elle l'est toujours, et le compte doit repartir seul.
-        if (isPlaying) resume()
+        counted = false
+        coveredMs = 0L
+        anchorMs = startMs
+        arm()
+    }
+
+    /**
+     * La position a sauté de [fromMs] à [toMs] : un déplacement, ou le passage
+     * à la piste suivante. Ce qui a été parcouru jusqu'à [fromMs] est compté
+     * pour la piste en cours, puis la mesure repart de [toMs].
+     */
+    fun jumped(fromMs: Long, toMs: Long) {
+        countIfReached(fromMs)
+        coveredMs = coveredAt(fromMs)
+        anchorMs = toMs
+        arm()
     }
 
     fun playingChanged(isPlaying: Boolean) {
         this.isPlaying = isPlaying
-        if (isPlaying) resume() else suspend()
+        countIfReached(positionMs())
+        arm()
     }
 
-    private fun resume() {
+    /**
+     * La vitesse a changé : le réveil, réglé sur l'ancienne, sonnerait trop
+     * tard ou trop tôt. Il se recale sur la nouvelle.
+     */
+    fun speedChanged() {
+        countIfReached(positionMs())
+        arm()
+    }
+
+    private fun coveredAt(positionMs: Long) = coveredMs + (positionMs - anchorMs).coerceAtLeast(0L)
+
+    /** Compte la piste si, à [positionMs], le seuil est atteint. */
+    private fun countIfReached(positionMs: Long) {
         val id = mediaId ?: return
-        if (job != null || remainingMs <= 0L) return
+        if (counted || coveredAt(positionMs) < thresholdMs) return
+        counted = true
+        scope.launch { onListened(id) }
+    }
 
-        val restant = remainingMs
-        startedAt = nowMs()
-        job = scope.launch {
-            delay(restant)
-            remainingMs = 0L
-            job = null
-            onListened(id)
+    /**
+     * Réveille le compteur quand le seuil devrait être atteint, tant que la
+     * lecture avance et que la piste n'est pas comptée. Un réveil en cours est
+     * toujours remplacé : seul compte le dernier état.
+     */
+    private fun arm() {
+        wakeUp?.cancel()
+        wakeUp = null
+        if (!isPlaying || counted || mediaId == null) return
+
+        val remainingMs = thresholdMs - coveredAt(positionMs())
+        val inMs = (remainingMs / speed().coerceAtLeast(MIN_SPEED)).toLong()
+        wakeUp = scope.launch {
+            delay(inMs.coerceAtLeast(MIN_WAKE_UP_MS))
+            wakeUp = null
+            countIfReached(positionMs())
+            arm()
         }
     }
 
-    private fun suspend() {
-        val enCours = job ?: return
-        job = null
-        enCours.cancel()
-        remainingMs -= nowMs() - startedAt
-        // Le temps mesuré décide, le minuteur ne fait que réveiller. Sur une
-        // boucle encombrée, une pause ou un changement de piste posté avant le
-        // seuil peut être traité après lui, devant le minuteur rangé derrière :
-        // le temps mesuré a atteint le seuil, la piste est comptée.
-        val id = mediaId
-        if (remainingMs <= 0L && id != null) {
-            remainingMs = 0L
-            scope.launch { onListened(id) }
-        }
+    private companion object {
+        /**
+         * Le plus court des réveils : quand la position stagne près du seuil
+         * (un tampon qui se vide), le compteur ne tourne pas à vide.
+         */
+        const val MIN_WAKE_UP_MS = 250L
+
+        /** Une vitesse aberrante, nulle ou presque, ne repousse pas le réveil sans fin. */
+        const val MIN_SPEED = 0.1f
     }
 }

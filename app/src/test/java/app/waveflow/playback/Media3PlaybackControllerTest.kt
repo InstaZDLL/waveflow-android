@@ -346,6 +346,51 @@ class Media3PlaybackControllerTest {
         )
     }
 
+    @Test
+    fun `deux doublons echanges gardent chacun leur identite`() {
+        // #137 : la file publiée suit les occurrences, pas seulement les titres.
+        // Les deux Bravo échangés laissent la suite des titres intacte ; seule
+        // leur identité dit lequel est passé devant.
+        val controleur = controleurConnecte()
+
+        controleur.play(listOf(song(1), song(2), song(2), song(3)), startIndex = 0)
+        attendre("la file publiée") { controleur.state.value.queue.publiee(4) }
+        val avant = controleur.state.value.queue.map { it.occurrence }
+        assertEquals("des identités toutes distinctes : $avant", 4, avant.filterNotNull().toSet().size)
+
+        controleur.moveQueueItem(from = 1, to = 2)
+
+        attendre("l'échange publié") {
+            controleur.state.value.queue.map { it.occurrence } == listOf(avant[0], avant[2], avant[1], avant[3])
+        }
+    }
+
+    @Test
+    fun `un element relu dans la file et rajoute par un autre controleur est une occurrence neuve`() {
+        // La voiture ou un autre contrôleur peut renvoyer un élément tel qu'il
+        // l'a lu, identité comprise : deux lignes de même identité ne doivent
+        // pas en sortir.
+        val controleur = controleurConnecte()
+        controleur.play(listOf(song(1), song(2)), startIndex = 0)
+        attendre("la file publiée") { controleur.state.value.queue.publiee(2) }
+
+        val autre = autreControleur()
+        val relu = autre.getMediaItemAt(0)
+        assertNotNull("l'élément relu porte son identité", relu.occurrence)
+        autre.addMediaItem(relu)
+
+        attendre("l'ajout publié") { controleur.state.value.queue.publiee(3) }
+        val identites = controleur.state.value.queue.map { it.occurrence }
+        assertEquals("$identites", 3, identites.filterNotNull().toSet().size)
+    }
+
+    /**
+     * La file de [taille] lignes telle que la session l'a publiée : le
+     * contrôleur masque d'abord la sienne, aux mêmes titres mais sans
+     * identités, le temps que la session réponde.
+     */
+    private fun List<PlayingTrack>.publiee(taille: Int) = size == taille && all { it.occurrence != null }
+
     // ------------------------------------------------------------------
     // L'ordre de lecture
     //
@@ -585,9 +630,12 @@ class Media3PlaybackControllerTest {
 
         controleur.play(listOf(morceau), startIndex = 0)
         // Du PCM se joue sans décodeur : sous Robolectric, celui-ci tourne pour
-        // de bon. On attend qu'il tourne, puis on le met en pause — sans
-        // pousser l'horloge, qui l'amènerait au bout du morceau.
-        attendre("la lecture") { controleur.state.value.isPlaying }
+        // de bon. On attend qu'il tourne, puis on le met en pause. L'horloge
+        // avance pendant l'attente, un tic par tour : le lecteur ne se dit prêt
+        // qu'au fil de ses tours de travail, que seule elle fait échoir (voir
+        // [attendre]). Le morceau dure cinquante tics, et la pause tombe au
+        // premier tour où il joue.
+        attendre("la lecture", avancerHorloge = true) { controleur.state.value.isPlaying }
         controleur.playPause()
         attendre("la pause") { !controleur.state.value.isPlaying }
 
@@ -634,7 +682,7 @@ class Media3PlaybackControllerTest {
         val morceau = song(1).copy(uri = Uri.fromFile(wav(secondes = 10)), durationMs = 10_000L)
 
         controleur.play(listOf(morceau), startIndex = 0)
-        attendre("la lecture") { controleur.state.value.isPlaying }
+        attendre("la lecture", avancerHorloge = true) { controleur.state.value.isPlaying }
         controleur.playPause()
         attendre("la pause") { !controleur.state.value.isPlaying }
         // Voir `un deplacement en pause publie sa position` : la pause et le
@@ -644,8 +692,9 @@ class Media3PlaybackControllerTest {
         controleur.seekTo(9_500L)
         // Le déplacement recharge le morceau : le lecteur passe par le
         // chargement, en pause, avant d'être prêt. On attend qu'il le soit,
-        // pour ne pas lire un état de passage.
-        attendre("la dernière seconde chargée, durée connue") {
+        // pour ne pas lire un état de passage ; l'horloge avance, en pause le
+        // lecteur ne bouge pas.
+        attendre("la dernière seconde chargée, durée connue", avancerHorloge = true) {
             val etat = controleur.state.value
             etat.positionMs == 9_500L && etat.durationMs == 10_000L && !etat.isBuffering
         }
@@ -841,10 +890,14 @@ class Media3PlaybackControllerTest {
      * chaque exécution. La condition dit quand s'arrêter, l'échéance quand
      * renoncer — et le libellé dit ce qu'on attendait.
      *
-     * @param avancerHorloge nécessaire pour que la machine à états du lecteur
-     *   aille jusqu'à renoncer : son chargement échoue sur un fil bien réel,
-     *   mais elle vit sur une boucle que Robolectric fige. Sans avancer le
-     *   temps, l'erreur ne remonte jamais.
+     * @param avancerHorloge nécessaire dès que l'on attend que le lecteur
+     *   avance de lui-même : qu'il se dise prêt, qu'il joue, qu'il finisse ou
+     *   qu'il renonce. L'ExoPlayer ne travaille que par tours
+     *   (`doSomeWork`), chacun replanifié à une échéance de l'horloge
+     *   (`scheduleNextWork`, media3 1.11.1) ; Robolectric la fige, et seuls
+     *   les messages sans échéance passent alors. Sans avancer le temps,
+     *   l'attente ne tient qu'à un réveil de passage : « la lecture » arrivait
+     *   en 0,1 s, en 7 s ou jamais, sur la même machine (#138).
      */
     private fun attendre(
         quoi: String,
@@ -860,7 +913,7 @@ class Media3PlaybackControllerTest {
             if (System.nanoTime() >= echeance) break
             Thread.sleep(PAUSE_MS)
         }
-        fail("Délai dépassé en attendant : $quoi")
+        fail("Délai dépassé en attendant : $quoi (${controller?.state?.value})")
     }
 
     /**
@@ -868,8 +921,14 @@ class Media3PlaybackControllerTest {
      *
      * Toutes, et pas seulement la principale : ExoPlayer tient sa machine à
      * états sur un `HandlerThread` à lui.
+     *
+     * L'horloge, commune à toutes les boucles, avance d'un seul [TICK_MS] par
+     * tour, sur la boucle principale : `idleFor` l'avance pour chaque boucle
+     * qu'on lui confie, et un tour par boucle la faisait avancer d'autant de
+     * tics qu'il y avait de boucles vivantes.
      */
     private fun ecouler(avancerHorloge: Boolean) {
+        if (avancerHorloge) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(TICK_MS))
         ShadowLooper.getAllLoopers()
             .filter { it.thread.isAlive }
             .forEach { boucle ->
@@ -877,13 +936,7 @@ class Media3PlaybackControllerTest {
                 // précédents, dont les fils s'arrêtent — « Looper is quitting ».
                 // Le filtre écarte le gros du lot, ce garde-fou couvre la
                 // course qui reste.
-                runCatching {
-                    if (avancerHorloge) {
-                        shadowOf(boucle).idleFor(Duration.ofMillis(TICK_MS))
-                    } else {
-                        shadowOf(boucle).idle()
-                    }
-                }
+                runCatching { shadowOf(boucle).idle() }
             }
     }
 

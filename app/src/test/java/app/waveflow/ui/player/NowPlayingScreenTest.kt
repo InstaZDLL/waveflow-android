@@ -240,7 +240,8 @@ class NowPlayingScreenTest {
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
     fun `un glissement s'annule quand l'occurrence qui joue est retiree au profit d'un doublon`() {
         val sauts = mutableListOf<Long>()
-        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        val doublons = listOf(PISTE.copy(occurrence = "o1"), PISTE.copy(occurrence = "o2"))
+        var etat by mutableStateOf(ETAT.copy(queue = doublons, queueIndex = 0))
         compose.setContent {
             WaveFlowTheme {
                 NowPlayingScreen(
@@ -260,7 +261,7 @@ class NowPlayingScreenTest {
         }
         // Un autre contrôleur retire l'occurrence qui joue : la seconde commence,
         // au même rang, et prendrait la clé de la première.
-        etat = etat.copy(queue = listOf(PISTE), queueIndex = 0, positionMs = 0L)
+        etat = etat.copy(queue = listOf(doublons[1]), queueIndex = 0, positionMs = 0L)
         compose.waitForIdle()
         sillage.performTouchInput { up() }
 
@@ -271,7 +272,8 @@ class NowPlayingScreenTest {
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
     fun `un balayage s'annule quand l'occurrence qui joue est retiree au profit d'un doublon`() {
         var suivants = 0
-        var etat by mutableStateOf(ETAT.copy(queue = listOf(PISTE, PISTE), queueIndex = 0))
+        val doublons = listOf(PISTE.copy(occurrence = "o1"), PISTE.copy(occurrence = "o2"))
+        var etat by mutableStateOf(ETAT.copy(queue = doublons, queueIndex = 0))
         compose.setContent {
             WaveFlowTheme {
                 NowPlayingScreen(
@@ -283,7 +285,7 @@ class NowPlayingScreenTest {
         }
 
         balayerAGauche(compose.onNodeWithContentDescription("Pochette")) {
-            etat = etat.copy(queue = listOf(PISTE), queueIndex = 0, positionMs = 0L)
+            etat = etat.copy(queue = listOf(doublons[1]), queueIndex = 0, positionMs = 0L)
         }
 
         assertEquals(0, suivants)
