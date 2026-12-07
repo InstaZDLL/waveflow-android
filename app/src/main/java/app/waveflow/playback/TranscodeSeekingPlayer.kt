@@ -573,9 +573,11 @@ internal class TranscodeSeekingPlayer(
         super.handleAddMediaItems(index, nouvellesOccurrences(mediaItems))
 
     /**
-     * Remplacer une entrée, c'est la même occurrence sous un autre rendu (la
-     * qualité réécrite des pistes à venir) : elle garde son identité. Ce qui
-     * dépasse le nombre d'entrées remplacées en reçoit une neuve.
+     * Remplacer une entrée par le même titre, c'est la même occurrence sous un
+     * autre rendu (la qualité réécrite des pistes à venir) : elle garde son
+     * identité. Un autre titre mis à sa place (par un contrôleur, Android Auto
+     * ou une autre application) est une occurrence neuve, comme ce qui dépasse
+     * le nombre d'entrées remplacées.
      */
     override fun handleReplaceMediaItems(
         fromIndex: Int,
@@ -584,7 +586,8 @@ internal class TranscodeSeekingPlayer(
     ): ListenableFuture<*> {
         val items = mediaItems.mapIndexed { i, item ->
             val rang = fromIndex + i
-            val identite = if (rang < toIndex) player.getMediaItemAt(rang).occurrence else null
+            val remplace = if (rang < toIndex) player.getMediaItemAt(rang) else null
+            val identite = remplace?.takeIf { it.mediaId == item.mediaId }?.occurrence
             item.withOccurrence(identite ?: nouvelleOccurrence())
         }
         return super.handleReplaceMediaItems(fromIndex, toIndex, items.toMutableList())

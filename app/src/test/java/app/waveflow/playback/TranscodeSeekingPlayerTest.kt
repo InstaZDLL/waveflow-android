@@ -126,6 +126,23 @@ class TranscodeSeekingPlayerTest {
     }
 
     @Test
+    fun `une entree remplacee par un autre titre est une occurrence neuve`() {
+        // Un contrôleur peut mettre un autre titre à la place : ce n'est plus
+        // la même occurrence, et rien de ce qui suivait l'ancienne (un menu
+        // ouvert, un geste) ne doit passer à la nouvelle.
+        jouer(original("a"), original("b"))
+        val avant = lecteur.getMediaItemAt(1).occurrence
+        assertNotNull(avant)
+
+        lecteur.replaceMediaItem(1, original("c"))
+        ecouler()
+
+        val apres = lecteur.getMediaItemAt(1).occurrence
+        assertNotNull(apres)
+        assertNotEquals(avant, apres)
+    }
+
+    @Test
     fun `une relance garde l'identite de l'occurrence`() {
         jouer(transcode())
         // Exposée par la timeline logique, qui la réécrit sans décalage : elle
