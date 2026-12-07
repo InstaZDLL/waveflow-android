@@ -58,10 +58,14 @@ class SuggestionDuServeurTest {
         )
     }
 
-    /** Les pistes du serveur tirées sur vingt jours de suite. */
+    /**
+     * Les pistes du serveur tirées sur vingt jours de suite ; chaque jour doit
+     * en donner une, sans quoi un jour perdu passerait inaperçu.
+     */
     private fun tireesSurVingtJours(faux: FauxServeurDeSuggestion, historique: List<PlayHistoryEntry>): Set<String> =
-        (JOUR until JOUR + 20).mapNotNullTo(HashSet()) { jour ->
-            (tirer(faux, historique, jour = jour).suggestion?.piste as? PisteDuServeur)?.song?.id
+        (JOUR until JOUR + 20).mapTo(HashSet()) { jour ->
+            val piste = tirer(faux, historique, jour = jour).suggestion?.piste
+            checkNotNull((piste as? PisteDuServeur)?.song?.id) { "jour $jour : pas de piste du serveur, mais $piste" }
         }
 
     @Test

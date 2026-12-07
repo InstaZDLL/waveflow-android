@@ -141,8 +141,11 @@ tant que le fichier refuse d'écrire.
 
 ### L'affichage
 
-**S13. Rien à suggérer, pas de bande.** Ni cadre vide ni message : une
-bibliothèque vide n'a rien à proposer, et un cadre vide se lit comme une panne.
+**S13. Rien à suggérer, pas de bande.** Ni cadre vide ni message : quand
+ni l'appareil ni le serveur n'ont de candidat — une bibliothèque vide sans
+session, par exemple —, il n'y a rien à proposer, et un cadre vide se lit comme
+une panne. Une bibliothèque vide avec une session ouverte peut avoir une
+suggestion du serveur (S8).
 
 **S14. La bande se pose sous le canevas**, avant les ajouts récents, comme sur le
 bureau : le surtitre « Suggestion du jour », la sorte dans la voix éditoriale,
