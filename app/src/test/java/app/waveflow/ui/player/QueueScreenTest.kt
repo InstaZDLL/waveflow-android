@@ -570,6 +570,40 @@ class QueueScreenTest {
     }
 
     @Test
+    fun `sans identite un menu ouvert ne passe pas au doublon quand son occurrence est retiree`() {
+        // Pendant que le contrôleur masque la file, deux Charlie peuvent n'avoir
+        // aucune identité. Retirer le premier ne donne pas sa clé au second : le
+        // menu se ferme au lieu de viser l'autre occurrence.
+        val retraits = mutableListOf<Int>()
+        val alpha = piste("m0", "Alpha", "o1")
+        val charlie = piste("m2", "Charlie")
+        val delta = piste("m3", "Delta", "o4")
+        val doublons = listOf(alpha, charlie, charlie, delta)
+        var etat by mutableStateOf(
+            PlayerUiState(track = alpha, queue = doublons, playOrder = doublons.indices.toList(), queueIndex = 0),
+        )
+        compose.setContent {
+            WaveFlowTheme {
+                PlayQueue(
+                    state = etat,
+                    actions = NowPlayingScreenTest.ACTIONS.copy(onRemoveQueueItem = {
+                        retraits += it
+                    }),
+                )
+            }
+        }
+        compose.onAllNodesWithText("Charlie")[0].performTouchInput { longClick() }
+        compose.onNodeWithText("Retirer de la file").assertExists()
+
+        val reste = listOf(alpha, charlie, delta)
+        etat = PlayerUiState(track = alpha, queue = reste, playOrder = reste.indices.toList(), queueIndex = 0)
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Retirer de la file").assertDoesNotExist()
+        assertEquals(emptyList<Int>(), retraits)
+    }
+
+    @Test
     fun `sans identite une ligne de file garde sa cle quand elle change de place`() {
         // Un élément qu'aucune enveloppe n'a reçu n'a pas d'identité : sa clé est
         // son titre et son rang parmi ceux du même titre.

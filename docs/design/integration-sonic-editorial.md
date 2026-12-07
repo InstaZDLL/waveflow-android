@@ -578,6 +578,10 @@ Il ne touche aucun écran.
     (#137, lot 10) : déplacée, même par-dessus une autre occurrence du même
     titre, elle garde son menu ouvert et le suivi du lecteur d'écran ; le
     lot 3 fermait le menu d'un titre en double à chaque changement d'ordre.
+    Une ligne encore sans identité (la file que le contrôleur masque le
+    temps que la session publie la sienne) prend une clé de repli, titre et
+    rang ; quand les doublons de ce titre changent, sa génération change, et
+    un menu ouvert se ferme au lieu de passer à la voisine.
     La ligne en cours se retire comme les autres (appui long, action
     « Retirer de la file »), sans se déplacer : un morceau seul dans sa file
     n'en sortait plus, quand `main` le laissait retirer. Au clavier, chaque

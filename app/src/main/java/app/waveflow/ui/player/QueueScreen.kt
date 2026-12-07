@@ -589,26 +589,69 @@ private fun laidOutAs(liste: LazyListState, aVenir: List<Int>, rangs: Map<String
  * une autre du même titre, garde la sienne, et avec elle son menu ouvert, son
  * geste et le suivi du lecteur d'écran.
  *
- * Un élément sans identité (aucune enveloppe ne l'a reçu) prend son
- * identifiant et son rang parmi ceux du même titre. Une identité déjà vue
- * plus haut est traitée de même : deux lignes de même clé feraient tomber la
- * liste, garde que ne déclenche aucune file venue de l'enveloppe.
+ * Un élément sans identité (aucune enveloppe ne l'a reçu : la file que le
+ * contrôleur masque le temps que la session publie la sienne) prend une clé
+ * de repli : son identifiant, son rang parmi ceux du même titre, et la
+ * génération de ce titre ([generations], [FallbackKeyGenerations]). Une
+ * identité déjà vue plus haut est traitée de même : deux lignes de même clé
+ * feraient tomber la liste, garde que ne déclenche aucune file venue de
+ * l'enveloppe.
  */
-internal fun queueKeys(queue: List<PlayingTrack>): List<String> {
-    val vues = HashSet<String>()
+internal fun queueKeys(queue: List<PlayingTrack>, generations: Map<String, Int> = emptyMap()): List<String> {
+    val repli = fallsBack(queue)
     val rangs = HashMap<String, Int>()
-    return queue.map { piste ->
-        piste.occurrence?.takeIf { vues.add(it) } ?: run {
+    return queue.mapIndexed { i, piste ->
+        piste.occurrence?.takeIf { !repli[i] } ?: run {
             val n = rangs.getOrDefault(piste.mediaId, 0)
             rangs[piste.mediaId] = n + 1
-            "${piste.mediaId}#$n"
+            "${piste.mediaId}#$n" + generations[piste.mediaId]?.let { "@$it" }.orEmpty()
         }
+    }
+}
+
+/** Les lignes de [queue] qui prennent une clé de repli ([queueKeys]). */
+private fun fallsBack(queue: List<PlayingTrack>): List<Boolean> {
+    val vues = HashSet<String>()
+    return queue.map { piste -> piste.occurrence?.let { !vues.add(it) } ?: true }
+}
+
+/**
+ * Les générations des clés de repli, suivies d'une file à l'autre.
+ *
+ * Une clé de repli tient à un rang : retirer le premier de deux doublons sans
+ * identité donnerait sa clé au second, et un menu ouvert sur l'un passerait à
+ * l'autre. Quand le nombre de lignes de repli d'un titre change, ou que ses
+ * doublons changent de place, ce titre change de génération : ses clés de
+ * repli changent, et ce qui les suivait se ferme au lieu de passer à la
+ * voisine. Les clés des occurrences identifiées n'en dépendent pas.
+ */
+internal class FallbackKeyGenerations {
+    private var places: Map<String, List<Int>>? = null
+    private val generations = HashMap<String, Int>()
+
+    fun of(queue: List<PlayingTrack>): Map<String, Int> {
+        val repli = fallsBack(queue)
+        val nouvelles = queue.indices.filter { repli[it] }.groupBy { queue[it].mediaId }
+        places?.let { avant ->
+            for (id in nouvelles.keys + avant.keys) {
+                val de = avant[id].orEmpty()
+                val vers = nouvelles[id].orEmpty()
+                if (de.size != vers.size || (vers.size > 1 && de != vers)) {
+                    generations[id] = generations.getOrDefault(id, 0) + 1
+                }
+            }
+        }
+        places = nouvelles
+        return generations.toMap()
     }
 }
 
 /** Les clés de la file ([queueKeys]), recalculées quand elle change. */
 @Composable
-internal fun rememberQueueKeys(queue: List<PlayingTrack>): List<String> = remember(queue) { queueKeys(queue) }
+internal fun rememberQueueKeys(queue: List<PlayingTrack>): List<String> {
+    val generations = remember { FallbackKeyGenerations() }
+    return remember(queue) { queueKeys(queue, generations.of(queue)) }
+}
 
 /**
  * L'occurrence qui joue : la clé ([rememberQueueKeys]) du morceau à sa place
