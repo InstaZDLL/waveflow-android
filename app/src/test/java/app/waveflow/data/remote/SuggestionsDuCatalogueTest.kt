@@ -5,6 +5,8 @@ import app.waveflow.testing.FakeCatalogApi
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -51,6 +53,25 @@ class SuggestionsDuCatalogueTest {
         sessions.restore()
         runCurrent()
 
-        assertEquals(listOf<String?>("https://musique.example"), vues)
+        assertEquals(listOf<String?>("https://musique.example#alice"), vues)
+    }
+
+    @Test
+    fun `un autre utilisateur du meme serveur est un autre compte pour la suggestion`() = runTest {
+        // S23 : après la déconnexion d'Alice, Bob se connecte au même serveur ;
+        // l'épinglée d'Alice ne doit pas lui revenir.
+        val sessions = ServerSessionRepository(FakeServerApi(), FakeSessionStore(ouverte), "Pixel")
+        val session = MutableStateFlow<ServerSession>(ouverte)
+        val source = SuggestionsDuCatalogue(CatalogRepository(FakeCatalogApi(), sessions), session, flowOf(true))
+        val vues = mutableListOf<String?>()
+        backgroundScope.launch { source.serveur.collect { vues += it } }
+        runCurrent()
+
+        session.value = ServerSession.Disconnected
+        runCurrent()
+        session.value = ouverte.copy(username = "bob")
+        runCurrent()
+
+        assertEquals(listOf("https://musique.example#alice", null, "https://musique.example#bob"), vues)
     }
 }

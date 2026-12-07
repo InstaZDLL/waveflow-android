@@ -21,7 +21,12 @@ import kotlinx.coroutines.flow.flowOf
  */
 interface SourceDuServeur {
 
-    /** L'adresse du serveur de la session ouverte, nulle sans session (S8). */
+    /**
+     * Le compte de la session ouverte, nul sans session (S8) : l'adresse du
+     * serveur et l'utilisateur, en une clé. Les épinglées et les pistes
+     * retirées sont rangées sous elle : un autre utilisateur du même serveur
+     * n'hérite pas de la suggestion du précédent (S23).
+     */
     val serveur: Flow<String?>
 
     /** Le mix `never-played` du jour, dans l'ordre du serveur (S19). */
@@ -45,7 +50,8 @@ object SansServeur : SourceDuServeur {
 /**
  * Le serveur tel qu'un tirage le voit.
  *
- * @property adresse celle de la session ouverte, écrite avec l'épinglée (S23).
+ * @property adresse la clé du compte ouvert ([SourceDuServeur.serveur]), écrite
+ *   avec l'épinglée (S23).
  * @property retirees les pistes que le serveur a dites inconnues depuis que
  *   l'accueil vit : ni épinglées, ni candidates (S23).
  */

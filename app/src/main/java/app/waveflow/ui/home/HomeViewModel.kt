@@ -159,10 +159,9 @@ class HomeViewModel(
     private var jourAffiche: Long? = null
 
     /**
-     * Les pistes que chaque serveur, par son adresse, a dites inconnues depuis
-     * que l'accueil vit : une épinglée parmi elles fait tirer de nouveau (S23).
-     * Rangées par serveur : deux serveurs peuvent donner le même identifiant à
-     * deux pistes.
+     * Les pistes que le serveur a dites inconnues depuis que l'accueil vit,
+     * rangées par compte ([SourceDuServeur.serveur]) comme les épinglées : une
+     * épinglée parmi elles fait tirer de nouveau (S23).
      */
     private val retirees = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
 

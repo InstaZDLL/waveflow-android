@@ -42,8 +42,9 @@ data class PisteDeLAppareil(val song: Song) : PisteSuggeree {
 data class IdDeLAppareil(val songId: Long) : PisteEpinglee
 
 /**
- * Une piste du serveur [serveur]. Épinglée, elle est gardée entière : la bande
- * se redessine sans réseau (S23).
+ * Une piste du serveur, sous la clé du compte [serveur] qui l'a tirée
+ * ([SourceDuServeur.serveur]). Épinglée, elle est gardée entière : la bande se
+ * redessine sans réseau (S23).
  */
 data class PisteDuServeur(val serveur: String, val song: RemoteSong) : PisteSuggeree, PisteEpinglee {
     override val titre: String get() = song.title
@@ -52,9 +53,9 @@ data class PisteDuServeur(val serveur: String, val song: RemoteSong) : PisteSugg
     override val pochette: Uri? get() = song.artworkUri
     override val cle: Long get() = song.id.hashCode().toLong()
 
-    /** La piste avec son serveur : deux serveurs peuvent donner le même identifiant à deux pistes. */
+    /** La piste avec la clé de son compte, sous laquelle on la vérifie et la retire (S23). */
     val identite: Identite get() = Identite(serveur, song.id)
 
-    /** Une piste du serveur, par l'adresse du serveur et son identifiant chez lui. */
+    /** Une piste du serveur, par la clé de son compte et son identifiant chez lui. */
     data class Identite(val serveur: String, val id: String)
 }

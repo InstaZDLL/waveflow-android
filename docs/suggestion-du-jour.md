@@ -213,11 +213,12 @@ ou la bibliothèque change, ou au retour sur l'accueil. Une 404 n'est pas un
 échec : le serveur n'a rien à offrir, et le tirage s'épingle.
 
 **S23. L'épinglée du serveur se suffit à elle-même.** Avec elle sont écrits
-l'adresse du serveur, l'identifiant, le titre, l'artiste, l'album, la pochette,
+le compte qui l'a tirée — l'adresse du serveur et l'utilisateur —, l'identifiant, le titre, l'artiste, l'album, la pochette,
 la durée et les gains ReplayGain de la piste : la bande se redessine sans
-réseau, hors ligne comme après un redémarrage. Elle ne vaut que pour le serveur
-de la session ouverte ; sans session, ou sur un autre serveur, on tire de
-nouveau. Un tirage pendant lequel la session a changé de serveur se montre,
+réseau, hors ligne comme après un redémarrage. Elle ne vaut que pour le compte
+de la session ouverte ; sans session, sur un autre serveur, ou sous un autre
+utilisateur du même serveur, on tire de nouveau : le titre épinglé par l'un ne
+s'affiche pas chez l'autre. Un tirage pendant lequel la session a changé de serveur se montre,
 mais ne s'épingle pas : ses réponses ont pu venir du nouveau, et le calcul que
 ce changement déclenche tire de nouveau. Au démarrage, la suggestion attend que la session soit relue du
 disque : avant, elle paraît fermée sans l'être. Tant que l'accueil vit, elle est vérifiée une fois auprès du serveur,
@@ -322,10 +323,12 @@ piste par artiste, et non le compte d'écoutes par artiste de S7, que
 l'historique ne sait pas faire pour le serveur.
 
 **E10. L'historique ne dit pas de quel serveur vient une écoute.** Une ligne
-`remote:<id>` ne porte que l'identifiant de la piste. Après un changement de
-serveur, les écoutes faites sur le premier comptent pour le second : une piste
-du second qui porte le même identifiant sort de *Jamais écoutée* (S19), et
-*Dans l'esprit* et *Oubliée* (S20, S21) peuvent demander au second l'identifiant
-d'une piste écoutée sur le premier. Il faudrait que l'historique retienne le
-serveur, ce que le format de ses lignes ne prévoit pas. Les retraits et les
-vérifications de S23, eux, sont rangés par serveur.
+`remote:<id>` ne porte que l'identifiant de la piste. Le serveur tire ces
+identifiants au hasard (des UUID) : deux serveurs ne donnent pas le même à deux
+pistes, et une écoute faite sur le premier ne correspond à aucune piste du
+second. Elle ne sort donc rien de *Jamais écoutée* (S19). *Dans l'esprit* peut
+prendre pour ancre une écoute du premier, et *Oubliée* lui demander une telle
+piste (S20, S21) : le second ne la connaît pas, et la sorte n'a alors rien de
+ce côté, sans rien fausser. Retenir le serveur dans l'historique, ce que le
+format de ses lignes ne prévoit pas, n'éviterait que ces requêtes perdues. Les
+retraits et les vérifications de S23, eux, sont rangés par compte.

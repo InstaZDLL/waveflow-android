@@ -16,7 +16,7 @@ import java.time.ZoneId
  * Ce que la suggestion du jour demande au catalogue du serveur (S19 à S21 de
  * `docs/suggestion-du-jour.md`), par la session qu'il tient.
  *
- * @param session la session ouverte, dont l'adresse dit le serveur des
+ * @param session la session ouverte, dont le compte dit à qui sont les
  *   épinglées (S23).
  * @param restauree vrai quand [session] dit ce que sait le disque
  *   ([ServerSessionRepository.restored]).
@@ -40,7 +40,7 @@ class SuggestionsDuCatalogue(
      */
     override val serveur: Flow<String?> = flow {
         restauree.first { it }
-        emitAll(session.map { (it as? ServerSession.Connected)?.serverUrl })
+        emitAll(session.map { (it as? ServerSession.Connected)?.let(::compteDe) })
     }.distinctUntilChanged()
 
     /**
@@ -59,8 +59,15 @@ class SuggestionsDuCatalogue(
     private fun decalageMinutes(): Int =
         ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds / SECONDES_PAR_MINUTE
 
-    private companion object {
-        const val MIX_JAMAIS_ECOUTEES = "never-played"
-        const val SECONDES_PAR_MINUTE = 60
+    internal companion object {
+        /**
+         * La clé du compte de [session] : l'adresse du serveur, puis
+         * l'utilisateur. Une adresse ne contient pas « # » une fois
+         * normalisée : deux comptes différents ne donnent jamais la même clé.
+         */
+        fun compteDe(session: ServerSession.Connected): String = "${session.serverUrl}#${session.username}"
+
+        private const val MIX_JAMAIS_ECOUTEES = "never-played"
+        private const val SECONDES_PAR_MINUTE = 60
     }
 }
