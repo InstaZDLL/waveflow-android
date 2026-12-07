@@ -49,15 +49,16 @@ internal fun splitmix64(entree: ULong): ULong {
 /**
  * Les [limite] premiers éléments de [classes], les meilleurs d'abord, en gardant
  * au plus [parArtiste] par artiste (S4). Un élément sans artiste n'est jamais
- * plafonné.
+ * plafonné. L'artiste est un identifiant MediaStore sur l'appareil, une chaîne
+ * sur le serveur.
  */
-internal fun <T> courteListe(
+internal fun <T, A> courteListe(
     classes: Iterable<T>,
-    artisteDe: (T) -> Long?,
+    artisteDe: (T) -> A?,
     parArtiste: Int,
     limite: Int,
 ): List<T> {
-    val pris = HashMap<Long, Int>()
+    val pris = HashMap<A, Int>()
     val retenus = ArrayList<T>(minOf(limite, TAILLE_INITIALE))
     for (element in classes) {
         if (retenus.size >= limite) break

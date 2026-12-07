@@ -1,0 +1,64 @@
+package app.waveflow.data.remote
+
+import app.waveflow.model.RemoteSong
+import app.waveflow.model.ServerSession
+import app.waveflow.suggestion.SourceDuServeur
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * Ce que la suggestion du jour demande au catalogue du serveur (S19 à S21 de
+ * `docs/suggestion-du-jour.md`), par la session qu'il tient.
+ *
+ * @param session la session ouverte, dont l'adresse dit le serveur des
+ *   épinglées (S23).
+ * @param restauree vrai quand [session] dit ce que sait le disque
+ *   ([ServerSessionRepository.restored]).
+ */
+class SuggestionsDuCatalogue(
+    private val catalogue: CatalogRepository,
+    session: Flow<ServerSession>,
+    restauree: Flow<Boolean>,
+) : SourceDuServeur {
+
+    /**
+     * Rien tant que la session n'est pas relue : au démarrage, elle vaut
+     * « déconnectée » sans l'être, et un tirage fait sur cette foi remplacerait
+     * l'épinglée du serveur par une piste de l'appareil (S23).
+     */
+    override val serveur: Flow<String?> = combine(session, restauree) { courante, relue ->
+        if (relue) Adresse((courante as? ServerSession.Connected)?.serverUrl) else null
+    }
+        .filterNotNull()
+        .map { it.url }
+        .distinctUntilChanged()
+
+    /**
+     * Le décalage horaire de l'appareil accompagne la demande : le serveur en
+     * tire le jour du mix, qui reste le même toute la journée locale.
+     */
+    override suspend fun jamaisEcoutees(limite: Int): List<RemoteSong> =
+        catalogue.mix(MIX_JAMAIS_ECOUTEES, limite, decalageMinutes())
+
+    override suspend fun voisines(trackId: String, limite: Int): List<RemoteSong> =
+        catalogue.similarSongs(trackId, limite)
+
+    override suspend fun piste(trackId: String): RemoteSong? = catalogue.track(trackId)
+
+    /** Relu à chaque demande : un voyageur change de fuseau sans relancer l'application. */
+    private fun decalageMinutes(): Int =
+        ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds / SECONDES_PAR_MINUTE
+
+    /** Une adresse, nulle sans session : ce que [serveur] émet, une fois la session relue. */
+    private data class Adresse(val url: String?)
+
+    private companion object {
+        const val MIX_JAMAIS_ECOUTEES = "never-played"
+        const val SECONDES_PAR_MINUTE = 60
+    }
+}

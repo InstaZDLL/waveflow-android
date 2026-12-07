@@ -6,6 +6,7 @@ import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.RemoteArtist
 import app.waveflow.model.RemoteArtistDetail
 import app.waveflow.model.RemoteSearchResults
+import app.waveflow.model.RemoteSong
 import app.waveflow.model.StreamRendering
 
 /**
@@ -82,6 +83,30 @@ interface CatalogApi {
      * place en tête, ou `null` si la piste n'en a pas (`docs/paroles.md`, P4).
      */
     suspend fun lyrics(serverUrl: String, accessToken: String, trackId: String): Lyrics?
+
+    /**
+     * `GET /api/v2/mixes/{id}` : les pistes d'un mix du jour, dans l'ordre du
+     * serveur. Le serveur répond 404 à un mix sans piste : il est rendu vide.
+     *
+     * @param utcOffsetMinutes le décalage de l'appareil : le serveur en tire le
+     *   jour du mix, qui reste le même toute la journée.
+     */
+    suspend fun mix(
+        serverUrl: String,
+        accessToken: String,
+        mixId: String,
+        limit: Int,
+        utcOffsetMinutes: Int,
+    ): List<RemoteSong>
+
+    /**
+     * `GET /api/v2/similar-songs/{id}` : les voisines d'une piste, dans l'ordre
+     * du serveur ; vide quand il ne connaît pas la piste (404).
+     */
+    suspend fun similarSongs(serverUrl: String, accessToken: String, trackId: String, limit: Int): List<RemoteSong>
+
+    /** `GET /api/v2/tracks/{id}` : la piste, `null` quand le serveur ne la connaît pas (404). */
+    suspend fun track(serverUrl: String, accessToken: String, trackId: String): RemoteSong?
 }
 
 /**

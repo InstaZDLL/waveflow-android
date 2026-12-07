@@ -69,6 +69,9 @@ import app.waveflow.model.Library
 import app.waveflow.model.Song
 import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.RepeatMode
+import app.waveflow.suggestion.PisteDeLAppareil
+import app.waveflow.suggestion.PisteDuServeur
+import app.waveflow.suggestion.PisteSuggeree
 import app.waveflow.ui.albumCountLabel
 import app.waveflow.ui.components.AlbumTile
 import app.waveflow.ui.components.ArtistPortrait
@@ -254,18 +257,17 @@ private fun LazyListScope.homeContent(
         Shelves(library, state, mise.playlistCount, gouttiere, actions.onOpenCategory)
     }
     // La suggestion s'efface tant que la carte montre ce morceau — chargé, ou à
-    // reprendre : il n'occupe pas deux places. Un morceau que la bibliothèque
-    // ne connaît plus ne se suggère pas : il ne se lancerait pas.
+    // reprendre : il n'occupe pas deux places. Un morceau qui ne se lancerait
+    // pas ne se suggère pas.
     state.suggestion
-        ?.takeIf { it.song.id in library.songsById }
+        ?.takeIf { jouable(it.piste, library, actions) }
         ?.takeUnless { suggestionShownByCard(it, player, mise.reprise) }
         ?.let { bande ->
             item(key = "suggestion") {
                 SuggestionOfTheDay(
                     band = bande,
                     line = suggestionLine(bande, listenedIds(state)),
-                    // S16 : la piste, puis la bibliothèque à sa suite.
-                    onPlay = { actions.onPlay(library.songs, bande.song) },
+                    onPlay = { ecouter(bande.piste, library, actions) },
                     onAnother = actions.onAnotherSuggestion,
                     modifier = Modifier.padding(horizontal = gouttiere),
                 )
@@ -293,6 +295,26 @@ private fun LazyListScope.homeContent(
                 onSeeAll = null,
             )
         }
+    }
+}
+
+/**
+ * La suggestion se lance-t-elle d'ici : un morceau que la bibliothèque connaît
+ * encore, une piste du serveur quand l'écran sait en jouer une ?
+ */
+private fun jouable(piste: PisteSuggeree, library: Library, actions: HomeActions): Boolean = when (piste) {
+    is PisteDeLAppareil -> piste.song.id in library.songsById
+    is PisteDuServeur -> actions.onPlayRemote != null
+}
+
+/**
+ * « Écouter » : un morceau de l'appareil, puis la bibliothèque à sa suite (S16) ;
+ * une piste du serveur, seule (S24).
+ */
+private fun ecouter(piste: PisteSuggeree, library: Library, actions: HomeActions) {
+    when (piste) {
+        is PisteDeLAppareil -> actions.onPlay(library.songs, piste.song)
+        is PisteDuServeur -> actions.onPlayRemote?.invoke(piste.song)
     }
 }
 

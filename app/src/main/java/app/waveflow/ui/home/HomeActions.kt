@@ -1,5 +1,6 @@
 package app.waveflow.ui.home
 
+import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
 import app.waveflow.ui.navigation.LibraryTab
 
@@ -20,4 +21,10 @@ data class HomeActions(
     val onRetry: (() -> Unit)? = null,
     /** Ouvrir les réglages, depuis le salut ; nul quand le rail porte leur entrée. */
     val onSettings: (() -> Unit)? = null,
+    /**
+     * Jouer une piste du serveur, seule (S24 de `docs/suggestion-du-jour.md`).
+     * Nul quand l'écran ne sait pas la lancer : une suggestion du serveur n'est
+     * alors pas montrée, plutôt qu'un bouton qui ne ferait rien.
+     */
+    val onPlayRemote: ((RemoteSong) -> Unit)? = null,
 )

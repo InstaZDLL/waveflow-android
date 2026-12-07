@@ -27,17 +27,24 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.waveflow.model.Library
+import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.RepeatMode
 import app.waveflow.playback.TrackSource
+import app.waveflow.suggestion.PisteDeLAppareil
+import app.waveflow.suggestion.PisteDuServeur
 import app.waveflow.suggestion.SorteDeSuggestion
+import app.waveflow.testing.SERVEUR_DE_TEST
+import app.waveflow.testing.remoteSong
 import app.waveflow.testing.song
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.countOf
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -410,11 +417,76 @@ class HomeScreenTest {
     // --- La suggestion du jour ---
 
     private fun bande(song: Song, sorte: SorteDeSuggestion = SorteDeSuggestion.Oubliee) = SuggestionBand(
-        song = song,
+        piste = PisteDeLAppareil(song),
         kind = sorte,
         kindLabel = if (sorte == SorteDeSuggestion.JamaisEcoutee) "Jamais écouté" else "Vous l'adoriez",
         reason = "4 écoutes · dernière en août",
     )
+
+    /** Une suggestion du serveur (S8), « Lointaine ». */
+    private fun bandeDuServeur(
+        id: String,
+        sorte: SorteDeSuggestion = SorteDeSuggestion.Oubliee,
+        dansLHistorique: Boolean = false,
+    ) = SuggestionBand(
+        piste = PisteDuServeur(SERVEUR_DE_TEST, remoteSong(id, title = "Lointaine")),
+        kind = sorte,
+        kindLabel = "Vous l'adoriez",
+        reason = "4 écoutes · dernière en août",
+        dansLHistorique = dansLHistorique,
+    )
+
+    @Test
+    fun `une suggestion du serveur se joue seule`() {
+        // S24 : sans la bibliothèque à sa suite.
+        val jouees = mutableListOf<RemoteSong>()
+        afficher(
+            sansHistorique.copy(suggestion = bandeDuServeur("p")),
+            actions = actions.copy(onPlayRemote = { jouees += it }),
+        )
+
+        compose.onNodeWithContentDescription("Écouter Lointaine").performClick()
+
+        assertEquals(listOf("p"), jouees.map { it.id })
+        assertTrue(joues.isEmpty())
+    }
+
+    @Test
+    fun `sans moyen de la jouer, une suggestion du serveur ne se montre pas`() {
+        afficher(sansHistorique.copy(suggestion = bandeDuServeur("p")))
+
+        compose.onAllNodesWithText(SUGGESTION_LABEL).assertCountEquals(0)
+    }
+
+    @Test
+    fun `une jamais ecoutee du serveur qu'on a ecoutee depuis se dit ecoutee recemment`() {
+        // S24 : l'historique le sait, pas les écoutes récentes de l'appareil.
+        val ecoutee = bandeDuServeur("p", SorteDeSuggestion.JamaisEcoutee, dansLHistorique = true)
+
+        assertEquals("Écouté récemment", suggestionLine(ecoutee, recentIds = emptySet()))
+        assertEquals(
+            "Vous l'adoriez · 4 écoutes · dernière en août",
+            suggestionLine(ecoutee.copy(dansLHistorique = false), recentIds = emptySet()),
+        )
+    }
+
+    @Test
+    fun `la carte du morceau charge efface la suggestion du serveur qu'elle montre`() {
+        fun chargee(mediaId: String) = PlayerUiState(
+            track = PlayingTrack(
+                mediaId,
+                "Lointaine",
+                null,
+                null,
+                null,
+                localSongId = null,
+                source = TrackSource.Remote,
+            ),
+        )
+
+        assertTrue(suggestionShownByCard(bandeDuServeur("p"), chargee("remote:p"), resume = null))
+        assertFalse(suggestionShownByCard(bandeDuServeur("p"), chargee("remote:q"), resume = null))
+    }
 
     @Test
     fun `la suggestion dit son morceau et ses deux actions repondent`() {
@@ -499,7 +571,7 @@ class HomeScreenTest {
         val auTirage = Instant.parse("2026-11-20T12:00:00Z").toEpochMilli()
         val nouveau = ailleurs.copy(addedAtMs = Instant.parse("2026-11-28T12:00:00Z").toEpochMilli())
         fun jamais(ajoutee: Long?) = SuggestionBand(
-            song = nouveau,
+            piste = PisteDeLAppareil(nouveau),
             kind = SorteDeSuggestion.JamaisEcoutee,
             kindLabel = "Jamais écouté",
             reason = "De Nina Simone, que vous écoutez souvent",

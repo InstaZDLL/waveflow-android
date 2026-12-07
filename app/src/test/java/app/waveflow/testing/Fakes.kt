@@ -67,6 +67,8 @@ fun remoteSong(
     trackNumber: Int? = 1,
     durationMs: Long = 60_000L,
     artworkUri: Uri? = null,
+    artistId: String? = null,
+    addedAtMs: Long? = null,
 ): RemoteSong = RemoteSong(
     id = id,
     title = title,
@@ -76,6 +78,8 @@ fun remoteSong(
     trackNumber = trackNumber,
     durationMs = durationMs,
     artworkUri = artworkUri,
+    artistId = artistId,
+    addedAtMs = addedAtMs,
 )
 
 class FakeMusicRepository(

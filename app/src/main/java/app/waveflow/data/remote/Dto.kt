@@ -95,8 +95,10 @@ internal data class SongResponse(
     val album: String? = null,
     @SerialName("album_id") val albumId: String? = null,
     val artist: String? = null,
+    @SerialName("artist_id") val artistId: String? = null,
     val track: Int? = null,
     @SerialName("duration_ms") val durationMs: Long,
+    @SerialName("created_at") val createdAt: Long? = null,
     @SerialName("artwork_hash") val artworkHash: String? = null,
     @SerialName("replay_gain_track_gain") val replayGainTrackGain: Double? = null,
     @SerialName("replay_gain_track_peak") val replayGainTrackPeak: Double? = null,
@@ -118,8 +120,19 @@ internal data class SongResponse(
             albumGainDb = replayGainAlbumGain,
             albumPeak = replayGainAlbumPeak,
         ),
+        artistId = artistId,
+        addedAtMs = createdAt,
     )
 }
+
+/**
+ * `/api/v2/mixes/{id}` : le résumé du mix aplati, ses pistes à côté. Seules
+ * les pistes servent.
+ */
+@Serializable
+internal data class MixResponse(
+    val songs: List<SongResponse> = emptyList(),
+)
 
 @Serializable
 internal data class AlbumDetailResponse(

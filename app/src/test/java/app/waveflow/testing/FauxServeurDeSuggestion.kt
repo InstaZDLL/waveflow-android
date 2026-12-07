@@ -1,0 +1,55 @@
+package app.waveflow.testing
+
+import app.waveflow.data.remote.ServerException
+import app.waveflow.model.RemoteSong
+import app.waveflow.suggestion.SourceDuServeur
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** L'adresse du serveur des tests de la suggestion. */
+const val SERVEUR_DE_TEST = "https://musique.example"
+
+/**
+ * Le serveur tel que la suggestion du jour le voit, sans réseau.
+ *
+ * Il se comporte comme le catalogue : il rend au plus ce qu'on lui demande, une
+ * piste qu'il ne connaît pas n'a pas de voisines (le 404 du serveur, rendu
+ * vide) et n'a pas de détail (nul). [panne] fait échouer chaque demande comme
+ * un serveur injoignable. Il compte ce qu'on lui demande : c'est ce que coûte un
+ * tirage (S25 de `docs/suggestion-du-jour.md`).
+ */
+class FauxServeurDeSuggestion(
+    adresse: String? = SERVEUR_DE_TEST,
+    var jamais: List<RemoteSong> = emptyList(),
+    var voisinesDe: Map<String, List<RemoteSong>> = emptyMap(),
+    var pistes: Map<String, RemoteSong> = emptyMap(),
+    var panne: Boolean = false,
+) : SourceDuServeur {
+
+    override val serveur = MutableStateFlow(adresse)
+
+    val demandesJamais = mutableListOf<Int>()
+    val demandesDeVoisines = mutableListOf<String>()
+    val demandesDePiste = mutableListOf<String>()
+
+    override suspend fun jamaisEcoutees(limite: Int): List<RemoteSong> {
+        demandesJamais += limite
+        echouerSiEnPanne()
+        return jamais.take(limite)
+    }
+
+    override suspend fun voisines(trackId: String, limite: Int): List<RemoteSong> {
+        demandesDeVoisines += trackId
+        echouerSiEnPanne()
+        return voisinesDe[trackId].orEmpty().take(limite)
+    }
+
+    override suspend fun piste(trackId: String): RemoteSong? {
+        demandesDePiste += trackId
+        echouerSiEnPanne()
+        return pistes[trackId]
+    }
+
+    private fun echouerSiEnPanne() {
+        if (panne) throw ServerException.Unreachable("serveur injoignable")
+    }
+}

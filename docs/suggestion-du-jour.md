@@ -160,8 +160,9 @@ appui sur un morceau de l'accueil. Une piste du serveur se joue seule (S24).
 ### Les plafonds
 
 **S17. L'historique lu est borné.** Au plus les 20 000 lignes les plus
-récemment écoutées, des deux sources, en une requête. Au-delà, les plus anciennes sont ignorées :
-une piste écoutée seulement avant elles pourrait passer pour jamais écoutée.
+récemment écoutées, des deux sources, en une requête. Au-delà, les plus
+anciennes sont ignorées : une piste écoutée seulement avant elles pourrait
+passer pour jamais écoutée.
 La bibliothèque est déjà en mémoire et n'a pas d'autre borne que l'appareil :
 chaque sorte filtre puis trie ses candidats en entier, hors du fil principal.
 Ceux de *Oubliée* et de *Jamais écoutée* se coupent ensuite à 400 (S4) ; *Dans
@@ -211,7 +212,8 @@ l'adresse du serveur, l'identifiant, le titre, l'artiste, l'album, la pochette,
 la durée et les gains ReplayGain de la piste : la bande se redessine sans
 réseau, hors ligne comme après un redémarrage. Elle ne vaut que pour le serveur
 de la session ouverte ; sans session, ou sur un autre serveur, on tire de
-nouveau. Tant que l'accueil vit, elle est vérifiée une fois auprès du serveur,
+nouveau. Au démarrage, la suggestion attend que la session soit relue du
+disque : avant, elle paraît fermée sans l'être. Tant que l'accueil vit, elle est vérifiée une fois auprès du serveur,
 sans retenir la bande : une 404 fait tirer de nouveau, comme une piste disparue
 de l'appareil (S9). Une vérification en échec laisse la bande, et se refait au
 calcul suivant.
@@ -220,7 +222,10 @@ calcul suivant.
 échoue comme celle de toute piste du serveur, sauf si elle est en cache, et
 l'échec se dit à l'écran, par le message du lecteur. Une *Jamais écoutée* du
 serveur qu'on a écoutée depuis se dit « Écouté récemment », comme sur
-l'appareil. La carte de lecture qui la montre déjà l'efface, comme S14.
+l'appareil. Quand le lecteur l'a déjà chargée, la carte de lecture la montre,
+et la bande s'efface, comme pour une piste de l'appareil. Un écran qui ne sait
+pas lancer une piste du serveur ne montre pas la bande plutôt qu'un bouton qui
+ne ferait rien.
 
 **S25. Ce que coûte le serveur.** À l'ouverture de l'accueil, avec une épinglée
 de l'appareil : aucune requête ; avec une épinglée du serveur : une, la
