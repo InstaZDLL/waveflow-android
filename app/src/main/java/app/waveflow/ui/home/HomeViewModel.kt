@@ -204,14 +204,15 @@ class HomeViewModel(
         val s = tiree.suggestion
         // S22 : un tirage fait pendant que le serveur ne répondait pas ne
         // s'épingle pas, ni sur disque ni en mémoire.
-        // S23 : une piste du serveur porte l'adresse lue au début du tirage,
-        // mais ses requêtes partaient vers la session ouverte à leur départ.
-        // Changée entre-temps, elle a pu répondre pour un autre serveur : le
-        // tirage se montre, sans s'épingler ; le calcul que ce changement
+        // S23 : le tirage a lu le compte à son début, mais ses requêtes
+        // partaient vers la session ouverte à leur départ. Changée entre-temps,
+        // elle a pu répondre pour un autre compte, ou faire tomber le tirage
+        // sur l'appareil faute de réponse de l'ancien : quelle que soit sa
+        // source, la piste ne s'épingle pas ; le calcul que ce changement
         // déclenche tire de nouveau.
         val aEpingler = s?.takeIf { tiree.complet }?.epinglee()
             ?.takeIf { it != depuis.epinglee }
-            ?.takeIf { pourLeServeurOuvert(it) }
+            ?.takeIf { pourLeCompteOuvert(duServeur?.adresse) }
         if (aEpingler != null) tenu = depuis.copy(epinglee = aEpingler)
         jourAffiche = jour
         val duServeurTiree = s?.piste as? PisteDuServeur
@@ -305,15 +306,16 @@ class HomeViewModel(
         (bande.piste as? PisteDuServeur)?.let { it.serveur != compte } ?: false
 
     /**
-     * Vrai sauf pour une piste d'un autre serveur que celui de la session
-     * ouverte maintenant (S23). La session peut encore changer entre cette
-     * lecture et l'écriture : la garde contre cette course entre fils n'est pas
-     * éprouvée par les tests, qui n'ont qu'un fil.
+     * Vrai quand le compte de la session ouverte maintenant est encore
+     * [compteDuTirage], celui que le tirage a lu à son début, nul sans session
+     * (S23). La réponse vaut pour une piste du serveur comme pour une piste de
+     * l'appareil, que le tirage a pu choisir faute de réponse de l'ancien
+     * compte. La session peut encore changer entre cette lecture et
+     * l'écriture : la garde contre cette course entre fils n'est pas éprouvée
+     * par les tests, qui n'ont qu'un fil.
      */
-    private suspend fun pourLeServeurOuvert(epinglee: SuggestionEpinglee): Boolean {
-        val adresse = (epinglee.piste as? PisteDuServeur)?.serveur ?: return true
-        return serveur.serveur.first() == adresse
-    }
+    private suspend fun pourLeCompteOuvert(compteDuTirage: String?): Boolean =
+        serveur.serveur.first() == compteDuTirage
 
     /**
      * Demande au serveur s'il connaît encore la piste épinglée [cle], une fois

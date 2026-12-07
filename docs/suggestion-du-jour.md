@@ -224,8 +224,12 @@ s'efface sans attendre le tirage du nouveau, que son serveur peut faire
 attendre jusqu'au délai d'expiration de ses requêtes, et ne se lance donc pas
 chez un serveur qui ne connaît pas sa piste. Hors ligne, le compte ne change
 pas, et la bande reste. Un tirage pendant lequel la session a changé de compte
-ne se montre pas et ne s'épingle pas : ses réponses ont pu venir du nouveau, et
-le calcul que ce changement déclenche tire de nouveau. Au démarrage, la suggestion attend que la session soit relue du
+ne s'épingle pas, ni sur disque ni en mémoire, quelle que soit la source de sa
+piste : ses réponses ont pu venir du nouveau compte, ou manquer chez l'ancien et
+le faire tomber sur l'appareil, alors que le nouveau aurait offert une piste du
+serveur. Une piste du serveur qu'il a tirée ne se montre pas (voir plus haut) ;
+une piste de l'appareil se montre jusqu'au nouveau tirage, que ce changement
+déclenche. Au démarrage, la suggestion attend que la session soit relue du
 disque : avant, elle paraît fermée sans l'être. Tant que l'accueil vit, elle est vérifiée une fois auprès du serveur,
 sans retenir la bande : une 404 fait tirer de nouveau, comme une piste disparue
 de l'appareil (S9). Une vérification en échec laisse la bande, et se refait au

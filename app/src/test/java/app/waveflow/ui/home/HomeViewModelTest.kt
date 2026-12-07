@@ -7,6 +7,7 @@ import app.waveflow.data.RoomPlayHistoryRepository
 import app.waveflow.data.TirageStore
 import app.waveflow.data.local.PlayHistoryDao
 import app.waveflow.data.local.PlayHistoryEntity
+import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
 import app.waveflow.suggestion.PisteDeLAppareil
 import app.waveflow.suggestion.PisteDuServeur
@@ -707,6 +708,44 @@ class HomeViewModelTest {
 
             val adresses = tirages.ecrits.map { (it?.epinglee?.piste as? PisteDuServeur)?.serveur }
             assertEquals(listOf<String?>(AUTRE_SERVEUR), adresses)
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+        }
+
+    @Test
+    fun `un tirage tombe sur l'appareil apres un changement de compte ne s'epingle pas`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : le tirage part sous le premier compte, dont le mix ne rend
+            // rien, et finit sur une piste de l'appareil ; on est passé au
+            // second entre-temps. Ce choix, fait d'après les réponses du
+            // premier, ne s'épingle pas : le calcul suivant tire pour le second,
+            // dont le mix offre « n1 ».
+            val compte = MutableStateFlow<String?>(SERVEUR_DE_TEST)
+            val attente = CompletableDeferred<Unit>()
+            val source = object : SourceDuServeur {
+                override val serveur: Flow<String?> = compte
+
+                override suspend fun jamaisEcoutees(limite: Int): List<RemoteSong> {
+                    // La requête part vers la session ouverte à son départ.
+                    val vers = compte.value
+                    if (vers == SERVEUR_DE_TEST) attente.await()
+                    return if (vers == AUTRE_SERVEUR) listOf(remoteSong("n1")) else emptyList()
+                }
+
+                override suspend fun voisines(trackId: String, limite: Int): List<RemoteSong> = emptyList()
+
+                override suspend fun piste(trackId: String): RemoteSong? = null
+            }
+            val tirages = FakeTirageStore()
+            val vue = accueil(bibliotheque(song(1)), FakeHistory(listOf(hierAuServeur("x"))), tirages, serveur = source)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            compte.value = AUTRE_SERVEUR
+            attente.complete(Unit)
+            runCurrent()
+
+            val ecrites = tirages.ecrits.map { it?.epinglee?.piste }
+            assertEquals(listOf<Any?>(PisteDuServeur(AUTRE_SERVEUR, remoteSong("n1"))), ecrites)
             assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
         }
 
