@@ -86,7 +86,8 @@ fun Suggestion.epinglee(): SuggestionEpinglee = SuggestionEpinglee(
  * Une suggestion tirée, et ce qu'en fait l'accueil.
  *
  * @property suggestion nulle quand aucune sorte n'a rien à offrir (S13).
- * @property complet faux quand une requête au serveur a échoué en chemin : le
+ * @property complet faux quand une requête au serveur a échoué en chemin, ou
+ *   que la bibliothèque est illisible (S26) : le
  *   tirage ne s'épingle pas (S22).
  * @property deLEpinglee vrai quand c'est l'épinglée qui revient, sans tirage.
  */
@@ -125,9 +126,14 @@ suspend fun suggestionDuJour(
     if (bibliotheque.isLoading && bibliotheque.songs.isEmpty()) return Tiree(null, complet = false)
     val (jour, essais) = tirage
     val ecoutes = Ecoutes(bibliotheque, historique)
-    var complet = true
+    // S26 : une bibliothèque illisible garde les morceaux de sa dernière lecture
+    // réussie, qui ne disent plus ce que l'appareil contient. L'appareil n'est
+    // pas une source, et le tirage, qui ne sait pas si l'épinglée de l'appareil
+    // vaut encore, se montre sans la remplacer.
+    val lisible = bibliotheque.errorMessage == null
+    var complet = lisible
     val appareil: suspend (SorteDeSuggestion) -> Suggestion? = { sorte ->
-        val candidats = ecoutes.courteListe(sorte, maintenantMs)
+        val candidats = if (lisible) ecoutes.courteListe(sorte, maintenantMs) else emptyList()
         candidats.getOrNull(rangTire(candidats.size, jour, essais, sorte))
     }
     val sources = if (serveur == null) {
@@ -157,12 +163,16 @@ suspend fun suggestionDuJour(
 
 /**
  * L'épinglée telle qu'elle revient, ou nulle quand elle ne vaut plus : une
- * piste de l'appareil sortie de la bibliothèque (S9) ; une piste du serveur sans
+ * piste de l'appareil sortie de la bibliothèque (S9), ou d'une bibliothèque
+ * illisible, qui ne dit plus si elle y est (S26) ; une piste du serveur sans
  * session, d'un autre serveur, ou que le serveur a dite inconnue (S23).
  */
 internal fun SuggestionEpinglee.valable(bibliotheque: Library, serveur: ServeurDuTirage?): Suggestion? =
     when (val tenue = piste) {
-        is IdDeLAppareil -> bibliotheque.songsById[tenue.songId]?.let { Suggestion(sorte, it, raison) }
+        is IdDeLAppareil ->
+            bibliotheque.songsById[tenue.songId]
+                ?.takeIf { bibliotheque.errorMessage == null }
+                ?.let { Suggestion(sorte, it, raison) }
         is PisteDuServeur ->
             tenue
                 .takeIf { serveur != null && it.serveur == serveur.adresse && it.song.id !in serveur.retirees }

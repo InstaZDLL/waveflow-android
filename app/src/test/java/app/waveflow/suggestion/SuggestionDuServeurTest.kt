@@ -152,6 +152,28 @@ class SuggestionDuServeurTest {
     }
 
     @Test
+    fun `une bibliotheque illisible laisse le serveur repondre, et le tirage ne s'epinglera pas`() {
+        // S26 : une relecture en échec garde la dernière liste lue, qui ne dit
+        // plus ce que l'appareil contient. Ni l'épinglée de l'appareil ni ses
+        // morceaux ne passent ; à égalité, l'appareil passerait d'abord (S18).
+        val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")))
+        val epinglee = SuggestionEpinglee(Oubliee, 1L, Raison(ecoutes = 3, derniereEcouteMs = 1L))
+        val lue = bibliotheque(song(1), song(2))
+        val illisible = lue.copy(errorMessage = "Accès refusé")
+
+        val tiree = tirer(faux, lib = illisible, epinglee = epinglee)
+        assertEquals("n1", (tiree.suggestion?.piste as? PisteDuServeur)?.song?.id)
+        assertFalse(tiree.complet)
+
+        val sansEpinglee = tirer(faux, lib = illisible)
+        assertEquals("n1", (sansEpinglee.suggestion?.piste as? PisteDuServeur)?.song?.id)
+
+        // Lue, la même bibliothèque rend son épinglée, et tire sur l'appareil.
+        assertEquals(1L, tirer(faux, lib = lue, epinglee = epinglee).suggestion?.song?.id)
+        assertEquals(PisteDeLAppareil::class, tirer(faux, lib = lue).suggestion?.piste?.let { it::class })
+    }
+
+    @Test
     fun `l'epinglee du serveur revient sans requete, pour son serveur seulement`() {
         // S23.
         val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")))

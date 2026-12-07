@@ -559,6 +559,61 @@ class HomeScreenTest {
     }
 
     @Test
+    fun `sur une bibliotheque vide la suggestion du serveur se montre et ses deux actions repondent`() {
+        // S26 : qui n'écoute que le serveur n'a rien sur l'appareil.
+        val jouees = mutableListOf<RemoteSong>()
+        afficher(
+            sansHistorique.copy(suggestion = bandeDuServeur("p")),
+            library = Library(isLoading = false),
+            actions = actions.copy(onPlayRemote = { jouees += it }),
+        )
+
+        compose.onNodeWithText(SUGGESTION_LABEL).assertExists()
+        compose.onNodeWithText("Aucun morceau sur l'appareil.").assertExists()
+        compose.onNodeWithContentDescription("Écouter Lointaine").performClick()
+        compose.onNodeWithContentDescription(ANOTHER_LABEL).performClick()
+
+        assertEquals(listOf("p"), jouees.map { it.id })
+        assertEquals(1, autres)
+    }
+
+    @Test
+    fun `sur une bibliotheque illisible la suggestion du serveur se montre au-dessus de l'echec`() {
+        // S26.
+        afficher(
+            sansHistorique.copy(suggestion = bandeDuServeur("p")),
+            library = Library(isLoading = false, errorMessage = "Accès refusé"),
+        )
+
+        compose.onNodeWithText(SUGGESTION_LABEL).assertExists()
+        compose.onNodeWithText("La bibliothèque n'a pas pu être lue.").assertExists()
+        compose.onNodeWithContentDescription(ANOTHER_LABEL).performClick()
+
+        assertEquals(1, autres)
+    }
+
+    @Test
+    fun `une bibliotheque illisible qui garde ses morceaux ne montre pas leur suggestion`() {
+        // S26 : une relecture en échec garde la dernière liste lue.
+        afficher(
+            sansHistorique.copy(suggestion = bande(ailleurs)),
+            library = bibliotheque.copy(errorMessage = "Accès refusé"),
+        )
+
+        compose.onAllNodesWithText(SUGGESTION_LABEL).assertCountEquals(0)
+        compose.onNodeWithText("La bibliothèque n'a pas pu être lue.").assertExists()
+    }
+
+    @Test
+    fun `sur une bibliotheque vide une suggestion de l'appareil ne se montre pas`() {
+        // S26 : elle ne se lancerait pas.
+        afficher(sansHistorique.copy(suggestion = bande(ailleurs)), library = Library(isLoading = false))
+
+        compose.onAllNodesWithText(SUGGESTION_LABEL).assertCountEquals(0)
+        compose.onNodeWithText("Aucun morceau sur l'appareil.").assertExists()
+    }
+
+    @Test
     fun `une jamais ecoutee datee dit sa date du tirage en court, celle de l'artiste garde sa raison`() {
         // Le morceau a changé de date depuis le tirage : la raison garde la
         // date retenue au tirage, comme la raison longue du bureau.

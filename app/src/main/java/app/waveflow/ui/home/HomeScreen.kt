@@ -186,8 +186,11 @@ fun HomeScreen(
                 state.isLoading || library.isLoading -> item(key = "attente") {
                     EmptyState("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")
                 }
+                // S26 : une bibliothèque vide ou illisible ne cache pas la
+                // suggestion du serveur, qui se passe d'elle.
                 library.errorMessage != null -> {
                     nowPlaying(library, player, actions, gouttiere)
+                    suggestion(bandeAMontrer(state, library, player, null), state, library, actions, gouttiere)
                     item(key = "erreur") {
                         EmptyState(
                             title = "La bibliothèque n'a pas pu être lue.",
@@ -198,6 +201,7 @@ fun HomeScreen(
                 }
                 library.isEmpty -> {
                     nowPlaying(library, player, actions, gouttiere)
+                    suggestion(bandeAMontrer(state, library, player, null), state, library, actions, gouttiere)
                     item(key = "vide") {
                         EmptyState(
                             title = "Aucun morceau sur l'appareil.",
@@ -256,23 +260,7 @@ private fun LazyListScope.homeContent(
     item(key = "etageres") {
         Shelves(library, state, mise.playlistCount, gouttiere, actions.onOpenCategory)
     }
-    // La suggestion s'efface tant que la carte montre ce morceau — chargé, ou à
-    // reprendre : il n'occupe pas deux places. Un morceau qui ne se lancerait
-    // pas ne se suggère pas.
-    state.suggestion
-        ?.takeIf { jouable(it.piste, library) }
-        ?.takeUnless { suggestionShownByCard(it, player, mise.reprise) }
-        ?.let { bande ->
-            item(key = "suggestion") {
-                SuggestionOfTheDay(
-                    band = bande,
-                    line = suggestionLine(bande, listenedIds(state)),
-                    onPlay = { ecouter(bande.piste, library, actions) },
-                    onAnother = actions.onAnotherSuggestion,
-                    modifier = Modifier.padding(horizontal = gouttiere),
-                )
-            }
-        }
+    suggestion(bandeAMontrer(state, library, player, mise.reprise), state, library, actions, gouttiere)
     if (state.recentlyAdded.isNotEmpty()) {
         item(key = "ajouts") {
             AlbumShelf(
@@ -299,11 +287,50 @@ private fun LazyListScope.homeContent(
 }
 
 /**
+ * La suggestion du jour, quand il y en a une à montrer.
+ *
+ * Elle s'efface tant que la carte montre ce morceau — chargé, ou à reprendre
+ * ([reprise]) : il n'occupe pas deux places. Un morceau qui ne se lancerait pas
+ * ne se suggère pas : sur une bibliothèque vide ou illisible, seule une piste du
+ * serveur passe (S26).
+ */
+private fun bandeAMontrer(
+    state: HomeUiState,
+    library: Library,
+    player: PlayerUiState,
+    reprise: ResolvedResume?,
+): SuggestionBand? = state.suggestion
+    ?.takeIf { jouable(it.piste, library) }
+    ?.takeUnless { suggestionShownByCard(it, player, reprise) }
+
+/** La bande de la suggestion du jour [bande], rien quand elle est nulle. */
+private fun LazyListScope.suggestion(
+    bande: SuggestionBand?,
+    state: HomeUiState,
+    library: Library,
+    actions: HomeActions,
+    gouttiere: Dp,
+) {
+    if (bande == null) return
+    item(key = "suggestion") {
+        SuggestionOfTheDay(
+            band = bande,
+            line = suggestionLine(bande, listenedIds(state)),
+            onPlay = { ecouter(bande.piste, library, actions) },
+            onAnother = actions.onAnotherSuggestion,
+            modifier = Modifier.padding(horizontal = gouttiere),
+        )
+    }
+}
+
+/**
  * La suggestion se lance-t-elle d'ici : un morceau que la bibliothèque connaît
- * encore, ou une piste du serveur, que l'accueil sait toujours jouer ?
+ * encore, ou une piste du serveur, que l'accueil sait toujours jouer ? Une
+ * bibliothèque illisible garde les morceaux de sa dernière lecture réussie : ils
+ * ne disent plus ce que l'appareil contient, et ne valent pas (S26).
  */
 private fun jouable(piste: PisteSuggeree, library: Library): Boolean = when (piste) {
-    is PisteDeLAppareil -> piste.song.id in library.songsById
+    is PisteDeLAppareil -> library.errorMessage == null && piste.song.id in library.songsById
     is PisteDuServeur -> true
 }
 

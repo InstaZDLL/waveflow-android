@@ -9,7 +9,7 @@ L'algorithme est **porté du bureau** : `waveflow_core::home_suggestion`
 requêtes dans `commands/home_suggestion.rs`, l'interface dans
 `src/lib/tauri/homeSuggestion.ts` et `useHomeSuggestion.ts`. Ce qui ne se
 transpose pas est écrit à la fin, dans « Les écarts avec le bureau ». Issue #95 ;
-la source du serveur (S8, S18 à S25) vient de l'issue #103.
+la source du serveur (S8, S18 à S26) vient de l'issue #103.
 
 ## Le problème
 
@@ -104,7 +104,7 @@ qu'avec une session ouverte ; ses sortes suivent S19 à S21, sur les lignes
 Pendant un rechargement du MediaStore, la bibliothèque garde ses morceaux, et la
 bande reste. Au premier chargement, elle est vide sans l'être : rien n'est tiré,
 rien n'est demandé au serveur, et rien ne s'épingle ; seule une épinglée du
-serveur peut revenir (S23).
+serveur peut revenir (S23). Une bibliothèque illisible suit S26.
 
 ### L'épinglage
 
@@ -145,7 +145,7 @@ tant que le fichier refuse d'écrire.
 ni l'appareil ni le serveur n'ont de candidat — une bibliothèque vide sans
 session, par exemple —, il n'y a rien à proposer, et un cadre vide se lit comme
 une panne. Une bibliothèque vide avec une session ouverte peut avoir une
-suggestion du serveur (S8).
+suggestion du serveur (S8), et l'accueil la montre (S26).
 
 **S14. La bande se pose sous le canevas**, avant les ajouts récents, comme sur le
 bureau : le surtitre « Suggestion du jour », la sorte dans la voix éditoriale,
@@ -239,6 +239,21 @@ vérification de S23. Par tirage — le premier du jour, puis chaque « Autre
 suggestion » — une requête au plus par sorte essayée de ce côté, et jusqu'à
 cinq pour *Oubliée* (S21). Le reste de l'accueil n'attend pas ces requêtes : la
 bande arrive quand le tirage est fait.
+
+**S26. Une bibliothèque vide ou illisible ne cache pas la suggestion du
+serveur.** Qui n'écoute que le serveur n'a souvent rien sur l'appareil :
+l'accueil montre alors la bande sous la carte de lecture, au-dessus du message
+« Aucun morceau sur l'appareil » ou de l'échec de lecture, avec « Écouter » et
+« Autre suggestion ». Seule une piste du serveur y passe : une piste de
+l'appareil que la bibliothèque ne connaît pas ne se lancerait pas.
+
+Une bibliothèque **illisible** n'est pas vide : elle garde les morceaux de sa
+dernière lecture réussie, qui ne disent plus ce que l'appareil contient.
+L'appareil n'est alors pas une source : ni ses morceaux ni son épinglée ne sont
+proposés, et le serveur seul est tiré. Ce tirage se montre, mais **ne s'épingle
+pas**, comme celui de S22 : il ne sait pas si l'épinglée de l'appareil vaut
+encore, et elle revient quand la bibliothèque se relit. Sans connexion au
+serveur, une bibliothèque illisible n'a pas de suggestion (S13).
 
 ## Les vecteurs de test
 
