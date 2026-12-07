@@ -354,7 +354,7 @@ class Media3PlaybackControllerTest {
         val controleur = controleurConnecte()
 
         controleur.play(listOf(song(1), song(2), song(2), song(3)), startIndex = 0)
-        attendre("la file posée") { controleur.state.value.queue.size == 4 }
+        attendre("la file publiée") { controleur.state.value.queue.publiee(4) }
         val avant = controleur.state.value.queue.map { it.occurrence }
         assertEquals("des identités toutes distinctes : $avant", 4, avant.filterNotNull().toSet().size)
 
@@ -372,15 +372,24 @@ class Media3PlaybackControllerTest {
         // pas en sortir.
         val controleur = controleurConnecte()
         controleur.play(listOf(song(1), song(2)), startIndex = 0)
-        attendre("la file posée") { controleur.state.value.queue.size == 2 }
+        attendre("la file publiée") { controleur.state.value.queue.publiee(2) }
 
         val autre = autreControleur()
-        autre.addMediaItem(autre.getMediaItemAt(0))
+        val relu = autre.getMediaItemAt(0)
+        assertNotNull("l'élément relu porte son identité", relu.occurrence)
+        autre.addMediaItem(relu)
 
-        attendre("l'ajout publié") { controleur.state.value.queue.size == 3 }
+        attendre("l'ajout publié") { controleur.state.value.queue.publiee(3) }
         val identites = controleur.state.value.queue.map { it.occurrence }
         assertEquals("$identites", 3, identites.filterNotNull().toSet().size)
     }
+
+    /**
+     * La file de [taille] lignes telle que la session l'a publiée : le
+     * contrôleur masque d'abord la sienne, aux mêmes titres mais sans
+     * identités, le temps que la session réponde.
+     */
+    private fun List<PlayingTrack>.publiee(taille: Int) = size == taille && all { it.occurrence != null }
 
     // ------------------------------------------------------------------
     // L'ordre de lecture
