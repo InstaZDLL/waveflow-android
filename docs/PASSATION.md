@@ -125,7 +125,9 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les MR et les PR.
   de Now Playing sous 48 dp (**#135**) ; le catalogue du serveur après un
   changement de session (**#136**, latent) ; une identité unique par
   occurrence dans la file (**#137**) ; les tests instables de la chaîne Media3
-  (**#138**).
+  (**#138**) ;
+- relevé par le lot 9, le 07/12 : le README cite deux suites de tests
+  disparues (**#141**).
 
 #122 et #123, relevées par la revue du lot 4, sont fermées par le lot 3.
 
@@ -641,7 +643,8 @@ deux expressions.
 - **Non éprouvé** : TalkBack à la main ; les deux transitions de la nappe à
   l'écran.
 - **Hors périmètre, relevé par l'ouvrier** : le README cite deux tests qui
-  n'existent plus (`PlayerSeekBarTest`, `RemoteAlbumDetailScreenTest`).
+  n'existent plus (`PlayerSeekBarTest`, `RemoteAlbumDetailScreenTest`) :
+  **#141**.
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
