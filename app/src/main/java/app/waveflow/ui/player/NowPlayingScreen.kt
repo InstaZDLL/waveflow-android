@@ -73,7 +73,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -89,6 +91,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import app.waveflow.model.PlaybackSpeed
 import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.AbLoopState
@@ -585,18 +588,33 @@ private fun TitleBlock(
  * une pastille qui paraît ne déplace ni la pochette ni les commandes. La
  * boucle y est chez elle — A et B sont des positions, et se posent en
  * regardant celle qui défile.
+ *
+ * Chacune répond sur les 48 dp de la cible minimale, sous la zone du sillage
+ * et sans la chevaucher ([Sillage] leur réserve la rangée). Quand la place
+ * manque (police agrandie, fenêtre étroite), elles se la partagent sans rien
+ * couper de ce qui tient ([PillsRow]) : une étiquette se coupe plutôt qu'une
+ * pastille ne tombe sous 48 dp (#135).
+ *
+ * Ce partage ne tient que si les durées laissent aux trois pastilles les
+ * 152 dp qu'elles demandent. Mesuré : à 360 dp et police ×2, un morceau de
+ * moins d'une heure les laisse (55 dp par pastille au pire) ; au-delà, les
+ * durées s'allongent (« 1:00:00 », « −10:00:00 ») et chaque pastille tombe à
+ * 47,5 dp de large pour un morceau d'1 h 30, 37 dp pour 10 h. À 320 dp et
+ * police ×2, il faut déjà que l'une des deux durées reste sous dix minutes
+ * (« 30:00 » et « −29:59 » ne laissent que 41,5 dp, 10 h que 23,5). Voir #144.
  */
 @Composable
 private fun StatusPills(state: PlayerUiState, trackKey: String, onOpen: (Feuille) -> Unit) {
     val vitesse = state.playbackSpeed != PlaybackSpeed.NORMALE
     val boucle = loopOfTrack(state.abLoop, trackKey)
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    PillsRow {
         if (vitesse) {
             val libelle = PlaybackSpeed.format(state.playbackSpeed)
             SonicPill(
                 text = libelle,
                 icon = Icons.Rounded.Speed,
                 compact = true,
+                fullTouchTarget = true,
                 onClick = { onOpen(Feuille.Vitesse) },
                 description = "Vitesse de lecture : $libelle",
             )
@@ -606,6 +624,7 @@ private fun StatusPills(state: PlayerUiState, trackKey: String, onOpen: (Feuille
                 text = "Veille",
                 icon = Icons.Rounded.Bedtime,
                 compact = true,
+                fullTouchTarget = true,
                 onClick = { onOpen(Feuille.Minuterie) },
                 description = "Minuterie de veille active",
             )
@@ -615,6 +634,7 @@ private fun StatusPills(state: PlayerUiState, trackKey: String, onOpen: (Feuille
                 text = if (boucle is AbLoopState.Started) "A–" else "A–B",
                 icon = Icons.Rounded.Loop,
                 compact = true,
+                fullTouchTarget = true,
                 onClick = { onOpen(Feuille.Plus) },
                 // Les bornes avec l'état : seul le dessin du sillage les montrait.
                 description = "Boucle A-B : ${loopBoundsDescription(boucle)}",
@@ -622,6 +642,57 @@ private fun StatusPills(state: PlayerUiState, trackKey: String, onOpen: (Feuille
         }
     }
 }
+
+/**
+ * Les pastilles côte à côte, centrées, sans rien couper de ce qui tient :
+ * chacune prend sa largeur naturelle tant que la somme passe. Sinon, les plus
+ * étroites gardent la leur et les autres se partagent le reste à parts égales
+ * ([partagerLaPlace]). Un partage égal d'emblée coupait « Veille » sur un
+ * Pixel 8 à police doublée, alors que les trois tenaient côte à côte.
+ */
+@Composable
+private fun PillsRow(content: @Composable () -> Unit) {
+    Layout(content) { mesurables, contraintes ->
+        val ecart = PILL_GAP.roundToPx()
+        val ecarts = ecart * (mesurables.size - 1).coerceAtLeast(0)
+        val naturelles = mesurables.map { it.maxIntrinsicWidth(contraintes.maxHeight) }
+        val parts = if (contraintes.hasBoundedWidth) {
+            partagerLaPlace(naturelles, (contraintes.maxWidth - ecarts).coerceAtLeast(0))
+        } else {
+            naturelles
+        }
+        val places = mesurables.mapIndexed { i, m -> m.measure(contraintes.copy(minWidth = 0, maxWidth = parts[i])) }
+        val largeur = (places.sumOf { it.width } + ecarts).coerceIn(contraintes.minWidth, contraintes.maxWidth)
+        val hauteur = (places.maxOfOrNull { it.height } ?: 0).coerceIn(contraintes.minHeight, contraintes.maxHeight)
+        layout(largeur, hauteur) {
+            var x = 0
+            places.forEach { place ->
+                place.placeRelative(x, (hauteur - place.height) / 2)
+                x += place.width + ecart
+            }
+        }
+    }
+}
+
+/**
+ * Les largeurs de [naturelles] ramenées dans [disponible] : de la plus
+ * étroite à la plus large, chacune reçoit sa largeur naturelle, ou sa part
+ * égale de ce qui reste si elle est plus large.
+ */
+internal fun partagerLaPlace(naturelles: List<Int>, disponible: Int): List<Int> {
+    val parts = IntArray(naturelles.size)
+    var reste = disponible
+    var restantes = naturelles.size
+    for (i in naturelles.indices.sortedBy { naturelles[it] }) {
+        parts[i] = minOf(naturelles[i], reste / restantes)
+        reste -= parts[i]
+        restantes--
+    }
+    return parts.toList()
+}
+
+/** L'écart entre deux pastilles d'état. */
+private val PILL_GAP = 4.dp
 
 /**
  * Le titre, dans la gouttière, puis le pont.
@@ -648,13 +719,25 @@ private fun Details(
                 positionMs = state.positionMs,
                 durationMs = state.durationMs,
                 trackKey = rememberPlayingOccurrence(state, track),
+                // Au-dessus des commandes : la rangée d'état descend sur
+                // l'anneau du bouton de lecture (voir [TRANSPORT_TUCK]), et
+                // ses pastilles y répondent avant le défilement des commandes.
+                modifier = Modifier.zIndex(1f),
                 playing = state.isPlaying,
                 onSeek = actions.onSeek,
                 loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
                 loopDescription = loopBoundsDescription(loopOfTrack(state.abLoop, track.mediaId)),
                 center = { StatusPills(state = state, trackKey = track.mediaId, onOpen = onOpen) },
             )
-            Transport(state, actions)
+            Transport(
+                state,
+                actions,
+                Modifier.layout { mesurable, contraintes ->
+                    val place = mesurable.measure(contraintes)
+                    val remonte = TRANSPORT_TUCK.roundToPx()
+                    layout(place.width, (place.height - remonte).coerceAtLeast(0)) { place.place(0, -remonte) }
+                },
+            )
             Spacer(Modifier.height(8.dp))
             Dock(state = state, lyricsShown = lyricsShown, onToggleLyrics = actions.onToggleLyrics, onOpenQueue = {
                 onOpen(Feuille.File)
@@ -705,8 +788,8 @@ internal fun Modifier.deckWash(glow: Color): Modifier = drawWithCache {
  * réduire à rien les dernières.
  */
 @Composable
-internal fun Transport(state: PlayerUiState, actions: NowPlayingActions) {
-    BoxWithConstraints(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+internal fun Transport(state: PlayerUiState, actions: NowPlayingActions, modifier: Modifier = Modifier) {
+    BoxWithConstraints(contentAlignment = Alignment.Center, modifier = modifier.fillMaxWidth()) {
         // La largeur du volet devient un minimum, après le défilement : la
         // rangée s'écarte jusqu'à elle, et la dépasse si ses commandes l'exigent.
         TransportRow(
@@ -932,6 +1015,15 @@ internal const val LYRICS_TAG = "paroles"
 /** La hauteur sous laquelle les paroles ne se lisent plus : quatre lignes environ. */
 internal val LYRICS_MIN = 160.dp
 private val PLAY_SIZE = 72.dp
+
+/**
+ * Ce que les commandes remontent sous la rangée d'état : les 6 dp que celle-ci
+ * prend en plus pour donner 48 dp à ses pastilles (`Sillage`). Ils tombent
+ * sur l'anneau du bouton de lecture (`PlayButton`, 6 dp autour du disque), et
+ * au-dessus des boutons voisins, plus bas que lui : rien n'y répond, et rien ne
+ * bouge à l'écran (#135).
+ */
+private val TRANSPORT_TUCK = 6.dp
 private val TRANSPORT_MAX = 420.dp
 
 /** La colonne du titre et des commandes, au plus : une tablette ne l'étire pas. */

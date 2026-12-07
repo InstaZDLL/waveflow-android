@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -47,6 +49,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import app.waveflow.ui.formatDuration
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -79,7 +82,12 @@ import kotlin.math.sin
  * @param loopDescription ces bornes en toutes lettres ([loopBoundsDescription]),
  *   que le lecteur d'écran lit avec la position : le dessin ne se lit pas.
  * @param center ce qui se pose entre les deux durées, sur une rangée de
- *   hauteur constante : y paraître ne déplace rien.
+ *   hauteur constante : y paraître ne déplace rien. Ce sont des cibles (les
+ *   pastilles d'état de Now Playing) : la rangée leur réserve 48 dp de haut
+ *   sous la ligne, et le sillage, pour garder lui aussi ses 48 dp au-dessus
+ *   d'elles, prend [STATUS_REACH] de plus vers le haut, dans l'air qui le
+ *   sépare du titre (#135). La rangée est ainsi plus haute de 6 dp que celle
+ *   des durées seules : à l'appelant de les reprendre.
  */
 @Composable
 fun Sillage(
@@ -115,12 +123,20 @@ fun Sillage(
     val tete by animateFloatAsState(if (vif) 1f else 0f, WaveFlowTheme.motion.tone(), label = "tete")
 
     val colors = WaveFlowTheme.colors
+    // Avec une rangée d'état, la zone de toucher monte au-dessus de la ligne
+    // sans que la mise en page grandisse : la ligne reste où elle était.
+    val reach = if (center != null) STATUS_REACH else 0.dp
 
     Column(modifier = modifier.fillMaxWidth()) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(TOUCH_HEIGHT)
+                .layout { mesurable, contraintes ->
+                    val haut = reach.roundToPx()
+                    val place = mesurable.measure(contraintes.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                    layout(place.width, (place.height - haut).coerceAtLeast(0)) { place.place(0, -haut) }
+                }
+                .height(TOUCH_HEIGHT + reach)
                 .pointerInput(hasDuration, trackKey) {
                     if (!hasDuration) return@pointerInput
                     detectTapGestures { point -> chercher((part(point.x, size.width) * duree).toLong()) }
@@ -148,43 +164,64 @@ fun Sillage(
                 .focusable(enabled = hasDuration, interactionSource = interactions)
                 .sillageSemantics(affichee, durationMs, loopDescription) { chercher(it) },
         ) {
-            drawSillage(
-                frame = SillageFrame(scrub ?: glisse, amplitude, WAKE_STILL_PHASE, tete),
-                look = SillageLook(colors.accent, colors.ink.copy(alpha = TRACK_ALPHA), compact = false),
-                loop = loop,
-            )
+            // La ligne au milieu des 48 dp du bas : ce qui dépasse en haut ne
+            // sert qu'au toucher.
+            translate(top = reach.toPx() / 2f) {
+                drawSillage(
+                    frame = SillageFrame(scrub ?: glisse, amplitude, WAKE_STILL_PHASE, tete),
+                    look = SillageLook(colors.accent, colors.ink.copy(alpha = TRACK_ALPHA), compact = false),
+                    loop = loop,
+                )
+            }
         }
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                // Remontée sous la ligne : la zone de toucher de 48 dp laisse un
-                // vide sous le trait, que les durées viennent occuper. Elles ne
-                // prennent pas de geste — le toucher les traverse.
-                .layout { mesurable, contraintes ->
-                    val place = mesurable.measure(contraintes)
-                    val remonte = TIMES_LIFT.roundToPx()
-                    layout(place.width, (place.height - remonte).coerceAtLeast(0)) { place.place(0, -remonte) }
-                }
-                .heightIn(min = TIMES_HEIGHT),
-        ) {
-            Text(
-                text = formatDuration(affichee),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.ink3,
-            )
-            // Les deux durées se mesurent d'abord ; les pastilles prennent ce qui
-            // reste, et cèdent si la police agrandie manque de place.
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center?.invoke() }
-            Text(
-                // Le temps restant, en négatif : ce qu'on se demande en
-                // écoutant, plus que la durée qu'on lit une fois.
-                text = if (hasDuration) remainingTimeLabel(durationMs, affichee) else "--:--",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.ink3,
-            )
-        }
+        SillageTimes(affichee, durationMs, center)
+    }
+}
+
+/**
+ * Les deux durées sous la ligne, et entre elles la rangée d'état ([center])
+ * quand il y en a une.
+ */
+@Composable
+private fun SillageTimes(affichee: Long, durationMs: Long, center: (@Composable () -> Unit)?) {
+    val colors = WaveFlowTheme.colors
+    // Sous une rangée d'état, les durées redescendent de ce que son milieu
+    // monte : elles restent où les durées seules les posaient.
+    val place = Modifier.offset(y = if (center != null) STATUS_TIMES_DROP else 0.dp)
+    Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            // Remontée sous la ligne : la zone de toucher de 48 dp laisse un
+            // vide sous le trait, que les durées viennent occuper. Elles ne
+            // prennent pas de geste — le toucher les traverse. La rangée
+            // d'état, plus haute, remonte davantage : elle commence 4 dp
+            // sous la ligne.
+            .layout { mesurable, contraintes ->
+                val place = mesurable.measure(contraintes)
+                val remonte = (if (center != null) STATUS_LIFT else TIMES_LIFT).roundToPx()
+                layout(place.width, (place.height - remonte).coerceAtLeast(0)) { place.place(0, -remonte) }
+            }
+            .heightIn(min = if (center != null) STATUS_HEIGHT else TIMES_HEIGHT),
+    ) {
+        Text(
+            text = formatDuration(affichee),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.ink3,
+            modifier = place,
+        )
+        // Les deux durées se mesurent d'abord ; les pastilles prennent ce qui
+        // reste, et cèdent si la police agrandie manque de place.
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center?.invoke() }
+        Text(
+            // Le temps restant, en négatif : ce qu'on se demande en
+            // écoutant, plus que la durée qu'on lit une fois.
+            text = if (durationMs > 0L) remainingTimeLabel(durationMs, affichee) else "--:--",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.ink3,
+            modifier = place,
+        )
     }
 }
 
@@ -358,6 +395,29 @@ private val TIMES_HEIGHT = 32.dp
 
 /** Ce que les durées remontent sous la ligne. */
 private val TIMES_LIFT = 10.dp
+
+/** La rangée d'état : la cible minimale de ses pastilles. */
+private val STATUS_HEIGHT = 48.dp
+
+/**
+ * Ce qu'elle remonte : elle commence 4 dp sous la ligne, et son milieu tombe
+ * 2 dp plus haut que celui de la rangée des durées seules.
+ */
+private val STATUS_LIFT = 20.dp
+
+/**
+ * Ces 2 dp, que les durées redescendent sous une rangée d'état : leur milieu
+ * reste à 30 dp sous la ligne, avec ou sans elle.
+ */
+private val STATUS_TIMES_DROP = (STATUS_LIFT - TIMES_LIFT) - (STATUS_HEIGHT - TIMES_HEIGHT) / 2
+
+/**
+ * Ce que la zone de toucher du sillage prend au-dessus de ses 48 dp quand une
+ * rangée d'état la suit : la rangée couvre le bas de la zone (de 4 dp sous la
+ * ligne à 24), et le sillage garde ainsi 50 dp au-dessus des pastilles. Il
+ * tient dans l'air entre le titre et le pont (24 dp).
+ */
+private val STATUS_REACH = 22.dp
 
 /** La hauteur touchable : 48 dp, la cible minimale. */
 private val TOUCH_HEIGHT = 48.dp
