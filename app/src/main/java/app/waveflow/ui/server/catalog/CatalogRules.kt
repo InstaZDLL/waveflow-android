@@ -26,8 +26,12 @@ sealed interface RemotePage<out T> {
     /** Le détail se charge, ou n'a pas encore été demandé pour cette page. */
     data object Waiting : RemotePage<Nothing>
 
-    /** Le serveur n'a pas pu le rendre : la page le dit, et propose de réessayer. */
-    data class Failed(val message: String) : RemotePage<Nothing>
+    /**
+     * Le serveur n'a pas pu le rendre : la page le dit, et propose de
+     * réessayer si [canRetry]. Un détail fermé par un changement de serveur
+     * ne le propose pas : réessayer demanderait son identifiant au nouveau.
+     */
+    data class Failed(val message: String, val canRetry: Boolean = true) : RemotePage<Nothing>
 
     data class Ready<T>(val value: T) : RemotePage<T>
 }
@@ -55,7 +59,10 @@ fun <T> remotePageOf(state: DetailState<T>, id: String, session: SessionStatus):
         state.id != id -> RemotePage.Waiting
         value != null -> RemotePage.Ready(value)
         state.isLoading -> RemotePage.Waiting
-        else -> RemotePage.Failed(state.errorMessage ?: "Introuvable sur le serveur.")
+        else -> RemotePage.Failed(
+            message = state.errorMessage ?: "Introuvable sur le serveur.",
+            canRetry = state.errorMessage != OTHER_SERVER,
+        )
     }
 }
 
@@ -83,3 +90,9 @@ private const val MIN_COLUMNS = 2
 
 /** Ce que dit une page de détail du serveur quand il n'y a pas de session. */
 internal const val SESSION_CLOSED = "Session fermée. Reconnectez-vous depuis la vue Serveur."
+
+/**
+ * Ce que dit une page de détail ouverte avant que la session passe à un autre
+ * serveur : son identifiant ne vaut plus rien sur le nouveau.
+ */
+internal const val OTHER_SERVER = "Cette page venait d'un autre serveur. Rouvrez-la depuis la vue Serveur."

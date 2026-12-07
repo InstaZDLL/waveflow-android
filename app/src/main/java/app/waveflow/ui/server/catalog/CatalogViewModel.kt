@@ -38,7 +38,8 @@ import kotlinx.coroutines.launch
  * compte, et l'écran suivant pourrait être celui d'un autre. Pour la même
  * raison, une session qui en remplace une autre sans déconnexion
  * (`ServerSessionRepository.connect`) vide tout et recharge, dès que le compte
- * change ([AccountKey]) ; un jeton renouvelé, lui, ne recharge rien.
+ * change ([AccountKey]) ; un jeton renouvelé, lui, ne recharge rien. Un détail
+ * ouvert se relit s'il vient du serveur du nouveau compte, et se ferme sinon.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CatalogViewModel(
@@ -78,6 +79,14 @@ class CatalogViewModel(
     /** Le compte dont les listes et les détails sont tirés, nul sans session. */
     private var account: AccountKey? = null
 
+    /**
+     * Le serveur d'où vient chaque détail tenu, fixé à son chargement : un
+     * identifiant ne vaut que pour lui. La déconnexion ne l'efface pas, le
+     * message de la page change, pas la provenance de son identifiant.
+     */
+    private var albumServer: String? = null
+    private var artistServer: String? = null
+
     init {
         session
             .map(::accountOf)
@@ -88,7 +97,7 @@ class CatalogViewModel(
                 when {
                     next == null -> clear()
                     previous == null -> loadFirstPages()
-                    else -> switchAccount()
+                    else -> switchAccount(next)
                 }
             }
             .launchIn(viewModelScope)
@@ -223,6 +232,7 @@ class CatalogViewModel(
     }
 
     private fun loadAlbum(albumId: String) {
+        albumServer = account?.serverUrl
         albumDetailJob?.cancel()
         _albumDetail.value = AlbumDetailState(id = albumId, isLoading = true)
         albumDetailJob = viewModelScope.launch {
@@ -243,6 +253,7 @@ class CatalogViewModel(
     }
 
     private fun loadArtist(artistId: String) {
+        artistServer = account?.serverUrl
         artistDetailJob?.cancel()
         _artistDetail.value = ArtistDetailState(id = artistId, isLoading = true)
         artistDetailJob = viewModelScope.launch {
@@ -273,20 +284,39 @@ class CatalogViewModel(
 
     /**
      * Une session en a remplacé une autre, d'un autre compte : rien de ce qui
-     * venait de l'ancien ne reste. Les listes repartent de la première page ;
-     * un détail tenu se relit sous le nouveau compte, sans quoi sa page, encore
-     * dans la pile, garderait l'album de l'ancien (la session reste connectée,
-     * la page ne redemande rien d'elle-même).
+     * venait de l'ancien ne reste. Les listes repartent de la première page.
+     *
+     * Un détail tenu qui vient du serveur du nouveau compte se relit sous
+     * celui-ci, sans quoi sa page, encore dans la pile, garderait l'album de
+     * l'ancien (la session reste connectée, la page ne redemande rien
+     * d'elle-même).
+     *
+     * Venu d'un autre serveur, il se ferme : un identifiant ne vaut que pour le
+     * serveur qui l'a donné, et le relire ailleurs rendrait une erreur, ou une
+     * ressource étrangère qui porte le même. Sa page garde son identifiant et
+     * le dit, sans proposer de réessayer. La provenance, et non le message,
+     * en décide : après une déconnexion, ou un second changement de compte sur
+     * le nouveau serveur, l'identifiant vient toujours de l'ancien.
      */
-    private fun switchAccount() {
+    private fun switchAccount(next: AccountKey) {
         val album = _albumDetail.value.id
         val artist = _artistDetail.value.id
         dropLists()
-        _albumDetail.value = AlbumDetailState()
-        _artistDetail.value = ArtistDetailState()
         _search.value = RemoteSearchState()
-        album?.let(::loadAlbum)
-        artist?.let(::loadArtist)
+        if (album != null) {
+            if (albumServer == next.serverUrl) {
+                loadAlbum(album)
+            } else {
+                _albumDetail.value = AlbumDetailState(id = album, errorMessage = OTHER_SERVER)
+            }
+        }
+        if (artist != null) {
+            if (artistServer == next.serverUrl) {
+                loadArtist(artist)
+            } else {
+                _artistDetail.value = ArtistDetailState(id = artist, errorMessage = OTHER_SERVER)
+            }
+        }
         loadFirstPages()
     }
 

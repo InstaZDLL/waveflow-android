@@ -380,6 +380,16 @@ class RemoteCollectionScreensTest {
     }
 
     @Test
+    fun `un album ferme par un changement de serveur le dit, sans Reessayer`() {
+        // Réessayer demanderait au nouveau serveur un identifiant de l'ancien.
+        poserAlbum("album-1", AlbumDetailState(id = "album-1", errorMessage = OTHER_SERVER))
+
+        compose.onNodeWithText("venait d'un autre serveur", substring = true).assertIsDisplayed()
+        assertTrue("aucun Réessayer sur la page d'un autre serveur", !present("Réessayer"))
+        compose.onNodeWithContentDescription("Retour").assertIsDisplayed()
+    }
+
+    @Test
     fun `un album restaure sans session le dit, au lieu d'attendre pour toujours`() {
         // Après la mort du processus sans session, la page ne demande jamais
         // le détail, et le ViewModel neuf n'a l'identifiant d'aucune page.

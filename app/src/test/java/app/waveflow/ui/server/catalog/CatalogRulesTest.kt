@@ -44,6 +44,15 @@ class CatalogRulesTest {
     }
 
     @Test
+    fun `une page fermee par un changement de serveur le dit, sans proposer de reessayer`() {
+        // Réessayer demanderait au nouveau serveur un identifiant de l'ancien.
+        assertEquals(
+            RemotePage.Failed(OTHER_SERVER, canRetry = false),
+            remotePageOf(DetailState<String>(id = "a", errorMessage = OTHER_SERVER), "a", Connected),
+        )
+    }
+
+    @Test
     fun `pendant la relecture de la session, une page attend, sans la dire fermee`() {
         // Après la mort du processus, la session se relit en fond pendant que
         // la page restaurée se compose : rien n'est encore sûr.

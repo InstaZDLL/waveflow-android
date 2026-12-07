@@ -148,8 +148,8 @@ class CollectionNotice(
     val action: (@Composable () -> Unit)? = null,
 )
 
-/** L'échec de lecture d'une page, et Réessayer, qui relit sa source. */
-internal fun failureNotice(message: String, onRetry: () -> Unit) =
+/** L'échec de lecture d'une page, et Réessayer, qui relit sa source, s'il est donné. */
+internal fun failureNotice(message: String, onRetry: (() -> Unit)? = null) =
     CollectionNotice("Cette page n'a pas pu être lue.", message, retryAction(onRetry))
 
 /**

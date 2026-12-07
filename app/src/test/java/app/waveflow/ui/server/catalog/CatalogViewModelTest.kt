@@ -234,11 +234,84 @@ class CatalogViewModelTest {
 
     @Test
     fun `un autre utilisateur du meme serveur vide le catalogue et le recharge, detail ouvert compris`() =
-        changerDeCompte(serverUrl = connected.serverUrl, username = "invite")
+        changerDeCompte(serverUrl = connected.serverUrl, username = "invite") { viewModel, detailsDemandes, nouveau ->
+            assertEquals("l'album et l'artiste ouverts se relisent", 2, detailsDemandes)
+            assertEquals(
+                "le détail ouvert se relit sous le nouveau compte",
+                "Album 1 · $nouveau",
+                viewModel.albumDetail.value.value?.album?.title,
+            )
+            assertNull(viewModel.albumDetail.value.errorMessage)
+            assertEquals("artiste-1", viewModel.artistDetail.value.value?.artist?.id)
+        }
 
     @Test
-    fun `le meme utilisateur sur un autre serveur vide le catalogue et le recharge, detail ouvert compris`() =
-        changerDeCompte(serverUrl = "https://autre.test", username = connected.username)
+    fun `le meme utilisateur sur un autre serveur vide le catalogue et le recharge, et ferme le detail ouvert`() =
+        changerDeCompte(serverUrl = "https://autre.test", username = connected.username) {
+                viewModel,
+                detailsDemandes,
+                _,
+            ->
+            // Un identifiant ne vaut que pour le serveur qui l'a donné : le
+            // relire sur le nouveau lui demanderait une ressource de l'ancien.
+            assertEquals("aucun détail n'est demandé au nouveau serveur", 0, detailsDemandes)
+            assertEquals(AlbumDetailState(id = "id-1", errorMessage = OTHER_SERVER), viewModel.albumDetail.value)
+            assertEquals(ArtistDetailState(id = "artiste-1", errorMessage = OTHER_SERVER), viewModel.artistDetail.value)
+        }
+
+    @Test
+    fun `un detail ferme par un changement de serveur le reste au changement d'utilisateur qui suit`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // A puis B pour le même utilisateur, puis un autre utilisateur de B :
+            // les identifiants tenus viennent toujours de A.
+            val sessions = sessions()
+            val catalog = catalogueParCompte()
+            val viewModel = viewModel(catalog, sessions)
+            advanceUntilIdle()
+            viewModel.openAlbum("id-1")
+            viewModel.openArtist("artiste-1")
+            advanceUntilIdle()
+            sessions.connect("https://autre.test", connected.username, password = "secret")
+            advanceUntilIdle()
+            val detailsAvant = catalog.detailCalls
+
+            sessions.connect("https://autre.test", "invite", password = "secret")
+            advanceUntilIdle()
+
+            assertEquals("invite", (sessions.session.value as ServerSession.Connected).username)
+            assertEquals("aucun détail de l'ancien serveur n'est demandé au nouveau", detailsAvant, catalog.detailCalls)
+            assertEquals(AlbumDetailState(id = "id-1", errorMessage = OTHER_SERVER), viewModel.albumDetail.value)
+            assertEquals(ArtistDetailState(id = "artiste-1", errorMessage = OTHER_SERVER), viewModel.artistDetail.value)
+        }
+
+    @Test
+    fun `un detail d'un autre serveur ne se relit pas apres une deconnexion`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // A, puis B, puis une déconnexion et B de nouveau, enfin un autre
+            // utilisateur de B : la déconnexion change le message de la page,
+            // pas la provenance de son identifiant, qui vient toujours de A.
+            val sessions = sessions()
+            val catalog = catalogueParCompte()
+            val viewModel = viewModel(catalog, sessions)
+            advanceUntilIdle()
+            viewModel.openAlbum("id-1")
+            viewModel.openArtist("artiste-1")
+            advanceUntilIdle()
+            sessions.connect("https://autre.test", connected.username, password = "secret")
+            advanceUntilIdle()
+            sessions.disconnect()
+            advanceUntilIdle()
+            sessions.connect("https://autre.test", connected.username, password = "secret")
+            advanceUntilIdle()
+            val detailsAvant = catalog.detailCalls
+
+            sessions.connect("https://autre.test", "invite", password = "secret")
+            advanceUntilIdle()
+
+            assertEquals("aucun détail de l'ancien serveur n'est demandé au nouveau", detailsAvant, catalog.detailCalls)
+            assertEquals(AlbumDetailState(id = "id-1", errorMessage = OTHER_SERVER), viewModel.albumDetail.value)
+            assertEquals(ArtistDetailState(id = "artiste-1", errorMessage = OTHER_SERVER), viewModel.artistDetail.value)
+        }
 
     /**
      * Une session qui en remplace une autre sans passer par la déconnexion
@@ -246,47 +319,48 @@ class CatalogViewModelTest {
      * Serveur : rien de l'ancien compte ne doit rester, et ce qui se relit se
      * demande au nouveau. Le serveur et l'utilisateur se changent chacun seul :
      * l'un ou l'autre suffit à faire un autre compte.
+     *
+     * @param detail ce que devient l'album et l'artiste ouverts, d'après le
+     *   nombre de détails demandés depuis le changement et le nom du nouveau
+     *   compte dans le catalogue simulé.
      */
-    private fun changerDeCompte(serverUrl: String, username: String) =
-        runTest(mainDispatcherRule.dispatcher) {
-            val sessions = sessions()
-            val catalog = catalogueParCompte()
-            val viewModel = viewModel(catalog, sessions)
-            advanceUntilIdle()
-            viewModel.openAlbum("id-1")
-            viewModel.onSearchQueryChange("aurore")
-            advanceUntilIdle()
-            val ancien = "${connected.serverUrl} ${connected.accessToken}"
-            assertEquals(albums(3, ancien), viewModel.albums.value.items)
-            assertEquals("Album 1 · $ancien", viewModel.albumDetail.value.value?.album?.title)
-            val avant = catalog.requests.size
+    private fun changerDeCompte(
+        serverUrl: String,
+        username: String,
+        detail: (CatalogViewModel, detailsDemandes: Int, nouveau: String) -> Unit,
+    ) = runTest(mainDispatcherRule.dispatcher) {
+        val sessions = sessions()
+        val catalog = catalogueParCompte()
+        val viewModel = viewModel(catalog, sessions)
+        advanceUntilIdle()
+        viewModel.openAlbum("id-1")
+        viewModel.openArtist("artiste-1")
+        viewModel.onSearchQueryChange("aurore")
+        advanceUntilIdle()
+        val ancien = "${connected.serverUrl} ${connected.accessToken}"
+        assertEquals(albums(3, ancien), viewModel.albums.value.items)
+        assertEquals("Album 1 · $ancien", viewModel.albumDetail.value.value?.album?.title)
+        assertEquals("artiste-1", viewModel.artistDetail.value.value?.artist?.id)
+        val avant = catalog.requests.size
+        val detailsAvant = catalog.detailCalls
 
-            sessions.connect(serverUrl, username, password = "secret")
-            advanceUntilIdle()
+        sessions.connect(serverUrl, username, password = "secret")
+        advanceUntilIdle()
 
-            val session = sessions.session.value as ServerSession.Connected
-            assertEquals(serverUrl to username, session.serverUrl to session.username)
-            val apres = catalog.requests.drop(avant)
-            assertTrue("le nouveau compte est interrogé", apres.isNotEmpty())
-            assertEquals(
-                "chaque requête d'après porte le nouveau serveur et le nouveau jeton",
-                setOf(serverUrl to session.accessToken),
-                apres.toSet(),
-            )
-            val nouveau = "$serverUrl ${session.accessToken}"
-            assertEquals(
-                "les listes ne montrent que le nouveau compte",
-                albums(3, nouveau),
-                viewModel.albums.value.items,
-            )
-            assertEquals(
-                "le détail ouvert se relit sous le nouveau compte",
-                "Album 1 · $nouveau",
-                viewModel.albumDetail.value.value?.album?.title,
-            )
-            assertNull(viewModel.albumDetail.value.errorMessage)
-            assertEquals("", viewModel.search.value.query)
-        }
+        val session = sessions.session.value as ServerSession.Connected
+        assertEquals(serverUrl to username, session.serverUrl to session.username)
+        val apres = catalog.requests.drop(avant)
+        assertTrue("le nouveau compte est interrogé", apres.isNotEmpty())
+        assertEquals(
+            "chaque requête d'après porte le nouveau serveur et le nouveau jeton",
+            setOf(serverUrl to session.accessToken),
+            apres.toSet(),
+        )
+        val nouveau = "$serverUrl ${session.accessToken}"
+        assertEquals("les listes ne montrent que le nouveau compte", albums(3, nouveau), viewModel.albums.value.items)
+        assertEquals("", viewModel.search.value.query)
+        detail(viewModel, catalog.detailCalls - detailsAvant, nouveau)
+    }
 
     @Test
     fun `un jeton renouvele garde le catalogue sans rien relire`() =
