@@ -331,9 +331,12 @@ l'historique ne sait pas faire pour le serveur.
 `remote:<id>` ne porte que l'identifiant de la piste. Le serveur tire ces
 identifiants au hasard (des UUID) : deux serveurs ne donnent pas le même à deux
 pistes, et une écoute faite sur le premier ne correspond à aucune piste du
-second. Elle ne sort donc rien de *Jamais écoutée* (S19). *Dans l'esprit* peut
-prendre pour ancre une écoute du premier, et *Oubliée* lui demander une telle
+second. Elle ne sort donc rien de *Jamais écoutée* (S19). Elle compte pourtant
+parmi les lignes `remote:` de S18, et peut faire passer le serveur d'abord.
+*Dans l'esprit* peut la prendre pour ancre, à la place d'une écoute plus
+ancienne du second qui en aurait fourni, et *Oubliée* lui demander une telle
 piste (S20, S21) : le second ne la connaît pas, et la sorte n'a alors rien de
-ce côté, sans rien fausser. Retenir le serveur dans l'historique, ce que le
-format de ses lignes ne prévoit pas, n'éviterait que ces requêtes perdues. Les
-retraits et les vérifications de S23, eux, sont rangés par compte.
+ce côté. Aucune piste d'un serveur n'est jouée sur l'autre, mais le choix du
+jour peut en être appauvri. Retenir le serveur dans l'historique, ce que le
+format de ses lignes ne prévoit pas, éviterait ces écarts. Les retraits et les
+vérifications de S23, eux, sont rangés par compte.
