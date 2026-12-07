@@ -120,8 +120,12 @@ suspend fun suggestionDuJour(
     serveur: ServeurDuTirage? = null,
 ): Tiree {
     tirage.epinglee?.valable(bibliotheque, serveur)?.let { return Tiree(it, deLEpinglee = true) }
+    // S9 : au premier chargement, la bibliothèque est vide sans l'être. Rien
+    // n'est tiré, ni demandé au serveur, et rien ne s'épingle.
+    if (bibliotheque.isLoading && bibliotheque.songs.isEmpty()) return Tiree(null, complet = false)
     val (jour, essais) = tirage
     val ecoutes = Ecoutes(bibliotheque, historique)
+    var complet = true
     val appareil: suspend (SorteDeSuggestion) -> Suggestion? = { sorte ->
         val candidats = ecoutes.courteListe(sorte, maintenantMs)
         candidats.getOrNull(rangTire(candidats.size, jour, essais, sorte))
@@ -131,15 +135,8 @@ suspend fun suggestionDuJour(
     } else {
         val distant = EcoutesDuServeur(serveur, historique)
         val duServeur: suspend (SorteDeSuggestion) -> Suggestion? = { sorte ->
-            distant.tirer(sorte, jour, essais, maintenantMs)
-        }
-        if (serveurDAbord(historique, maintenantMs)) listOf(duServeur, appareil) else listOf(appareil, duServeur)
-    }
-    var complet = true
-    for (sorte in ordreDesSortes(jour, essais)) {
-        for (source in sources) {
-            val tiree = try {
-                source(sorte)
+            try {
+                distant.tirer(sorte, jour, essais, maintenantMs)
             } catch (annulation: CancellationException) {
                 throw annulation
             } catch (echec: Exception) {
@@ -149,10 +146,13 @@ suspend fun suggestionDuJour(
                 complet = false
                 null
             }
-            if (tiree != null) return Tiree(tiree, complet)
         }
+        if (serveurDAbord(historique, maintenantMs)) listOf(duServeur, appareil) else listOf(appareil, duServeur)
     }
-    return Tiree(null, complet)
+    val tiree = ordreDesSortes(jour, essais).firstNotNullOfOrNull { sorte ->
+        sources.firstNotNullOfOrNull { source -> source(sorte) }
+    }
+    return Tiree(tiree, complet)
 }
 
 /**

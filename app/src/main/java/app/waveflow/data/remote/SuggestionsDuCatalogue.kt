@@ -4,9 +4,10 @@ import app.waveflow.model.RemoteSong
 import app.waveflow.model.ServerSession
 import app.waveflow.suggestion.SourceDuServeur
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.ZoneId
@@ -30,13 +31,17 @@ class SuggestionsDuCatalogue(
      * Rien tant que la session n'est pas relue : au démarrage, elle vaut
      * « déconnectée » sans l'être, et un tirage fait sur cette foi remplacerait
      * l'épinglée du serveur par une piste de l'appareil (S23).
+     *
+     * La session n'est lue qu'une fois [restauree] vu vrai, et non combinée
+     * avec lui : combinés, les deux flux sont collectés chacun de son côté, et
+     * le drapeau pourrait arriver avant la session relue qui le précède. La
+     * garde contre cette course entre fils n'est pas éprouvée par les tests,
+     * qui n'ont qu'un fil.
      */
-    override val serveur: Flow<String?> = combine(session, restauree) { courante, relue ->
-        if (relue) Adresse((courante as? ServerSession.Connected)?.serverUrl) else null
-    }
-        .filterNotNull()
-        .map { it.url }
-        .distinctUntilChanged()
+    override val serveur: Flow<String?> = flow {
+        restauree.first { it }
+        emitAll(session.map { (it as? ServerSession.Connected)?.serverUrl })
+    }.distinctUntilChanged()
 
     /**
      * Le décalage horaire de l'appareil accompagne la demande : le serveur en
@@ -53,9 +58,6 @@ class SuggestionsDuCatalogue(
     /** Relu à chaque demande : un voyageur change de fuseau sans relancer l'application. */
     private fun decalageMinutes(): Int =
         ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds / SECONDES_PAR_MINUTE
-
-    /** Une adresse, nulle sans session : ce que [serveur] émet, une fois la session relue. */
-    private data class Adresse(val url: String?)
 
     private companion object {
         const val MIX_JAMAIS_ECOUTEES = "never-played"

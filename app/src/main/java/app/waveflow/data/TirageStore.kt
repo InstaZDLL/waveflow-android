@@ -186,9 +186,10 @@ class DataStoreTirageStore(
     private fun pisteDuServeur(valeurs: Map<Preferences.Key<*>, Any>): PisteDuServeur? {
         fun texte(cle: Preferences.Key<String>, max: Int = NOM_MAX) =
             (valeurs[cle] as? String)?.takeIf { it.length <= max }
-        val serveur = texte(SERVEUR, ADRESSE_MAX) ?: return null
-        val id = texte(PISTE_DU_SERVEUR) ?: return null
-        val titre = texte(TITRE) ?: return null
+        val serveur = texte(SERVEUR, ADRESSE_MAX)
+        val id = texte(PISTE_DU_SERVEUR)
+        val titre = texte(TITRE)
+        if (serveur == null || id == null || titre == null) return null
         return PisteDuServeur(
             serveur,
             RemoteSong(

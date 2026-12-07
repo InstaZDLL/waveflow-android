@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -186,7 +187,8 @@ class HomeViewModel(
         },
     ) { library, ecoutes, enregistre, jour, duServeur ->
         // Pendant un rechargement, la bibliothèque garde ses morceaux : la
-        // bande reste. Au premier chargement, elle est vide et rien n'est tiré.
+        // bande reste. Au premier chargement, elle est vide et rien n'est tiré
+        // (voir suggestionDuJour).
         val depuis = enregistre.pour(jour)
         // Une épinglée enregistrée, et qui vaut encore, passe avant celle tenue
         // en mémoire : après une lecture en échec, qui rend « aucun tirage », la
@@ -236,7 +238,10 @@ class HomeViewModel(
             val nouvelle = tirage.aEpingler ?: return@onEach
             tirages.modifier { it.epingler(tirage.depuis, nouvelle, LocalDate.now(horloge).toEpochDay()) }
         }
-        .map { it.band }
+        .map<Tirage, SuggestionBand?> { it.band }
+        // Le premier tirage peut attendre le serveur : le reste de l'accueil
+        // ne l'attend pas, et la bande arrive quand elle est prête.
+        .onStart { emit(null) }
 
     val state: StateFlow<HomeUiState> = combine(
         libraryStore.library,

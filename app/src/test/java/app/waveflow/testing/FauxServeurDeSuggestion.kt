@@ -3,6 +3,7 @@ package app.waveflow.testing
 import app.waveflow.data.remote.ServerException
 import app.waveflow.model.RemoteSong
 import app.waveflow.suggestion.SourceDuServeur
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** L'adresse du serveur des tests de la suggestion. */
@@ -15,7 +16,8 @@ const val SERVEUR_DE_TEST = "https://musique.example"
  * piste qu'il ne connaît pas n'a pas de voisines (le 404 du serveur, rendu
  * vide) et n'a pas de détail (nul). Une piste qu'il a rendue dans un mix ou
  * parmi des voisines, il la connaît aussi en détail. [panne] fait échouer
- * chaque demande comme un serveur injoignable. Il compte ce qu'on lui
+ * chaque demande comme un serveur injoignable ; [attente], tant qu'elle n'est
+ * pas tenue, retient le mix comme un réseau lent. Il compte ce qu'on lui
  * demande : c'est ce que coûte un tirage (S25 de `docs/suggestion-du-jour.md`).
  */
 class FauxServeurDeSuggestion(
@@ -24,6 +26,7 @@ class FauxServeurDeSuggestion(
     var voisinesDe: Map<String, List<RemoteSong>> = emptyMap(),
     var pistes: Map<String, RemoteSong> = emptyMap(),
     var panne: Boolean = false,
+    var attente: CompletableDeferred<Unit>? = null,
 ) : SourceDuServeur {
 
     override val serveur = MutableStateFlow(adresse)
@@ -34,6 +37,7 @@ class FauxServeurDeSuggestion(
 
     override suspend fun jamaisEcoutees(limite: Int): List<RemoteSong> {
         demandesJamais += limite
+        attente?.await()
         echouerSiEnPanne()
         return jamais.take(limite)
     }

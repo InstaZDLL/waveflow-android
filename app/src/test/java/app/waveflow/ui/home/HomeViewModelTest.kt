@@ -22,8 +22,10 @@ import app.waveflow.testing.MainDispatcherRule
 import app.waveflow.testing.SERVEUR_DE_TEST
 import app.waveflow.testing.remoteSong
 import app.waveflow.testing.song
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -628,6 +630,51 @@ class HomeViewModelTest {
             assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
             assertEquals("n1", (tirages.flux.value?.epinglee?.piste as? PisteDuServeur)?.song?.id)
             assertTrue(faux.demandesDePiste.isEmpty())
+        }
+
+    @Test
+    fun `au premier chargement de la bibliotheque rien n'est tire ni demande au serveur`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S8 : tant que le MediaStore n'a pas répondu, la bibliothèque paraît
+            // vide ; l'épinglée de l'appareil ne cède pas pour autant au serveur.
+            val pistes = MutableSharedFlow<List<Song>>()
+            val magasin = LibraryStore(FakeMusicRepository(pistes), backgroundScope).also { it.load() }
+            val epinglee = SuggestionEpinglee(SorteDeSuggestion.JamaisEcoutee, 1L, Raison())
+            val tirages = FakeTirageStore(TirageDuJour(JOUR_DU_26, 0, epinglee))
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")))
+            val vue = accueil(magasin, FakeHistory(emptyList()), tirages, serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            assertNull(vue.state.value.suggestion)
+            assertTrue(faux.demandesJamais.isEmpty())
+            assertEquals(1L, tirages.flux.value?.epinglee?.songId)
+
+            pistes.emit(listOf(song(1), song(2)))
+            runCurrent()
+
+            assertEquals(1L, vue.state.value.suggestion?.songId)
+            assertTrue(faux.demandesJamais.isEmpty())
+        }
+
+    @Test
+    fun `l'accueil n'attend pas le serveur pour s'afficher`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S25 : le premier tirage attend le mix ; la bibliothèque, non.
+            val attente = CompletableDeferred<Unit>()
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")), attente = attente)
+            val vue = accueil(bibliotheque(song(1)), FakeHistory(listOf(hierAuServeur("x"))), serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            assertEquals(false, vue.state.value.isLoading)
+            assertEquals(1, vue.state.value.songCount)
+            assertNull(vue.state.value.suggestion)
+
+            attente.complete(Unit)
+            runCurrent()
+
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
         }
 
     private companion object {

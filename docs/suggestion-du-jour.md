@@ -102,7 +102,9 @@ MediaStore ne date pas n'a pas de raison.
 qu'avec une session ouverte ; ses sortes suivent S19 à S21, sur les lignes
 `remote:`. Sans session, l'appareil est seul, et rien n'est demandé au réseau.
 Pendant un rechargement du MediaStore, la bibliothèque garde ses morceaux, et la
-bande reste.
+bande reste. Au premier chargement, elle est vide sans l'être : rien n'est tiré,
+rien n'est demandé au serveur, et rien ne s'épingle ; seule une épinglée du
+serveur peut revenir (S23).
 
 ### L'épinglage
 
@@ -177,7 +179,7 @@ d'un côté, `remote:` de l'autre. La source qui en a le plus est essayée
 d'abord ; à égalité, l'appareil. Pour chaque sorte, dans l'ordre de S1, la
 première source puis l'autre, avant de passer à la sorte suivante. Qui écoute
 sur l'appareil ne fait donc aucune requête tant que l'appareil a quelque chose à
-offrir.
+offrir dans la sorte essayée.
 
 **S19. *Jamais écoutée* du serveur.** Les candidats sont le mix
 `never-played` du jour (`limit=20`, avec le décalage horaire de l'appareil),
@@ -231,7 +233,8 @@ ne ferait rien.
 de l'appareil : aucune requête ; avec une épinglée du serveur : une, la
 vérification de S23. Par tirage — le premier du jour, puis chaque « Autre
 suggestion » — une requête au plus par sorte essayée de ce côté, et jusqu'à
-cinq pour *Oubliée* (S21).
+cinq pour *Oubliée* (S21). Le reste de l'accueil n'attend pas ces requêtes : la
+bande arrive quand le tirage est fait.
 
 ## Les vecteurs de test
 
