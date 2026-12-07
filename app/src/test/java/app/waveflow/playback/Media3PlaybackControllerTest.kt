@@ -346,6 +346,42 @@ class Media3PlaybackControllerTest {
         )
     }
 
+    @Test
+    fun `deux doublons echanges gardent chacun leur identite`() {
+        // #137 : la file publiée suit les occurrences, pas seulement les titres.
+        // Les deux Bravo échangés laissent la suite des titres intacte ; seule
+        // leur identité dit lequel est passé devant.
+        val controleur = controleurConnecte()
+
+        controleur.play(listOf(song(1), song(2), song(2), song(3)), startIndex = 0)
+        attendre("la file posée") { controleur.state.value.queue.size == 4 }
+        val avant = controleur.state.value.queue.map { it.occurrence }
+        assertEquals("des identités toutes distinctes : $avant", 4, avant.filterNotNull().toSet().size)
+
+        controleur.moveQueueItem(from = 1, to = 2)
+
+        attendre("l'échange publié") {
+            controleur.state.value.queue.map { it.occurrence } == listOf(avant[0], avant[2], avant[1], avant[3])
+        }
+    }
+
+    @Test
+    fun `un element relu dans la file et rajoute par un autre controleur est une occurrence neuve`() {
+        // La voiture ou un autre contrôleur peut renvoyer un élément tel qu'il
+        // l'a lu, identité comprise : deux lignes de même identité ne doivent
+        // pas en sortir.
+        val controleur = controleurConnecte()
+        controleur.play(listOf(song(1), song(2)), startIndex = 0)
+        attendre("la file posée") { controleur.state.value.queue.size == 2 }
+
+        val autre = autreControleur()
+        autre.addMediaItem(autre.getMediaItemAt(0))
+
+        attendre("l'ajout publié") { controleur.state.value.queue.size == 3 }
+        val identites = controleur.state.value.queue.map { it.occurrence }
+        assertEquals("$identites", 3, identites.filterNotNull().toSet().size)
+    }
+
     // ------------------------------------------------------------------
     // L'ordre de lecture
     //

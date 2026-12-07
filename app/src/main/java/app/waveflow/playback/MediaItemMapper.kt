@@ -80,6 +80,7 @@ fun MediaItem.toPlayingTrack(): PlayingTrack = PlayingTrack(
     artworkUri = mediaMetadata.artworkUri,
     localSongId = localSongId,
     source = if (mediaId.startsWith(REMOTE_PREFIX)) TrackSource.Remote else TrackSource.Local,
+    occurrence = occurrence,
 )
 
 /**

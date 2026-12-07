@@ -26,6 +26,9 @@ import com.google.common.util.concurrent.ListenableFuture
  * Les règles sont dans `docs/deplacement-dans-un-transcodage.md` ; les renvois
  * R1 à R30 ci-dessous y pointent.
  *
+ * Parce que tout ce qui entre dans la file passe par elle, elle pose aussi
+ * l'identité de chaque occurrence ([handleSetMediaItems], #137).
+ *
  * @param coalescenceMs ce qu'une relance demandée par un saut attend avant de
  *   partir, pour qu'un saut suivant la remplace (R9).
  */
@@ -553,6 +556,46 @@ internal class TranscodeSeekingPlayer(
         }
         return true
     }
+
+    /**
+     * Chaque entrée de la file reçoit une identité d'occurrence neuve (#137),
+     * même quand un contrôleur renvoie un élément qu'il a lu dans la file : deux
+     * occurrences ne partagent jamais la leur.
+     */
+    override fun handleSetMediaItems(
+        mediaItems: MutableList<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): ListenableFuture<*> = super.handleSetMediaItems(nouvellesOccurrences(mediaItems), startIndex, startPositionMs)
+
+    /** Voir [handleSetMediaItems]. */
+    override fun handleAddMediaItems(index: Int, mediaItems: MutableList<MediaItem>): ListenableFuture<*> =
+        super.handleAddMediaItems(index, nouvellesOccurrences(mediaItems))
+
+    /**
+     * Remplacer une entrée, c'est la même occurrence sous un autre rendu (la
+     * qualité réécrite des pistes à venir) : elle garde son identité. Ce qui
+     * dépasse le nombre d'entrées remplacées en reçoit une neuve.
+     */
+    override fun handleReplaceMediaItems(
+        fromIndex: Int,
+        toIndex: Int,
+        mediaItems: MutableList<MediaItem>,
+    ): ListenableFuture<*> {
+        val items = mediaItems.mapIndexed { i, item ->
+            val rang = fromIndex + i
+            val identite = if (rang < toIndex) player.getMediaItemAt(rang).occurrence else null
+            item.withOccurrence(identite ?: nouvelleOccurrence())
+        }
+        return super.handleReplaceMediaItems(fromIndex, toIndex, items.toMutableList())
+    }
+
+    private fun nouvellesOccurrences(items: List<MediaItem>): MutableList<MediaItem> =
+        items.mapTo(ArrayList(items.size)) { it.withOccurrence(nouvelleOccurrence()) }
+
+    private var occurrences = 0L
+
+    private fun nouvelleOccurrence(): String = "occurrence:" + ++occurrences
 
     /** R9 : un arrêt demandé, même après une panne, n'est pas une panne à réparer. */
     override fun handleStop(): ListenableFuture<*> {

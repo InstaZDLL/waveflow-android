@@ -13,6 +13,9 @@ import android.net.Uri
  * @property localSongId identifiant MediaStore quand la piste est locale, `null`
  *   sinon. Sert à souligner la ligne en cours dans les listes locales.
  * @property source d'où vient la piste, à afficher quand l'album est inconnu.
+ * @property occurrence l'identité de cette entrée de la file, unique même quand
+ *   le titre y figure plusieurs fois (#137) ; `null` hors de la file, ou pour
+ *   un élément qu'aucune enveloppe n'a reçu.
  */
 data class PlayingTrack(
     val mediaId: String,
@@ -22,6 +25,7 @@ data class PlayingTrack(
     val artworkUri: Uri?,
     val localSongId: Long?,
     val source: TrackSource,
+    val occurrence: String? = null,
 )
 
 enum class TrackSource(val label: String) {

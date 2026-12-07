@@ -17,6 +17,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -59,7 +60,7 @@ class QueueScreenTest {
 
     private val file = listOf("Alpha", "Bravo", "Charlie", "Delta").mapIndexed { i, titre -> piste("m$i", titre) }
 
-    private fun piste(id: String, titre: String) = PlayingTrack(
+    private fun piste(id: String, titre: String, occurrence: String? = null) = PlayingTrack(
         mediaId = id,
         title = titre,
         artist = "Bruit de Fond",
@@ -67,6 +68,7 @@ class QueueScreenTest {
         artworkUri = null,
         localSongId = null,
         source = TrackSource.Local,
+        occurrence = occurrence,
     )
 
     private fun afficher(
@@ -254,45 +256,39 @@ class QueueScreenTest {
     }
 
     @Test
-    fun `les cles d'un titre changent quand son nombre d'occurrences change, pas celles des autres`() {
-        val (a, x, b) = Triple(file[0], file[2], file[3])
-        val suivi = QueueKeyTracker()
+    fun `une occurrence deplacee par-dessus une autre du meme titre garde sa cle`() {
+        // #137 : la clé est l'identité de l'occurrence. Les deux X se croisent,
+        // chacun garde la sienne ; A et B aussi.
+        val a = piste("m0", "Alpha", "o1")
+        val x1 = piste("m2", "Charlie", "o2")
+        val x2 = piste("m2", "Charlie", "o3")
+        val b = piste("m3", "Delta", "o4")
 
-        val avant = suivi.keysOf(listOf(a, x, x, b))
-        assertEquals(listOf("m0#0", "m2#0", "m2#1", "m3#0"), avant)
-        // Un X part : on ne sait pas lequel, aucun ne garde une clé d'avant.
-        val apres = suivi.keysOf(listOf(a, x, b))
-        assertEquals("m0#0", apres[0])
-        assertEquals("m3#0", apres[2])
-        assertTrue("$apres", apres[1] !in avant)
-        // Une file égale (une timeline relue) garde ses clés.
-        assertEquals(apres, suivi.keysOf(listOf(a, x, b).toList()))
+        val avant = queueKeys(listOf(a, x1, x2, b))
+        val apres = queueKeys(listOf(a, x2, x1, b))
+
+        assertEquals(listOf(avant[0], avant[2], avant[1], avant[3]), apres)
     }
 
     @Test
-    fun `un titre unique deplace garde sa cle, un doublon deplace en change`() {
-        val a = file[0]
-        val b = file[1]
-        val x = file[2]
-        val c = file[3]
-        val suivi = QueueKeyTracker()
+    fun `une identite en double ne donne pas deux cles egales`() {
+        // Garde : deux lignes de même clé feraient tomber la liste. Aucune file
+        // venue de l'enveloppe n'en porte, mais la clé ne doit pas en dépendre.
+        val x = piste("m2", "Charlie", "o2")
 
-        val avant = suivi.keysOf(listOf(a, b, x, c, x))
-        // B part au bout : A, B et C, présents une fois, gardent leur clé, et le
-        // lecteur d'écran les suit. Les X ont changé de place : leurs clés aussi.
-        val apres = suivi.keysOf(listOf(a, x, c, x, b))
-        assertEquals(avant[0], apres[0])
-        assertEquals(avant[1], apres[4])
-        assertEquals(avant[3], apres[2])
-        assertTrue("$apres", apres[1] !in avant && apres[3] !in avant)
+        val cles = queueKeys(listOf(x, x))
+
+        assertEquals(2, cles.toSet().size)
     }
 
     @Test
-    fun `un menu ouvert sur une occurrence se ferme quand l'autre passe par-dessus`() {
+    fun `un menu ouvert sur une occurrence la suit quand l'autre passe par-dessus`() {
         val retraits = mutableListOf<Int>()
-        val doublons = listOf(file[0], file[2], file[1], file[2])
+        val c1 = piste("m2", "Charlie", "o2")
+        val c2 = piste("m2", "Charlie", "o4")
+        val doublons = listOf(piste("m0", "Alpha", "o1"), c1, piste("m1", "Bravo", "o3"), c2)
         var etat by mutableStateOf(
-            PlayerUiState(track = file[0], queue = doublons, playOrder = doublons.indices.toList(), queueIndex = 0),
+            PlayerUiState(track = doublons[0], queue = doublons, playOrder = doublons.indices.toList(), queueIndex = 0),
         )
         compose.setContent {
             WaveFlowTheme {
@@ -309,21 +305,26 @@ class QueueScreenTest {
         compose.onNodeWithText("Retirer de la file").assertExists()
 
         // Un autre contrôleur passe le premier Charlie par-dessus lui (1 → 3) :
-        // le menu resterait au rang 3, sur l'autre occurrence.
-        val deplacee = listOf(file[0], file[1], file[2], file[2])
-        etat = PlayerUiState(track = file[0], queue = deplacee, playOrder = deplacee.indices.toList(), queueIndex = 0)
+        // le menu suit son occurrence, montée au rang 2.
+        val deplacee = listOf(doublons[0], doublons[2], c2, c1)
+        etat =
+            PlayerUiState(track = doublons[0], queue = deplacee, playOrder = deplacee.indices.toList(), queueIndex = 0)
         compose.waitForIdle()
 
-        compose.onNodeWithText("Retirer de la file").assertDoesNotExist()
-        assertEquals(emptyList<Int>(), retraits)
+        compose.onNodeWithText("Retirer de la file").performClick()
+        assertEquals(listOf(2), retraits)
     }
 
     @Test
-    fun `un menu ouvert sur une occurrence a suivre se ferme quand un doublon est retire`() {
+    fun `un menu ouvert sur une occurrence a suivre se ferme avec elle et tient quand un doublon arrive devant`() {
         val retraits = mutableListOf<Int>()
-        val doublons = listOf(file[0], file[2], file[2], file[3])
+        val c1 = piste("m2", "Charlie", "o2")
+        val c2 = piste("m2", "Charlie", "o3")
+        val alpha = piste("m0", "Alpha", "o1")
+        val delta = piste("m3", "Delta", "o4")
+        val doublons = listOf(alpha, c1, c2, delta)
         var etat by mutableStateOf(
-            PlayerUiState(track = file[0], queue = doublons, playOrder = doublons.indices.toList(), queueIndex = 0),
+            PlayerUiState(track = alpha, queue = doublons, playOrder = doublons.indices.toList(), queueIndex = 0),
         )
         compose.setContent {
             WaveFlowTheme {
@@ -338,22 +339,32 @@ class QueueScreenTest {
         compose.onAllNodesWithText("Charlie")[0].performTouchInput { longClick() }
         compose.onNodeWithText("Retirer de la file").assertExists()
 
-        // Un autre contrôleur retire le premier Charlie : le second prendrait sa
-        // clé, et le menu ouvert le retirerait.
-        val reste = listOf(file[0], file[2], file[3])
-        etat = PlayerUiState(track = file[0], queue = reste, playOrder = reste.indices.toList(), queueIndex = 0)
+        // Un autre contrôleur retire le premier Charlie, celui du menu : le
+        // second passe à son rang, mais le menu ne passe pas à lui.
+        val reste = listOf(alpha, c2, delta)
+        etat = PlayerUiState(track = alpha, queue = reste, playOrder = reste.indices.toList(), queueIndex = 0)
+        compose.waitForIdle()
+        compose.onNodeWithText("Retirer de la file").assertDoesNotExist()
+
+        // Le menu du Charlie restant tient quand un nouveau doublon arrive devant lui.
+        compose.onNodeWithText("Charlie").performTouchInput { longClick() }
+        val c3 = piste("m2", "Charlie", "o5")
+        val ajout = listOf(alpha, c3, c2, delta)
+        etat = PlayerUiState(track = alpha, queue = ajout, playOrder = ajout.indices.toList(), queueIndex = 0)
         compose.waitForIdle()
 
-        compose.onNodeWithText("Retirer de la file").assertDoesNotExist()
-        assertEquals(emptyList<Int>(), retraits)
+        compose.onNodeWithText("Retirer de la file").performClick()
+        assertEquals(listOf(2), retraits)
     }
 
     @Test
     fun `le menu du morceau en cours se ferme quand son occurrence est retiree au profit d'un doublon`() {
         val retraits = mutableListOf<Int>()
-        val doublons = listOf(file[0], file[0], file[1])
+        val a1 = piste("m0", "Alpha", "o1")
+        val a2 = piste("m0", "Alpha", "o2")
+        val doublons = listOf(a1, a2, piste("m1", "Bravo", "o3"))
         var etat by mutableStateOf(
-            PlayerUiState(track = file[0], queue = doublons, playOrder = doublons.indices.toList(), queueIndex = 0),
+            PlayerUiState(track = a1, queue = doublons, playOrder = doublons.indices.toList(), queueIndex = 0),
         )
         compose.setContent {
             WaveFlowTheme {
@@ -370,12 +381,45 @@ class QueueScreenTest {
         compose.onNodeWithText("Retirer de la file").assertExists()
 
         // Un autre contrôleur retire l'Alpha qui joue : le second commence, au même rang.
-        val reste = listOf(file[0], file[1])
-        etat = PlayerUiState(track = file[0], queue = reste, playOrder = reste.indices.toList(), queueIndex = 0)
+        val reste = listOf(a2, doublons[2])
+        etat = PlayerUiState(track = a2, queue = reste, playOrder = reste.indices.toList(), queueIndex = 0)
         compose.waitForIdle()
 
         compose.onNodeWithText("Retirer de la file").assertDoesNotExist()
         assertEquals(emptyList<Int>(), retraits)
+    }
+
+    @Test
+    fun `le focus suit une occurrence passee par-dessus une autre du meme titre`() {
+        // Le lecteur d'écran, comme le clavier, suit la ligne : un nœud gardé
+        // par sa clé garde son focus. Le second Charlie monte au-dessus du
+        // premier ; le focus monte avec lui.
+        val c1 = piste("m2", "Charlie", "o3")
+        val c2 = piste("m2", "Charlie", "o5")
+        val alpha = piste("m0", "Alpha", "o1")
+        val bravo = piste("m1", "Bravo", "o2")
+        val delta = piste("m3", "Delta", "o4")
+        val avant = listOf(alpha, bravo, c1, delta, c2)
+        var etat by mutableStateOf(
+            PlayerUiState(track = alpha, queue = avant, playOrder = avant.indices.toList(), queueIndex = 0),
+        )
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        lateinit var modes: InputModeManager
+        compose.setContent {
+            modes = LocalInputModeManager.current
+            WaveFlowTheme {
+                PlayQueue(state = etat, actions = NowPlayingScreenTest.ACTIONS)
+            }
+        }
+        compose.runOnIdle { modes.requestInputMode(InputMode.Keyboard) }
+        compose.onAllNodesWithText("Charlie")[1].requestFocus()
+
+        val apres = listOf(alpha, bravo, c2, c1, delta)
+        etat = etat.copy(queue = apres, playOrder = apres.indices.toList())
+        compose.waitForIdle()
+
+        val enHaut = compose.onAllNodesWithText("Charlie").fetchSemanticsNodes().minBy { it.boundsInRoot.top }
+        compose.onNode(isFocused()).assert(SemanticsMatcher("le Charlie du haut") { it.id == enHaut.id })
     }
 
     @Test
@@ -526,7 +570,9 @@ class QueueScreenTest {
     }
 
     @Test
-    fun `une ligne de file garde sa cle quand elle change de place`() {
+    fun `sans identite une ligne de file garde sa cle quand elle change de place`() {
+        // Un élément qu'aucune enveloppe n'a reçu n'a pas d'identité : sa clé est
+        // son titre et son rang parmi ceux du même titre.
         val a = file[0]
         val b = file[1]
         assertEquals(listOf("m0#0", "m1#0", "m0#1"), queueKeys(listOf(a, b, a)))

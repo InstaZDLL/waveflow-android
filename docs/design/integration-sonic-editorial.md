@@ -573,11 +573,11 @@ Il ne touche aucun écran.
     vient en deux secondes (le lecteur a ignoré le déplacement), l'écran
     revient à la file. Un geste qui meurt en route (l'aléatoire retire les
     poignées, la ligne sort de la liste) relâche la ligne tenue. Monter,
-    Descendre et Retirer sont aussi des actions de TalkBack. Un titre présent
-    plusieurs fois dans la file change de clés quand ses occurrences changent
-    de place : un menu ouvert sur l'une se ferme plutôt que de passer à
-    l'autre, et le lecteur d'écran ne suit plus la ligne déplacée. Un titre
-    présent une seule fois garde ce suivi.
+    Descendre et Retirer sont aussi des actions de TalkBack. Chaque ligne a
+    pour clé l'identité de son occurrence, posée à son entrée dans la file
+    (#137, lot 10) : déplacée, même par-dessus une autre occurrence du même
+    titre, elle garde son menu ouvert et le suivi du lecteur d'écran ; le
+    lot 3 fermait le menu d'un titre en double à chaque changement d'ordre.
     La ligne en cours se retire comme les autres (appui long, action
     « Retirer de la file »), sans se déplacer : un morceau seul dans sa file
     n'en sortait plus, quand `main` le laissait retirer. Au clavier, chaque
