@@ -225,9 +225,10 @@ calcul suivant.
 l'échec se dit à l'écran, par le message du lecteur. Une *Jamais écoutée* du
 serveur qu'on a écoutée depuis se dit « Écouté récemment », comme sur
 l'appareil. Quand le lecteur l'a déjà chargée, la carte de lecture la montre,
-et la bande s'efface, comme pour une piste de l'appareil. Un écran qui ne sait
-pas lancer une piste du serveur ne montre pas la bande plutôt qu'un bouton qui
-ne ferait rien.
+et la bande s'efface, comme pour une piste de l'appareil. L'accueil sait toujours
+lancer une piste du serveur : l'action est obligatoire, et le compilateur
+refuse un écran qui l'oublierait, sans quoi une épinglée du serveur cacherait la
+bande, et « Autre suggestion » avec elle, toute la journée.
 
 **S25. Ce que coûte le serveur.** À l'ouverture de l'accueil, avec une épinglée
 de l'appareil : aucune requête ; avec une épinglée du serveur : une, la

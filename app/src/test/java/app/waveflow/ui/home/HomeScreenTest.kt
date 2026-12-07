@@ -111,6 +111,7 @@ class HomeScreenTest {
         onOpenCategory = { onglets += it },
         onAnotherSuggestion = { autres++ },
         onExpandPlayer = { lecteursOuverts++ },
+        onPlayRemote = {},
         onRetry = { relances++ },
     )
 
@@ -449,13 +450,6 @@ class HomeScreenTest {
 
         assertEquals(listOf("p"), jouees.map { it.id })
         assertTrue(joues.isEmpty())
-    }
-
-    @Test
-    fun `sans moyen de la jouer, une suggestion du serveur ne se montre pas`() {
-        afficher(sansHistorique.copy(suggestion = bandeDuServeur("p")))
-
-        compose.onAllNodesWithText(SUGGESTION_LABEL).assertCountEquals(0)
     }
 
     @Test

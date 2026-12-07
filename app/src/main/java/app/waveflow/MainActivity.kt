@@ -376,6 +376,7 @@ private fun WaveFlowRoot(
                                     onOpenCategory = navController::selectLibraryTab,
                                     onAnotherSuggestion = homeViewModel::anotherSuggestion,
                                     onExpandPlayer = { playerExpanded = true },
+                                    onPlayRemote = { playerViewModel.playRemoteFrom(listOf(it), it) },
                                     onRetry = libraryViewModel::retry,
                                     // Le rail porte les réglages ; avec le dock, le salut.
                                     onSettings = openSettings.takeUnless { shell.rail },

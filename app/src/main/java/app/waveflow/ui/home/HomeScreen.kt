@@ -260,7 +260,7 @@ private fun LazyListScope.homeContent(
     // reprendre : il n'occupe pas deux places. Un morceau qui ne se lancerait
     // pas ne se suggère pas.
     state.suggestion
-        ?.takeIf { jouable(it.piste, library, actions) }
+        ?.takeIf { jouable(it.piste, library) }
         ?.takeUnless { suggestionShownByCard(it, player, mise.reprise) }
         ?.let { bande ->
             item(key = "suggestion") {
@@ -300,11 +300,11 @@ private fun LazyListScope.homeContent(
 
 /**
  * La suggestion se lance-t-elle d'ici : un morceau que la bibliothèque connaît
- * encore, une piste du serveur quand l'écran sait en jouer une ?
+ * encore, ou une piste du serveur, que l'accueil sait toujours jouer ?
  */
-private fun jouable(piste: PisteSuggeree, library: Library, actions: HomeActions): Boolean = when (piste) {
+private fun jouable(piste: PisteSuggeree, library: Library): Boolean = when (piste) {
     is PisteDeLAppareil -> piste.song.id in library.songsById
-    is PisteDuServeur -> actions.onPlayRemote != null
+    is PisteDuServeur -> true
 }
 
 /**
@@ -314,7 +314,7 @@ private fun jouable(piste: PisteSuggeree, library: Library, actions: HomeActions
 private fun ecouter(piste: PisteSuggeree, library: Library, actions: HomeActions) {
     when (piste) {
         is PisteDeLAppareil -> actions.onPlay(library.songs, piste.song)
-        is PisteDuServeur -> actions.onPlayRemote?.invoke(piste.song)
+        is PisteDuServeur -> actions.onPlayRemote(piste.song)
     }
 }
 

@@ -17,14 +17,15 @@ data class HomeActions(
     val onAnotherSuggestion: () -> Unit,
     /** Ouvrir le lecteur sur le morceau chargé. */
     val onExpandPlayer: () -> Unit,
+    /**
+     * Jouer une piste du serveur, seule (S24 de `docs/suggestion-du-jour.md`).
+     * Obligatoire : une suggestion du serveur tirée et épinglée qu'un écran ne
+     * saurait pas lancer cacherait la bande, et « Autre suggestion » avec elle,
+     * toute la journée.
+     */
+    val onPlayRemote: (RemoteSong) -> Unit,
     /** Relire la bibliothèque, quand elle n'a pas pu être lue ; nul sans relance possible. */
     val onRetry: (() -> Unit)? = null,
     /** Ouvrir les réglages, depuis le salut ; nul quand le rail porte leur entrée. */
     val onSettings: (() -> Unit)? = null,
-    /**
-     * Jouer une piste du serveur, seule (S24 de `docs/suggestion-du-jour.md`).
-     * Nul quand l'écran ne sait pas la lancer : une suggestion du serveur n'est
-     * alors pas montrée, plutôt qu'un bouton qui ne ferait rien.
-     */
-    val onPlayRemote: ((RemoteSong) -> Unit)? = null,
 )
