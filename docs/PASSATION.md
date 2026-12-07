@@ -4,24 +4,31 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-06**, lot 3 (la lecture de Sonic Editorial)
-fusionné, sur `main` = `f956af1`.
+Dernière mise à jour : **2026-12-07**, lot 9 (le nettoyage de Sonic Editorial)
+fusionné, sur `main` = `12b8cd0`. **L'intégration de Sonic Editorial est
+achevée.**
 
 ## État du dépôt
 
-- `main` = `f956af1`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `12b8cd0`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
-  le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133) et le
-  lot 3 (#132)**. **Les six lots de la refonte v2 sont livrés.** De
-  l'intégration de Sonic Editorial, **il ne reste que L9**, le nettoyage et le
-  retrait du prototype.
-- **1427 tests verts** au dernier `checks.sh` du lot 3 (`4b2b2fb`), CI verte
-  (workflow `Build & test`, ~4 min). **Les tests sur la vraie chaîne Media3
-  dépassent parfois leur délai sur les runners partagés**
-  (`TranscodeRelaunchChainTest` le 30/11, sur `main` le 04/12 et sur #132 le
-  06/12 ; `PlaybackServiceHistoryTest` le 02/12 et le 06/12, sur des branches
-  qui ne les touchaient pas) : relancer le job avant de chercher dans le lot.
+  le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
+  lot 3 (#132) et le lot 9 (#140)**. **Les six lots de la refonte v2 sont
+  livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
+  est retiré, et l'app n'a plus qu'un seul dessin.
+- **1302 tests verts** au dernier `checks.sh` du lot 9 (`29fe0d4`). Les 125
+  tests de moins sont ceux de `src/testDebug`, partis avec le prototype. La CI
+  (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
+  Media3 dépassent parfois leur délai sur les runners partagés** :
+  - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
+    #132 le 06/12 ;
+  - `PlaybackServiceHistoryTest` le 02/12 et le 06/12 ;
+  - `Media3PlaybackControllerTest` (« un deplacement en pause publie sa
+    position ») sur #140 le 07/12.
+
+  Chaque fois, c'était sur une branche qui ne touchait pas ces tests. Relancer
+  le job avant de chercher dans le lot.
   **Suivi dans #138.** **Le même jour, sur #132, un test du lot 3 tombait
   aussi, mais pour de vrai** : il attendait mal la fin d'un chargement, et la
   règle qu'il lisait disait « en écoute » pendant un déplacement en pause. Lire
@@ -35,8 +42,9 @@ fusionné, sur `main` = `f956af1`.
 - Gradle 9.9.2, AGP 9.5.3, Kotlin 2.4.21, OkHttp 5.5.1, media3 1.11.1,
   Robolectric 4.18.1, Compose BOM 2026.11.01. **`compileSdk` 37.1** (exigé par
   Compose 1.13, #76), `targetSdk` 36.
-- Baseline Detekt : 15 entrées (`longArgOf` parti avec #105). **Elle ne doit
-  que rétrécir.**
+- Baseline Detekt : 14 entrées. **Elle ne doit que rétrécir.** Celles de
+  `WaveFlowRoot` et de `PlayerViewModel` tiennent tant que les deux dépassent
+  leur seuil.
 - **Tout le reste à faire est suivi en issues** — voir « Le mode
   orchestration ». Cette note dit le pourquoi ; les issues disent le quoi.
   Aucune n'est encore rangée dans une vague 5.
@@ -121,7 +129,7 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les MR et les PR.
 
 #122 et #123, relevées par la revue du lot 4, sont fermées par le lot 3.
 
-L9 passe avant. Une vague se trace à la demande de
+Plus aucun lot n'est en cours. Une vague se trace à la demande de
 l'utilisateur.
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
@@ -173,7 +181,7 @@ Six lots, dans cet ordre :
 Le fondu enchaîné **est hors plan** : Media3 ne le fournit pas, il faudrait deux
 lecteurs ou une chaîne audio maison.
 
-## Le chantier en cours : Sonic Editorial (depuis le 27/11)
+## Le chantier Sonic Editorial (du 27/11 au 07/12, achevé)
 
 Pour l'utilisateur, l'app mobile « n'avait aucune âme » : c'était le bureau
 recopié sur le téléphone. D'où une direction propre à Android, **Sonic
@@ -185,15 +193,12 @@ deux expressions.
   (8/10), V2 (9/10), V3 (9,3/10). **Le 29/11, l'utilisateur a validé la V3
   comme direction définitive. Le design est figé** : pas de V4 et aucun nouveau
   concept visuel.
-- **Le prototype est sur `main` (#110), en variante debug seulement** :
-  - `app/src/debug/java/app/waveflow/prototype/`, avec `PocketActivity` et sa
-    propre icône « WaveFlow Pocket » ;
-  - ses tests dans `app/src/testDebug/` ;
-  - il pilote les vrais ViewModels, `LibraryStore` et `MediaController`.
-
-  Aucune classe de `src/main` ne l'importe, et la release n'en contient rien,
-  ce que vérifie `assembleRelease`. Il sert de référence visuelle à chaque lot
-  et part au lot 9.
+- **Le prototype a vécu sur `main` de #110 au lot 9 (#140), en variante debug
+  seulement** : `app/src/debug/java/app/waveflow/prototype/`, avec
+  `PocketActivity` et sa propre icône « WaveFlow Pocket », et ses tests dans
+  `app/src/testDebug/`. Il pilotait les vrais ViewModels, `LibraryStore` et
+  `MediaController`. Il a servi de référence visuelle à chaque lot. **Le lot 9
+  l'a retiré** : `src/debug` et `src/testDebug` n'existent plus.
 - **Les sources de vérité :**
   - `docs/design/sonic-editorial.md` : la direction, les jetons et les
     composants ;
@@ -225,7 +230,8 @@ deux expressions.
      déconnexion ; latent aujourd'hui), **#137** (une identité unique par
      occurrence dans la file) et **#138** (les tests instables de la chaîne
      Media3) ;
-  8. L9, le nettoyage et le retrait du prototype.
+  8. ~~L9, le nettoyage et le retrait du prototype~~ — **fait le 07/12
+     (#140)**, voir plus bas.
 
   NavHost reste.
 - **Décisions de l'utilisateur, le 29/11 :**
@@ -276,10 +282,11 @@ deux expressions.
   `atmosphere`, l'accent) ; une seule échelle de formes, reprise de
   `PocketShapes` ; le salut en Playfair par `WaveFlowTheme.greeting`. L'API de
   `WaveFlowTheme` n'a pas changé.
-- **`WaveFlowMaterial` reste**, mais ne choisit plus que le dessin des anciens
-  composants. Il part au lot 9.
+- **`WaveFlowMaterial` restait**, mais ne choisissait plus que le dessin des
+  anciens composants. Le lot 9 l'a retiré.
 - **Les composants partagés sont dans `ui/components/`**, à côté des anciens :
-  `TrackRow` (avec `RowAction`), `AlbumTile`, `PocketPill`, `PlayButton`,
+  `TrackRow` (avec `RowAction`), `AlbumTile`, `PocketPill` (devenue
+  `SonicPill` au lot 9), `PlayButton`,
   `EmptyState`, `SectionTitle`. **Aucun écran ne les utilise encore** : c'est le
   travail des lots suivants, qui les verront pour la première fois ailleurs
   qu'en Robolectric. `Artwork(uri, seed)` dessine la pochette de secours,
@@ -288,7 +295,7 @@ deux expressions.
   - `secondaryContainer` prend le ton de l'accent, pas la surface. Avec la
     surface, la piste des curseurs et l'indicateur de la barre disparaissaient ;
   - `inversePrimary` prend l'accent de l'apparence opposée, sinon l'action
-    d'une snackbar tombe à 1,77:1 en sombre (le prototype a encore ce défaut) ;
+    d'une snackbar tombe à 1,77:1 en sombre (le prototype avait ce défaut) ;
   - `fond_fenetre` (XML) suit le `canvas` de Sonic à la main : le thème Compose
     ne l'atteint pas.
 - **#109 n'est pas réglé** par les jetons : système en clair, app en sombre, les
@@ -340,12 +347,10 @@ deux expressions.
 - **`SuggestionBand.reasonAddedAtMs`** porte la date d'ajout quand la raison
   tirée est celle de la date (`raisonParAjout`, dans `suggestion/Libelles.kt`).
   L'accueil l'écrit en court ; la raison « artiste déjà écouté » reste entière.
-- **Copies provisoires** : `HomeParts.kt` et `HomeAtmosphere.kt` gardent en
+- **Copies provisoires** : `HomeParts.kt` et `HomeAtmosphere.kt` gardaient en
   `internal` des copies du prototype (`PrimaryPill`, `TileCarousel`,
-  `ArtistPortrait`, la nappe). Celles de `PrimaryPill`, `TileCarousel` et
-  `ArtistPortrait` sont à remplacer par les composants du lot 5, qui ont les
-  mêmes signatures. **#124 est fusionnée : ce remplacement est à faire**, dans
-  le prochain lot qui touche `ui/home/` ou à part. La nappe attend le lot 3.
+  `ArtistPortrait`, la nappe). Le lot 3 (#132) les a retirées : l'accueil
+  emploie les composants de `ui/components/` et la nappe du lecteur.
 - **La mesure** : le démarrage à froid en ordre contrebalancé. Aucun
   ralentissement, sans pouvoir conclure à une accélération (section « Lot 4 »
   de `mesures-sonic-editorial.md`).
@@ -406,7 +411,8 @@ deux expressions.
 - **`SettingsScreen` reçoit un `onBack` facultatif.** Fourni, il dessine
   l'en-tête de Sonic : la flèche de retour, puis « Réglages » en
   `displaySmall`, en-tête pour TalkBack. Absent, l'écran ne montre que les
-  sections : c'est ainsi que le prototype pose la vraie page dans la sienne.
+  sections : c'est ainsi que le prototype posait la vraie page dans la sienne.
+  Depuis le lot 9, `onBack` est obligatoire.
 - **Un écart voulu avec le prototype** : la flèche reste fixe, mais le titre
   défile avec les sections, comme celui de la recherche. Fixe, à police
   doublée sur un téléphone en paysage, il ne laissait aux réglages qu'une
@@ -591,8 +597,8 @@ deux expressions.
   de l'utilisateur. La revue CodeRabbit locale de l'ouvrier en est à 28
   passes.
 - **Non éprouvé** : TalkBack réel, le clavier physique, le délai de 2 s face
-  à une publication lente sur un appareil. Le prototype debug garde l'ancien
-  glissement de la file : il part au lot 9.
+  à une publication lente sur un appareil. Le prototype debug gardait l'ancien
+  glissement de la file ; le lot 9 l'a retiré avec lui.
 - **Deux pièges** :
   - **Une remarque de revue écartée trois fois peut être juste** : celle du
     lâcher avant la mesure revenait à chaque passe, et un test l'a
@@ -601,6 +607,41 @@ deux expressions.
   - **Robolectric fige l'horloge de la boucle du lecteur** : une attente qui
     n'avance pas l'horloge (`attendre(..., avancerHorloge = true)`) dépasse
     son délai sur un état qui n'arrive jamais.
+
+**Le lot 9 (#140, le 07/12) : le nettoyage.**
+- **Ce qu'il retire, sans rien changer à ce que voit l'utilisateur** :
+  - le prototype (`src/debug`, `src/testDebug`) ;
+  - `WaveFlowMaterial`, Fluid et Liquid, avec leurs jetons ;
+  - l'ancienne lumière de pochette du lecteur (`PlayerAccent`,
+    `ArtworkAccent.kt`, `CoverColors.kt`) ;
+  - la barre du haut (`SearchField`, `LibraryTabs`) ;
+  - `DetailHeader`, les tuiles et les pilules des anciens écrans ;
+  - `PageParts`, `SongRow`, `MediaRow`, `LibraryStateContainer` et
+    `PlayerViewModel.playFirst`.
+
+  Au total, environ 13 100 lignes partent. Les protections que seuls les tests
+  du prototype assuraient sont portées en `src/test`, sur les écrans de
+  production, avant le retrait.
+- **`PocketPill` devient `SonicPill`.** Le retour des réglages devient
+  obligatoire.
+- **L'album et la playlist partagent leur en-tête et leur barre**
+  (`CollectionHeader.kt`). Chaque page garde sa liste et ses états.
+- **Les pages de collection prennent la nappe du lecteur**, comme l'utilisateur
+  l'a décidé. Le cache commun passe à 64 pochettes. Deux transitions changent,
+  pendant environ 900 ms : au changement de pochette, la nappe part du défaut ;
+  une pochette déjà lue ailleurs donne sa nappe sans fondu.
+- **Restent séparés** `DragState` (playlists) et `QueueDrag` (file) : leurs
+  contraintes diffèrent.
+- **La revue** : MR GitLab !29, approuvée sans remarque. **Le CodeRabbit gratuit
+  de GitHub ne relit pas une PR de plus de 100 fichiers** (#140 en comptait 107,
+  dont 52 suppressions). L'utilisateur l'a fusionnée sans cette revue : la MR
+  GitLab avait déjà relu le lot entier. **La CI de #140 était rouge** sur
+  `Media3PlaybackControllerTest`, un délai dépassé dans un test que le lot ne
+  touche pas (voir #138).
+- **Non éprouvé** : TalkBack à la main ; les deux transitions de la nappe à
+  l'écran.
+- **Hors périmètre, relevé par l'ouvrier** : le README cite deux tests qui
+  n'existent plus (`PlayerSeekBarTest`, `RemoteAlbumDetailScreenTest`).
 
 **Les pièges payés pendant le prototype :**
 - **Detekt ne lit pas `src/debug`** : il faut le passer à la main sur tout
