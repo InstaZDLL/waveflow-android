@@ -84,7 +84,8 @@ internal fun listeningListener(
  * nouvelle : avancer d'une minute dans le morceau n'est pas l'avoir écouté, et
  * revenir en arrière ne retire rien de ce qui l'a été.
  *
- * « Vingt secondes » est du temps du morceau : à ×2, elles s'entendent en dix.
+ * « Vingt secondes » est du temps du morceau : l'avance continue de la position
+ * pendant la lecture. À ×2, elles s'entendent en dix ; à ×0,5, en quarante.
  * C'est le choix du bureau, qui compte de même la part du morceau parcourue.
  *
  * Changer de piste remet tout à zéro — c'est une autre écoute. Une piste déjà

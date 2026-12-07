@@ -73,12 +73,15 @@ class ListeningCounterTest {
 
     @Test
     fun `une piste jouee jusqu'au seuil est comptee`() = runTest {
+        // À vitesse normale, vingt secondes du morceau en font vingt entendues.
         val compteur = compteur()
 
         compteur.trackChanged("local:1", 0L)
         compteur.jouer()
-        advanceTimeBy(SEUIL + 1)
+        advanceTimeBy(SEUIL - 1)
+        assertEquals(emptyList<String>(), comptees)
 
+        advanceTimeBy(2)
         assertEquals(listOf("local:1"), comptees)
     }
 
@@ -244,10 +247,25 @@ class ListeningCounterTest {
 
         compteur.trackChanged("local:1", 0L)
         compteur.jouer()
-        advanceTimeBy(9_000)
+        advanceTimeBy(9_999)
         assertEquals(emptyList<String>(), comptees)
 
-        advanceTimeBy(1_500)
+        advanceTimeBy(2)
+        assertEquals(listOf("local:1"), comptees)
+    }
+
+    @Test
+    fun `a demi-vitesse, vingt secondes du morceau s'entendent en quarante`() = runTest {
+        // Vingt secondes entendues n'en font que dix du morceau.
+        val compteur = compteur()
+        lecteur.vitesse = 0.5f
+
+        compteur.trackChanged("local:1", 0L)
+        compteur.jouer()
+        advanceTimeBy(39_999)
+        assertEquals(emptyList<String>(), comptees)
+
+        advanceTimeBy(2)
         assertEquals(listOf("local:1"), comptees)
     }
 
