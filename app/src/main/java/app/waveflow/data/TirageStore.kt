@@ -134,7 +134,9 @@ class DataStoreTirageStore(
         val song = piste.song
         this[SERVEUR] = piste.serveur
         this[PISTE_DU_SERVEUR] = song.id
-        this[TITRE] = song.title
+        // Borné comme à la lecture : un titre plus long ferait tenir l'épinglée
+        // pour absente au prochain démarrage.
+        this[TITRE] = song.title.take(NOM_MAX)
         song.artist?.let { this[ARTISTE] = it }
         song.album?.let { this[ALBUM] = it }
         song.albumId?.let { this[ALBUM_ID] = it }

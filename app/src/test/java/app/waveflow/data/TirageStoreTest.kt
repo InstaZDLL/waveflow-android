@@ -180,6 +180,20 @@ class TirageStoreTest {
     }
 
     @Test
+    fun `un titre demesure du serveur est borne a l'ecriture, et l'epinglee survit`() = runTest {
+        val long = "x".repeat(600)
+        val piste = duServeur.piste as PisteDuServeur
+        val avecTitreLong = duServeur.copy(piste = piste.copy(song = piste.song.copy(title = long)))
+
+        val relu = avecUnMagasin { magasin, _ ->
+            magasin.modifier { TirageDuJour(20_418, 0, avecTitreLong) }
+            magasin.tirage.first()
+        }
+
+        assertEquals(long.take(512), (relu?.epinglee?.piste as? PisteDuServeur)?.song?.title)
+    }
+
+    @Test
     fun `une cle d'un autre type ne leve pas`() = runTest {
         val relu = avecUnMagasin { magasin, fichier ->
             fichier.ecrire { it[stringPreferencesKey("jour")] = "hier" }

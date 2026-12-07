@@ -520,12 +520,12 @@ class HomeViewModelTest {
     /** Une écoute d'une piste du serveur hier : le serveur passe d'abord (S18). */
     private fun hierAuServeur(id: String) = ecoute("remote:$id", LE_26_NOVEMBRE_10H.toEpochMilli() - JOUR_MS)
 
-    private fun epingleeDuServeur(id: String) = TirageDuJour(
+    private fun epingleeDuServeur(id: String, adresse: String = SERVEUR_DE_TEST) = TirageDuJour(
         JOUR_DU_26,
         0,
         SuggestionEpinglee(
             SorteDeSuggestion.Oubliee,
-            PisteDuServeur(SERVEUR_DE_TEST, remoteSong(id)),
+            PisteDuServeur(adresse, remoteSong(id)),
             Raison(ecoutes = 3, derniereEcouteMs = 1L),
         ),
     )
@@ -633,6 +633,27 @@ class HomeViewModelTest {
         }
 
     @Test
+    fun `une piste qu'un serveur ne connait plus vaut encore sur un autre`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : le premier serveur ne connaît plus « p » ; le second, sur
+            // lequel on se connecte ensuite, a une piste « p » à lui.
+            val tirages = FakeTirageStore(epingleeDuServeur("p"))
+            val faux = FauxServeurDeSuggestion()
+            val vue = accueil(bibliotheque(song(1)), FakeHistory(emptyList()), tirages, serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+            assertEquals(1L, vue.state.value.suggestion?.songId)
+
+            faux.pistes = mapOf("p" to remoteSong("p"))
+            faux.serveur.value = AUTRE_SERVEUR
+            tirages.flux.value = epingleeDuServeur("p", AUTRE_SERVEUR)
+            runCurrent()
+
+            assertEquals("p", vue.state.value.suggestion?.idDuServeur)
+            assertEquals(listOf("p", "p"), faux.demandesDePiste)
+        }
+
+    @Test
     fun `au premier chargement de la bibliotheque rien n'est tire ni demande au serveur`() =
         runTest(mainDispatcherRule.dispatcher) {
             // S8 : tant que le MediaStore n'a pas répondu, la bibliothèque paraît
@@ -683,6 +704,7 @@ class HomeViewModelTest {
         const val MINUTE_MS = 60_000L
         const val HEURE_MS = 3_600_000L
         const val JOUR_MS = 86_400_000L
+        const val AUTRE_SERVEUR = "https://autre.example"
     }
 }
 

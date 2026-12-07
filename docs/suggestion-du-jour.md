@@ -302,3 +302,12 @@ celles des cinq artistes récents de S6.
 `never-played` a son propre classement et son plafond (un dixième des pistes
 par artiste) ; S19 le reprend tel quel, sans le compte d'écoutes par artiste de
 S7, que l'historique ne sait pas faire pour le serveur.
+
+**E10. L'historique ne dit pas de quel serveur vient une écoute.** Une ligne
+`remote:<id>` ne porte que l'identifiant de la piste. Après un changement de
+serveur, les écoutes faites sur le premier comptent pour le second : une piste
+du second qui porte le même identifiant sort de *Jamais écoutée* (S19), et
+*Dans l'esprit* et *Oubliée* (S20, S21) peuvent demander au second l'identifiant
+d'une piste écoutée sur le premier. Il faudrait que l'historique retienne le
+serveur, ce que le format de ses lignes ne prévoit pas. Les retraits et les
+vérifications de S23, eux, sont rangés par serveur.

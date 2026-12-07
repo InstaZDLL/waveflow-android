@@ -51,4 +51,10 @@ data class PisteDuServeur(val serveur: String, val song: RemoteSong) : PisteSugg
     override val album: String? get() = song.album
     override val pochette: Uri? get() = song.artworkUri
     override val cle: Long get() = song.id.hashCode().toLong()
+
+    /** La piste avec son serveur : deux serveurs peuvent donner le même identifiant à deux pistes. */
+    val identite: Identite get() = Identite(serveur, song.id)
+
+    /** Une piste du serveur, par l'adresse du serveur et son identifiant chez lui. */
+    data class Identite(val serveur: String, val id: String)
 }

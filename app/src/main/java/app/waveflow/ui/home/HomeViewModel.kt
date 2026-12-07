@@ -158,18 +158,20 @@ class HomeViewModel(
     private var jourAffiche: Long? = null
 
     /**
-     * Les pistes du serveur que celui-ci a dites inconnues depuis que l'accueil
-     * vit : une épinglée parmi elles fait tirer de nouveau (S23).
+     * Les pistes que chaque serveur, par son adresse, a dites inconnues depuis
+     * que l'accueil vit : une épinglée parmi elles fait tirer de nouveau (S23).
+     * Rangées par serveur : deux serveurs peuvent donner le même identifiant à
+     * deux pistes.
      */
-    private val retirees = MutableStateFlow<Set<String>>(emptySet())
+    private val retirees = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
 
     /**
      * Les pistes du serveur vérifiées, ou en cours de l'être, depuis que
-     * l'accueil vit : une fois chacune (S23, S25). Une piste tout juste tirée
-     * vient d'être vue sur le serveur et compte pour vérifiée. Lu et écrit sur
-     * le fil principal seulement.
+     * l'accueil vit : une fois chacune, pour son serveur (S23, S25). Une piste
+     * tout juste tirée vient d'être vue sur le serveur et compte pour vérifiée.
+     * Lu et écrit sur le fil principal seulement.
      */
-    private val verifiees = HashSet<String>()
+    private val verifiees = HashSet<PisteDuServeur.Identite>()
 
     /**
      * La suggestion du jour, et ce qu'il faut épingler pour qu'elle revienne.
@@ -183,7 +185,7 @@ class HomeViewModel(
         tirages.tirage,
         joursDe(horloge),
         combine(serveur.serveur, retirees) { adresse, retirees ->
-            adresse?.let { ServeurDuTirage(it, serveur, retirees) }
+            adresse?.let { ServeurDuTirage(it, serveur, retirees[it].orEmpty()) }
         },
     ) { library, ecoutes, enregistre, jour, duServeur ->
         // Pendant un rechargement, la bibliothèque garde ses morceaux : la
@@ -220,7 +222,7 @@ class HomeViewModel(
             },
             depuis = depuis,
             aEpingler = aEpingler,
-            duServeur = duServeurTiree?.song?.id,
+            duServeur = duServeurTiree?.identite,
             aVerifier = tiree.deLEpinglee,
         )
     }
@@ -228,7 +230,7 @@ class HomeViewModel(
         .onEach { tirage ->
             // S23 : une épinglée du serveur est vérifiée une fois, sans retenir
             // la bande ; une piste tout juste tirée vient d'être vue.
-            tirage.duServeur?.let { id -> if (tirage.aVerifier) verifier(id) else verifiees += id }
+            tirage.duServeur?.let { cle -> if (tirage.aVerifier) verifier(cle) else verifiees += cle }
 
             // Un nouveau tirage est gardé pour sa journée : une fois écoutée, la
             // piste ne serait plus tirée dans sa sorte, et l'accueil changerait
@@ -283,24 +285,29 @@ class HomeViewModel(
     }
 
     /**
-     * Demande au serveur s'il connaît encore la piste épinglée [id], une fois
-     * tant que l'accueil vit (S23). Inconnue, elle est retirée, et l'on tire de
-     * nouveau ; une demande en échec laisse la bande, et sera refaite au calcul
-     * suivant.
+     * Demande au serveur s'il connaît encore la piste épinglée [cle], une fois
+     * tant que l'accueil vit (S23). Inconnue, elle est retirée pour son serveur,
+     * et l'on tire de nouveau ; une demande en échec laisse la bande, et sera
+     * refaite au calcul suivant. Une épinglée ne revient que pour le serveur de
+     * la session : c'est lui que la demande interroge.
      */
-    private fun verifier(id: String) {
-        if (!verifiees.add(id)) return
+    private fun verifier(cle: PisteDuServeur.Identite) {
+        if (!verifiees.add(cle)) return
         viewModelScope.launch {
             val connue = try {
-                serveur.piste(id) != null
+                serveur.piste(cle.id) != null
             } catch (annulation: CancellationException) {
                 throw annulation
             } catch (echec: Exception) {
                 Log.w(TAG, "Épinglée du serveur non vérifiée", echec)
-                verifiees -= id
+                verifiees -= cle
                 return@launch
             }
-            if (!connue) retirees.update { it + id }
+            if (!connue) {
+                retirees.update { parServeur ->
+                    parServeur + (cle.serveur to parServeur[cle.serveur].orEmpty() + cle.id)
+                }
+            }
         }
     }
 
@@ -309,8 +316,8 @@ class HomeViewModel(
      *
      * @property aEpingler la suggestion à garder pour la journée, nulle quand
      *   c'est déjà celle qui est gardée.
-     * @property duServeur l'identifiant de la piste suggérée quand elle vient
-     *   du serveur.
+     * @property duServeur la piste suggérée, avec son serveur, quand elle
+     *   vient du serveur.
      * @property aVerifier vrai quand cette piste est l'épinglée revenue sans
      *   tirage, que le serveur peut avoir retirée depuis (S23).
      */
@@ -318,7 +325,7 @@ class HomeViewModel(
         val band: SuggestionBand?,
         val depuis: TirageDuJour,
         val aEpingler: SuggestionEpinglee?,
-        val duServeur: String?,
+        val duServeur: PisteDuServeur.Identite?,
         val aVerifier: Boolean,
     )
 
