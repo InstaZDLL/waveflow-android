@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -95,9 +96,12 @@ class HomeViewModelTest {
         private val refuse: Boolean = false,
     ) : TirageStore {
         val flux = MutableStateFlow(initial)
+
+        /** Chaque tirage écrit, dans l'ordre : le dernier ne dit pas tout. */
+        val ecrits = mutableListOf<TirageDuJour?>()
         override val tirage: Flow<TirageDuJour?> = flux
         override suspend fun modifier(transform: (TirageDuJour?) -> TirageDuJour?) {
-            if (!refuse) flux.update(transform)
+            if (!refuse) ecrits += flux.updateAndGet(transform)
         }
     }
 
@@ -678,6 +682,29 @@ class HomeViewModelTest {
 
             assertEquals("p", vue.state.value.suggestion?.idDuServeur)
             assertEquals(listOf("p", "p"), faux.demandesDePiste)
+        }
+
+    @Test
+    fun `un tirage revenu apres un changement de serveur ne s'epingle pas sous l'ancien`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : le tirage part avec le premier serveur ; on passe au second
+            // avant la réponse, qui vient donc de lui. Elle se montre un instant,
+            // mais ne s'écrit pas sous l'adresse du premier ; le calcul suivant
+            // tire de nouveau, pour le second.
+            val tirages = FakeTirageStore()
+            val attente = CompletableDeferred<Unit>()
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")), attente = attente)
+            val vue = accueil(bibliotheque(), FakeHistory(listOf(hierAuServeur("x"))), tirages, serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            faux.serveur.value = AUTRE_SERVEUR
+            attente.complete(Unit)
+            runCurrent()
+
+            val adresses = tirages.ecrits.map { (it?.epinglee?.piste as? PisteDuServeur)?.serveur }
+            assertEquals(listOf<String?>(AUTRE_SERVEUR), adresses)
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
         }
 
     @Test

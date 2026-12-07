@@ -217,7 +217,9 @@ l'adresse du serveur, l'identifiant, le titre, l'artiste, l'album, la pochette,
 la durée et les gains ReplayGain de la piste : la bande se redessine sans
 réseau, hors ligne comme après un redémarrage. Elle ne vaut que pour le serveur
 de la session ouverte ; sans session, ou sur un autre serveur, on tire de
-nouveau. Au démarrage, la suggestion attend que la session soit relue du
+nouveau. Un tirage pendant lequel la session a changé de serveur se montre,
+mais ne s'épingle pas : ses réponses ont pu venir du nouveau, et le calcul que
+ce changement déclenche tire de nouveau. Au démarrage, la suggestion attend que la session soit relue du
 disque : avant, elle paraît fermée sans l'être. Tant que l'accueil vit, elle est vérifiée une fois auprès du serveur,
 sans retenir la bande : une 404 fait tirer de nouveau, comme une piste disparue
 de l'appareil (S9). Une vérification en échec laisse la bande, et se refait au
