@@ -4,23 +4,23 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-07**, lots 10 (la lecture) et 11
-(l'interface) de la vague 5 fusionnés, sur `main` = `548b585`. Le lot 12
-(#147) se rebase avant sa fusion.
+Dernière mise à jour : **2026-12-07**, **la vague 5 est fusionnée en
+entier** : lots 10 (la lecture), 11 (l'interface) et 12 (la bibliothèque),
+sur `main` = `d6bba33`.
 
 ## État du dépôt
 
-- `main` = `548b585`. **Les vagues 1 à 4 sont fusionnées en entier** (vague 4 :
+- `main` = `d6bba33`. **Les vagues 1 à 5 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
-  lot 3 (#132) et le lot 9 (#140)**, puis **les lots 10 (#145) et 11
-  (#146) de la vague 5**. **Les six lots de la refonte v2 sont
+  lot 3 (#132) et le lot 9 (#140)**, puis **les lots 10 (#145), 11
+  (#146) et 12 (#147) de la vague 5**. **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1319 tests verts** au dernier `checks.sh` du lot 10 (`bb4dcae`), 1320
-  pour le lot 11 sur sa propre base ; `main` n'a pas été recompté après les
-  deux fusions. La CI
+- **1397 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 12
+  (`76d7c5b`), rebasé sur `main` après les lots 10 et 11 ; l'arbre de
+  `d6bba33` est le même. La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -115,7 +115,8 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les MR et les PR.
 
 5. Lot 10, la lecture (#138, #102, #137), **fusionné le 07/12 (#145)** ·
    lot 11, l'interface (#135, #109, #136, #141), **fusionné le 07/12 (#146)** ·
-   lot 12, la bibliothèque (#107, #111, #103), en PR (#147) — voir « La vague 5 ».
+   lot 12, la bibliothèque (#107, #111, #103), **fusionné le 07/12 (#147)** —
+   **faite le 07/12**, voir « La vague 5 ».
 
 **Ouvertes, hors vague** :
 - les écoutes faites sur le téléphone ne remontent pas au serveur
@@ -178,7 +179,7 @@ Six lots, dans cet ordre :
 Le fondu enchaîné **est hors plan** : Media3 ne le fournit pas, il faudrait deux
 lecteurs ou une chaîne audio maison.
 
-## La vague 5 (depuis le 07/12)
+## La vague 5 (le 07/12, achevée)
 
 Trois lots en parallèle, tracés le 07/12 à partir des issues ouvertes « hors
 vague ». Chacun regroupe les issues d'un même domaine, pour que les branches
@@ -231,11 +232,26 @@ Sur la PR, le contrôle des issues liées de CodeRabbit voulait la garantie des
 48 dp à 320 dp avec des durées longues : le périmètre réduit de #135, choisi
 par le mainteneur, est consigné dans l'issue, avec un renvoi à #144.
 
-**Le lot 12 (#147) : la bibliothèque**, en PR, à rebaser sur `main` après
-le lot 11 (conflit dans `ServerFakes.kt`). L'artiste d'album (#107),
+**Le lot 12 (#147, le 07/12) : la bibliothèque.** L'artiste d'album (#107),
 Android Auto en grille de pochettes (#111) et la suggestion du jour tirée du
-serveur (#103, règles dans `docs/suggestion-du-jour.md`). La suggestion du
-serveur est rangée par compte (`adresse#utilisateur`).
+serveur (#103, règles S18 à S26 dans `docs/suggestion-du-jour.md`). Rebasé
+sur `main` après le lot 11 ; seul conflit, `ServerFakes.kt`, où les ajouts
+des deux lots sont gardés.
+- **La suggestion du serveur est rangée par compte** (`adresse#utilisateur`,
+  `SuggestionsDuCatalogue.compteDe`), et non par adresse : épinglées,
+  retraits et vérifications.
+- **Un changement de compte** : la bande d'une piste du serveur ne se montre
+  que sous le compte qui l'a tirée, sans attendre le tirage du nouveau ; un
+  tirage pendant lequel le compte a changé ne s'épingle pas, quelle que soit
+  la source de sa piste (`pourLeCompteOuvert`). L'épinglée d'une piste de
+  l'appareil, elle, ne dépend pas du compte (S9).
+- **Revues** : MR GitLab !31 ; sur la PR, quatre fils de CodeRabbit, deux
+  corrigés (`f77d4ea`, `eb0e679`) et deux écartés. **Les courses à deux
+  changements de compte (A→B→A) pendant un même tirage sont écartées** : il
+  faudrait se déconnecter et se reconnecter deux fois pendant les requêtes,
+  l'app ne permettant pas de changer de compte directement (voir #136). Si le
+  changement direct de compte arrive, lier chaque réponse du catalogue au
+  compte qui l'a autorisée.
 
 ## Le chantier Sonic Editorial (du 27/11 au 07/12, achevé)
 
