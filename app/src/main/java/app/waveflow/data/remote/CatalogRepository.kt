@@ -6,6 +6,7 @@ import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.RemoteArtist
 import app.waveflow.model.RemoteArtistDetail
 import app.waveflow.model.RemoteSearchResults
+import app.waveflow.model.RemoteSong
 import app.waveflow.model.StreamRendering
 
 /**
@@ -49,6 +50,18 @@ class CatalogRepository(
     /** Les paroles d'une piste du serveur, `null` s'il n'en connaît pas. */
     suspend fun lyrics(trackId: String): Lyrics? =
         authorized { url, token -> api.lyrics(url, token, trackId) }
+
+    /** Voir [CatalogApi.mix]. */
+    suspend fun mix(mixId: String, limit: Int, utcOffsetMinutes: Int): List<RemoteSong> =
+        authorized { url, token -> api.mix(url, token, mixId, limit, utcOffsetMinutes) }
+
+    /** Voir [CatalogApi.similarSongs]. */
+    suspend fun similarSongs(trackId: String, limit: Int): List<RemoteSong> =
+        authorized { url, token -> api.similarSongs(url, token, trackId, limit) }
+
+    /** Voir [CatalogApi.track]. */
+    suspend fun track(trackId: String): RemoteSong? =
+        authorized { url, token -> api.track(url, token, trackId) }
 
     /**
      * Exécute [call] avec un jeton valide, en réessayant une fois sur refus.

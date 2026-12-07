@@ -25,7 +25,7 @@ fun libelleDeSorte(suggestion: Suggestion, jour: Long, essais: Int): String {
         SorteDeSuggestion.DansLEsprit -> SORTE_DANS_L_ESPRIT
         SorteDeSuggestion.JamaisEcoutee -> SORTE_JAMAIS_ECOUTEE
     }
-    return tournures[tournure(jour, essais, suggestion.song.id, SEL_SORTE, tournures.size) - 1]
+    return tournures[tournure(jour, essais, suggestion.piste.cle, SEL_SORTE, tournures.size) - 1]
 }
 
 /**
@@ -35,7 +35,7 @@ fun libelleDeSorte(suggestion: Suggestion, jour: Long, essais: Int): String {
  * @param fuseau celui de l'utilisateur, pour le mois et la date affichés.
  */
 fun raisonDe(suggestion: Suggestion, jour: Long, essais: Int, fuseau: ZoneId): String? {
-    val choix = Choix(jour, essais, suggestion.song.id)
+    val choix = Choix(jour, essais, suggestion.piste.cle)
     val raison = suggestion.raison
     return when (suggestion.sorte) {
         // Les deux tournures disent le mois : sans lui, pas de raison plutôt
@@ -54,7 +54,7 @@ fun raisonDe(suggestion: Suggestion, jour: Long, essais: Int, fuseau: ZoneId): S
             choix.parmi(RAISONS_DANS_L_ESPRIT, SEL_DANS_L_ESPRIT)(it)
         }
         SorteDeSuggestion.JamaisEcoutee -> {
-            val artiste = suggestion.song.artist.takeIf { parArtisteEcoute(suggestion) }
+            val artiste = suggestion.song?.artist?.takeIf { parArtisteEcoute(suggestion) }
             val ajoutee = raison.ajouteeMs?.takeIf { raisonParAjout(suggestion) }
             when {
                 artiste != null -> choix.parmi(RAISONS_ARTISTE_ECOUTE, SEL_JAMAIS_ARTISTE)(artiste)
@@ -75,11 +75,15 @@ fun raisonParAjout(suggestion: Suggestion): Boolean =
         !parArtisteEcoute(suggestion) &&
         (suggestion.raison.ajouteeMs ?: 0L) > 0L
 
-/** Une jamais écoutée dont l'artiste, connu, a déjà été écouté. */
-private fun parArtisteEcoute(suggestion: Suggestion): Boolean =
-    (suggestion.raison.ecoutesArtiste ?: 0L) > 0L &&
-        suggestion.song.artisteConnu != null &&
-        suggestion.song.artist != null
+/**
+ * Une jamais écoutée de l'appareil dont l'artiste, connu, a déjà été écouté. Une
+ * piste du serveur n'en est jamais une : on ne compte pas ses écoutes par
+ * artiste (S19).
+ */
+private fun parArtisteEcoute(suggestion: Suggestion): Boolean {
+    val song = suggestion.song ?: return false
+    return (suggestion.raison.ecoutesArtiste ?: 0L) > 0L && song.artisteConnu != null && song.artist != null
+}
 
 /** Les tournures d'une même suggestion, prises toutes par la même formule (S15). */
 private class Choix(private val jour: Long, private val essais: Int, private val songId: Long) {

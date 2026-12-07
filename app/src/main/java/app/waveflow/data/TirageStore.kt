@@ -2,15 +2,22 @@ package app.waveflow.data
 
 import android.content.Context
 import android.util.Log
+import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.waveflow.model.RemoteReplayGain
+import app.waveflow.model.RemoteSong
+import app.waveflow.suggestion.IdDeLAppareil
+import app.waveflow.suggestion.PisteDuServeur
+import app.waveflow.suggestion.PisteEpinglee
 import app.waveflow.suggestion.Raison
 import app.waveflow.suggestion.SorteDeSuggestion
 import app.waveflow.suggestion.SuggestionEpinglee
@@ -110,13 +117,35 @@ class DataStoreTirageStore(
         this[ESSAIS] = tirage.essais
         val epinglee = tirage.epinglee ?: return
         this[SORTE] = epinglee.sorte.name
-        this[PISTE] = epinglee.songId
+        when (val piste = epinglee.piste) {
+            is IdDeLAppareil -> this[PISTE] = piste.songId
+            is PisteDuServeur -> ecrire(piste)
+        }
         val raison = epinglee.raison
         raison.ecoutes?.let { this[ECOUTES] = it }
         raison.derniereEcouteMs?.let { this[DERNIERE_ECOUTE] = it }
         raison.artisteAncre?.let { this[ARTISTE_ANCRE] = it }
         raison.ecoutesArtiste?.let { this[ECOUTES_ARTISTE] = it }
         raison.ajouteeMs?.let { this[AJOUTEE] = it }
+    }
+
+    /** Une piste du serveur, entière : la bande se redessine sans réseau (S23). */
+    private fun MutablePreferences.ecrire(piste: PisteDuServeur) {
+        val song = piste.song
+        this[SERVEUR] = piste.serveur
+        this[PISTE_DU_SERVEUR] = song.id
+        // Borné comme à la lecture : un titre plus long ferait tenir l'épinglée
+        // pour absente au prochain démarrage.
+        this[TITRE] = song.title.take(NOM_MAX)
+        song.artist?.let { this[ARTISTE] = it }
+        song.album?.let { this[ALBUM] = it }
+        song.albumId?.let { this[ALBUM_ID] = it }
+        song.artworkUri?.let { this[POCHETTE] = it.toString() }
+        this[DUREE] = song.durationMs
+        song.replayGain.trackGainDb?.let { this[GAIN_TITRE] = it }
+        song.replayGain.trackPeak?.let { this[PIC_TITRE] = it }
+        song.replayGain.albumGainDb?.let { this[GAIN_ALBUM] = it }
+        song.replayGain.albumPeak?.let { this[PIC_ALBUM] = it }
     }
 
     /**
@@ -130,11 +159,11 @@ class DataStoreTirageStore(
         val jour = valeurs[JOUR] as? Long ?: return null
         val essais = (valeurs[ESSAIS] as? Int)?.takeIf { it >= 0 } ?: return null
         val sorte = (valeurs[SORTE] as? String)?.let { nom -> SorteDeSuggestion.entries.firstOrNull { it.name == nom } }
-        val piste = valeurs[PISTE] as? Long
+        val piste: PisteEpinglee? = (valeurs[PISTE] as? Long)?.let(::IdDeLAppareil) ?: pisteDuServeur(valeurs)
         val epinglee = if (sorte != null && piste != null) {
             SuggestionEpinglee(
                 sorte = sorte,
-                songId = piste,
+                piste = piste,
                 raison = Raison(
                     ecoutes = valeurs[ECOUTES] as? Int,
                     derniereEcouteMs = valeurs[DERNIERE_ECOUTE] as? Long,
@@ -151,6 +180,39 @@ class DataStoreTirageStore(
         return TirageDuJour(jour, essais, epinglee)
     }
 
+    /**
+     * La piste du serveur épinglée, nulle sans son serveur, son identifiant ou
+     * son titre. Un texte démesuré n'est pas porté jusqu'à l'écran : écarté s'il
+     * est facultatif, il fait tenir l'épinglée pour absente sinon.
+     */
+    private fun pisteDuServeur(valeurs: Map<Preferences.Key<*>, Any>): PisteDuServeur? {
+        fun texte(cle: Preferences.Key<String>, max: Int = NOM_MAX) =
+            (valeurs[cle] as? String)?.takeIf { it.length <= max }
+        val serveur = texte(SERVEUR, ADRESSE_MAX)
+        val id = texte(PISTE_DU_SERVEUR)
+        val titre = texte(TITRE)
+        if (serveur == null || id == null || titre == null) return null
+        return PisteDuServeur(
+            serveur,
+            RemoteSong(
+                id = id,
+                title = titre,
+                album = texte(ALBUM),
+                albumId = texte(ALBUM_ID),
+                artist = texte(ARTISTE),
+                trackNumber = null,
+                durationMs = valeurs[DUREE] as? Long ?: 0L,
+                artworkUri = texte(POCHETTE, ADRESSE_MAX)?.toUri(),
+                replayGain = RemoteReplayGain(
+                    trackGainDb = valeurs[GAIN_TITRE] as? Double,
+                    trackPeak = valeurs[PIC_TITRE] as? Double,
+                    albumGainDb = valeurs[GAIN_ALBUM] as? Double,
+                    albumPeak = valeurs[PIC_ALBUM] as? Double,
+                ),
+            ),
+        )
+    }
+
     private companion object {
         const val TAG = "TirageStore"
 
@@ -164,8 +226,25 @@ class DataStoreTirageStore(
         val ECOUTES_ARTISTE = longPreferencesKey("ecoutes_artiste")
         val AJOUTEE = longPreferencesKey("ajoutee")
 
+        // L'épinglée du serveur (S23).
+        val SERVEUR = stringPreferencesKey("serveur")
+        val PISTE_DU_SERVEUR = stringPreferencesKey("piste_du_serveur")
+        val TITRE = stringPreferencesKey("titre")
+        val ARTISTE = stringPreferencesKey("artiste")
+        val ALBUM = stringPreferencesKey("album")
+        val ALBUM_ID = stringPreferencesKey("album_id")
+        val POCHETTE = stringPreferencesKey("pochette")
+        val DUREE = longPreferencesKey("duree")
+        val GAIN_TITRE = doublePreferencesKey("gain_titre")
+        val PIC_TITRE = doublePreferencesKey("pic_titre")
+        val GAIN_ALBUM = doublePreferencesKey("gain_album")
+        val PIC_ALBUM = doublePreferencesKey("pic_album")
+
         /** Bien au-delà d'un nom d'artiste réel. */
         const val NOM_MAX = 512
+
+        /** Bien au-delà d'une adresse de serveur ou de pochette réelle. */
+        const val ADRESSE_MAX = 2048
 
         const val MAX_TENTATIVES = 3L
         const val DELAI_REPRISE_MS = 200L

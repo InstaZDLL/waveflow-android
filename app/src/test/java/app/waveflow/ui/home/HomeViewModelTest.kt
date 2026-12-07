@@ -7,22 +7,33 @@ import app.waveflow.data.RoomPlayHistoryRepository
 import app.waveflow.data.TirageStore
 import app.waveflow.data.local.PlayHistoryDao
 import app.waveflow.data.local.PlayHistoryEntity
+import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
+import app.waveflow.suggestion.PisteDeLAppareil
+import app.waveflow.suggestion.PisteDuServeur
 import app.waveflow.suggestion.Raison
+import app.waveflow.suggestion.SansServeur
 import app.waveflow.suggestion.SorteDeSuggestion
+import app.waveflow.suggestion.SourceDuServeur
 import app.waveflow.suggestion.SuggestionEpinglee
 import app.waveflow.suggestion.TirageDuJour
 import app.waveflow.testing.FakeMusicRepository
+import app.waveflow.testing.FauxServeurDeSuggestion
 import app.waveflow.testing.MainDispatcherRule
+import app.waveflow.testing.SERVEUR_DE_TEST
+import app.waveflow.testing.remoteSong
 import app.waveflow.testing.song
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -31,6 +42,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,14 +74,11 @@ class HomeViewModelTest {
     private class FakeHistory(entrees: List<PlayHistoryEntry>) : PlayHistoryRepository {
         private val flux = MutableStateFlow(entrees)
         override suspend fun record(mediaId: String) = Unit
-        override fun observeRecent(limit: Int): Flow<List<PlayHistoryEntry>> =
-            flux.map { it.take(limit) }
-        override fun observeMostPlayed(limit: Int): Flow<List<PlayHistoryEntry>> = flux
 
-        // Comme la requête : les pistes de l'appareil, la plus récente d'abord, bornées.
-        override fun observeLocal(limit: Int): Flow<List<PlayHistoryEntry>> = flux.map { lignes ->
-            lignes.filter { it.mediaId.startsWith("local:") }.sortedByDescending { it.lastPlayedAtMs }.take(limit)
-        }
+        // Comme la requête : la plus récente d'abord, bornée.
+        override fun observeRecent(limit: Int): Flow<List<PlayHistoryEntry>> =
+            flux.map { lignes -> lignes.sortedByDescending { it.lastPlayedAtMs }.take(limit) }
+        override fun observeMostPlayed(limit: Int): Flow<List<PlayHistoryEntry>> = flux
 
         /** Une écoute de plus, notée comme le ferait le service. */
         fun ecouter(mediaId: String, at: Long) = flux.update { lignes ->
@@ -88,9 +97,12 @@ class HomeViewModelTest {
         private val refuse: Boolean = false,
     ) : TirageStore {
         val flux = MutableStateFlow(initial)
+
+        /** Chaque tirage écrit, dans l'ordre : le dernier ne dit pas tout. */
+        val ecrits = mutableListOf<TirageDuJour?>()
         override val tirage: Flow<TirageDuJour?> = flux
         override suspend fun modifier(transform: (TirageDuJour?) -> TirageDuJour?) {
-            if (!refuse) flux.update(transform)
+            if (!refuse) ecrits += flux.updateAndGet(transform)
         }
     }
 
@@ -106,7 +118,8 @@ class HomeViewModelTest {
         history: PlayHistoryRepository,
         tirages: TirageStore = FakeTirageStore(),
         horloge: Clock = horlogeVirtuelle(),
-    ) = HomeViewModel(libraryStore, history, tirages, horloge, mainDispatcherRule.dispatcher)
+        serveur: SourceDuServeur = SansServeur,
+    ) = HomeViewModel(libraryStore, history, tirages, horloge, mainDispatcherRule.dispatcher, serveur)
 
     private fun ecoute(mediaId: String, at: Long) = PlayHistoryEntry(mediaId, at, 1)
 
@@ -126,7 +139,7 @@ class HomeViewModelTest {
             val garde = tirages.flux.value
             assertEquals(JOUR_DU_26, garde?.jour)
             assertEquals(0, garde?.essais)
-            assertEquals(bande.song.id, garde?.epinglee?.songId)
+            assertEquals(bande.songId, garde?.epinglee?.songId)
         }
 
     @Test
@@ -156,11 +169,11 @@ class HomeViewModelTest {
             runCurrent()
             val avant = vue.state.value.suggestion!!
 
-            historique.ecouter("local:${avant.song.id}", LE_26_NOVEMBRE_10H.toEpochMilli())
+            historique.ecouter("local:${avant.songId}", LE_26_NOVEMBRE_10H.toEpochMilli())
             runCurrent()
 
             assertEquals(avant, vue.state.value.suggestion)
-            assertEquals(avant.song.id, tirages.flux.value?.epinglee?.songId)
+            assertEquals(avant.songId, tirages.flux.value?.epinglee?.songId)
         }
 
     @Test
@@ -177,7 +190,7 @@ class HomeViewModelTest {
             runCurrent()
             val avant = vue.state.value.suggestion!!
 
-            historique.ecouter("local:${avant.song.id}", LE_26_NOVEMBRE_10H.toEpochMilli())
+            historique.ecouter("local:${avant.songId}", LE_26_NOVEMBRE_10H.toEpochMilli())
             runCurrent()
 
             assertEquals(avant, vue.state.value.suggestion)
@@ -199,7 +212,7 @@ class HomeViewModelTest {
             runCurrent()
             val avant = vue.state.value.suggestion!!
 
-            historique.ecouter("local:${avant.song.id}", LE_26_NOVEMBRE_10H.toEpochMilli())
+            historique.ecouter("local:${avant.songId}", LE_26_NOVEMBRE_10H.toEpochMilli())
             runCurrent()
 
             assertEquals(avant, vue.state.value.suggestion)
@@ -270,7 +283,7 @@ class HomeViewModelTest {
             val vue = accueil(bibliotheque(*pistes), FakeHistory(emptyList()), tirages)
             backgroundScope.launch { vue.state.collect {} }
             runCurrent()
-            val tiree = vue.state.value.suggestion!!.song.id
+            val tiree = vue.state.value.suggestion!!.songId
             val duMatin = if (tiree == 1L) 2L else 1L
 
             tirages.flux.value = TirageDuJour(
@@ -280,7 +293,7 @@ class HomeViewModelTest {
             )
             runCurrent()
 
-            assertEquals(duMatin, vue.state.value.suggestion?.song?.id)
+            assertEquals(duMatin, vue.state.value.suggestion?.songId)
             assertEquals(duMatin, tirages.flux.value?.epinglee?.songId)
         }
 
@@ -312,7 +325,7 @@ class HomeViewModelTest {
 
             val garde = tirages.flux.value!!
             assertEquals(1, garde.essais)
-            assertEquals(vue.state.value.suggestion?.song?.id, garde.epinglee?.songId)
+            assertEquals(vue.state.value.suggestion?.songId, garde.epinglee?.songId)
         }
 
     @Test
@@ -419,8 +432,6 @@ class HomeViewModelTest {
                         RoomPlayHistoryRepository(DaoEnPanne()).observeRecent(limit)
                     override fun observeMostPlayed(limit: Int): Flow<List<PlayHistoryEntry>> =
                         flowOf(emptyList())
-                    override fun observeLocal(limit: Int): Flow<List<PlayHistoryEntry>> =
-                        RoomPlayHistoryRepository(DaoEnPanne()).observeLocal(limit)
                 },
             )
             advanceUntilIdle()
@@ -439,8 +450,6 @@ class HomeViewModelTest {
             flow { throw IllegalStateException("base illisible") }
         override fun observeMostPlayed(limit: Int): Flow<List<PlayHistoryEntity>> =
             flowOf(emptyList())
-        override fun observeLocal(limit: Int): Flow<List<PlayHistoryEntity>> =
-            flow { throw IllegalStateException("base illisible") }
     }
 
     @Test
@@ -511,10 +520,336 @@ class HomeViewModelTest {
             )
         }
 
+    // --- La suggestion du serveur (S18 à S25 de `docs/suggestion-du-jour.md`) ---
+
+    /** Une écoute d'une piste du serveur hier : le serveur passe d'abord (S18). */
+    private fun hierAuServeur(id: String) = ecoute("remote:$id", LE_26_NOVEMBRE_10H.toEpochMilli() - JOUR_MS)
+
+    private fun epingleeDuServeur(id: String, adresse: String = SERVEUR_DE_TEST) = TirageDuJour(
+        JOUR_DU_26,
+        0,
+        SuggestionEpinglee(
+            SorteDeSuggestion.Oubliee,
+            PisteDuServeur(adresse, remoteSong(id)),
+            Raison(ecoutes = 3, derniereEcouteMs = 1L),
+        ),
+    )
+
+    private val SuggestionBand.idDuServeur: String?
+        get() = (piste as? PisteDuServeur)?.song?.id
+
+    @Test
+    fun `un tirage fait serveur injoignable ne s'epingle pas, et se refait ensuite`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S22 : le serveur passe d'abord mais ne répond pas ; l'appareil
+            // répond, sans fixer la journée.
+            val historique = FakeHistory(listOf(hierAuServeur("x")))
+            val tirages = FakeTirageStore()
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")), panne = true)
+            val vue = accueil(bibliotheque(song(1)), historique, tirages, serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            assertEquals(1L, vue.state.value.suggestion?.songId)
+            assertNull(tirages.flux.value?.epinglee)
+
+            // Le serveur revient ; le calcul suivant le retrouve, et épingle.
+            faux.panne = false
+            historique.ecouter("remote:y", LE_26_NOVEMBRE_10H.toEpochMilli())
+            runCurrent()
+
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+            assertEquals("n1", (tirages.flux.value?.epinglee?.piste as? PisteDuServeur)?.song?.id)
+        }
+
+    @Test
+    fun `l'epinglee du serveur se montre sans reseau, et sa verification se refait`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : hors ligne, la bande reste ; la vérification en échec sera
+            // refaite au calcul suivant.
+            val historique = FakeHistory(emptyList())
+            val faux = FauxServeurDeSuggestion(panne = true)
+            val vue =
+                accueil(bibliotheque(song(1)), historique, FakeTirageStore(epingleeDuServeur("p")), serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            assertEquals("p", vue.state.value.suggestion?.idDuServeur)
+            assertEquals(listOf("p"), faux.demandesDePiste)
+
+            historique.ecouter("local:1", LE_26_NOVEMBRE_10H.toEpochMilli())
+            runCurrent()
+
+            assertEquals("p", vue.state.value.suggestion?.idDuServeur)
+            assertEquals(listOf("p", "p"), faux.demandesDePiste)
+        }
+
+    @Test
+    fun `une epinglee que le serveur ne connait plus fait tirer de nouveau`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : la vérification reçoit une 404.
+            val tirages = FakeTirageStore(epingleeDuServeur("p"))
+            val vue = accueil(
+                bibliotheque(song(1)),
+                FakeHistory(emptyList()),
+                tirages,
+                serveur = FauxServeurDeSuggestion(),
+            )
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            assertEquals(1L, vue.state.value.suggestion?.songId)
+            assertEquals(1L, tirages.flux.value?.epinglee?.songId)
+        }
+
+    @Test
+    fun `l'epinglee du serveur n'est verifiee qu'une fois`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S25 : une requête à l'ouverture, pas une par calcul.
+            val historique = FakeHistory(emptyList())
+            val faux = FauxServeurDeSuggestion(pistes = mapOf("p" to remoteSong("p")))
+            val vue =
+                accueil(bibliotheque(song(1)), historique, FakeTirageStore(epingleeDuServeur("p")), serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+            historique.ecouter("local:1", LE_26_NOVEMBRE_10H.toEpochMilli())
+            runCurrent()
+            historique.ecouter("local:1", LE_26_NOVEMBRE_10H.toEpochMilli() + 1)
+            runCurrent()
+
+            assertEquals("p", vue.state.value.suggestion?.idDuServeur)
+            assertEquals(listOf("p"), faux.demandesDePiste)
+        }
+
+    @Test
+    fun `une piste du serveur tout juste tiree n'est pas verifiee`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S25 : le mix vient de la donner ; une fois épinglée, elle revient
+            // sans qu'on la redemande.
+            val tirages = FakeTirageStore()
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")))
+            val vue = accueil(bibliotheque(), FakeHistory(listOf(hierAuServeur("x"))), tirages, serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+            assertEquals("n1", (tirages.flux.value?.epinglee?.piste as? PisteDuServeur)?.song?.id)
+            assertTrue(faux.demandesDePiste.isEmpty())
+        }
+
+    @Test
+    fun `une piste qu'un serveur ne connait plus vaut encore sur un autre`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : le premier serveur ne connaît plus « p » ; le second, sur
+            // lequel on se connecte ensuite, a une piste « p » à lui.
+            val tirages = FakeTirageStore(epingleeDuServeur("p"))
+            val faux = FauxServeurDeSuggestion()
+            val vue = accueil(bibliotheque(song(1)), FakeHistory(emptyList()), tirages, serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+            assertEquals(1L, vue.state.value.suggestion?.songId)
+
+            faux.pistes = mapOf("p" to remoteSong("p"))
+            faux.serveur.value = AUTRE_SERVEUR
+            tirages.flux.value = epingleeDuServeur("p", AUTRE_SERVEUR)
+            runCurrent()
+
+            assertEquals("p", vue.state.value.suggestion?.idDuServeur)
+            assertEquals(listOf("p", "p"), faux.demandesDePiste)
+        }
+
+    @Test
+    fun `une verification revenue apres un changement de serveur ne retire rien`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : la vérification de « p » part vers le premier serveur ; on
+            // passe au second avant la réponse, qui ne vaut donc pas pour le
+            // premier. De retour sur lui, l'épinglée restée sur disque revient,
+            // et « p » est vérifiée de nouveau. Rien sur l'appareil : le second
+            // serveur ne tire rien, et n'écrit rien par-dessus.
+            val tirages = FakeTirageStore(epingleeDuServeur("p"))
+            val attente = CompletableDeferred<Unit>()
+            val faux = FauxServeurDeSuggestion(attente = attente)
+            val vue = accueil(bibliotheque(), FakeHistory(emptyList()), tirages, serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+            assertEquals("p", vue.state.value.suggestion?.idDuServeur)
+
+            faux.serveur.value = AUTRE_SERVEUR
+            attente.complete(Unit)
+            runCurrent()
+            assertNull(vue.state.value.suggestion)
+            assertTrue(tirages.ecrits.isEmpty())
+
+            faux.pistes = mapOf("p" to remoteSong("p"))
+            faux.serveur.value = SERVEUR_DE_TEST
+            runCurrent()
+
+            assertEquals("p", vue.state.value.suggestion?.idDuServeur)
+            assertEquals(listOf("p", "p"), faux.demandesDePiste)
+        }
+
+    @Test
+    fun `un tirage revenu apres un changement de serveur ne s'epingle pas sous l'ancien`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : le tirage part avec le premier serveur ; on passe au second
+            // avant la réponse, qui vient donc de lui. Elle ne se montre pas, ni
+            // ne s'écrit sous l'adresse du premier ; le calcul suivant tire de
+            // nouveau, pour le second.
+            val tirages = FakeTirageStore()
+            val attente = CompletableDeferred<Unit>()
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")), attente = attente)
+            val vue = accueil(bibliotheque(), FakeHistory(listOf(hierAuServeur("x"))), tirages, serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            faux.serveur.value = AUTRE_SERVEUR
+            attente.complete(Unit)
+            runCurrent()
+
+            val adresses = tirages.ecrits.map { (it?.epinglee?.piste as? PisteDuServeur)?.serveur }
+            assertEquals(listOf<String?>(AUTRE_SERVEUR), adresses)
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+        }
+
+    @Test
+    fun `un tirage tombe sur l'appareil apres un changement de compte ne s'epingle pas`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : le tirage part sous le premier compte, dont le mix ne rend
+            // rien, et finit sur une piste de l'appareil ; on est passé au
+            // second entre-temps. Ce choix, fait d'après les réponses du
+            // premier, ne s'épingle pas : le calcul suivant tire pour le second,
+            // dont le mix offre « n1 ».
+            val compte = MutableStateFlow<String?>(SERVEUR_DE_TEST)
+            val attente = CompletableDeferred<Unit>()
+            val source = object : SourceDuServeur {
+                override val serveur: Flow<String?> = compte
+
+                override suspend fun jamaisEcoutees(limite: Int): List<RemoteSong> {
+                    // La requête part vers la session ouverte à son départ.
+                    val vers = compte.value
+                    if (vers == SERVEUR_DE_TEST) attente.await()
+                    return if (vers == AUTRE_SERVEUR) listOf(remoteSong("n1")) else emptyList()
+                }
+
+                override suspend fun voisines(trackId: String, limite: Int): List<RemoteSong> = emptyList()
+
+                override suspend fun piste(trackId: String): RemoteSong? = null
+            }
+            val tirages = FakeTirageStore()
+            val vue = accueil(bibliotheque(song(1)), FakeHistory(listOf(hierAuServeur("x"))), tirages, serveur = source)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            compte.value = AUTRE_SERVEUR
+            attente.complete(Unit)
+            runCurrent()
+
+            val ecrites = tirages.ecrits.map { it?.epinglee?.piste }
+            assertEquals(listOf<Any?>(PisteDuServeur(AUTRE_SERVEUR, remoteSong("n1"))), ecrites)
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+        }
+
+    /** Les requêtes que le faux serveur a reçues, toutes sortes confondues. */
+    private val FauxServeurDeSuggestion.demandes: Int
+        get() = demandesJamais.size + demandesDeVoisines.size + demandesDePiste.size
+
+    @Test
+    fun `la bande d'un compte ne se montre plus sous un autre dont le tirage attend`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : la bande est tirée sous le premier compte ; on passe au
+            // second, dont le serveur ne répond pas. Tant que son tirage attend,
+            // la bande du premier ne se montre pas : le second serveur ne
+            // connaît pas sa piste.
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")))
+            val vue = accueil(bibliotheque(), FakeHistory(listOf(hierAuServeur("x"))), serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+            val avant = faux.demandes
+
+            faux.attente = CompletableDeferred()
+            faux.serveur.value = AUTRE_SERVEUR
+            runCurrent()
+
+            assertTrue(faux.demandes > avant)
+            assertNull(vue.state.value.suggestion)
+        }
+
+    @Test
+    fun `avec le meme compte la bande reste quand le serveur ne repond pas`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : « Autre suggestion » fait tirer de nouveau, et le serveur ne
+            // répond pas. Le compte n'a pas changé : la bande reste, jouable.
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")))
+            val vue = accueil(bibliotheque(), FakeHistory(listOf(hierAuServeur("x"))), serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+            val avant = faux.demandes
+
+            faux.attente = CompletableDeferred()
+            vue.anotherSuggestion()
+            runCurrent()
+
+            assertTrue(faux.demandes > avant)
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+        }
+
+    @Test
+    fun `au premier chargement de la bibliotheque rien n'est tire ni demande au serveur`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S8 : tant que le MediaStore n'a pas répondu, la bibliothèque paraît
+            // vide ; l'épinglée de l'appareil ne cède pas pour autant au serveur.
+            val pistes = MutableSharedFlow<List<Song>>()
+            val magasin = LibraryStore(FakeMusicRepository(pistes), backgroundScope).also { it.load() }
+            val epinglee = SuggestionEpinglee(SorteDeSuggestion.JamaisEcoutee, 1L, Raison())
+            val tirages = FakeTirageStore(TirageDuJour(JOUR_DU_26, 0, epinglee))
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")))
+            val vue = accueil(magasin, FakeHistory(emptyList()), tirages, serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            assertNull(vue.state.value.suggestion)
+            assertTrue(faux.demandesJamais.isEmpty())
+            assertEquals(1L, tirages.flux.value?.epinglee?.songId)
+
+            pistes.emit(listOf(song(1), song(2)))
+            runCurrent()
+
+            assertEquals(1L, vue.state.value.suggestion?.songId)
+            assertTrue(faux.demandesJamais.isEmpty())
+        }
+
+    @Test
+    fun `l'accueil n'attend pas le serveur pour s'afficher`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S25 : le premier tirage attend le mix ; la bibliothèque, non.
+            val attente = CompletableDeferred<Unit>()
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")), attente = attente)
+            val vue = accueil(bibliotheque(song(1)), FakeHistory(listOf(hierAuServeur("x"))), serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+
+            assertEquals(false, vue.state.value.isLoading)
+            assertEquals(1, vue.state.value.songCount)
+            assertNull(vue.state.value.suggestion)
+
+            attente.complete(Unit)
+            runCurrent()
+
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+        }
+
     private companion object {
         val LE_26_NOVEMBRE_10H: Instant = Instant.parse("2026-11-26T10:00:00Z")
         val JOUR_DU_26: Long = LocalDate.of(2026, 11, 26).toEpochDay()
         const val MINUTE_MS = 60_000L
         const val HEURE_MS = 3_600_000L
+        const val JOUR_MS = 86_400_000L
+        const val AUTRE_SERVEUR = "https://autre.example"
     }
 }
+
+/** Le morceau de l'appareil que la bande propose. */
+private val SuggestionBand.songId: Long
+    get() = (piste as PisteDeLAppareil).song.id

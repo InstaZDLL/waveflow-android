@@ -3,6 +3,9 @@ package app.waveflow.ui.home
 import app.waveflow.model.Album
 import app.waveflow.model.Library
 import app.waveflow.model.Song
+import app.waveflow.playback.mediaId
+import app.waveflow.suggestion.PisteDeLAppareil
+import app.waveflow.suggestion.PisteDuServeur
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.playbackFinished
 import app.waveflow.ui.player.playingOrStarting
@@ -60,7 +63,12 @@ internal fun listeningState(player: PlayerUiState): String = when {
  * « Reprendre » (#118).
  */
 internal fun suggestionShownByCard(band: SuggestionBand, player: PlayerUiState, resume: ResolvedResume?): Boolean =
-    when (val charge = player.track) {
-        null -> resume?.song?.id == band.song.id
-        else -> charge.localSongId == band.song.id
+    when (val piste = band.piste) {
+        is PisteDeLAppareil -> when (val charge = player.track) {
+            null -> resume?.song?.id == piste.song.id
+            else -> charge.localSongId == piste.song.id
+        }
+        // La reprise ne relance qu'un morceau de l'appareil : seule la carte
+        // du morceau chargé peut montrer une piste du serveur (S24).
+        is PisteDuServeur -> player.track?.mediaId == piste.song.mediaId
     }

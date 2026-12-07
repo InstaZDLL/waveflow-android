@@ -6,6 +6,7 @@ import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.RemoteArtist
 import app.waveflow.model.RemoteArtistDetail
 import app.waveflow.model.RemoteSearchResults
+import app.waveflow.model.RemoteSong
 import app.waveflow.model.StreamRendering
 import kotlinx.serialization.SerializationException
 
@@ -134,6 +135,66 @@ class HttpCatalogApi(
         }
     }
 
+    override suspend fun mix(
+        serverUrl: String,
+        accessToken: String,
+        mixId: String,
+        limit: Int,
+        utcOffsetMinutes: Int,
+    ): List<RemoteSong> = sauf404(emptyList()) {
+        http.get(
+            serverUrl = serverUrl,
+            path = MIXES,
+            pathSegment = mixId,
+            query = mapOf("limit" to limit.toString(), "utc_offset_minutes" to utcOffsetMinutes.toString()),
+            accessToken = accessToken,
+        ).decode<MixResponse>().songs.map { it.toModel(artwork(serverUrl)) }
+    }
+
+    override suspend fun similarSongs(
+        serverUrl: String,
+        accessToken: String,
+        trackId: String,
+        limit: Int,
+    ): List<RemoteSong> {
+        // Un segment encodé ne peut désigner aucune autre route ; l'identifiant
+        // est vérifié comme pour les paroles, faute d'en connaître d'autres.
+        if (!trackId.matches(IDENTIFIANT_DE_PISTE)) return emptyList()
+        return sauf404(emptyList()) {
+            http.get(
+                serverUrl = serverUrl,
+                path = SIMILAR_SONGS,
+                pathSegment = trackId,
+                query = mapOf("limit" to limit.toString()),
+                accessToken = accessToken,
+            ).decode<List<SongResponse>>().map { it.toModel(artwork(serverUrl)) }
+        }
+    }
+
+    /** Le détail d'une piste aplatit ses champs : ceux d'une piste de liste, et d'autres qu'on ignore. */
+    override suspend fun track(serverUrl: String, accessToken: String, trackId: String): RemoteSong? {
+        if (!trackId.matches(IDENTIFIANT_DE_PISTE)) return null
+        return sauf404(null) {
+            http.get(
+                serverUrl = serverUrl,
+                path = TRACKS,
+                pathSegment = trackId,
+                accessToken = accessToken,
+            ).decode<SongResponse>().toModel(artwork(serverUrl))
+        }
+    }
+
+    /**
+     * [appel], ou [absent] quand le serveur répond 404 : il ne connaît pas ce
+     * qu'on lui demande, ce qui n'est pas une panne. Tout autre refus remonte.
+     */
+    private suspend fun <T> sauf404(absent: T, appel: suspend () -> T): T = try {
+        appel()
+    } catch (refus: ServerException.Rejected) {
+        if (refus.httpCode != HTTP_NOT_FOUND) throw refus
+        absent
+    }
+
     /**
      * L'original ne dit rien : le serveur le sert par défaut, et refuse qu'on
      * lui donne un débit ou un décalage.
@@ -167,6 +228,8 @@ class HttpCatalogApi(
         const val ARTISTS = "api/v2/artists"
         const val TRACKS = "api/v2/tracks"
         const val SEARCH = "api/v2/search"
+        const val MIXES = "api/v2/mixes"
+        const val SIMILAR_SONGS = "api/v2/similar-songs"
         const val HTTP_NOT_FOUND = 404
 
         /** Un UUID, ou tout identifiant fait de lettres, chiffres et tirets. */

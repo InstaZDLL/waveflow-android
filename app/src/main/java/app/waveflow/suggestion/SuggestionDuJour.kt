@@ -1,9 +1,11 @@
 package app.waveflow.suggestion
 
+import android.util.Log
 import app.waveflow.data.PlayHistoryEntry
 import app.waveflow.model.Library
 import app.waveflow.model.Song
 import app.waveflow.playback.localSongIdOf
+import kotlinx.coroutines.CancellationException
 
 /**
  * Pourquoi l'accueil propose une piste. L'ordre est celui du bureau et compte :
@@ -42,53 +44,158 @@ data class Raison(
     val ajouteeMs: Long? = null,
 )
 
-/** La suggestion du jour : une piste de l'appareil, et pourquoi elle. */
+/** La suggestion du jour : une piste, de l'appareil ou du serveur, et pourquoi elle. */
 data class Suggestion(
     val sorte: SorteDeSuggestion,
-    val song: Song,
+    val piste: PisteSuggeree,
     val raison: Raison,
-)
+) {
+    constructor(sorte: SorteDeSuggestion, song: Song, raison: Raison) : this(sorte, PisteDeLAppareil(song), raison)
 
-/** Une suggestion telle qu'on la garde pour sa journée : la piste par son identifiant (S9). */
+    /** La piste de l'appareil, nulle pour une piste du serveur. */
+    val song: Song?
+        get() = (piste as? PisteDeLAppareil)?.song
+}
+
+/**
+ * Une suggestion telle qu'on la garde pour sa journée : une piste de l'appareil
+ * par son identifiant (S9), une piste du serveur entière (S23).
+ */
 data class SuggestionEpinglee(
     val sorte: SorteDeSuggestion,
-    val songId: Long,
+    val piste: PisteEpinglee,
     val raison: Raison,
+) {
+    constructor(sorte: SorteDeSuggestion, songId: Long, raison: Raison) : this(sorte, IdDeLAppareil(songId), raison)
+
+    /** L'identifiant MediaStore de la piste, nul pour une piste du serveur. */
+    val songId: Long?
+        get() = (piste as? IdDeLAppareil)?.songId
+}
+
+fun Suggestion.epinglee(): SuggestionEpinglee = SuggestionEpinglee(
+    sorte,
+    when (val tiree = piste) {
+        is PisteDeLAppareil -> IdDeLAppareil(tiree.song.id)
+        is PisteDuServeur -> tiree
+    },
+    raison,
 )
 
-fun Suggestion.epinglee(): SuggestionEpinglee = SuggestionEpinglee(sorte, song.id, raison)
+/**
+ * Une suggestion tirée, et ce qu'en fait l'accueil.
+ *
+ * @property suggestion nulle quand aucune sorte n'a rien à offrir (S13).
+ * @property complet faux quand une requête au serveur a échoué en chemin, ou
+ *   que la bibliothèque est illisible (S26) : le
+ *   tirage ne s'épingle pas (S22).
+ * @property deLEpinglee vrai quand c'est l'épinglée qui revient, sans tirage.
+ */
+data class Tiree(
+    val suggestion: Suggestion?,
+    val complet: Boolean = true,
+    val deLEpinglee: Boolean = false,
+)
 
 /**
  * La suggestion de l'accueil pour le jour et le nombre d'appuis sur « Autre
  * suggestion » de [tirage].
  *
  * Son épinglée, celle que ce jour et ce nombre d'appuis ont déjà donnée, revient
- * telle quelle tant que sa piste est dans la bibliothèque (S9) ; sinon un
- * nouveau tirage est fait. Nulle quand aucune sorte n'a rien à offrir (S13).
+ * telle quelle tant qu'elle vaut encore (S9 et S23) ; sinon un nouveau tirage
+ * est fait. Chaque sorte, dans l'ordre de S1, est essayée sur la source où l'on
+ * écoute, puis sur l'autre (S18) ; sans [serveur], sur l'appareil seul.
  *
  * @param tirage le tirage qui vaut pour aujourd'hui (voir [pour]).
- * @param historique les lignes de l'historique ; seules celles des pistes de
- *   l'appareil comptent (S8), et l'appelant les borne (S17).
- * @param maintenantMs l'instant du tirage, pour les fenêtres de S5 et S6.
+ * @param historique les lignes de l'historique, des deux sources ; l'appelant
+ *   les borne (S17).
+ * @param maintenantMs l'instant du tirage, pour les fenêtres de S5, S6, S18, S20
+ *   et S21.
+ * @param serveur celui de la session ouverte, nul sans session (S8).
  */
-fun suggestionDuJour(
+suspend fun suggestionDuJour(
     tirage: TirageDuJour,
     bibliotheque: Library,
     historique: List<PlayHistoryEntry>,
     maintenantMs: Long,
-): Suggestion? {
-    tirage.epinglee?.let { epinglee ->
-        bibliotheque.songsById[epinglee.songId]?.let { piste ->
-            return Suggestion(epinglee.sorte, piste, epinglee.raison)
-        }
-    }
+    serveur: ServeurDuTirage? = null,
+): Tiree {
+    tirage.epinglee?.valable(bibliotheque, serveur)?.let { return Tiree(it, deLEpinglee = true) }
+    // S9 : au premier chargement, la bibliothèque est vide sans l'être. Rien
+    // n'est tiré, ni demandé au serveur, et rien ne s'épingle.
+    if (bibliotheque.isLoading && bibliotheque.songs.isEmpty()) return Tiree(null, complet = false)
     val (jour, essais) = tirage
     val ecoutes = Ecoutes(bibliotheque, historique)
-    for (sorte in ordreDesSortes(jour, essais)) {
-        val candidats = ecoutes.courteListe(sorte, maintenantMs)
-        if (candidats.isNotEmpty()) return candidats[rangTire(candidats.size, jour, essais, sorte)]
+    // S26 : une bibliothèque illisible garde les morceaux de sa dernière lecture
+    // réussie, qui ne disent plus ce que l'appareil contient. L'appareil n'est
+    // pas une source, et le tirage, qui ne sait pas si l'épinglée de l'appareil
+    // vaut encore, se montre sans la remplacer.
+    val lisible = bibliotheque.errorMessage == null
+    var complet = lisible
+    val appareil: suspend (SorteDeSuggestion) -> Suggestion? = { sorte ->
+        val candidats = if (lisible) ecoutes.courteListe(sorte, maintenantMs) else emptyList()
+        candidats.getOrNull(rangTire(candidats.size, jour, essais, sorte))
     }
-    return null
+    val sources = if (serveur == null) {
+        listOf(appareil)
+    } else {
+        val distant = EcoutesDuServeur(serveur, historique)
+        val duServeur: suspend (SorteDeSuggestion) -> Suggestion? = { sorte ->
+            try {
+                distant.tirer(sorte, jour, essais, maintenantMs)
+            } catch (annulation: CancellationException) {
+                throw annulation
+            } catch (echec: Exception) {
+                // S22 : la sorte n'a rien de ce côté, le tirage continue, et ne
+                // s'épinglera pas.
+                Log.w(TAG, "Serveur injoignable pendant le tirage", echec)
+                complet = false
+                null
+            }
+        }
+        if (serveurDAbord(historique, maintenantMs)) listOf(duServeur, appareil) else listOf(appareil, duServeur)
+    }
+    val tiree = ordreDesSortes(jour, essais).firstNotNullOfOrNull { sorte ->
+        sources.firstNotNullOfOrNull { source -> source(sorte) }
+    }
+    return Tiree(tiree, complet)
+}
+
+/**
+ * L'épinglée telle qu'elle revient, ou nulle quand elle ne vaut plus : une
+ * piste de l'appareil sortie de la bibliothèque (S9), ou d'une bibliothèque
+ * illisible, qui ne dit plus si elle y est (S26) ; une piste du serveur sans
+ * session, d'un autre serveur, ou que le serveur a dite inconnue (S23).
+ */
+internal fun SuggestionEpinglee.valable(bibliotheque: Library, serveur: ServeurDuTirage?): Suggestion? =
+    when (val tenue = piste) {
+        is IdDeLAppareil ->
+            bibliotheque.songsById[tenue.songId]
+                ?.takeIf { bibliotheque.errorMessage == null }
+                ?.let { Suggestion(sorte, it, raison) }
+        is PisteDuServeur ->
+            tenue
+                .takeIf { serveur != null && it.serveur == serveur.adresse && it.song.id !in serveur.retirees }
+                ?.let { Suggestion(sorte, it, raison) }
+    }
+
+/**
+ * S18 : le serveur passe d'abord quand l'historique compte plus de pistes du
+ * serveur que de l'appareil écoutées ces 30 derniers jours. À égalité,
+ * l'appareil.
+ */
+internal fun serveurDAbord(historique: List<PlayHistoryEntry>, maintenantMs: Long): Boolean {
+    val depuis = maintenantMs - JOURS_FRAICHEUR * JOUR_MS
+    var appareil = 0
+    var serveur = 0
+    for (entree in historique) {
+        if (entree.lastPlayedAtMs < depuis) continue
+        when {
+            localSongIdOf(entree.mediaId) != null -> appareil++
+            pisteDuServeurDe(entree.mediaId) != null -> serveur++
+        }
+    }
+    return serveur > appareil
 }
 
 /** La courte liste d'une sorte, la meilleure d'abord (S4 à S7) : ce parmi quoi l'on tire. */
@@ -234,6 +341,8 @@ private val PlusRecenteDAbord: Comparator<Song> =
 
 /** Ce que le MediaStore écrit quand le tag d'artiste manque. */
 private const val ARTISTE_INCONNU = "<unknown>"
+
+private const val TAG = "SuggestionDuJour"
 
 internal const val JOUR_MS = 86_400_000L
 

@@ -7,6 +7,7 @@ import app.waveflow.suggestion.SorteDeSuggestion.DansLEsprit
 import app.waveflow.suggestion.SorteDeSuggestion.JamaisEcoutee
 import app.waveflow.suggestion.SorteDeSuggestion.Oubliee
 import app.waveflow.testing.song
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,6 +33,10 @@ class SuggestionDuJourTest {
     private fun liste(sorte: SorteDeSuggestion, lib: Library, historique: List<PlayHistoryEntry>) =
         courteListeDe(sorte, lib, historique, MAINTENANT)
 
+    /** Le tirage sur l'appareil seul, sans session. */
+    private fun tirage(tirage: TirageDuJour, lib: Library, historique: List<PlayHistoryEntry>, maintenantMs: Long) =
+        runBlocking { suggestionDuJour(tirage, lib, historique, maintenantMs).suggestion }
+
     @Test
     fun `une oubliee a ete ecoutee au moins trois fois et pas depuis soixante jours`() {
         val lib = bibliotheque(song(1), song(2), song(3), song(4))
@@ -45,7 +50,7 @@ class SuggestionDuJourTest {
 
         val oubliees = liste(Oubliee, lib, historique)
 
-        assertEquals(listOf(1L), oubliees.map { it.song.id })
+        assertEquals(listOf(1L), oubliees.map { it.song?.id })
         assertEquals(Raison(ecoutes = 3, derniereEcouteMs = MAINTENANT - 61 * JOUR_MS), oubliees.single().raison)
     }
 
@@ -72,7 +77,7 @@ class SuggestionDuJourTest {
             ecoute(5, joursAvant = 300, ecoutes = 5),
         )
 
-        assertEquals(listOf(1L, 2L, 5L, 4L, 6L), liste(Oubliee, lib, historique).map { it.song.id })
+        assertEquals(listOf(1L, 2L, 5L, 4L, 6L), liste(Oubliee, lib, historique).map { it.song?.id })
     }
 
     @Test
@@ -86,7 +91,7 @@ class SuggestionDuJourTest {
 
         assertTrue(liste(Oubliee, lib, historique).isEmpty())
         // La ligne du serveur ne rend pas « écoutée » la piste locale de même numéro.
-        assertEquals(listOf(1L), liste(JamaisEcoutee, lib, historique).map { it.song.id })
+        assertEquals(listOf(1L), liste(JamaisEcoutee, lib, historique).map { it.song?.id })
     }
 
     @Test
@@ -124,7 +129,7 @@ class SuggestionDuJourTest {
 
         // Les artistes 1 à 5 ; de chacun, les pistes pas entendues depuis trente
         // jours, par identifiant, deux au plus.
-        assertEquals(listOf(12L, 21L, 22L, 31L, 32L, 41L, 42L, 51L, 52L), esprit.map { it.song.id })
+        assertEquals(listOf(12L, 21L, 22L, 31L, 32L, 41L, 42L, 51L, 52L), esprit.map { it.song?.id })
         assertEquals("Artiste 2", esprit[1].raison.artisteAncre)
         assertTrue(esprit.all { it.sorte == DansLEsprit })
     }
@@ -138,7 +143,7 @@ class SuggestionDuJourTest {
             ecoute(3, joursAvant = 31),
         )
 
-        assertEquals(listOf(3L), liste(DansLEsprit, lib, historique).map { it.song.id })
+        assertEquals(listOf(3L), liste(DansLEsprit, lib, historique).map { it.song?.id })
     }
 
     @Test
@@ -158,7 +163,7 @@ class SuggestionDuJourTest {
 
         val jamais = liste(JamaisEcoutee, lib, historique)
 
-        assertEquals(listOf(2L, 4L, 5L, 6L), jamais.map { it.song.id })
+        assertEquals(listOf(2L, 4L, 5L, 6L), jamais.map { it.song?.id })
         assertEquals(Raison(ecoutesArtiste = 5, ajouteeMs = 300), jamais.first().raison)
         assertEquals(Raison(ecoutesArtiste = 0, ajouteeMs = 900), jamais[1].raison)
     }
@@ -169,7 +174,7 @@ class SuggestionDuJourTest {
         // Le jour 20 000 commence par Jamais écoutée (S1).
         val jour = 20_000L
 
-        val tiree = suggestionDuJour(TirageDuJour(jour, 0, null), lib, emptyList(), MAINTENANT)
+        val tiree = tirage(TirageDuJour(jour, 0, null), lib, emptyList(), MAINTENANT)
 
         val courte = liste(JamaisEcoutee, lib, emptyList())
         assertEquals(courte[rangTire(courte.size, jour, 0, JamaisEcoutee)], tiree)
@@ -181,7 +186,7 @@ class SuggestionDuJourTest {
         // non plus, sans écoute récente : c'est Jamais écoutée qui répond.
         val lib = bibliotheque(song(1))
 
-        val tiree = suggestionDuJour(TirageDuJour(20_001, 0, null), lib, emptyList(), MAINTENANT)
+        val tiree = tirage(TirageDuJour(20_001, 0, null), lib, emptyList(), MAINTENANT)
 
         assertEquals(JamaisEcoutee, tiree?.sorte)
     }
@@ -194,7 +199,7 @@ class SuggestionDuJourTest {
         val epinglee = SuggestionEpinglee(JamaisEcoutee, 1, Raison(ecoutesArtiste = 0, ajouteeMs = 5))
 
         val tiree =
-            suggestionDuJour(TirageDuJour(20_000, 0, epinglee), lib, listOf(ecoute(1, joursAvant = 0)), MAINTENANT)
+            tirage(TirageDuJour(20_000, 0, epinglee), lib, listOf(ecoute(1, joursAvant = 0)), MAINTENANT)
 
         assertEquals(Suggestion(JamaisEcoutee, song(1), epinglee.raison), tiree)
     }
@@ -204,7 +209,7 @@ class SuggestionDuJourTest {
         val lib = bibliotheque(song(2))
         val epinglee = SuggestionEpinglee(Oubliee, 1, Raison(ecoutes = 4))
 
-        val tiree = suggestionDuJour(TirageDuJour(20_000, 0, epinglee), lib, emptyList(), MAINTENANT)
+        val tiree = tirage(TirageDuJour(20_000, 0, epinglee), lib, emptyList(), MAINTENANT)
 
         assertEquals(2L, tiree?.song?.id)
         assertEquals(JamaisEcoutee, tiree?.sorte)
@@ -213,7 +218,7 @@ class SuggestionDuJourTest {
     @Test
     fun `une bibliotheque vide n'a rien a suggerer`() {
         assertNull(
-            suggestionDuJour(TirageDuJour(20_000, 0, null), bibliotheque(), listOf(ecoute(1, 100, 9)), MAINTENANT),
+            tirage(TirageDuJour(20_000, 0, null), bibliotheque(), listOf(ecoute(1, 100, 9)), MAINTENANT),
         )
     }
 

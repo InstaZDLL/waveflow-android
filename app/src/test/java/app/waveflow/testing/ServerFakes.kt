@@ -200,6 +200,32 @@ class FakeCatalogApi(
         return lyrics
     }
 
+    override suspend fun mix(
+        serverUrl: String,
+        accessToken: String,
+        mixId: String,
+        limit: Int,
+        utcOffsetMinutes: Int,
+    ): List<RemoteSong> {
+        record(serverUrl, accessToken, null)
+        return emptyList()
+    }
+
+    override suspend fun similarSongs(
+        serverUrl: String,
+        accessToken: String,
+        trackId: String,
+        limit: Int,
+    ): List<RemoteSong> {
+        record(serverUrl, accessToken, null)
+        return emptyList()
+    }
+
+    override suspend fun track(serverUrl: String, accessToken: String, trackId: String): RemoteSong? {
+        record(serverUrl, accessToken, null)
+        return null
+    }
+
     /** Le rendu demandé au dernier ticket. */
     var lastRendering: StreamRendering? = null
         private set
@@ -365,6 +391,19 @@ class PagingCatalogApi(
     ): String = "$serverUrl/api/v2/stream/ticket-$trackId"
 
     override suspend fun lyrics(serverUrl: String, accessToken: String, trackId: String): Lyrics? = null
+
+    override suspend fun mix(
+        serverUrl: String,
+        accessToken: String,
+        mixId: String,
+        limit: Int,
+        utcOffsetMinutes: Int,
+    ): List<RemoteSong> = emptyList()
+
+    override suspend fun similarSongs(serverUrl: String, accessToken: String, trackId: String, limit: Int) =
+        emptyList<RemoteSong>()
+
+    override suspend fun track(serverUrl: String, accessToken: String, trackId: String): RemoteSong? = null
 
     private fun albumsFor(serverUrl: String, accessToken: String): List<RemoteAlbum> =
         albumsOf?.invoke(serverUrl, accessToken) ?: albums

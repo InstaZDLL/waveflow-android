@@ -55,6 +55,7 @@ class MediaStoreMusicRepository(
             MediaStore.Audio.Media.ARTIST_ID,
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
+            ALBUM_ARTIST,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.DATE_ADDED,
@@ -73,6 +74,7 @@ class MediaStoreMusicRepository(
             val artistIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST_ID)
             val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+            val albumArtistCol = cursor.getColumnIndexOrThrow(ALBUM_ARTIST)
             val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val displayNameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
             val addedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
@@ -92,6 +94,7 @@ class MediaStoreMusicRepository(
                     artistId = cursor.getLong(artistIdCol),
                     album = cursor.getString(albumCol),
                     albumId = albumId,
+                    albumArtist = cursor.getString(albumArtistCol),
                     durationMs = cursor.getLong(durationCol),
                     artworkUri = ContentUris.withAppendedId(ALBUM_ART_BASE, albumId),
                     // Le MediaStore date en secondes ; le reste de
@@ -113,5 +116,16 @@ class MediaStoreMusicRepository(
         val ALBUM_ART_BASE: Uri = "content://media/external/audio/albumart".toUri()
 
         const val MILLIS_PAR_SECONDE = 1_000L
+
+        /**
+         * La colonne de l'artiste d'album, demandée par son nom. La constante
+         * publique (`MediaStore.MediaColumns.ALBUM_ARTIST`) date d'Android 11 ;
+         * avant, la même colonne de la vue audio était déjà déclarée, mais
+         * cachée (`AudioColumns.ALBUM_ARTIST`, marquée `@hide`). Le nom évite
+         * l'avertissement du lint sur une constante plus récente que
+         * `minSdk`. Non éprouvé sous Android 8 à 10 : l'émulateur du dépôt
+         * est en Android 17.
+         */
+        const val ALBUM_ARTIST = "album_artist"
     }
 }

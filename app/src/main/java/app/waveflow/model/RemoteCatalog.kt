@@ -31,6 +31,15 @@ data class RemoteArtist(
     val artworkUri: Uri?,
 )
 
+/**
+ * Une piste du serveur.
+ *
+ * @property artistId l'artiste principal, pour plafonner une courte liste par
+ *   artiste (S19 et S20 de `docs/suggestion-du-jour.md`) ; nul quand le
+ *   serveur n'en crédite aucun.
+ * @property addedAtMs son ajout au serveur, en millisecondes ; nul quand la
+ *   réponse ne le dit pas.
+ */
 data class RemoteSong(
     val id: String,
     val title: String,
@@ -41,6 +50,8 @@ data class RemoteSong(
     val durationMs: Long,
     val artworkUri: Uri?,
     val replayGain: RemoteReplayGain = RemoteReplayGain(),
+    val artistId: String? = null,
+    val addedAtMs: Long? = null,
 )
 
 /**

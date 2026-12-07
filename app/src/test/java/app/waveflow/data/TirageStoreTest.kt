@@ -1,5 +1,6 @@
 package app.waveflow.data
 
+import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -8,6 +9,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import app.waveflow.model.RemoteReplayGain
+import app.waveflow.model.RemoteSong
+import app.waveflow.suggestion.PisteDuServeur
 import app.waveflow.suggestion.Raison
 import app.waveflow.suggestion.SorteDeSuggestion
 import app.waveflow.suggestion.SuggestionEpinglee
@@ -120,6 +124,73 @@ class TirageStoreTest {
         }
         assertNull(demesure?.epinglee?.raison?.artisteAncre)
         assertEquals(42L, demesure?.epinglee?.songId)
+    }
+
+    /** Une piste du serveur, avec tout ce que la bande et le lecteur en lisent (S23). */
+    private val duServeur = SuggestionEpinglee(
+        sorte = SorteDeSuggestion.JamaisEcoutee,
+        piste = PisteDuServeur(
+            serveur = "https://musique.example",
+            song = RemoteSong(
+                id = "8f1c-2a",
+                title = "Ailleurs",
+                album = "Bleu",
+                albumId = "album-1",
+                artist = "Nina Simone",
+                trackNumber = null,
+                durationMs = 245_000L,
+                artworkUri = "https://musique.example/api/v2/artwork/abc".toUri(),
+                replayGain = RemoteReplayGain(
+                    trackGainDb = -6.5,
+                    trackPeak = 0.98,
+                    albumGainDb = -7.0,
+                    albumPeak = 0.99,
+                ),
+            ),
+        ),
+        raison = Raison(ajouteeMs = 1_700_000_000_000),
+    )
+
+    @Test
+    fun `l'epinglee du serveur survit au redemarrage, entiere`() = runTest {
+        // S23 : de quoi redessiner la bande et jouer la piste sans réseau.
+        val tirage = TirageDuJour(jour = 20_418, essais = 0, epinglee = duServeur)
+        avecUnMagasin { magasin, _ -> magasin.modifier { tirage } }
+
+        assertEquals(tirage, avecUnMagasin { magasin, _ -> magasin.tirage.first() })
+    }
+
+    @Test
+    fun `une piste du serveur sans adresse lisible n'epingle rien, un album demesure se tait`() = runTest {
+        val sansAdresse = avecUnMagasin { magasin, fichier ->
+            magasin.modifier { TirageDuJour(20_418, 0, duServeur) }
+            fichier.ecrire { it[stringPreferencesKey("serveur")] = "x".repeat(10_000) }
+            magasin.tirage.first()
+        }
+        assertEquals(TirageDuJour(20_418, 0, null), sansAdresse)
+
+        val albumDemesure = avecUnMagasin { magasin, fichier ->
+            magasin.modifier { TirageDuJour(20_418, 0, duServeur) }
+            fichier.ecrire { it[stringPreferencesKey("album")] = "x".repeat(10_000) }
+            magasin.tirage.first()
+        }
+        val piste = albumDemesure?.epinglee?.piste as? PisteDuServeur
+        assertNull(piste?.song?.album)
+        assertEquals("Ailleurs", piste?.song?.title)
+    }
+
+    @Test
+    fun `un titre demesure du serveur est borne a l'ecriture, et l'epinglee survit`() = runTest {
+        val long = "x".repeat(600)
+        val piste = duServeur.piste as PisteDuServeur
+        val avecTitreLong = duServeur.copy(piste = piste.copy(song = piste.song.copy(title = long)))
+
+        val relu = avecUnMagasin { magasin, _ ->
+            magasin.modifier { TirageDuJour(20_418, 0, avecTitreLong) }
+            magasin.tirage.first()
+        }
+
+        assertEquals(long.take(512), (relu?.epinglee?.piste as? PisteDuServeur)?.song?.title)
     }
 
     @Test

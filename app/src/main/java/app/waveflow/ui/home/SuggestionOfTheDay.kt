@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.waveflow.suggestion.PisteDeLAppareil
 import app.waveflow.suggestion.SorteDeSuggestion
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.PlayButton
@@ -48,7 +49,8 @@ internal fun SuggestionOfTheDay(
 ) {
     val colors = WaveFlowTheme.colors
     val shapes = WaveFlowTheme.shapes
-    val nappe = rememberAtmosphere(band.song.artworkUri)
+    val piste = band.piste
+    val nappe = rememberAtmosphere(piste.pochette)
     Column(modifier.padding(top = 8.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -63,8 +65,8 @@ internal fun SuggestionOfTheDay(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Artwork(
-                band.song.artworkUri,
-                seed = band.song.album ?: band.song.title,
+                piste.pochette,
+                seed = piste.album ?: piste.titre,
                 shape = shapes.tile,
                 modifier = Modifier
                     .size(SUGGESTION_COVER)
@@ -87,14 +89,14 @@ internal fun SuggestionOfTheDay(
                     Spacer(Modifier.height(4.dp))
                 }
                 Text(
-                    band.song.title,
+                    piste.titre,
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.ink,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    band.song.displayArtist,
+                    piste.artisteAffiche,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.ink2,
                     maxLines = 1,
@@ -106,7 +108,7 @@ internal fun SuggestionOfTheDay(
                 buffering = false,
                 onClick = onPlay,
                 size = 44.dp,
-                modifier = Modifier.playSemantics("Écouter ${band.song.title}", onPlay),
+                modifier = Modifier.playSemantics("Écouter ${piste.titre}", onPlay),
             )
         }
     }
@@ -120,10 +122,12 @@ internal fun SuggestionOfTheDay(
  * Le morceau déjà dans le lecteur n'a pas de ligne à dire ici : la carte de
  * lecture le montre, et la suggestion s'efface (`suggestionShownByCard`).
  *
- * @param recentIds les morceaux de l'historique récent.
+ * @param recentIds les morceaux de l'appareil de l'historique récent ; une piste
+ *   du serveur porte elle-même ce qu'en dit l'historique
+ *   ([SuggestionBand.dansLHistorique]).
  */
 internal fun suggestionLine(band: SuggestionBand, recentIds: Set<Long>): String? = when {
-    band.kind == SorteDeSuggestion.JamaisEcoutee && band.song.id in recentIds -> "Écouté récemment"
+    band.kind == SorteDeSuggestion.JamaisEcoutee && band.ecouteeDepuis(recentIds) -> "Écouté récemment"
     else -> listOfNotNull(band.kindLabel, shortReason(band)).joinToString(" · ").ifEmpty { null }
 }
 
@@ -144,6 +148,12 @@ internal fun shortReason(band: SuggestionBand, zone: ZoneId = ZoneId.systemDefau
             "ajouté le " + SHORT_DATE.format(Instant.ofEpochMilli(band.reasonAddedAtMs).atZone(zone)).replace(' ', NBSP)
         else -> band.reason
     }
+
+/** La piste de [this] a-t-elle été écoutée : récemment pour l'appareil, déjà pour le serveur (S24) ? */
+private fun SuggestionBand.ecouteeDepuis(recentIds: Set<Long>): Boolean = when (val piste = piste) {
+    is PisteDeLAppareil -> piste.song.id in recentIds
+    else -> dansLHistorique
+}
 
 private val SHORT_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
 private const val NBSP = ' '
