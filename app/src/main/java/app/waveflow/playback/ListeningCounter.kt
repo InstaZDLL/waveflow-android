@@ -1,6 +1,7 @@
 package app.waveflow.playback
 
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -52,6 +53,10 @@ internal fun listeningListener(
             compteur.playingChanged(isPlaying)
         }
 
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            compteur.speedChanged()
+        }
+
         // Le lot est fini : un saut qu'il annonçait ne dit plus rien des
         // pistes qui viendront. Garde non éprouvée : aucun test ne fait venir
         // un changement de piste sans saut après le saut d'un autre lot.
@@ -86,7 +91,8 @@ internal fun listeningListener(
  * comptée ne l'est pas deux fois tant qu'on ne la quitte pas.
  *
  * Le minuteur ne fait que réveiller le compteur, réglé sur la vitesse pour
- * sonner quand le seuil devrait être atteint : c'est la position qui décide.
+ * sonner quand le seuil devrait être atteint, et recalé quand elle change
+ * ([speedChanged]) : c'est la position qui décide.
  * Un réveil trop tôt se rendort, un réveil de trop ne compte rien.
  *
  * @param positionMs la position de lecture, lue à l'instant de la demande.
@@ -139,6 +145,15 @@ internal class ListeningCounter(
 
     fun playingChanged(isPlaying: Boolean) {
         this.isPlaying = isPlaying
+        countIfReached(positionMs())
+        arm()
+    }
+
+    /**
+     * La vitesse a changé : le réveil, réglé sur l'ancienne, sonnerait trop
+     * tard ou trop tôt. Il se recale sur la nouvelle.
+     */
+    fun speedChanged() {
         countIfReached(positionMs())
         arm()
     }

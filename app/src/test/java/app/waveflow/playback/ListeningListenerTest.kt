@@ -2,6 +2,7 @@ package app.waveflow.playback
 
 import android.os.Looper
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.Util
@@ -52,18 +53,18 @@ class ListeningListenerTest {
         val lecteur = brancher(15, 600)
         lecteur.jouer()
         advanceTimeBy(15_000)
-        lecteur.enchainer(dejaJoueMs = 6_000)
+        lecteur.enchainer()
         advanceTimeBy(6_000)
         lecteur.annoncer()
         runCurrent()
         // La piste quittée a été parcourue quinze secondes, pas vingt et une.
         assertEquals(emptyList<String>(), comptees)
 
-        // La suivante a commencé six secondes avant l'annonce : quatorze de
-        // plus en font vingt, la pause le constate.
-        advanceTimeBy(14_001)
-        lecteur.jouer(false)
-        runCurrent()
+        // La suivante a commencé six secondes avant l'annonce : il ne lui en
+        // manque que quatorze, pas une de plus.
+        advanceTimeBy(13_999)
+        assertEquals(emptyList<String>(), comptees)
+        advanceTimeBy(2)
         assertEquals(listOf("local:2"), comptees)
     }
 
@@ -80,6 +81,22 @@ class ListeningListenerTest {
         runCurrent()
 
         assertEquals(emptyList<String>(), comptees)
+    }
+
+    @Test
+    fun `passer en double vitesse rapproche le compte sans attendre une pause`() = runTest {
+        // Une seconde à vitesse normale, puis ×2 : les dix-neuf secondes du
+        // morceau qui manquent passent en neuf et demie. Le réveil armé à
+        // l'ancienne vitesse sonnerait dix secondes plus tard.
+        val lecteur = brancher(600)
+        lecteur.jouer()
+        advanceTimeBy(1_000)
+        lecteur.accelerer(2f)
+
+        advanceTimeBy(9_499)
+        assertEquals(emptyList<String>(), comptees)
+        advanceTimeBy(2)
+        assertEquals(listOf("local:1"), comptees)
     }
 
     private companion object {
@@ -104,6 +121,7 @@ private class LecteurChronometre(
     private var joue = false
     private var base = 0L
     private var depuis = 0L
+    private var vitesse = 1f
 
     /** La position annoncée par l'état en vigueur, figée au saut suivant. */
     private var position = vivante()
@@ -111,7 +129,7 @@ private class LecteurChronometre(
     /** Le saut en attente d'annonce : sa raison, et où il mène. */
     private var saut: Pair<Int, Long>? = null
 
-    private fun positionMs(): Long = if (joue) base + (maintenant() - depuis) else base
+    private fun positionMs(): Long = if (joue) base + ((maintenant() - depuis) * vitesse).toLong() else base
 
     private fun vivante() = LivePositionSupplier { positionMs() }
 
@@ -123,15 +141,21 @@ private class LecteurChronometre(
         annoncer()
     }
 
+    /** Le lecteur change de vitesse, comme le ferait un contrôleur. */
+    fun accelerer(nouvelle: Float) {
+        setPlaybackSpeed(nouvelle)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     /**
-     * La piste courante s'achève et la suivante joue depuis [dejaJoueMs] ; rien
-     * n'est encore annoncé. Comme l'enveloppe, la position de l'état en vigueur
-     * se fige sur la fin de la piste.
+     * La piste courante s'achève et la suivante commence, depuis son début ;
+     * rien n'est encore annoncé. Comme l'enveloppe, la position de l'état en
+     * vigueur se fige sur la fin de la piste.
      */
-    fun enchainer(dejaJoueMs: Long) {
+    fun enchainer() {
         position.disconnect(dureesMs[index])
         index += 1
-        base = dejaJoueMs
+        base = 0L
         depuis = maintenant()
         saut = Player.DISCONTINUITY_REASON_AUTO_TRANSITION to 0L
     }
@@ -164,6 +188,7 @@ private class LecteurChronometre(
             .setContentPositionMs(position)
             .setPlaybackState(STATE_READY)
             .setPlayWhenReady(joue, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlaybackParameters(PlaybackParameters(vitesse))
             .apply {
                 if (enAttente != null) {
                     saut = null
@@ -177,6 +202,13 @@ private class LecteurChronometre(
         base = positionMs()
         depuis = maintenant()
         joue = playWhenReady
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
+        base = positionMs()
+        depuis = maintenant()
+        vitesse = playbackParameters.speed
         return Futures.immediateVoidFuture()
     }
 

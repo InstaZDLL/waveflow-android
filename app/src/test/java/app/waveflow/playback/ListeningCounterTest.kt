@@ -25,10 +25,17 @@ class ListeningCounterTest {
 
     /** Un lecteur dont la position avance avec l'horloge de test. */
     private class Lecteur(private val maintenant: () -> Long) {
-        var vitesse = 1f
         private var joue = false
         private var base = 0L
         private var depuis = 0L
+
+        /** La vitesse ; la changer ne déplace pas la position déjà atteinte. */
+        var vitesse = 1f
+            set(nouvelle) {
+                base = positionMs
+                depuis = maintenant()
+                field = nouvelle
+            }
 
         val positionMs: Long
             get() = if (joue) base + ((maintenant() - depuis) * vitesse).toLong() else base
@@ -241,6 +248,24 @@ class ListeningCounterTest {
         assertEquals(emptyList<String>(), comptees)
 
         advanceTimeBy(1_500)
+        assertEquals(listOf("local:1"), comptees)
+    }
+
+    @Test
+    fun `changer de vitesse en pleine lecture recale le reveil`() = runTest {
+        // Une seconde à ×1, puis ×2 : le seuil tombe neuf secondes et demie
+        // plus tard, pas dix-neuf.
+        val compteur = compteur()
+
+        compteur.trackChanged("local:1", 0L)
+        compteur.jouer()
+        advanceTimeBy(1_000)
+        lecteur.vitesse = 2f
+        compteur.speedChanged()
+        advanceTimeBy(9_499)
+        assertEquals(emptyList<String>(), comptees)
+
+        advanceTimeBy(2)
         assertEquals(listOf("local:1"), comptees)
     }
 
