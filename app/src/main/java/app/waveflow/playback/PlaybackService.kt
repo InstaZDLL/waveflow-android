@@ -1,7 +1,6 @@
 package app.waveflow.playback
 
 import android.content.Intent
-import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -129,7 +128,7 @@ class PlaybackService : MediaLibraryService() {
             .setBitmapLoader(bitmapLoader)
             .build()
 
-        player.addListener(historyListener(container.playHistoryRepository))
+        player.addListener(historyListener(container.playHistoryRepository, player))
         observeSleepTimer(container.sleepTimer, player)
         observePlaybackSpeed(container.preferencesStore, player)
         observeStreamQuality(container.preferencesStore, lecture.pistesAVenir)
@@ -283,30 +282,17 @@ class PlaybackService : MediaLibraryService() {
      * écran n'est ouvert — en voiture, depuis la notification — et un historique
      * qui manquerait ces écoutes-là décrirait mal ce qu'on écoute vraiment.
      *
-     * `elapsedRealtime` plutôt que l'heure courante : elle ne recule pas quand
-     * l'horloge du téléphone est remise à l'heure, ce qui rallongerait ou
-     * abrégerait une écoute en cours.
-     *
-     * Voir [ListeningCounter] pour ce qui distingue une écoute d'un survol.
+     * La position est celle de l'enveloppe, logique : une relance tue d'un
+     * morceau transcodé ne la fait pas sauter (R1, R5). Voir [listeningListener]
+     * pour ce qui distingue une écoute d'un survol.
      */
-    private fun historyListener(history: PlayHistoryRepository): Player.Listener {
-        val compteur = ListeningCounter(
+    private fun historyListener(history: PlayHistoryRepository, player: Player): Player.Listener =
+        listeningListener(
+            player = player,
             scope = artworkScope,
             thresholdMs = DELAI_ECOUTE_MS,
-            nowMs = SystemClock::elapsedRealtime,
             onListened = history::record,
         )
-
-        return object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                compteur.trackChanged(mediaItem?.mediaId)
-            }
-
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                compteur.playingChanged(isPlaying)
-            }
-        }
-    }
 
     /**
      * Tient [browseSnapshot] à jour tant que le service vit.
