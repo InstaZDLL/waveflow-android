@@ -70,9 +70,9 @@ class PlaybackServiceHistoryTest {
 
     @Test
     fun `vingt secondes jouees d'affilee notent la piste`() {
-        val debut = lancerDeuxPistes()
+        lancerDeuxPistes()
 
-        jouerJusqua(debut, SEUIL_MS + 5_000L)
+        jouer(SEUIL_MS + 5_000L)
 
         assertEquals(listOf("local:1"), noteesAttendues())
     }
@@ -82,8 +82,8 @@ class PlaybackServiceHistoryTest {
         // Le passage à la suivante est posté avant le seuil, traité après lui :
         // le compteur mesure plus de vingt secondes jouées, et annulait pourtant
         // le minuteur qui devait les noter.
-        val debut = lancerDeuxPistes()
-        jouerJusqua(debut, SEUIL_MS - 1_000L)
+        lancerDeuxPistes()
+        jouer(SEUIL_MS - 1_000L)
 
         traiterEnRetard { seekToNextMediaItem() }
 
@@ -94,8 +94,8 @@ class PlaybackServiceHistoryTest {
     fun `une pause traitee apres le seuil note la piste`() {
         // Même retard, par la pause : le compte restant tombait sous zéro, et
         // la reprise le tenait pour déjà noté.
-        val debut = lancerDeuxPistes()
-        jouerJusqua(debut, SEUIL_MS - 1_000L)
+        lancerDeuxPistes()
+        jouer(SEUIL_MS - 1_000L)
 
         traiterEnRetard { pause() }
 
@@ -106,8 +106,8 @@ class PlaybackServiceHistoryTest {
     fun `une piste quittee avant le seuil n'est pas notee, meme traitee en retard`() {
         // Le pendant : le retard ne doit pas faire compter un survol. Dix
         // secondes, plus le retard, restent loin du seuil.
-        val debut = lancerDeuxPistes()
-        jouerJusqua(debut, SEUIL_MS / 2)
+        lancerDeuxPistes()
+        jouer(SEUIL_MS / 2)
 
         traiterEnRetard { seekToNextMediaItem() }
 
@@ -116,42 +116,74 @@ class PlaybackServiceHistoryTest {
         // dans l'ordre où elles lui sont soumises (`TransactionExecutor`), et
         // le compteur les soumet dès le geste, sur `Main.immediate` : une note
         // fautive de la première serait donc écrite avant celle-ci.
-        val reprise = SystemClock.elapsedRealtime()
-        while (SystemClock.elapsedRealtime() - reprise < SEUIL_MS + 1_000L) ecouler(avancerHorloge = true)
+        jouer(SEUIL_MS + 1_000L, piste = "local:2")
         attendre("la note de la piste suivante") { "local:2" in notees() }
 
         assertEquals(listOf("local:2"), notees())
     }
 
     /**
-     * Lance deux pistes de deux minutes et rend l'instant où la lecture a
-     * commencé, vu du contrôleur.
+     * Lance deux pistes de dix minutes, et attend que la lecture ait commencé.
      *
-     * Le service l'a su au plus un tic plus tôt : son minuteur ne sonne donc
-     * pas avant `debut + SEUIL_MS - TICK_MS`.
+     * Dix minutes, parce que la position d'un WAV ne vaut rien sous
+     * Robolectric : le son « joué » d'avance, elle saute de plusieurs dizaines
+     * de secondes à chaque reprise après un chargement.
      */
-    private fun lancerDeuxPistes(): Long {
+    private fun lancerDeuxPistes() {
         val controleur = controleurConnecte()
         val morceaux = (1..2).map { n ->
             val wav = File.createTempFile("silence$n", ".wav").apply {
                 deleteOnExit()
-                writeBytes(wavSilencieux(secondes = 120))
+                writeBytes(wavSilencieux(secondes = DUREE_S))
             }
-            song(n.toLong()).copy(uri = Uri.fromFile(wav), durationMs = 120_000L)
+            song(n.toLong()).copy(uri = Uri.fromFile(wav), durationMs = DUREE_S * 1_000L)
         }
 
+        lecteur().addListener(chrono)
         controleur.play(morceaux, startIndex = 0)
         // L'horloge avance pendant l'attente : la machine à états de
         // l'ExoPlayer progresse par messages différés, que rien d'autre ne fait
         // échoir.
         attendre("la lecture", avancerHorloge = true) { controleur.state.value.isPlaying }
-        return SystemClock.elapsedRealtime()
     }
 
-    /** Fait jouer jusqu'à [ms] après [debut], boucles écoulées à chaque tic. */
-    private fun jouerJusqua(debut: Long, ms: Long) {
-        while (SystemClock.elapsedRealtime() - debut < ms) ecouler(avancerHorloge = true)
-        assertEquals("la première piste joue encore", "local:1", lecteur().currentMediaItem?.mediaId)
+    /**
+     * Le temps joué, mesuré comme le compteur du service le mesure : sur le
+     * même lecteur, aux mêmes événements, à la même horloge.
+     *
+     * L'horloge seule ne le dit pas : sous Robolectric, la lecture s'arrête
+     * sans cesse pour charger (la position saute en avant, et le lecteur
+     * attend des données qu'un fil chargé lit lentement), et le compteur ne
+     * compte pas ces arrêts. Comptées à l'horloge, « dix-neuf secondes
+     * jouées » n'en valaient parfois que sept, et l'écoute attendue n'était
+     * jamais notée (#138).
+     */
+    private val chrono = object : Player.Listener {
+        private var cumul = 0L
+        private var depuis: Long? = null
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val maintenant = SystemClock.elapsedRealtime()
+            depuis?.let { cumul += maintenant - it }
+            depuis = maintenant.takeIf { isPlaying }
+        }
+
+        fun joueMs(): Long = cumul + (depuis?.let { SystemClock.elapsedRealtime() - it } ?: 0L)
+    }
+
+    /**
+     * Fait jouer [ms] de plus, boucles écoulées à chaque tic, et vérifie que
+     * [piste] joue encore.
+     *
+     * Le compteur du service a mesuré le même temps : ses écouteurs et
+     * [chrono] reçoivent les mêmes événements, sur la même boucle. Le dernier
+     * tic peut le dépasser d'un [TICK_MS], ce que les marges des tests
+     * absorbent.
+     */
+    private fun jouer(ms: Long, piste: String = "local:1") {
+        val cible = chrono.joueMs() + ms
+        attendre("$ms ms de lecture", avancerHorloge = true) { chrono.joueMs() >= cible }
+        assertEquals("$piste joue encore", piste, lecteur().currentMediaItem?.mediaId)
     }
 
     /**
@@ -280,6 +312,9 @@ class PlaybackServiceHistoryTest {
         const val RETARD_MS = 2_000L
 
         const val LIMITE = 10
+
+        /** Dix minutes : voir [lancerDeuxPistes]. */
+        const val DUREE_S = 600
         const val TOURS_APRES_GESTE = 20
 
         /** Quinze secondes au moins, chaque tour dormant [PAUSE_MS]. */
