@@ -662,11 +662,13 @@ class HomeViewModelTest {
         runTest(mainDispatcherRule.dispatcher) {
             // S23 : la vérification de « p » part vers le premier serveur ; on
             // passe au second avant la réponse, qui ne vaut donc pas pour le
-            // premier. De retour sur lui, « p » est vérifiée de nouveau.
+            // premier. De retour sur lui, l'épinglée restée sur disque revient,
+            // et « p » est vérifiée de nouveau. Rien sur l'appareil : le second
+            // serveur ne tire rien, et n'écrit rien par-dessus.
             val tirages = FakeTirageStore(epingleeDuServeur("p"))
             val attente = CompletableDeferred<Unit>()
             val faux = FauxServeurDeSuggestion(attente = attente)
-            val vue = accueil(bibliotheque(song(1)), FakeHistory(emptyList()), tirages, serveur = faux)
+            val vue = accueil(bibliotheque(), FakeHistory(emptyList()), tirages, serveur = faux)
             backgroundScope.launch { vue.state.collect {} }
             runCurrent()
             assertEquals("p", vue.state.value.suggestion?.idDuServeur)
@@ -674,10 +676,11 @@ class HomeViewModelTest {
             faux.serveur.value = AUTRE_SERVEUR
             attente.complete(Unit)
             runCurrent()
+            assertNull(vue.state.value.suggestion)
+            assertTrue(tirages.ecrits.isEmpty())
 
             faux.pistes = mapOf("p" to remoteSong("p"))
             faux.serveur.value = SERVEUR_DE_TEST
-            tirages.flux.value = epingleeDuServeur("p")
             runCurrent()
 
             assertEquals("p", vue.state.value.suggestion?.idDuServeur)
