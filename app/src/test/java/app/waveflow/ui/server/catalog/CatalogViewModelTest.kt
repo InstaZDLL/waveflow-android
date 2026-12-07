@@ -214,6 +214,62 @@ class CatalogViewModelTest {
         }
 
     @Test
+    fun `un autre utilisateur du meme serveur vide le catalogue et le recharge, detail ouvert compris`() =
+        changerDeCompte(connected.copy(username = "invite"))
+
+    @Test
+    fun `le meme utilisateur sur un autre serveur vide le catalogue et le recharge, detail ouvert compris`() =
+        changerDeCompte(connected.copy(serverUrl = "https://autre.test"))
+
+    /**
+     * Une session qui en remplace une autre sans passer par la déconnexion
+     * (#136) : rien de l'ancien compte ne doit rester. Le serveur et
+     * l'utilisateur se changent chacun seul : l'un ou l'autre suffit à faire
+     * un autre compte.
+     */
+    private fun changerDeCompte(autre: ServerSession.Connected) =
+        runTest(mainDispatcherRule.dispatcher) {
+            val session = MutableStateFlow<ServerSession>(connected)
+            val catalog = PagingCatalogApi(albums = albums(3))
+            val viewModel = viewModel(catalog, session)
+            advanceUntilIdle()
+            viewModel.openAlbum("id-1")
+            viewModel.onSearchQueryChange("aurore")
+            advanceUntilIdle()
+            assertEquals(1, catalog.albumCalls)
+            assertEquals(1, catalog.detailCalls)
+
+            session.value = autre
+            advanceUntilIdle()
+
+            assertEquals("la première page se relit", 2, catalog.albumCalls)
+            assertEquals("les listes repartent de zéro", 3, viewModel.albums.value.items.size)
+            assertEquals("le détail ouvert se relit", 2, catalog.detailCalls)
+            assertEquals("id-1", viewModel.albumDetail.value.value?.album?.id)
+            assertNull(viewModel.albumDetail.value.errorMessage)
+            assertEquals("", viewModel.search.value.query)
+        }
+
+    @Test
+    fun `un jeton renouvele garde le catalogue sans rien relire`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val session = MutableStateFlow<ServerSession>(connected)
+            val catalog = PagingCatalogApi(albums = albums(3))
+            val viewModel = viewModel(catalog, session)
+            advanceUntilIdle()
+            viewModel.openAlbum("id-1")
+            advanceUntilIdle()
+
+            session.value = connected.copy(accessToken = "wfa_2", refreshToken = "wfr_2", accessExpiresAtMs = 1L)
+            advanceUntilIdle()
+
+            assertEquals(1, catalog.albumCalls)
+            assertEquals(1, catalog.detailCalls)
+            assertEquals(3, viewModel.albums.value.items.size)
+            assertEquals("id-1", viewModel.albumDetail.value.value?.album?.id)
+        }
+
+    @Test
     fun `ouvrir un album expose son detail`() =
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = viewModel(PagingCatalogApi(albums = albums(1)))

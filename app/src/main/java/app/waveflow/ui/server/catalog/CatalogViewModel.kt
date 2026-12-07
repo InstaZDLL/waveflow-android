@@ -35,7 +35,10 @@ import kotlinx.coroutines.launch
  * Parcours du catalogue distant : albums et artistes, page par page.
  *
  * Les pages ne sont pas conservées à la déconnexion : elles appartiennent à un
- * compte, et l'écran suivant pourrait être celui d'un autre.
+ * compte, et l'écran suivant pourrait être celui d'un autre. Pour la même
+ * raison, une session qui en remplace une autre sans déconnexion
+ * (`ServerSessionRepository.connect`) vide tout et recharge, dès que le compte
+ * change ([AccountKey]) ; un jeton renouvelé, lui, ne recharge rien.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CatalogViewModel(
@@ -72,11 +75,22 @@ class CatalogViewModel(
     private var albumDetailJob: Job? = null
     private var artistDetailJob: Job? = null
 
+    /** Le compte dont les listes et les détails sont tirés, nul sans session. */
+    private var account: AccountKey? = null
+
     init {
         session
-            .map { it is ServerSession.Connected }
+            .map(::accountOf)
             .distinctUntilChanged()
-            .onEach { connected -> if (connected) loadFirstPages() else clear() }
+            .onEach { next ->
+                val previous = account
+                account = next
+                when {
+                    next == null -> clear()
+                    previous == null -> loadFirstPages()
+                    else -> switchAccount()
+                }
+            }
             .launchIn(viewModelScope)
 
         // Contrairement à la recherche locale, qui filtre en mémoire à chaque
@@ -205,6 +219,10 @@ class CatalogViewModel(
      */
     fun openAlbum(albumId: String) {
         if (_albumDetail.value.let { it.id == albumId && it.value != null }) return
+        loadAlbum(albumId)
+    }
+
+    private fun loadAlbum(albumId: String) {
         albumDetailJob?.cancel()
         _albumDetail.value = AlbumDetailState(id = albumId, isLoading = true)
         albumDetailJob = viewModelScope.launch {
@@ -221,6 +239,10 @@ class CatalogViewModel(
     /** Comme [openAlbum], pour la page d'un artiste. */
     fun openArtist(artistId: String) {
         if (_artistDetail.value.let { it.id == artistId && it.value != null }) return
+        loadArtist(artistId)
+    }
+
+    private fun loadArtist(artistId: String) {
         artistDetailJob?.cancel()
         _artistDetail.value = ArtistDetailState(id = artistId, isLoading = true)
         artistDetailJob = viewModelScope.launch {
@@ -240,18 +262,42 @@ class CatalogViewModel(
     }
 
     private fun clear() {
-        albumsJob?.cancel()
-        artistsJob?.cancel()
-        albumDetailJob?.cancel()
-        artistDetailJob?.cancel()
-        _albums.value = PagedList()
-        _artists.value = PagedList()
+        dropLists()
         // Une page de détail encore ouverte garde son identifiant et dit que
         // la session est fermée : sans lui, elle attendrait un détail qui ne
         // viendra plus, sans rien pour réessayer.
         _albumDetail.value = AlbumDetailState(id = _albumDetail.value.id, errorMessage = SESSION_CLOSED)
         _artistDetail.value = ArtistDetailState(id = _artistDetail.value.id, errorMessage = SESSION_CLOSED)
         _search.value = RemoteSearchState()
+    }
+
+    /**
+     * Une session en a remplacé une autre, d'un autre compte : rien de ce qui
+     * venait de l'ancien ne reste. Les listes repartent de la première page ;
+     * un détail tenu se relit sous le nouveau compte, sans quoi sa page, encore
+     * dans la pile, garderait l'album de l'ancien (la session reste connectée,
+     * la page ne redemande rien d'elle-même).
+     */
+    private fun switchAccount() {
+        val album = _albumDetail.value.id
+        val artist = _artistDetail.value.id
+        dropLists()
+        _albumDetail.value = AlbumDetailState()
+        _artistDetail.value = ArtistDetailState()
+        _search.value = RemoteSearchState()
+        album?.let(::loadAlbum)
+        artist?.let(::loadArtist)
+        loadFirstPages()
+    }
+
+    /** Arrête tout chargement en vol et vide les deux listes. */
+    private fun dropLists() {
+        albumsJob?.cancel()
+        artistsJob?.cancel()
+        albumDetailJob?.cancel()
+        artistDetailJob?.cancel()
+        _albums.value = PagedList()
+        _artists.value = PagedList()
     }
 
     private fun Exception.toMessage(): String = when (this) {
@@ -265,6 +311,13 @@ class CatalogViewModel(
             "Une erreur inattendue est survenue."
         }
     }
+
+    /**
+     * Ce qui distingue un compte d'un autre : l'adresse du serveur et
+     * l'utilisateur. Le jeton n'en est pas : renouvelé, il ne change pas de
+     * compte.
+     */
+    private data class AccountKey(val serverUrl: String, val username: String)
 
     companion object {
         private const val TAG = "CatalogViewModel"
@@ -282,5 +335,8 @@ class CatalogViewModel(
                 )
             }
         }
+
+        private fun accountOf(session: ServerSession): AccountKey? =
+            (session as? ServerSession.Connected)?.let { AccountKey(it.serverUrl, it.username) }
     }
 }
