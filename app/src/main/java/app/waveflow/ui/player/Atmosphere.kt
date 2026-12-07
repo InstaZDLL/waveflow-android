@@ -34,7 +34,8 @@ import kotlin.math.min
  * L'atmosphère de la pochette, dans Sonic Editorial : **une seule nappe** de
  * lumière, là où la pochette est montrée, et jamais l'accent — le disque de
  * lecture reste vert (`docs/design/sonic-editorial.md`, décision du 28/11).
- * Now Playing, le panneau de lecture et l'accueil la partagent.
+ * Now Playing, le panneau de lecture, l'accueil et l'en-tête des pages d'un
+ * album, d'un artiste ou d'une playlist la partagent.
  *
  * La nappe prend le ton d'ensemble de la pochette (la nuance dominante de
  * Palette) ramené à une clarté fixe — sombre en sombre, pâle en clair — pour
@@ -89,7 +90,8 @@ fun rememberAtmosphere(artworkUri: Uri?): Color {
  * jusqu'à ce que la pochette soit lue — jamais celle de la pochette d'avant.
  *
  * La valeur lue dans le cache sert d'emblée : en passant du mini-lecteur au
- * plein écran, la nappe est juste dès la première image.
+ * plein écran, ou en ouvrant la page d'un album dont la pochette joue, la
+ * nappe est juste dès la première image.
  */
 @Composable
 internal fun rememberAtmosphereTarget(artworkUri: Uri?): Color {
@@ -161,15 +163,16 @@ private suspend fun sampleDominant(context: Context, artworkUri: Uri): Int? {
 }
 
 /**
- * Pochettes déjà lues, partagées entre Now Playing, le panneau de lecture et
- * l'accueil. Lu en composition et écrit depuis [LaunchedEffect], tous deux sur
- * le fil principal. Borné en taille (ordre d'accès) pour ne pas retenir les
- * URI d'une bibliothèque entière.
+ * Pochettes déjà lues, partagées par tous les écrans qui posent une nappe.
+ * Lu en composition et écrit depuis [LaunchedEffect], tous deux sur le fil
+ * principal. Borné en taille (ordre d'accès) pour ne pas retenir les
+ * URI d'une bibliothèque entière : 64 entrées, la place des deux caches de 32
+ * que tenaient le lecteur et les pages de collection avant d'en partager un.
  */
 @VisibleForTesting
 internal val dominantCache = object : LinkedHashMap<Uri, Int>(SAMPLE_CACHE_SIZE, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, Int>): Boolean = size > SAMPLE_CACHE_SIZE
 }
 
-private const val SAMPLE_CACHE_SIZE = 32
+private const val SAMPLE_CACHE_SIZE = 64
 private const val SAMPLE_SIZE = 128

@@ -11,8 +11,7 @@ import java.util.Locale
 /*
  * Les règles de l'accueil, tirées de l'état qui fait foi : ce que la carte de
  * lecture dit du morceau chargé, quand la suggestion s'efface, quels albums
- * ont été écoutés. Elles sont celles du prototype (`PocketHome.kt`), avec
- * l'ordre réel de lecture que la production expose depuis #117.
+ * ont été écoutés, dans l'ordre réel de lecture exposé depuis #117.
  */
 
 /**

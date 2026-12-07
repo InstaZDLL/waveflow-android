@@ -96,7 +96,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Sonic Queue — la file de Sonic Editorial (`docs/design/sonic-editorial.md`,
- * troisième version), portée du prototype au lot 3.
+ * troisième version).
  *
  * Trois parties, dans l'**ordre réel de lecture** ([queueSections]) : ce qui est
  * déjà passé (replié par défaut, il ne fait que retenir), ce qui joue, ce qui

@@ -5,12 +5,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,7 +46,7 @@ class SettingsScreenTest {
 
     private val preferences = AppPreferences(equalizer = ReglagesEgaliseur.PAR_DEFAUT.avecActif(true))
 
-    private fun poser(onBack: (() -> Unit)? = { retours++ }) {
+    private fun poser() {
         compose.setContent {
             WaveFlowTheme(theme = ThemeChoice.Dark) {
                 SettingsScreen(
@@ -58,7 +56,7 @@ class SettingsScreenTest {
                     appVersion = "1.0.0",
                     onThemeChange = {},
                     onOpenServer = {},
-                    onBack = onBack,
+                    onBack = { retours++ },
                 )
             }
         }
@@ -79,15 +77,6 @@ class SettingsScreenTest {
         compose.onNodeWithContentDescription("Retour").performClick()
 
         assertEquals(1, retours)
-    }
-
-    @Test
-    fun `sans retour, l'ecran ne montre que les sections, sous l'en-tete de qui l'accueille`() {
-        poser(onBack = null)
-
-        compose.onAllNodesWithContentDescription("Retour").assertCountEquals(0)
-        compose.onAllNodes(hasText("Réglages")).assertCountEquals(0)
-        compose.onNodeWithText("Apparence").assertExists()
     }
 
     @Test

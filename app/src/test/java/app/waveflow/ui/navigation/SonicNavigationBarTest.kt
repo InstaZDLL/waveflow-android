@@ -1,4 +1,4 @@
-package app.waveflow.prototype
+package app.waveflow.ui.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +10,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import app.waveflow.model.ThemeChoice
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -20,27 +21,28 @@ import org.robolectric.annotation.Config
 
 /**
  * La barre de navigation sous une page : elle prend sa hauteur et laisse le
- * reste à la page, à police normale comme doublée.
+ * reste à la page, à police normale comme doublée. Un onglet qui réclamerait
+ * toute la hauteur (`fillMaxHeight` sous une hauteur minimale) ne laisserait
+ * rien à la page, sans qu'aucune règle de la coquille ne le voie : la page
+ * resterait au-dessus du dock, avec une hauteur nulle.
  */
 @RunWith(RobolectricTestRunner::class)
-class PocketNavBarTest {
+class SonicNavigationBarTest {
 
     @get:Rule
     val compose = createComposeRule()
 
     private fun afficher() {
         compose.setContent {
-            WaveFlowTheme {
-                PocketTheme(dark = true) {
-                    Column(Modifier.fillMaxSize()) {
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .testTag("page"),
-                        )
-                        PocketNavBar(selected = PocketTab.Bibliotheque, onSelect = {})
-                    }
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("page"),
+                    )
+                    SonicNavigationBar(selected = TopLevelDestination.Library, onSelect = {})
                 }
             }
         }

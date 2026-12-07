@@ -22,14 +22,14 @@ import app.waveflow.ui.theme.WaveFlowTheme
 
 /**
  * L'action principale d'une page de Sonic Editorial : une pilule pleine
- * d'accent (« Lire »). Les secondaires sont des [PocketPill] tonales.
+ * d'accent (« Lire »). Les secondaires sont des [SonicPill] tonales.
  *
  * Comme [PlayButton], elle prend l'accent de Sonic ([WaveFlowTheme.colors]),
  * et non le `primary` de Material.
  *
  * Le lecteur d'écran lit son libellé, une fois, et l'annonce comme un bouton :
- * le `Surface(onClick)` de material3 ne pose pas le rôle. Le prototype posait
- * le libellé en description, que le lecteur d'écran lisait en plus du texte.
+ * le `Surface(onClick)` de material3 ne pose pas le rôle. Le libellé n'est pas
+ * reposé en description, que le lecteur d'écran lirait en plus du texte.
  */
 @Composable
 fun PrimaryPill(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {

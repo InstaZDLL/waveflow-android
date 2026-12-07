@@ -36,8 +36,8 @@ class WaveFlowShapes(
 }
 
 /**
- * Sonic Editorial (`PocketShapes` du prototype) : la vignette 6 dp, la tuile
- * 10, la surface — carte et mini-lecteur — 14, la grande pochette 16.
+ * Sonic Editorial : la vignette 6 dp, la tuile 10, la surface — carte et
+ * mini-lecteur — 14, la grande pochette 16.
  */
 internal val SonicShapes = WaveFlowShapes(
     thumbnail = RoundedCornerShape(6.dp),
@@ -60,7 +60,7 @@ internal val SonicShapes = WaveFlowShapes(
  * | `extraLarge` | `AlertDialog`, `ModalBottomSheet`             | 24    | la feuille       |
  *
  * `DropdownMenu` lit `extraSmall`, la forme du champ : l'écran qui l'ouvre lui
- * donne `medium`, celle d'une surface, comme le menu d'une ligne du prototype.
+ * donne `medium`, celle d'une surface, comme au menu d'une ligne.
  */
 
 internal val SonicMaterialShapes = Shapes(

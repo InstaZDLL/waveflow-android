@@ -44,11 +44,9 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * Chaque réglage exposé ici agit réellement. Un interrupteur qui ne commande
  * rien encore n'aurait pas sa place : il se lit comme une panne.
  *
- * Avec [onBack], c'est la page de Sonic Editorial : une flèche de retour, puis
+ * C'est une page de Sonic Editorial : une flèche de retour ([onBack]), puis
  * « Réglages » en grand et les sections. La page porte son en-tête, et la
- * barre de l'application ne s'y dessine pas (`SONIC_PAGE_ROUTES`). Sans
- * [onBack], l'écran ne montre que les sections, sous l'en-tête de qui
- * l'accueille : c'est ainsi que le prototype le pose dans sa propre page.
+ * barre de l'application ne s'y dessine pas (`SONIC_PAGE_ROUTES`).
  */
 @Composable
 fun SettingsScreen(
@@ -58,25 +56,25 @@ fun SettingsScreen(
     appVersion: String,
     onThemeChange: (ThemeChoice) -> Unit,
     onOpenServer: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onBack: (() -> Unit)? = null,
     onSonChange: (GesteSon) -> Unit = {},
     bottomPadding: Dp = 0.dp,
 ) {
     Column(modifier.fillMaxSize()) {
         // Le retour reste en haut pendant qu'on fait défiler : c'est la sortie
         // d'une page qui n'a plus la barre de l'application.
-        onBack?.let { BackRow(onBack = it) }
+        BackRow(onBack = onBack)
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(top = if (onBack == null) 8.dp else 0.dp, bottom = bottomPadding + 32.dp),
+                .padding(bottom = bottomPadding + 32.dp),
         ) {
             // Le titre défile avec les sections, comme celui de la recherche :
             // fixe, à police doublée sur un téléphone en paysage, il ne
             // laisserait aux réglages qu'une bande de quelques lignes.
-            if (onBack != null) PageTitle()
+            PageTitle()
 
             SectionTitle("Apparence")
             ThemeChooser(current = preferences.theme, onChange = onThemeChange)

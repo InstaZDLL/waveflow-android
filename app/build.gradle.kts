@@ -40,7 +40,7 @@ android {
             }
         }
         // Ce que mesure le module `:benchmark` : la release telle qu'elle est,
-        // sans le prototype de `src/debug` — on chronomètre ce que les
+        // sans l'outillage que la variante debug ajoute — on chronomètre ce que les
         // utilisateurs reçoivent. Seules changent la signature, par la clé de
         // debug pour s'installer sans clé de publication, et `profileable`,
         // qui laisse le shell tracer l'application sans la rendre débogable.

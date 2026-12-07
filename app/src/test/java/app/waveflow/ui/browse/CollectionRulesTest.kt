@@ -1,24 +1,17 @@
 package app.waveflow.ui.browse
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Library
 import app.waveflow.testing.song
-import app.waveflow.ui.theme.SonicDark
-import app.waveflow.ui.theme.SonicLight
-import app.waveflow.ui.theme.contrast
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
  * Les règles des pages d'album et d'artiste : ce que montre la page selon
- * l'état de la bibliothèque, son nom, le repli de l'en-tête et sa nappe.
- * Robolectric pour `Uri.parse` et `HSVToColor`.
+ * l'état de la bibliothèque, son nom et le repli de l'en-tête. Sa nappe est
+ * celle du lecteur (`AtmosphereTest`). Robolectric pour `Uri.parse`.
  */
 @RunWith(RobolectricTestRunner::class)
 class CollectionRulesTest {
@@ -96,28 +89,5 @@ class CollectionRulesTest {
         assertEquals(1f, barBackgroundAlpha(0.5f))
         assertEquals(0f, barTitleAlpha(0.65f))
         assertEquals(1f, barTitleAlpha(1f))
-    }
-
-    // --- La nappe --------------------------------------------------------------
-
-    /** Le cercle des teintes, plus le blanc, le noir et le gris : les pochettes extrêmes. */
-    private val pochettes: List<Int> = (0 until 360 step 15).map { teinte ->
-        android.graphics.Color.HSVToColor(floatArrayOf(teinte.toFloat(), 0.9f, 0.95f))
-    } + listOf(Color.White.toArgb(), Color.Black.toArgb(), 0xFF808080.toInt())
-
-    @Test
-    fun `la seconde encre garde 4,5 contre 1 au coeur de toute nappe`() {
-        for (colors in listOf(SonicDark, SonicLight)) {
-            // Les pochettes, et la nappe par défaut d'une pochette absente.
-            for (argb in pochettes + listOf<Int?>(null)) {
-                val nappe = poolColor(argb, colors.dark, colors.atmosphere)
-                val fond = nappe.copy(alpha = POOL_ALPHA).compositeOver(colors.canvas)
-                assertTrue(
-                    "pochette ${argb?.let(Integer::toHexString)} en ${if (colors.dark) "sombre" else "clair"} : " +
-                        "${contrast(colors.ink2, fond)}",
-                    contrast(colors.ink2, fond) >= 4.5f,
-                )
-            }
-        }
     }
 }

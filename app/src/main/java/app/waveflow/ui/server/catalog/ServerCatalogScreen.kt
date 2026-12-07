@@ -60,8 +60,8 @@ import app.waveflow.ui.components.AlbumTile
 import app.waveflow.ui.components.ArtistPortrait
 import app.waveflow.ui.components.CAROUSEL_SPACING
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.SectionTitle
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TRACK_ROW_HEIGHT
 import app.waveflow.ui.components.TileCarousel
 import app.waveflow.ui.components.TrackRow
@@ -200,7 +200,7 @@ private fun ViewRow(selected: CatalogView, onSelect: (CatalogView) -> Unit, onOp
             .heightIn(min = 48.dp),
     ) {
         CatalogView.entries.forEach { entree ->
-            PocketPill(
+            SonicPill(
                 text = entree.label,
                 onClick = { onSelect(entree) },
                 selected = entree == selected,

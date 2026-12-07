@@ -114,30 +114,8 @@ val Typography = Typography(
 )
 
 /**
- * La ligne éditoriale de Fluid Editorial : Playfair Display italique, 400,
- * resserrée de −0,01 em. Une par page au plus — le salut, la nature d'une
- * suggestion —, jamais pour du texte courant.
- */
-internal val FluidEditorial = TextStyle(
-    fontFamily = PlayfairItalic,
-    fontWeight = FontWeight.Normal,
-    fontStyle = FontStyle.Italic,
-    fontSize = 24.sp,
-    lineHeight = 30.sp,
-    letterSpacing = (-0.01).em,
-)
-
-/**
- * La même ligne dans Liquid Aurora Glass : DM Sans à graisse légère (380),
- * resserrée de −0,028 em. Le document l'explique : un empattement posé sur du
- * verre se lit comme un autocollant.
- */
-internal val LiquidEditorial = sans(24.sp, 380, 30.sp, (-0.028).em)
-
-/**
  * Le salut de Sonic Editorial : Playfair Display italique, 400, 30 sp,
- * resserré de −0,01 em — le style du prototype (`PocketEditorial`). Voir
- * [WaveFlowTheme.greeting].
+ * resserré de −0,01 em. Voir [WaveFlowTheme.greeting].
  */
 internal val SonicGreeting = TextStyle(
     fontFamily = PlayfairItalic,

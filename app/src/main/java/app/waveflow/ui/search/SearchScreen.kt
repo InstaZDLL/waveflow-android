@@ -48,8 +48,8 @@ import app.waveflow.model.Song
 import app.waveflow.ui.components.AlbumTile
 import app.waveflow.ui.components.ArtistRow
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.SectionTitle
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TileCarousel
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.components.carouselTileWidth
@@ -58,16 +58,16 @@ import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.theme.WaveFlowTheme
 
 /**
- * La recherche de Sonic Editorial, sur le modèle de `PocketSearch` du
- * prototype : le titre d'écran, le champ, puis les titres, les albums en
- * carrousel et les artistes en lignes ; chaque partie seulement si elle a des
- * résultats. Un appui sur un titre lit les titres trouvés, à partir de lui.
+ * La recherche de Sonic Editorial : le titre d'écran, le champ, puis les
+ * titres, les albums en carrousel et les artistes en lignes ; chaque partie
+ * seulement si elle a des résultats. Un appui sur un titre lit les titres
+ * trouvés, à partir de lui.
  *
  * Elle cherche sur l'appareil. Quand rien n'y répond et qu'un serveur est
- * connecté, elle propose **« Chercher sur le serveur »** ([searchContentOf]),
- * que le prototype n'a pas : un bouton explicite plutôt que des résultats
- * distants qui s'ajouteraient d'eux-mêmes, pour que les deux sources restent
- * séparées et que l'utilisateur sache toujours où il cherche.
+ * connecté, elle propose **« Chercher sur le serveur »** ([searchContentOf]) :
+ * un bouton explicite plutôt que des résultats distants qui s'ajouteraient
+ * d'eux-mêmes, pour que les deux sources restent séparées et que
+ * l'utilisateur sache toujours où il cherche.
  *
  * @param onSearchOnServer mène au catalogue du serveur avec la requête ; nul
  *   sans serveur connecté, le bouton mènerait sinon à un écran de connexion
@@ -133,7 +133,7 @@ fun SearchScreen(
                         },
                         horizontalPadding = gouttiere,
                         action = onSearchOnServer?.takeIf { contenu.offerServer }?.let { chercher ->
-                            { PocketPill(text = "Chercher sur le serveur", onClick = chercher) }
+                            { SonicPill(text = "Chercher sur le serveur", onClick = chercher) }
                         },
                     )
                 }
@@ -242,12 +242,10 @@ private fun SearchSection(title: String, count: Int, gouttiere: Dp) {
 
 /**
  * Le champ de recherche de Sonic : une surface arrondie, la loupe, la saisie,
- * et de quoi l'effacer. [SearchField], fait pour une barre du haut, est
- * transparent : sur la page, il ne se voyait pas.
+ * et de quoi l'effacer.
  *
- * Arrivé sur une recherche vide, le champ prend le focus et le clavier monte,
- * comme le faisait celui de la barre du haut : chercher est la seule chose à
- * faire ici. Une recherche déjà tapée ne le reprend pas, pour qu'on lise ses
+ * Arrivé sur une recherche vide, le champ prend le focus et le clavier monte :
+ * chercher est la seule chose à faire ici. Une recherche déjà tapée ne le reprend pas, pour qu'on lise ses
  * résultats sans clavier.
  */
 @Composable

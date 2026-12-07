@@ -1,74 +1,45 @@
 package app.waveflow.ui.browse
 
 import android.net.Uri
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Song
 import app.waveflow.ui.components.ArtistPortrait
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.PocketPill
-import app.waveflow.ui.components.PrimaryPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.library.SongMenu
 import app.waveflow.ui.library.formatTotal
 import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.library.retryAction
+import app.waveflow.ui.player.rememberAtmosphere
 import app.waveflow.ui.theme.WaveFlowTheme
 import app.waveflow.ui.trackCountLabel
 
 /**
  * La page d'un album ou d'un artiste de Sonic Editorial
- * (`docs/design/sonic-editorial.md`, « Album »), sur le modèle de
- * `PocketCollection` du prototype.
+ * (`docs/design/sonic-editorial.md`, « Album »).
  *
  * La pochette sur sa nappe, le nom en titre d'écran, une ligne « Album ·
  * 9 titres · 42 min », **Lire** (l'accent) et **Aléatoire** (un ton), puis les
@@ -181,6 +152,19 @@ class CollectionNotice(
 internal fun failureNotice(message: String, onRetry: () -> Unit) =
     CollectionNotice("Cette page n'a pas pu être lue.", message, retryAction(onRetry))
 
+/**
+ * Ce que l'en-tête d'une page de collection ([CollectionHeader]) dit à côté
+ * de la pochette : le nom, la ligne qui le suit, et Lire et Aléatoire, qui ne
+ * paraissent que si les deux sont donnés.
+ */
+internal class HeaderContent(
+    val title: String,
+    val subtitle: String?,
+    val meta: String?,
+    val onPlay: (() -> Unit)?,
+    val onShuffle: (() -> Unit)?,
+)
+
 private val LIBRARY_WAIT = CollectionNotice(
     "Lecture de la bibliothèque…",
     "Un instant : l'appareil compte ses morceaux.",
@@ -219,8 +203,6 @@ internal fun CollectionPage(
     bottomPadding: Dp = 0.dp,
     body: LazyListScope.(gutter: Dp, width: Dp) -> Unit,
 ) {
-    val colors = WaveFlowTheme.colors
-    val reduit = WaveFlowTheme.motion.reduced
     val nappe = rememberAtmosphere(artworkUri)
     val density = LocalDensity.current
 
@@ -235,10 +217,8 @@ internal fun CollectionPage(
         // au bon moment.
         if (notice != null) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.heightIn(min = BAR_HEIGHT).padding(horizontal = 4.dp)) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = colors.ink)
-                    }
+                Row(Modifier.heightIn(min = COLLECTION_BAR_HEIGHT).padding(horizontal = 4.dp)) {
+                    CollectionBackButton(onBack)
                 }
                 // L'avis défile sous la barre, qui garde le retour : un long
                 // message d'échec, à police doublée ou en paysage, mettrait
@@ -255,7 +235,7 @@ internal fun CollectionPage(
         }
 
         val liste = rememberLazyListState()
-        val large = maxWidth >= SIDE_BY_SIDE
+        val large = maxWidth >= COLLECTION_SIDE_BY_SIDE
         val cote = coverSideFor(maxWidth, maxHeight, large)
         val repli = with(density) { cote.toPx() }
         val largeur = maxWidth
@@ -273,105 +253,20 @@ internal fun CollectionPage(
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "entete") {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .drawBehind {
-                            // La nappe de la pochette, derrière l'en-tête seul :
-                            // elle défile avec lui et ne teint pas les pistes.
-                            drawRect(
-                                Brush.radialGradient(
-                                    0f to nappe.copy(alpha = POOL_ALPHA),
-                                    1f to Color.Transparent,
-                                    center = Offset(size.width / 2f, size.height * HEADER_POOL_Y),
-                                    radius = size.width * HEADER_POOL_RADIUS,
-                                ),
-                            )
-                        }
-                        .padding(top = BAR_HEIGHT, start = gouttiere, end = gouttiere),
-                ) {
-                    val pochette = Modifier
-                        .size(cote)
-                        .graphicsLayer {
-                            if (reduit) return@graphicsLayer
-                            val p = collapseProgress(
-                                liste.firstVisibleItemIndex,
-                                liste.firstVisibleItemScrollOffset,
-                                repli,
-                            )
-                            val echelle = 1f - COLLAPSE_SCALE * p
-                            scaleX = echelle
-                            scaleY = echelle
-                            alpha = 1f - COLLAPSE_FADE * p
-                            // Elle recule vers son bord bas : elle se retire
-                            // sans jamais mordre sur le titre qui la suit.
-                            transformOrigin = TransformOrigin(0.5f, 1f)
-                        }
-                    val texte = HeaderContent(title, subtitle, meta, onPlay, onShuffle)
-                    if (large) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Cover(kind, title, artworkUri, nappe, cote, pochette)
-                            Spacer(Modifier.width(32.dp))
-                            HeaderText(texte, Modifier.weight(1f))
-                        }
-                    } else {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Cover(kind, title, artworkUri, nappe, cote, pochette)
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        HeaderText(texte)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
+                CollectionHeader(
+                    content = HeaderContent(title, subtitle, meta, onPlay, onShuffle),
+                    nappe = nappe,
+                    liste = liste,
+                    repli = repli,
+                    cote = cote,
+                    large = large,
+                    gouttiere = gouttiere,
+                ) { pochette -> Cover(kind, title, artworkUri, nappe, cote, pochette) }
             }
             body(gouttiere, largeur)
         }
 
-        // La barre du haut : le retour, toujours ; le nom et un fond, une fois
-        // l'en-tête replié. Posée par-dessus la liste, elle passerait après
-        // toutes les pistes dans l'ordre du lecteur d'écran, qui range les
-        // éléments par position : elle vient en premier, comme une barre.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .semantics {
-                    isTraversalGroup = true
-                    traversalIndex = -1f
-                }
-                .fillMaxWidth()
-                .drawBehind { drawRect(colors.canvas.copy(alpha = barBackgroundAlpha(barre))) }
-                .heightIn(min = BAR_HEIGHT)
-                .padding(horizontal = 4.dp),
-        ) {
-            // En colonne, la pochette, plus étroite que l'écran, ne passe pas
-            // sous la flèche. Côte à côte, elle part du bord : un disque de la
-            // page garde la flèche lisible tant que la barre est transparente.
-            IconButton(
-                onClick = onBack,
-                modifier = if (large) {
-                    Modifier.drawBehind {
-                        drawCircle(colors.canvas.copy(alpha = BACK_SCRIM * (1f - barBackgroundAlpha(barre))))
-                    }
-                } else {
-                    Modifier
-                },
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = colors.ink)
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                // Le titre de la page le dit déjà : le lecteur d'écran ne le lit
-                // pas deux fois.
-                modifier = Modifier
-                    .weight(1f)
-                    .graphicsLayer { alpha = barTitleAlpha(barre) }
-                    .semantics { hideFromAccessibility() },
-            )
-        }
+        CollectionBar(title = title, progress = { barre }, large = large, onBack = onBack)
     }
 }
 
@@ -424,65 +319,11 @@ private fun Cover(kind: CollectionKind, title: String, artworkUri: Uri?, glow: C
     }
 }
 
-/** Ce que l'en-tête dit à côté de la pochette. */
-private class HeaderContent(
-    val title: String,
-    val subtitle: String?,
-    val meta: String?,
-    val onPlay: (() -> Unit)?,
-    val onShuffle: (() -> Unit)?,
-)
-
-@Composable
-private fun HeaderText(content: HeaderContent, modifier: Modifier = Modifier) {
-    val colors = WaveFlowTheme.colors
-    Column(modifier) {
-        // Sans nom (la source n'a pas pu être lue), pas de titre vide que le
-        // lecteur d'écran annoncerait comme un en-tête.
-        if (content.title.isNotBlank()) {
-            Text(
-                content.title,
-                style = MaterialTheme.typography.displaySmall,
-                color = colors.ink,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-        content.subtitle?.let {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                it,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.ink2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        content.meta?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.ink3)
-        }
-        val lire = content.onPlay
-        val melanger = content.onShuffle
-        if (lire != null && melanger != null) {
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PrimaryPill(text = "Lire", icon = Icons.Rounded.PlayArrow, onClick = lire)
-                PocketPill(text = "Aléatoire", icon = Icons.Rounded.Shuffle, onClick = melanger)
-            }
-        }
-    }
-}
-
 /** « Album · 9 titres · 42 min » : ce qu'est la page, et ce qu'elle tient. */
 fun collectionMetaLine(kind: CollectionKind, songs: List<Song>): String =
     listOf(kind.label, trackCountLabel(songs.size), formatTotal(songs.sumOf { it.durationMs }))
         .joinToString(" · ")
 
-private val BAR_HEIGHT = 48.dp
-private const val BACK_SCRIM = 0.7f
-private val SIDE_BY_SIDE = 600.dp
 private const val SIDE_COVER_SHARE = 0.36f
 private const val SIDE_HEIGHT_SHARE = 0.5f
 private val SIDE_COVER_MAX = 360.dp
@@ -491,7 +332,3 @@ private const val COVER_HEIGHT_SHARE = 0.32f
 private val COVER_MAX = 260.dp
 private const val TITLE_FROM = 0.65f
 private const val BACKGROUND_UNTIL = 0.5f
-private const val HEADER_POOL_Y = 0.35f
-private const val HEADER_POOL_RADIUS = 0.9f
-private const val COLLAPSE_SCALE = 0.12f
-private const val COLLAPSE_FADE = 0.5f

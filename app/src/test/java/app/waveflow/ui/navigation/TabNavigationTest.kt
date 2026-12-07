@@ -22,7 +22,6 @@ import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.server.openServerFromSettings
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -144,7 +143,7 @@ class TabNavigationTest {
         ouvrirAlbum(3)
 
         compose.onNodeWithText("Recherche").assertIsSelected()
-        compose.runOnIdle { assertNull(libraryTabShown(openTabOf(nav.currentBackStackEntry), Routes.ALBUM_DETAIL)) }
+        compose.runOnIdle { assertEquals(Routes.SEARCH, openTabOf(nav.currentBackStackEntry)?.root) }
     }
 
     @Test
@@ -216,7 +215,7 @@ class TabNavigationTest {
 
         compose.onNodeWithText("Page Serveur").assertExists()
         compose.onNodeWithText("Accueil").assertIsSelected()
-        compose.runOnIdle { assertNull(libraryTabShown(openTabOf(nav.currentBackStackEntry), Routes.SERVER)) }
+        compose.runOnIdle { assertEquals(Routes.HOME, openTabOf(nav.currentBackStackEntry)?.root) }
 
         // Compté comme une seconde racine, il faisait sauver puis restaurer la
         // même pile : l'appui ne menait nulle part.

@@ -1,8 +1,9 @@
 # Intégrer Sonic Editorial en production
 
-**Statut : découpage validé le 29/11.** Les lots P (le prototype) et M (la
-mesure de départ) sont faits ; les lots d'intégration attendent d'être
-lancés.
+**Statut : intégration achevée.** Découpage validé le 29/11 ; les lots P, M
+et 0 à 8 sont faits, et le lot 9 retire le prototype et ce que plus rien
+n'emploie (#139). Les sections ci-dessous gardent l'état de chaque lot à sa
+date.
 
 Les quatre décisions de l'utilisateur (29/11) :
 
@@ -16,8 +17,9 @@ Les quatre décisions de l'utilisateur (29/11) :
 
 Sonic Editorial V3 est la direction artistique définitive de WaveFlow Android
 (29/11, 9,3/10) ; le design est figé (`docs/design/sonic-editorial.md`). Le
-prototype vit dans `src/debug` (`app/src/debug/java/app/waveflow/prototype/`,
-`PocketActivity`), la production dans `src/main`. L'intégration ne refait
+prototype vivait dans `src/debug` (`app/src/debug/java/app/waveflow/prototype/`,
+`PocketActivity`), la production dans `src/main` ; il est retiré au lot 9,
+et seule la production reste. L'intégration ne refait
 pas le design : elle porte le prototype dans l'architecture existante, écran
 par écran, **sans jamais remplacer une logique de production par une
 logique de prototype** — les ViewModels, Media3, le MediaStore, le serveur et
@@ -268,6 +270,10 @@ voir plus bas). Ses tests rejoignent
 production à parité, on supprime le dossier `prototype/`, `PocketActivity`,
 son manifeste, son libellé (`pocket_name`) et `src/testDebug/…/prototype/`.
 
+**Fait au lot 9** : `src/debug` et `src/testDebug` sont retirés en entier.
+Ce que seuls leurs tests gardaient encore est porté dans `src/test` avant
+(voir le lot 9).
+
 ### 2.6 Le point d'attache des fonctions optionnelles
 
 Les fonctions optionnelles de la version officielle vivent dans un module
@@ -408,7 +414,7 @@ Il ne touche aucun écran.
 
 - **Périmètre** : les jetons Sonic dans `ui/theme` (couleurs, formes, styles de
   texte du salut) ; la pochette de secours dans `components/Artwork.kt` (une
-  graine stable) ; `TrackRow`, `AlbumTile`, `PocketPill`, `PlayButton`,
+  graine stable) ; `TrackRow`, `AlbumTile`, `SonicPill`, `PlayButton`,
   `EmptyState`, `SectionTitle`, `WaveMark` en composants partagés.
 - **Fichiers** : `ui/theme/*`, `ui/components/*` (nouveaux fichiers à côté des
   anciens).
@@ -859,6 +865,47 @@ Il ne touche aucun écran.
   devenus orphelins, puis le prototype (2.5).
 - **Vérifications** : `checks.sh`, baseline Detekt qui rétrécit, aucune
   référence restante.
+- **Fait (#139)**, sans rien changer à l'écran :
+  - **Les tests d'abord** : ce que seuls les tests du prototype gardaient
+    passe dans `src/test` (le contraste de la teinte d'un artiste, la
+    progression du sillage, la place de la pochette, le balayage du
+    mini-lecteur sur le second passage d'un titre, la relance de la
+    bibliothèque, les albums récents de l'accueil).
+  - **Le prototype** : `src/debug` et `src/testDebug` (2.5).
+  - **Le thème** : `WaveFlowMaterial` et ses deux locaux, `Color.kt`,
+    `FluidEditorial` et `LiquidEditorial`, et les champs de
+    `WaveFlowColors` que seuls Fluid et Liquid lisaient (`hairlineStrong`,
+    `glow`, `glowDeep`, `ghost`). Sonic est la seule apparence.
+  - **La lumière de l'ancien lecteur** : `PlayerAccent`, `playerLight`,
+    `rememberPlayerLight` et les couleurs de pochette qui les nourrissaient.
+  - **La barre du haut** : elle ne se dessine plus que sur l'accueil derrière
+    la demande de permission ; elle garde son titre et la roue des réglages,
+    et perd `SearchField`, `LibraryTabs`, `PAGE_HEADER_ROUTES` et la
+    détection des pages de détail.
+  - **Les composants orphelins** : `DetailHeader`, `CoverTile`,
+    `PortraitTile`, `Kicker`, `AccentPill`, `GhostPill` et leurs pièces,
+    `SongRow`, `MediaRow`, `LibraryStateContainer`, l'ancienne `Artwork`,
+    `PlayerViewModel.playFirst`.
+  - **Les noms** : `PocketPill` devient `SonicPill` ; les réglages ont
+    toujours une flèche de retour, que seul le prototype omettait.
+  - **La baseline Detekt** ne rétrécit pas : ses deux entrées encore liées
+    au lot (`WaveFlowRoot`, `PlayerViewModel`) dépassent toujours leur seuil
+    une fois le code mort retiré.
+  - **Une seule nappe** : celle de `ui/browse/` (`CollectionAtmosphere`),
+    seconde copie de celle du lecteur, laisse place à
+    `ui/player/Atmosphere.kt`. L'état posé ne change pas ; deux transitions,
+    acceptées par l'utilisateur, prennent celles du lecteur : au changement
+    de pochette, la nappe part de celle par défaut plutôt que de la
+    pochette d'avant (comme le lecteur depuis #123), et une pochette déjà
+    lue par un autre écran s'affiche d'emblée, le cache étant commun. Ce
+    cache garde 64 pochettes, la place des deux caches de 32 d'avant.
+  - **Un seul en-tête** : la page d'une playlist prend l'en-tête et la
+    barre de celle d'un album (`ui/browse/CollectionHeader.kt` :
+    `CollectionHeader`, `CollectionBar` et son emplacement pour le menu).
+    Sa liste, ses états vide, échec et introuvable, et son attente restent
+    les siens.
+- **Laissés en place** : le `DragState` des playlists, distinct de celui de
+  la file (décidé le 07/12).
 
 ### Ce qui peut avancer en parallèle
 

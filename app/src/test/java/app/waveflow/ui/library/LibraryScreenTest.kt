@@ -57,6 +57,7 @@ class LibraryScreenTest {
     )
 
     private var ouverte: LibraryTab? = null
+    private var relances = 0
     private var file: List<Song>? = null
     private var lancee: Song? = null
 
@@ -79,7 +80,7 @@ class LibraryScreenTest {
                 onOpenAlbum = {},
                 onOpenArtist = {},
                 songMenu = SongMenu(onAddToPlaylist = {}, onOpenAlbum = {}, onOpenArtist = {}),
-                onRetry = {},
+                onRetry = { relances++ },
             )
         }
     }
@@ -107,6 +108,15 @@ class LibraryScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("Titre 70").assertIsDisplayed()
+    }
+
+    @Test
+    fun `la bibliotheque en echec propose de la relire`() {
+        poser(LibraryTab.Albums, Library(isLoading = false, errorMessage = "Accès refusé"))
+
+        compose.onNodeWithText("La bibliothèque n'a pas pu être lue.").assertExists()
+        compose.onNodeWithText("Réessayer").performClick()
+        assertEquals(1, relances)
     }
 
     private val estUnOnglet = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)

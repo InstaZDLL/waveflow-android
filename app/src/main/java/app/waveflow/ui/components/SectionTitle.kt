@@ -19,8 +19,8 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * marque l'onglet ouvert et ce qui joue, elle ne décore pas chaque titre.
  *
  * La rangée tient 48 dp au moins, la cible de l'action qu'elle peut porter.
- * Le titre est un en-tête pour le lecteur d'écran, comme celui de
- * [SectionHeader] : on saute d'une section à l'autre.
+ * Le titre est un en-tête pour le lecteur d'écran : on saute d'une section à
+ * l'autre.
  */
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {

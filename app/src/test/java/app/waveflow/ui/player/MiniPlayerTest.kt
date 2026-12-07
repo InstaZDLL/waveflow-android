@@ -38,8 +38,8 @@ import org.robolectric.annotation.Config
  * demandée, ce qui invite à retaper plutôt qu'à patienter. Le disque de Sonic
  * dessine l'attente en anneau autour de lui (lot 0).
  *
- * Les gestes sont ceux du prototype : un balayage vers le haut ouvre le
- * lecteur, un balayage horizontal change de morceau, au-delà de 48 dp.
+ * Les gestes : un balayage vers le haut ouvre le lecteur, un balayage
+ * horizontal change de morceau, au-delà de 48 dp.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
@@ -228,6 +228,29 @@ class MiniPlayerTest {
         lever()
 
         assertEquals(emptyList<String>(), appels)
+    }
+
+    @Test
+    fun `un balayage ne saute pas le second passage du meme titre, mais survit a un tic`() {
+        // Le même titre deux fois de suite dans la file.
+        var etat by mutableStateOf(PlayerUiState(track = track, queue = listOf(track, track), queueIndex = 0))
+        compose.setContent {
+            WaveFlowTheme { MiniPlayer(state = etat, actions = actions, modifier = Modifier.testTag(MINI)) }
+        }
+
+        // Un tic de position pendant le geste : il aboutit.
+        poserEtGlisser(dx = -GESTE, dy = 0.dp)
+        etat = etat.copy(positionMs = 30_500L)
+        compose.waitForIdle()
+        lever()
+        assertEquals(listOf("suivant"), appels)
+
+        // Le second passage arrive sous le doigt : le balayage s'annule.
+        poserEtGlisser(dx = -GESTE, dy = 0.dp)
+        etat = etat.copy(queueIndex = 1, positionMs = 0L)
+        compose.waitForIdle()
+        lever()
+        assertEquals(listOf("suivant"), appels)
     }
 
     @Test

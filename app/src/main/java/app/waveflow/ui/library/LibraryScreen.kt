@@ -51,7 +51,7 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * Chaque vue est une route (`LibraryTab`) : la pastille touchée ouvre la
  * sienne par [onSelectTab], et `NavHost` garde la pile, qu'il restaure après
  * la mort du processus. Le tri choisi est gardé par vue, avec l'état sauvé de
- * sa route. Les playlists et le serveur ont encore leurs anciens écrans : leur
+ * sa route. Les playlists et le serveur ont leurs propres écrans : leur
  * pastille y mène.
  *
  * @param tab la vue montrée : les albums, les artistes ou les titres.

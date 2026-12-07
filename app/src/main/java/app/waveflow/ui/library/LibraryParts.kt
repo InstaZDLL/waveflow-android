@@ -30,15 +30,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Song
-import app.waveflow.ui.components.PocketPill
 import app.waveflow.ui.components.RowAction
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.theme.WaveFlowTheme
 
 /*
  * Les pièces que partagent la bibliothèque, les pages d'album et d'artiste,
- * et la recherche de Sonic (lot 5), reprises du prototype (`PocketParts.kt`,
- * `PocketLibrary.kt`). Celles qui servent aussi ailleurs — le sélecteur, la
- * ligne d'artiste, la pilule d'accent — sont dans `ui/components/`.
+ * et la recherche de Sonic (lot 5). Celles qui servent aussi ailleurs — le
+ * sélecteur, la ligne d'artiste, la pilule d'accent — sont dans
+ * `ui/components/`.
  */
 
 /** La gouttière d'une page de Sonic : 20 dp sur un écran étroit, 24 au-delà. */
@@ -123,7 +123,7 @@ internal fun SortRow(
 
 /** « Réessayer », l'action d'un état vide d'échec ; rien sans [onRetry]. */
 internal fun retryAction(onRetry: (() -> Unit)?): (@Composable () -> Unit)? =
-    onRetry?.let { relancer -> { PocketPill(text = "Réessayer", onClick = relancer) } }
+    onRetry?.let { relancer -> { SonicPill(text = "Réessayer", onClick = relancer) } }
 
 /**
  * Étend [amount] de part et d'autre au-delà de la place reçue : une rangée
@@ -146,7 +146,7 @@ class SongMenu(
     val onOpenAlbum: ((Song) -> Unit)?,
     val onOpenArtist: ((Song) -> Unit)?,
 ) {
-    /** Les actions du menu de [song], dans l'ordre du prototype. */
+    /** Les actions du menu de [song], dans leur ordre d'affichage. */
     fun actionsFor(song: Song): List<RowAction> = buildList {
         add(RowAction("Ajouter à une playlist") { onAddToPlaylist(song) })
         onOpenAlbum?.let { ouvrir -> add(RowAction("Voir l'album") { ouvrir(song) }) }

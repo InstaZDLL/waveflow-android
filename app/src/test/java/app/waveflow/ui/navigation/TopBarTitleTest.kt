@@ -1,35 +1,35 @@
 package app.waveflow.ui.navigation
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Le titre de la barre du haut.
- *
- * Une page de détail porte son titre en grand dans son en-tête : le répéter
- * dans la barre le disait deux fois l'un sous l'autre. Le bureau n'en met
- * jamais dans la sienne.
+ * La barre du haut de l'application. Les pages de Sonic portent leur
+ * en-tête : elle ne se dessine plus qu'au-dessus de la porte de la permission,
+ * qui remplace l'accueil, et d'une route que la navigation n'a pas encore
+ * posée.
  */
 class TopBarTitleTest {
 
     @Test
-    fun `une page de detail ne repete pas son titre dans la barre`() {
+    fun `aucune page de Sonic ne prend la barre du haut`() {
         listOf(
+            Routes.SONGS,
             Routes.ALBUM_DETAIL,
-            Routes.ARTIST_DETAIL,
             Routes.PLAYLIST_DETAIL,
-        ).forEach { route ->
-            assertNull("$route ne devrait pas avoir de titre", topBarTitle(route))
-        }
+            Routes.SEARCH,
+            Routes.SETTINGS,
+            Routes.SERVER,
+        ).forEach { route -> assertFalse("$route ne devrait pas la prendre", showsTopBar(route)) }
+        assertFalse(showsTopBar(Routes.HOME))
+        assertTrue(showsTopBar(null))
     }
 
     @Test
-    fun `une page sans en-tete garde son titre`() {
-        // Sans titre, la barre ne dirait plus où l'on est. Les pages du
-        // serveur portent le leur depuis le lot 7, et la barre ne s'y dessine
-        // plus (`SONIC_PAGE_ROUTES`).
-        assertEquals("Réglages", topBarTitle(Routes.SETTINGS))
-        assertEquals("Albums", topBarTitle(Routes.ALBUMS))
+    fun `la barre dit l'accueil sur la porte de la permission, WaveFlow sinon`() {
+        assertEquals("Accueil", topBarTitle(Routes.HOME))
+        assertEquals("WaveFlow", topBarTitle(null))
     }
 }

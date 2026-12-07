@@ -1,26 +1,26 @@
-# WaveFlow Pocket — Sonic Editorial
+# Sonic Editorial
 
-La direction de design mobile de WaveFlow Android, et le plan du prototype qui
-l'éprouve. Nom de travail interne, pas un nom de produit : l'application reste
-« WaveFlow ». Devise de la direction : *Your music. In motion.*
+La direction de design mobile de WaveFlow Android. Nom de travail interne, pas
+un nom de produit : l'application reste « WaveFlow ». Devise de la direction :
+*Your music. In motion.*
 
 Le brief de l'utilisateur (27/11) en est le cahier des charges. Son constat :
 **l'application mobile n'a pas d'âme** — on a recopié le bureau sur le
 téléphone. Ce document dit ce que doit être sa version mobile, écran par écran,
-puis comment le prototype la montre **sans toucher à l'application de
-production**.
+puis comment un prototype l'a éprouvée avant l'intégration.
 
-État : **Now Playing et le mini-lecteur** sont prototypés et validés (28/11) ;
-**l'accueil, la bibliothèque et la page d'un album** le sont à leur tour :
-**prototype validé par l'utilisateur le 29/11**, comme direction définitive.
-L'intégration en production commence : le prototype entre d'abord sur `main`
-(lot P), puis un module de mesure relève la production actuelle (lot M), avant
-le premier lot d'intégration — le plan est
-`docs/design/integration-sonic-editorial.md`.
+État : **Now Playing et le mini-lecteur** ont été prototypés et validés
+(28/11) ; **l'accueil, la bibliothèque et la page d'un album** l'ont été à leur
+tour : **prototype validé par l'utilisateur le 29/11**, comme direction
+définitive. **Intégrée** : la production a repris chaque écran, du lot 0 au
+lot 8, et le prototype a été retiré au lot 9 — le plan est
+`docs/design/integration-sonic-editorial.md`. Les sections datées plus bas
+racontent le prototype tel qu'il était.
 
 ## Le diagnostic
 
-L'application actuelle porte fidèlement Fluid Editorial et Liquid Aurora Glass.
+L'application d'avant Sonic Editorial portait fidèlement Fluid Editorial et
+Liquid Aurora Glass, les langues du bureau.
 C'est précisément son défaut : ces deux langues ont été écrites pour une
 fenêtre de bureau — un canevas en douze colonnes, un rail, un panneau, une
 barre de lecteur — et Android en a hérité les **pièces**, pas l'**intention**.
@@ -71,7 +71,7 @@ apparence. Aucun code ni aucune ressource n'en est repris.
 | --- | --- | --- | --- |
 | **Bureau — Fluid Editorial** | un accent dépensé avec soin ; la profondeur par le ton ; l'onde comme marque *fonctionnelle* (elle mesure, elle souligne) ; la courbe unique `(0.22, 1, 0.36, 1)` ; « la pochette éclaire la page » | c'est la parenté : la même marque, le même goût de la retenue | le canevas en colonnes, le rail, le panneau, Playfair à chaque page : des pièces de fenêtre |
 | **Bureau — Liquid Aurora Glass** | un clair qui n'est jamais blanc pur | un clair qui a une matière | le verre, les trois nappes pastel qui dérivent : le brief écarte le verre, et sur un téléphone un flou en défilement coûte des images |
-| **waveflow-ios** | laisser les couleurs sémantiques de la plateforme faire le travail ; l'atmosphère de la pochette qui **descend du haut** et s'éteint ; l'en-tête léger « EN LECTURE » | la même marque sur un téléphone : l'iOS n'a jamais copié le bureau | le lecteur forcé en sombre (`preferredColorScheme(.dark)`) : Pocket honore le clair jusque dans le lecteur |
+| **waveflow-ios** | laisser les couleurs sémantiques de la plateforme faire le travail ; l'atmosphère de la pochette qui **descend du haut** et s'éteint ; l'en-tête léger « EN LECTURE » | la même marque sur un téléphone : l'iOS n'a jamais copié le bureau | le lecteur forcé en sombre (`preferredColorScheme(.dark)`) : Sonic honore le clair jusque dans le lecteur |
 | **CrystalMusic** (Compose, M3 Expressive) | la ligne qui joue se signale **dans la ligne** ; un mini-lecteur qui dit l'avancement d'un regard | ce sont des solutions de téléphone, pas de fenêtre | les couleurs dynamiques violettes, la barre de navigation en capsule flottante, le titre d'écran géant centré sur du vide |
 | **sazanami** (Compose, hors ligne) | le **balayage horizontal sur la pochette** pour changer de morceau, avec un seuil ; le geste en complément, jamais seul chemin | le geste le plus naturel d'un lecteur au pouce | la multiplication des habillages (cassette, molette…) : le brief veut **une** identité |
 | **Resonus** (React Native) | à l'accueil, les carrousels de grandes pochettes où une troisième dépasse — l'invitation à faire défiler ; des pastilles pour les facettes de la bibliothèque | densité et invitation sans texte | les pastilles grises à icône générique, le cluster d'icônes en haut de l'accueil |
@@ -203,7 +203,7 @@ pour un ton, 320 ms pour une forme, 900 ms pour une lumière.
 ## La signature : le sillage
 
 Le bureau dessine sa progression en onde sur toute la partie jouée. Sur un
-téléphone, une onde de 300 dp de long devient une texture. Pocket la resserre
+téléphone, une onde de 300 dp de long devient une texture. Sonic la resserre
 en **un sillage** : la partie jouée est une ligne droite et nette, et seuls les
 derniers millimètres avant la tête ondulent — l'onde que laisse le son en
 passant. La tête est un point lumineux, entouré d'un halo de l'accent.
@@ -222,23 +222,23 @@ Un petit système, nommé par intention.
 
 | Composant | Ce qu'il est |
 | --- | --- |
-| `PocketTheme` | les jetons ci-dessus sur Material 3, plus ce que Material n'a pas (`ink3`, `raised`, `floating`, `hairline`) |
+| `WaveFlowTheme` | les jetons ci-dessus sur Material 3 (`SonicColors.kt`), plus ce que Material n'a pas (`ink3`, `raised`, `floating`, `hairline`) |
 | `Sillage` | la progression : ligne, sillage, tête ; gestes d'appui, de glissement, clavier, et l'action d'accessibilité |
 | `PlayButton` | le disque d'accent, avec l'attente dessinée en anneau autour de lui plutôt qu'à sa place ; pendant un chargement qui va jouer, il propose déjà « Pause » (la règle de Media3, `showsPlayButton`) |
 | `ToggleIcon` | une bascule : l'accent et le point quand elle est allumée |
 | `CoverStage` | la grande pochette : ombre teintée, recul en pause, balayage, appui |
 | `Atmosphere` | la nappe de la pochette, bornée |
-| `PocketMiniPlayer` | la surface de contenu posée sur la barre de navigation |
-| `PocketNavBar` | trois destinations, l'onde sous l'onglet ouvert |
+| `MiniPlayer` | la surface de contenu posée sur la barre de navigation |
+| `SonicNavigationBar`, `SonicRail` | trois destinations, l'onde sous l'onglet ouvert ; le rail sur une fenêtre large |
 | `Dock` | la rangée d'actions secondaires au pouce (paroles, file) |
-| `PocketPill`, `PrimaryPill` | l'action secondaire sur un ton ; l'action principale d'une page, pleine d'accent |
+| `SonicPill`, `PrimaryPill` | l'action secondaire sur un ton ; l'action principale d'une page, pleine d'accent |
 | `SectionTitle` | le titre d'une section (20 sp) et, au besoin, son action à droite |
 | `AlbumTile`, `TileCarousel` | la pochette sans conteneur, titre et artiste dessous ; la rangée qui laisse dépasser une troisième tuile |
 | `TrackRow` | la ligne compacte : vignette au besoin, titre, seconde ligne, durée — ou l'onde pour celle qui joue —, menu |
 | `ArtistPortrait` | le disque d'un artiste, ses initiales sur une teinte tirée de son nom quand la pochette manque |
 | `CategorySelector` | les pastilles défilantes de la bibliothèque, l'ouverte pleine d'encre |
 | `EmptyState` | ce qui manque, et ce qu'on peut faire |
-| `PocketCollection` | la page d'un album — et, dans la même grammaire, d'un artiste ou d'une playlist |
+| `CollectionScreen` | la page d'un album ou d'un artiste ; celle d'une playlist (`PlaylistDetailScreen`) suit la même grammaire |
 
 ## Les écrans
 
@@ -309,7 +309,7 @@ droite.
 
 **Ce qui n'est pas affiché, faute d'exister** : aucun favori (le client n'en a
 pas), aucune sortie audio (aucun sélecteur n'est branché), aucune information
-de qualité de flux par piste. Le prototype ne les montre pas.
+de qualité de flux par piste. L'écran ne les montre pas.
 
 ### Mini-lecteur et barre de navigation
 
@@ -380,11 +380,10 @@ au milieu d'un mot.
 musique arrive dans le premier écran ; une bibliothèque de trois albums remplit
 l'écran de sa reprise, de ses accès, de sa suggestion et de ses pochettes.
 
-**Les réglages** (seconde version) ouvrent une page empilée qui porte
-`SettingsScreen`, l'écran de production : le thème, le son, le serveur. Le
-prototype suit désormais le thème qu'on y choisit, comme l'application ; la
-ligne du serveur ouvre l'application elle-même, la connexion n'ayant pas
-d'écran dans le prototype.
+**Les réglages** ouvrent une page empilée (`SettingsScreen`) : le thème, le
+son, le serveur. L'application suit le thème qu'on y choisit ; la ligne du
+serveur mène au compte, ou, sans session, à la vue Serveur de la
+bibliothèque, qui permet de s'y connecter.
 
 ### Bibliothèque
 
@@ -418,9 +417,8 @@ s'ouvrent sur la page d'un album, dans la même grammaire.
 visage qui n'est pas une note de musique ; les listes sont plus denses (56 dp
 la ligne) ; un appui sur un titre lit la liste dans l'ordre affiché.
 
-**Ce qui n'y est pas.** Le catalogue du serveur, sous-onglet de
-l'application : le prototype ne lit que l'appareil. Il reviendra à
-l'intégration comme cinquième pastille.
+**Le serveur** est la cinquième pastille (lot 7) : son catalogue se demande au
+réseau, page par page, quand les quatre autres lisent l'appareil.
 
 ### Album
 
@@ -451,58 +449,30 @@ pousser les pistes hors de l'écran.
 
 **Ce qui n'y est pas.** L'année et le numéro de piste : l'application ne les
 lit pas dans le MediaStore, et les pistes sont dans l'ordre de la bibliothèque
-(par titre). Le prototype ne les invente pas ; les lire est un changement du
+(par titre). La page ne les invente pas ; les lire est un changement du
 dépôt MediaStore, hors de son périmètre.
 
-## Le prototype
+## Le prototype (retiré au lot 9)
 
-**Isolé dans la variante `debug`.** Tout vit dans
-`app/src/debug/java/app/waveflow/prototype/` avec son propre manifeste
-(`app/src/debug/AndroidManifest.xml`) : une activité `PocketActivity`, une
-seconde icône de lanceur **« WaveFlow Pocket »**, nommée par
-`app/src/debug/res/values/strings.xml`. Le prototype emprunte à la production ;
-la production n'importe rien du prototype, et une build `release` ne contient
-ni son code ni son entrée de lanceur. Le retirer, c'est supprimer ces quatre
-chemins : le dossier du prototype, son manifeste, sa ressource de nom et ses
-tests (`app/src/testDebug/java/app/waveflow/prototype/`), qui ne compileraient
-plus sans lui.
+**Il vivait dans la variante `debug`**, avec sa propre activité et une seconde
+icône de lanceur, « WaveFlow Pocket » ; une build `release` n'en contenait
+rien. Il empruntait à la production sans qu'elle importe rien de lui.
 
-**Il lit les vraies données et pilote le vrai lecteur.** Le prototype prend les
-ViewModels de la production — `PlayerViewModel` (sa fabrique, donc son
-`MediaController`, sa minuterie, sa boucle A-B, ses paroles), `HomeViewModel`
-(la reprise et la suggestion du jour), `PlaylistsViewModel` — et le
-`LibraryStore` d'`AppContainer`.
-Il ne réécrit rien de Media3, du MediaStore, du service ni d'Android Auto. Il
-réemploie les feuilles existantes qui portent une logique (`SleepTimerSheet`,
-`PlaybackSpeedSheet`, `AddToPlaylistSheet`) en les habillant de ses jetons.
-La file et les paroles, elles, sont **propres au prototype** (`PocketQueue`,
-`PocketLyrics`) : `QueueScreen` et `LyricsPane` n'y sont pas réemployés, et
-sont parmi les écrans que l'intégration porte (lot 3) — les paroles en
-gardent les règles (P13 à P15).
+**Il lisait les vraies données et pilotait le vrai lecteur** : les ViewModels
+de la production (`PlayerViewModel`, `HomeViewModel`, `PlaylistsViewModel`)
+et le `LibraryStore` d'`AppContainer`, sans rien réécrire de Media3, du
+MediaStore, du service ni d'Android Auto. La file et les paroles y étaient
+propres au prototype, avant que l'intégration porte `QueueScreen` et
+`LyricsPane` (lot 3).
 
-**Pour l'ouvrir** : installer l'APK debug, puis l'icône « WaveFlow Pocket », ou
+**Il montrait** les quatre écrans — l'accueil, la bibliothèque, la page d'un
+album (et d'un artiste, d'une playlist), Now Playing —, avec le dock ou le
+rail selon la fenêtre, et la page des réglages.
 
-```bash
-adb shell am start -n app.waveflow/app.waveflow.prototype.PocketActivity
-```
-
-Le thème suit celui des réglages de l'application ; laissé sur « Système », il
-suit le système : `adb shell cmd uimode night yes` pour le sombre,
-`adb shell cmd uimode night no` pour le clair.
-
-**Ce qu'il montre** : les quatre écrans — l'accueil, la bibliothèque, la page
-d'un album (et d'un artiste, d'une playlist), Now Playing —, avec le dock ou
-le rail selon la fenêtre, et la page des réglages. L'onglet Recherche dit qu'il n'est
-pas l'un des quatre. Les tests de ses composants à logique sont dans
-`app/src/testDebug/`, pour que la variante `release` n'ait rien à compiler.
-
-**Detekt ne lit pas ces dossiers.** Sa configuration analyse `src/main` et
-`src/test` ; le prototype a été passé à la main, ses dossiers ajoutés à la
-volée (sans rien commiter), à la première version puis à la seconde : son
-code n'a plus aucune remarque.
-Celles qui restent viennent de ses tests — des noms en phrase, des nombres
-littéraux —, que la configuration accepte des tests de production, mais sous
-`test/` seulement. À l'intégration, le code rejoindra `src/main` et sera lu.
+Du lot 0 au lot 8, la production a repris chacun de ses écrans ; au lot 9, le
+prototype est parti, ses tests portés en `src/test` quand ils gardaient une
+règle de la production. Les sections qui suivent le décrivent tel qu'il était
+à chaque version.
 
 ## Décisions arrêtées le 28/11
 

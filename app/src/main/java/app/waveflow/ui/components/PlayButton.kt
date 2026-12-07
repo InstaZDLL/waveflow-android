@@ -32,8 +32,8 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * principale, la seule que l'accent remplit.
  *
  * Il prend l'accent de Sonic ([WaveFlowTheme.colors]) et non le `primary` de
- * Material : dans le lecteur, `PlayerAccent` pose sur `primary` l'accent de la
- * pochette, et **le bouton de lecture reste vert**.
+ * Material : un `primary` posé par-dessus ne le change pas, **le bouton de
+ * lecture reste vert**.
  *
  * L'attente se dessine **en anneau autour** du disque plutôt qu'à sa place :
  * le disque garde son icône et sa taille, la rangée ne bouge pas, et le bouton

@@ -20,10 +20,7 @@ import androidx.navigation.compose.rememberNavController
  *   bibliothèque, la vue d'où l'on est parti — un album ouvert depuis les
  *   artistes vit dans la pile des artistes.
  */
-data class OpenTab(val destination: TopLevelDestination, val root: String) {
-    /** La vue de la bibliothèque dont la pile est ouverte, s'il y en a une. */
-    val libraryTab: LibraryTab? get() = LibraryTab.entries.firstOrNull { it.route == root }
-}
+data class OpenTab(val destination: TopLevelDestination, val root: String)
 
 /**
  * L'onglet dont la pile commence à [root], si c'en est une racine.

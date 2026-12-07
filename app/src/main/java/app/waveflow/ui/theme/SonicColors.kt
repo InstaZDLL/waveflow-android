@@ -8,17 +8,13 @@ import androidx.compose.ui.graphics.Color
 /*
  * Les jetons de Sonic Editorial, la direction de WaveFlow Android
  * (`docs/design/sonic-editorial.md`, qui fait foi et donne les contrastes
- * mesurés). Ils remplacent Fluid Editorial et Liquid Aurora Glass sur toute
- * l'application depuis le lot 0 (décision du 29/11), y compris sur les écrans
- * qui gardent encore leur ancienne mise en page.
+ * mesurés). Ils habillent toute l'application depuis le lot 0 (décision du
+ * 29/11).
  *
  * Deux apparences d'une seule identité : elles partagent l'accent (à son
  * palier), la teinte des neutres — un gris très légèrement vert-bleu — et les
  * règles. Le clair n'est pas une inversion : ce qui se lève y est plus blanc
  * que la page, et sa surface de contenu est une menthe.
- *
- * Les valeurs sont celles du prototype (`PocketTheme.kt`), qui reste la
- * référence visuelle jusqu'au lot 9.
  */
 
 /** Le sombre, la direction principale. */
@@ -36,11 +32,6 @@ internal val SonicDark = WaveFlowColors(
     atmosphere = Color(0xFF123A2E),
     // Blanc 8 % sur `surface`, précomposé.
     tone = Color(0xFF2C393C),
-    // Blanc 12 %, translucide : l'ancien `hairline-strong`.
-    hairlineStrong = Color(0x1FFFFFFF),
-    glow = Color(0xFF123A2E),
-    glowDeep = Color(0xFF0F2B22),
-    ghost = Color(0xFF1A282B),
     dark = true,
 )
 
@@ -59,11 +50,6 @@ internal val SonicLight = WaveFlowColors(
     atmosphere = Color(0xFFCDE9DB),
     // Encre 10 % sur `surface`, précomposée.
     tone = Color(0xFFCFD9D5),
-    // Encre 14 %, translucide : l'ancien `hairline-strong`.
-    hairlineStrong = Color(0x24142023),
-    glow = Color(0xFFCDE9DB),
-    glowDeep = Color(0xFFE4EEE9),
-    ghost = Color(0xFFE4EEE9),
     dark = false,
 )
 
@@ -87,12 +73,10 @@ internal val SonicLight = WaveFlowColors(
  * | `onSurfaceVariant`        | la seconde ligne                                   | `ink2`      |
  * | `outline`, `outlineVariant` | anneaux, séparateurs                             | `ink3`, `hairline` |
  *
- * **Un écart au prototype** : `secondaryContainer` y vaut `surface`. Le
- * prototype n'emploie ni la barre de navigation de Material ni une piste de
- * progression sur une carte ; les anciens écrans, si. Sur `surface`, la piste
- * du cache, dans les réglages, disparaissait, et l'indicateur de l'onglet
- * ouvert ne se détachait plus de la barre. `tone` est une marche au-dessus de
- * `surface`, comme le ton de Fluid l'était (voir `WaveFlowThemeTest`).
+ * **`secondaryContainer` vaut `tone`, et non `surface`** : sur `surface`, la
+ * piste du cache, dans les réglages, disparaissait, et l'indicateur d'un
+ * onglet ouvert ne se détachait plus de sa barre. `tone` est une marche
+ * au-dessus de `surface` (voir `WaveFlowThemeTest`).
  *
  * `surfaceTint` est transparent : une élévation tonale ne verdit pas.
  *
