@@ -218,9 +218,14 @@ la durée et les gains ReplayGain de la piste : la bande se redessine sans
 réseau, hors ligne comme après un redémarrage. Elle ne vaut que pour le compte
 de la session ouverte ; sans session, sur un autre serveur, ou sous un autre
 utilisateur du même serveur, on tire de nouveau : le titre épinglé par l'un ne
-s'affiche pas chez l'autre. Un tirage pendant lequel la session a changé de serveur se montre,
-mais ne s'épingle pas : ses réponses ont pu venir du nouveau, et le calcul que
-ce changement déclenche tire de nouveau. Au démarrage, la suggestion attend que la session soit relue du
+s'affiche pas chez l'autre. Une bande du serveur ne se montre que sous le
+compte qui l'a tirée : après un changement de compte, celle de l'ancien
+s'efface sans attendre le tirage du nouveau, que son serveur peut faire
+attendre jusqu'au délai d'expiration de ses requêtes, et ne se lance donc pas
+chez un serveur qui ne connaît pas sa piste. Hors ligne, le compte ne change
+pas, et la bande reste. Un tirage pendant lequel la session a changé de compte
+ne se montre pas et ne s'épingle pas : ses réponses ont pu venir du nouveau, et
+le calcul que ce changement déclenche tire de nouveau. Au démarrage, la suggestion attend que la session soit relue du
 disque : avant, elle paraît fermée sans l'être. Tant que l'accueil vit, elle est vérifiée une fois auprès du serveur,
 sans retenir la bande : une 404 fait tirer de nouveau, comme une piste disparue
 de l'appareil (S9). Une vérification en échec laisse la bande, et se refait au

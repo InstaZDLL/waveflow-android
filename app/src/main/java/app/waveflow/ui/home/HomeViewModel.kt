@@ -256,7 +256,8 @@ class HomeViewModel(
         libraryStore.library,
         history.observeRecent(HISTORIQUE),
         suggestion,
-    ) { library, ecoutes, bande ->
+        serveur.serveur,
+    ) { library, ecoutes, bande, compte ->
         // Les pistes du serveur sont bien notées dans l'historique, mais
         // l'accueil ne sait pas encore les rendre : il faudrait les redemander
         // au catalogue, et l'écran ne parle qu'à l'appareil. Elles sont donc
@@ -278,7 +279,12 @@ class HomeViewModel(
             recentlyAdded = library.albums
                 .sortedByDescending { it.addedAtMs }
                 .take(AJOUTS),
-            suggestion = bande,
+            // S23 : après un changement de compte, la bande reste celle de
+            // l'ancien jusqu'à ce que le nouveau tirage ait fini, peut-être au
+            // délai d'expiration de ses requêtes. Son « Écouter » demanderait au
+            // nouveau serveur une piste qu'il ne connaît pas : elle ne se montre
+            // pas. Hors ligne, le compte reste le même, et la bande avec lui.
+            suggestion = bande?.takeUnless { duServeurDUnAutreCompte(it, compte) },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), HomeUiState())
 
@@ -290,6 +296,13 @@ class HomeViewModel(
         val jour = jourAffiche ?: LocalDate.now(horloge).toEpochDay()
         viewModelScope.launch { tirages.modifier { it.apresUnAppui(jour) } }
     }
+
+    /**
+     * Vrai pour une piste du serveur tirée sous un autre compte que [compte],
+     * celui de la session ouverte maintenant, nul sans session (S23).
+     */
+    private fun duServeurDUnAutreCompte(bande: SuggestionBand, compte: String?): Boolean =
+        (bande.piste as? PisteDuServeur)?.let { it.serveur != compte } ?: false
 
     /**
      * Vrai sauf pour une piste d'un autre serveur que celui de la session

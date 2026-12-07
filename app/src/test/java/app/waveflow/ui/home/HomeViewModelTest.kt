@@ -691,9 +691,9 @@ class HomeViewModelTest {
     fun `un tirage revenu apres un changement de serveur ne s'epingle pas sous l'ancien`() =
         runTest(mainDispatcherRule.dispatcher) {
             // S23 : le tirage part avec le premier serveur ; on passe au second
-            // avant la réponse, qui vient donc de lui. Elle se montre un instant,
-            // mais ne s'écrit pas sous l'adresse du premier ; le calcul suivant
-            // tire de nouveau, pour le second.
+            // avant la réponse, qui vient donc de lui. Elle ne se montre pas, ni
+            // ne s'écrit sous l'adresse du premier ; le calcul suivant tire de
+            // nouveau, pour le second.
             val tirages = FakeTirageStore()
             val attente = CompletableDeferred<Unit>()
             val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")), attente = attente)
@@ -707,6 +707,52 @@ class HomeViewModelTest {
 
             val adresses = tirages.ecrits.map { (it?.epinglee?.piste as? PisteDuServeur)?.serveur }
             assertEquals(listOf<String?>(AUTRE_SERVEUR), adresses)
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+        }
+
+    /** Les requêtes que le faux serveur a reçues, toutes sortes confondues. */
+    private val FauxServeurDeSuggestion.demandes: Int
+        get() = demandesJamais.size + demandesDeVoisines.size + demandesDePiste.size
+
+    @Test
+    fun `la bande d'un compte ne se montre plus sous un autre dont le tirage attend`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : la bande est tirée sous le premier compte ; on passe au
+            // second, dont le serveur ne répond pas. Tant que son tirage attend,
+            // la bande du premier ne se montre pas : le second serveur ne
+            // connaît pas sa piste.
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")))
+            val vue = accueil(bibliotheque(), FakeHistory(listOf(hierAuServeur("x"))), serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+            val avant = faux.demandes
+
+            faux.attente = CompletableDeferred()
+            faux.serveur.value = AUTRE_SERVEUR
+            runCurrent()
+
+            assertTrue(faux.demandes > avant)
+            assertNull(vue.state.value.suggestion)
+        }
+
+    @Test
+    fun `avec le meme compte la bande reste quand le serveur ne repond pas`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // S23 : « Autre suggestion » fait tirer de nouveau, et le serveur ne
+            // répond pas. Le compte n'a pas changé : la bande reste, jouable.
+            val faux = FauxServeurDeSuggestion(jamais = listOf(remoteSong("n1")))
+            val vue = accueil(bibliotheque(), FakeHistory(listOf(hierAuServeur("x"))), serveur = faux)
+            backgroundScope.launch { vue.state.collect {} }
+            runCurrent()
+            assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
+            val avant = faux.demandes
+
+            faux.attente = CompletableDeferred()
+            vue.anotherSuggestion()
+            runCurrent()
+
+            assertTrue(faux.demandes > avant)
             assertEquals("n1", vue.state.value.suggestion?.idDuServeur)
         }
 
