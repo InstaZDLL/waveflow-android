@@ -162,17 +162,24 @@ class AndroidAutoContentStyleTest {
         return recus.orEmpty()
     }
 
+    /**
+     * Fait tourner chaque boucle jusqu'à [condition], ou échoue passé le délai.
+     * Une boucle peut lever en se vidant pendant qu'un autre fil la remplit :
+     * on réessaie au tour suivant, et l'échec dit la dernière erreur vue, qui
+     * explique souvent l'attente.
+     */
     private fun attendre(quoi: String, condition: () -> Boolean) {
         val echeance = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_S)
+        var derniere: Throwable? = null
         while (true) {
             ShadowLooper.getAllLoopers()
                 .filter { it.thread.isAlive }
-                .forEach { boucle -> runCatching { shadowOf(boucle).idle() } }
+                .forEach { boucle -> runCatching { shadowOf(boucle).idle() }.onFailure { derniere = it } }
             if (condition()) return
             if (System.nanoTime() >= echeance) break
             Thread.sleep(PAUSE_MS)
         }
-        fail("Délai dépassé en attendant : $quoi")
+        throw AssertionError("Délai dépassé en attendant : $quoi", derniere)
     }
 
     private companion object {
