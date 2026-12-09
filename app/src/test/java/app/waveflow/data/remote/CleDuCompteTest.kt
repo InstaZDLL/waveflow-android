@@ -44,4 +44,19 @@ class CleDuCompteTest {
         }
         assertNotEquals(cle, cleDuCompte("https://musique.test", "bruno"))
     }
+
+    @Test
+    fun `une cle relue garde son compte, et une cle d'aujourd'hui revient telle quelle`() {
+        // Écrite avant la normalisation de l'adresse.
+        assertEquals(cleDuCompte("https://musique.test", "alice"), cleDuCompteRelue("https://musique.test/#alice"))
+
+        // Un « # » dans le nom d'utilisateur ne déplace pas la coupure.
+        listOf(
+            cleDuCompte("https://musique.test", "alice"),
+            cleDuCompte("https://musique.test/waveflow", "al#ice"),
+            "https://musique.example",
+        ).forEach { cle ->
+            assertEquals(cle, cle, cleDuCompteRelue(cle))
+        }
+    }
 }

@@ -41,6 +41,16 @@ data class AuthorizedCall(
 internal fun cleDuCompte(serverUrl: String, username: String): String = "${adresseDuCompte(serverUrl)}#$username"
 
 /**
+ * Une clé de compte relue du disque, sous la forme que [cleDuCompte] lui
+ * donne aujourd'hui. Une clé écrite avant que l'adresse n'y soit normalisée
+ * (`https://musique.test/#alice`) désigne le même compte que la clé d'à
+ * présent (`https://musique.test#alice`) ; une clé déjà normalisée revient
+ * telle quelle, son adresse ne contenant pas « # ».
+ */
+internal fun cleDuCompteRelue(cle: String): String =
+    if ('#' in cle) cleDuCompte(cle.substringBefore('#'), cle.substringAfter('#')) else cle
+
+/**
  * [serverUrl] telle que [ServerHttp.parseBase] la lit, sans fragment ni « / »
  * final. Une adresse que [ServerHttp.parseBase] refuse n'a pu ouvrir de
  * session : elle reste telle quelle.

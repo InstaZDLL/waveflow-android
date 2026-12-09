@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.waveflow.data.remote.cleDuCompteRelue
 import app.waveflow.model.RemoteReplayGain
 import app.waveflow.model.RemoteSong
 import app.waveflow.suggestion.IdDeLAppareil
@@ -193,7 +194,9 @@ class DataStoreTirageStore(
         val titre = texte(TITRE)
         if (serveur == null || id == null || titre == null) return null
         return PisteDuServeur(
-            serveur,
+            // Écrite avant que la clé ne prenne l'adresse normalisée, elle
+            // désigne encore le même compte.
+            cleDuCompteRelue(serveur),
             RemoteSong(
                 id = id,
                 title = titre,
