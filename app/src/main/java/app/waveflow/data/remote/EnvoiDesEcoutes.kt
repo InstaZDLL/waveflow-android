@@ -164,15 +164,26 @@ class EnvoiDesEcoutes(
     }
 
     /**
-     * Ouvre le suivi du réseau avant un envoi, s'il ne l'est pas déjà : un
-     * réseau qui revient pendant la requête relancera la tournée, même si la
-     * requête échoue ensuite (N12). Un retour vu par un suivi précédent ne
-     * compte plus.
+     * Ouvre le suivi du réseau avant un envoi, s'il ne l'est pas déjà, puis
+     * oublie les retours vus jusque-là : seul compte un réseau qui revient
+     * pendant cette requête-ci, même si elle échoue ensuite (N12). Un retour
+     * plus ancien, vu pendant un envoi réussi ou laissé par l'attente au profit
+     * d'un réveil, désigne le réseau même sur lequel la requête part.
+     *
+     * Un suivi qui ne s'ouvre pas (le système refuse un rappel de plus) ne
+     * retient pas l'écoute : elle part sans, et l'attente qui suit un échec
+     * va à son terme.
      */
     private fun suivreLeReseau() {
-        if (suivi != null) return
+        if (suivi == null) {
+            suivi = try {
+                reseau.ouvrir { retourDuReseau.trySend(Unit) }
+            } catch (refus: RuntimeException) {
+                Log.w(TAG, "Réseau non suivi : les écoutes repartiront au bout de l'attente", refus)
+                AutoCloseable {}
+            }
+        }
         retourDuReseau.tryReceive()
-        suivi = reseau.ouvrir { retourDuReseau.trySend(Unit) }
     }
 
     private fun arreterDeSuivreLeReseau() {

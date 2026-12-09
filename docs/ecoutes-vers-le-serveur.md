@@ -128,7 +128,12 @@ l'application (économiseur de données, données en arrière-plan coupées), ta
 qu'il le reste. Le suivi s'ouvre avant le premier envoi d'une tournée, si bien
 qu'un réseau revenu pendant une requête qui échoue compte, et se ferme quand
 la file du compte est vide ou la session bloquée : l'application ne tient pas
-de rappel du système pour une file vide. Sans
+de rappel du système pour une file vide. Seul compte un retour vu pendant la
+requête qui vient d'échouer ou pendant l'attente : un retour plus ancien, vu
+pendant un envoi réussi, désigne le réseau même sur lequel la requête suivante
+est partie. Un suivi que le système refuse d'ouvrir (trop de rappels pour
+l'application) ne retient pas l'écoute : elle part sans, et l'attente qui suit
+un échec va à son terme. Sans
 session, ou quand la session est refusée, la tournée ne reprend qu'à une
 écoute notée ou à une session ouverte : rien ne sert de réessayer à
 l'aveugle.

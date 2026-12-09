@@ -280,6 +280,61 @@ class EnvoiDesEcoutesTest {
     }
 
     @Test
+    fun `un retour du reseau vu pendant un envoi reussi ne relance pas l'echec suivant du meme suivi`() = runBlocking {
+        // Deux écoutes en file, un seul suivi. Le réseau change pendant
+        // l'envoi de la première, qui réussit ; la seconde échoue sur ce même
+        // réseau. Le retour, déjà vieux, ne doit pas la relancer aussitôt.
+        val suivi = SuiviDeTest()
+        val http = HttpEcoutesApi()
+        val envois = AtomicInteger()
+        val api = object : EcoutesApi {
+            override suspend fun envoyer(
+                serverUrl: String,
+                accessToken: String,
+                operationId: String,
+                trackId: String,
+                playedAtMs: Long,
+            ) {
+                val numero = envois.incrementAndGet()
+                if (numero > 1) throw ServerException.Unreachable("Pas de réseau.")
+                // La seconde entre en file sans réveil : seul le retour du
+                // réseau pourrait relancer son échec.
+                val premiere = base.ecoutesEnAttenteDao().toutes().single()
+                base.ecoutesEnAttenteDao().ajouter(
+                    premiere.copy(id = 0, operationId = UUID.randomUUID().toString(), playedAtMs = ECOUTEE_LE + 1),
+                    plafond = EnvoiDesEcoutes.PLAFOND_FILE,
+                )
+                suivi.revient()
+                http.envoyer(serverUrl, accessToken, operationId, trackId, playedAtMs)
+            }
+        }
+        val envoi = envoi(api = api, attenteMin = 1.hours, suivi = suivi)
+        val boucle = tournerEnFond(envoi)
+
+        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
+        attendre("l'essai raté de la seconde") { envois.get() == 2 }
+        // Relancé à tort, le troisième essai suivrait en quelques millisecondes.
+        Thread.sleep(SILENCE_MS)
+        boucle.cancel()
+
+        assertEquals(1, recues.size)
+        assertEquals("un seul suivi pour les deux", 1, suivi.ouvertures)
+        assertEquals(2, envois.get())
+    }
+
+    @Test
+    fun `un suivi du reseau qui ne s'ouvre pas ne retient pas l'ecoute`() = runTest {
+        // Au-delà de cent rappels réseau par application, le système lève une
+        // RuntimeException à l'inscription. L'écoute part quand même.
+        val envoi = envoi(suivi = { throw IllegalStateException("Trop de rappels réseau.") })
+
+        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
+
+        assertEquals(EnvoiDesEcoutes.Issue.Videe, envoi.tournee())
+        assertEquals(1, recues.size)
+    }
+
+    @Test
     fun `le suivi du reseau se ferme une fois la file videe`() = runBlocking {
         // L'application ne tient pas de rappel du système pour une file vide.
         val suivi = SuiviDeTest()
