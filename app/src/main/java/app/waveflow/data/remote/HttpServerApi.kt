@@ -7,7 +7,7 @@ import kotlinx.serialization.encodeToString
  * Authentification du serveur WaveFlow, par-dessus [ServerHttp].
  *
  * Les redirections ne sont suivies pour aucun appel ; elles arrivent en
- * [ServerException.Unexpected] avec leur code. Suivie, une redirection `301`,
+ * [ServerException.Redirected] avec leur code. Suivie, une redirection `301`,
  * `302` ou `303` change le `POST` en `GET` sans corps, et la page d'arrivée d'un
  * relais répond à la place du serveur : son `200` ferait tenir pour faite une
  * déconnexion que le serveur n'a pas reçue, son `401` ferait lire un refus

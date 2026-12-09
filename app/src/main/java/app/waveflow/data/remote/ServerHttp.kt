@@ -41,7 +41,8 @@ class ServerHttp(
 
     /**
      * Le même tuyau, qui rend une redirection au lieu de la suivre : elle
-     * arrive en [ServerException.Unexpected] avec son code. Suivie, une
+     * arrive en [ServerException.Redirected], une [ServerException.Unexpected]
+     * qui garde son code. Suivie, une
      * redirection `301`, `302` ou `303` change un `POST` en `GET` sans
      * corps : la page d'arrivée répond `200` sans que le serveur ait rien reçu.
      */
@@ -101,7 +102,7 @@ class ServerHttp(
         return withContext(Dispatchers.IO) {
             try {
                 client.newCall(request).await().use {
-                    if (it.isSuccessful) it.body.string() else throw it.toException()
+                    if (it.isSuccessful) it.body.string() else throw it.toException(serverUrl)
                 }
             } catch (broken: IOException) {
                 // Une coupure pendant la lecture du corps lève ici, et non dans
@@ -175,7 +176,8 @@ class ServerHttp(
             .toString()
     }
 
-    private suspend fun Response.toException(): ServerException {
+    /** @param serverUrl l'adresse saisie, d'où part [adresseHttps]. */
+    private suspend fun Response.toException(serverUrl: String): ServerException {
         // Le serveur répond `{code, message}` sur ses erreurs métier, mais un
         // corps mal formé lui fait renvoyer du texte brut : lire le message
         // sans supposer du JSON.
@@ -197,10 +199,43 @@ class ServerHttp(
             ?: raw.ifBlank { "Erreur $code" }
 
         return when (code) {
+            in 300..399 -> ServerException.Redirected(message, code, adresseHttps(serverUrl), coupure)
             401, 403 -> ServerException.Unauthorized(message, coupure)
             in 400..499 -> ServerException.Rejected(message, httpCode = code, cause = coupure)
             else -> ServerException.Unexpected(message, coupure, httpCode = code)
         }
+    }
+
+    /**
+     * L'adresse saisie, passée en HTTPS, quand cette redirection ne fait que ce
+     * passage : de `http` vers `https`, sur le même hôte, au même chemin et
+     * avec la même requête. Seul le port peut changer (de 80 à 443). C'est le
+     * cas d'une adresse saisie en `http://` devant un relais qui pousse vers
+     * HTTPS.
+     *
+     * `null` dans tout autre cas : l'adresse d'un autre hôte, ou d'une autre
+     * page, viendrait du relais, et ne se propose pas. L'identifiant et le mot
+     * de passe qu'une adresse saisie porterait sont retirés : la proposition
+     * s'affiche.
+     */
+    private fun Response.adresseHttps(serverUrl: String): String? {
+        val depart = request.url
+        val cible = header("Location")?.let(depart::resolve) ?: return null
+        val seulementHttps = depart.scheme == "http" &&
+            cible.scheme == "https" &&
+            cible.host == depart.host &&
+            cible.encodedPath == depart.encodedPath &&
+            cible.encodedQuery == depart.encodedQuery
+        if (!seulementHttps) return null
+        return parseBase(serverUrl).newBuilder()
+            .scheme("https")
+            .port(cible.port)
+            .username("")
+            .password("")
+            .fragment(null)
+            .build()
+            .toString()
+            .trimEnd('/')
     }
 
     companion object {

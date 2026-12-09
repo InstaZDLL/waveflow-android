@@ -7,7 +7,7 @@ package app.waveflow.data.remote
  * pouvoir simuler un refus ou une panne réseau sans serveur en face.
  *
  * Aucun de ces appels ne suit une redirection : elle arrive en
- * [ServerException.Unexpected] avec son code (voir [HttpServerApi]).
+ * [ServerException.Redirected] avec son code (voir [HttpServerApi]).
  */
 interface ServerApi {
 
@@ -82,6 +82,26 @@ sealed class ServerException(
      *   d'un relais qui ne joint pas le serveur ne se traite pas comme un
      *   `500` du serveur lui-même.
      */
-    class Unexpected(message: String, cause: Throwable? = null, val httpCode: Int? = null) :
+    open class Unexpected(message: String, cause: Throwable? = null, val httpCode: Int? = null) :
         ServerException(message, cause)
+
+    /**
+     * Une redirection rendue telle quelle par un client qui ne les suit pas
+     * ([ServerHttp.sansRedirection]).
+     *
+     * Une panne comme une autre pour qui ne regarde que [Unexpected] : l'envoi
+     * des écoutes la traite ainsi. L'écran de connexion, lui, demande de
+     * vérifier l'adresse saisie.
+     *
+     * @property adresseHttps l'adresse saisie, passée en HTTPS, quand la
+     *   redirection ne fait que ce passage : même hôte, même chemin. `null` dans
+     *   tout autre cas. L'adresse d'un autre hôte viendrait du relais : elle ne
+     *   se montre pas.
+     */
+    class Redirected(
+        message: String,
+        httpCode: Int,
+        val adresseHttps: String? = null,
+        cause: Throwable? = null,
+    ) : Unexpected(message, cause, httpCode)
 }

@@ -6,6 +6,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -40,10 +41,11 @@ class HttpServerApiTest {
         runCatching { bloc() }.exceptionOrNull()
             ?: throw AssertionError("aucune exception levée")
 
-    /** Une redirection rendue telle quelle : une panne, avec son code. */
-    private fun assertRedirectionRendue(error: Throwable, code: Int) {
-        assertTrue(error.toString(), error is ServerException.Unexpected)
-        assertEquals(code, (error as ServerException.Unexpected).httpCode)
+    /** Une redirection rendue telle quelle et classée à part, avec son code. */
+    private fun assertRedirectionRendue(error: Throwable, code: Int): ServerException.Redirected {
+        assertTrue(error.toString(), error is ServerException.Redirected)
+        assertEquals(code, (error as ServerException.Redirected).httpCode)
+        return error
     }
 
     @Test
@@ -275,6 +277,47 @@ class HttpServerApiTest {
         } finally {
             ailleurs.shutdown()
         }
+    }
+
+    @Test
+    fun `une redirection vers HTTPS sur le meme hote propose l'adresse saisie en HTTPS`() = runTest {
+        // Le cas d'une adresse saisie en `http://` devant un relais qui pousse
+        // vers HTTPS : seul le schéma change, le chemin préfixé reste.
+        val hote = server.url("/").host
+        server.enqueue(
+            MockResponse().setResponseCode(301)
+                .setHeader("Location", "https://$hote:${server.port}/musique/api/v2/auth/login"),
+        )
+
+        val error = echecDe { api.login("${url()}/musique", "admin", "secret", "Pixel") }
+
+        assertEquals("https://$hote:${server.port}/musique", assertRedirectionRendue(error, 301).adresseHttps)
+    }
+
+    @Test
+    fun `une redirection vers un autre hote ne propose aucune adresse`() = runTest {
+        // L'adresse viendrait du relais : elle ne se montre pas.
+        server.enqueue(
+            MockResponse().setResponseCode(301).setHeader("Location", "https://relais.test/api/v2/auth/login"),
+        )
+
+        val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+        assertNull(assertRedirectionRendue(error, 301).adresseHttps)
+    }
+
+    @Test
+    fun `une redirection vers une autre page du meme hote en HTTPS ne propose aucune adresse`() = runTest {
+        // Une page de connexion en HTTPS n'est pas le serveur joint autrement :
+        // proposer son adresse enverrait l'utilisateur la saisir.
+        val hote = server.url("/").host
+        server.enqueue(
+            MockResponse().setResponseCode(302).setHeader("Location", "https://$hote:${server.port}$PAGE_DE_CONNEXION"),
+        )
+
+        val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+        assertNull(assertRedirectionRendue(error, 302).adresseHttps)
     }
 
     @Test
