@@ -6,6 +6,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -318,6 +319,19 @@ class HttpServerApiTest {
         val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
 
         assertNull(assertRedirectionRendue(error, 302).adresseHttps)
+    }
+
+    @Test
+    fun `un 304 reste une reponse inattendue, pas une redirection`() = runTest {
+        // « Pas modifié » ne désigne aucune autre adresse : l'écran n'a pas à
+        // faire vérifier celle qui a été saisie.
+        server.enqueue(MockResponse().setResponseCode(304))
+
+        val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+        assertTrue(error.toString(), error is ServerException.Unexpected)
+        assertFalse(error.toString(), error is ServerException.Redirected)
+        assertEquals(304, (error as ServerException.Unexpected).httpCode)
     }
 
     @Test

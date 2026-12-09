@@ -199,7 +199,7 @@ class ServerHttp(
             ?: raw.ifBlank { "Erreur $code" }
 
         return when (code) {
-            in 300..399 -> ServerException.Redirected(message, code, adresseHttps(serverUrl), coupure)
+            in DEPLACEMENTS -> ServerException.Redirected(message, code, adresseHttps(serverUrl), coupure)
             401, 403 -> ServerException.Unauthorized(message, coupure)
             in 400..499 -> ServerException.Rejected(message, httpCode = code, cause = coupure)
             else -> ServerException.Unexpected(message, coupure, httpCode = code)
@@ -256,6 +256,14 @@ class ServerHttp(
         }
 
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        /**
+         * Les statuts qui renvoient vers une autre adresse : ceux qu'OkHttp
+         * suivrait. Un `304` dit de reprendre une copie en cache, un `300` ou
+         * un `305` ne désignent pas une adresse à joindre : ils restent des
+         * réponses inattendues.
+         */
+        private val DEPLACEMENTS = setOf(301, 302, 303, 307, 308)
 
         /**
          * Les délais par défaut d'OkHttp portent sur chaque étape prise à part ;
