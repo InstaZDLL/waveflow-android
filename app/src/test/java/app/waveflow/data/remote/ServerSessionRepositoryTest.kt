@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,8 +84,12 @@ class ServerSessionRepositoryTest {
         relue.restore()
         assertTrue(relue.restored.value)
 
-        val illisible = repository(store = FakeSessionStore(readFailure = IllegalStateException("disque")))
-        runCatching { illisible.restore() }
+        val panne = IllegalStateException("disque")
+        val illisible = repository(store = FakeSessionStore(readFailure = panne))
+        val echec = runCatching { illisible.restore() }.exceptionOrNull()
+        // Lu, l'échec prouve que le test passe bien par la lecture ratée qu'il
+        // nomme : un faux qui ne lèverait plus le laisserait vert sans elle.
+        assertSame("la lecture échoue, et l'échec remonte à l'appelant", panne, echec)
         assertEquals(ServerSession.Disconnected, illisible.session.value)
         // Sans quoi les pages restaurées attendraient une relecture qui ne viendra plus.
         assertTrue("une lecture échouée compte comme faite", illisible.restored.value)
