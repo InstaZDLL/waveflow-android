@@ -6,24 +6,26 @@ pas l'historique, que `git log` raconte mieux.
 
 Dernière mise à jour : **2026-12-09**. **La vague 6 est achevée** : le lot 14
 (les pastilles de Now Playing, #144) est fusionné (#149), puis le lot 13 (les
-écoutes envoyées au serveur, #142) (#151). `main` = `935e389`. La revue d'avant
+écoutes envoyées au serveur, #142) (#151). Le lot 15 a ramené `main` à zéro
+avertissement (#152). `main` = `4f9d06e`. La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `935e389`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `4f9d06e`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
   lot 3 (#132) et le lot 9 (#140)**, puis **les lots 10 (#145), 11
   (#146) et 12 (#147) de la vague 5**, puis le bump Dependabot du groupe
-  `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6. **Les six lots de la refonte v2 sont
+  `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
+  le lot 15, les avertissements de Kotlin 2.5.0 (#152). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1455 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 13
-  (`865eb39`), rebasé sur `main` avant sa fusion, si bien que son arbre est
-  celui de `935e389`. La CI
+- **1455 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 15
+  (`4f7a372`), rebasé sur `main` avant sa fusion, si bien que son arbre est
+  celui de `4f9d06e`. La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -41,7 +43,13 @@ orchestration »).
   le message du rapport de tests (artefact `test-reports`) avant de conclure à
   l'instabilité.
 - **Zéro avertissement de compilation**, la propriété du dépôt, tenue depuis
-  #94. **Un avertissement ne se voit pas sur un build tiède** :
+  #94, perdue avec Kotlin 2.5.0 (#143) et rendue par le lot 15 (#152).
+  Le contrôle des valeurs de retour ignorées de Kotlin 2.5 reste actif : une
+  valeur ignorée exprès s'écrit `val _ = …` (ktlint et detekt l'acceptent),
+  jamais avec un `@Suppress` ni une option du compilateur. Un `runCatching`
+  dont le résultat n'est pas lu est un endroit typique de test creux : le lot
+  15 en a trouvé un dans `ServerSessionRepositoryTest`. CodeRabbit croit à
+  tort que `val _` ne compile pas. **Un avertissement ne se voit pas sur un build tiède** :
   `checks.sh avertissements` de la skill `wa-worker` recompile Kotlin, avec un
   `--rerun` **après chaque tâche** (il ne vaut que pour celle qui le précède).
   Voir aussi le piège `textReport` plus bas.
@@ -148,9 +156,9 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
 - signaler au serveur la piste en cours d'écoute (`submission: false`, qui
   alimente `now-playing`), laissé hors du lot 13 par décision du mainteneur :
   **#148**, le 09/12 ;
-- les 23 avertissements « Unused return value » apparus avec Kotlin 2.5.0
-  (#143) : `main` n'est plus à zéro avertissement. Un petit lot `chore` les
-  corrige après la vague 6 (décision du 09/12). Pas encore d'issue ;
+- le test « replier l'en-tête ne recompose rien » de `CollectionScreenTest`
+  est peut-être creux : il passerait même sans défilement réel. Relevé par le
+  lot 15, non vérifié, pas encore d'issue ;
 - une déconnexion redirigée par un proxy passe pour faite, et le jeton reste
   valide sur le serveur : le client partagé suit les redirections, et `logout`
   ne lit pas le corps. **#150**, le 09/12. Le lot 13 a apporté
