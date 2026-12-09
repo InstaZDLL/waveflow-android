@@ -45,11 +45,9 @@ class WaveFlowDatabaseMigrationTest {
 
     @Test
     fun `la migration vers l'historique garde les playlists`() = runTest {
-        creerBaseVersion1()
+        creerBaseVersion(1)
 
-        val base = Room.databaseBuilder(context, WaveFlowDatabase::class.java, BASE)
-            .addMigrations(WaveFlowDatabase.MIGRATION_1_2)
-            .build()
+        val base = migree()
 
         try {
             // La playlist d'avant la mise à jour est toujours là...
@@ -62,16 +60,47 @@ class WaveFlowDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `la migration vers la file des ecoutes garde l'historique et les playlists`() = runTest {
+        creerBaseVersion(2) { base ->
+            base.execSQL(
+                "INSERT INTO play_history (media_id, last_played_at, play_count) VALUES ('remote:a', 20, 3)",
+            )
+        }
+
+        val base = migree()
+
+        try {
+            assertEquals(NOM, base.playlistDao().observePlaylists().first().single().name)
+            assertEquals(3, base.playHistoryDao().observeRecent(10).first().single().playCount)
+            // La file neuve répond, son index d'unicité compris.
+            val dao = base.ecoutesEnAttenteDao()
+            val ecoute = EcouteEnAttenteEntity(operationId = "op", compte = "c", trackId = "t", playedAtMs = 1L)
+            dao.ajouter(ecoute, plafond = 10)
+            dao.ajouter(ecoute, plafond = 10)
+            assertEquals(1, dao.toutes().size)
+        } finally {
+            base.close()
+        }
+    }
+
+    /** La base du fichier, ouverte comme l'application l'ouvre : toutes les migrations. */
+    private fun migree(): WaveFlowDatabase = Room.databaseBuilder(context, WaveFlowDatabase::class.java, BASE)
+        .addMigrations(*WaveFlowDatabase.MIGRATIONS)
+        .build()
+
     /**
-     * Bâtit une base à la version 1, d'après le schéma que Room a exporté.
+     * Bâtit une base à la [version] donnée, d'après le schéma que Room a
+     * exporté, avec une playlist ; [remplir] y ajoute ce que le test veut voir
+     * survivre.
      *
      * Recopier ce schéma à la main dans le test le ferait diverger le jour où
-     * la version 1 serait relue de travers ; le lire là où le compilateur
+     * une version serait relue de travers ; le lire là où le compilateur
      * l'écrit garantit qu'on part bien de ce que l'utilisateur a sur son
      * appareil.
      */
-    private fun creerBaseVersion1() {
-        val schema = JSONObject(File(dossierDesSchemas(), "1.json").readText())
+    private fun creerBaseVersion(version: Int, remplir: (android.database.sqlite.SQLiteDatabase) -> Unit = {}) {
+        val schema = JSONObject(File(dossierDesSchemas(), "$version.json").readText())
             .getJSONObject("database")
         val entites = schema.getJSONArray("entities")
 
@@ -101,7 +130,8 @@ class WaveFlowDatabaseMigrationTest {
                 "INSERT INTO playlists (id, name, createdAt, updatedAt) VALUES (1, ?, 10, 10)",
                 arrayOf(NOM),
             )
-            base.version = 1
+            remplir(base)
+            base.version = version
         }
     }
 
