@@ -4,26 +4,26 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-09**. **La vague 6 est en cours** : le lot 14
-(les pastilles de Now Playing, #144) est fusionné (#149), le lot 13 (les écoutes
-envoyées au serveur, #142) est en revue. `main` = `6474038`. La revue d'avant
+Dernière mise à jour : **2026-12-09**. **La vague 6 est achevée** : le lot 14
+(les pastilles de Now Playing, #144) est fusionné (#149), puis le lot 13 (les
+écoutes envoyées au serveur, #142) (#151). `main` = `935e389`. La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `6474038`. **Les vagues 1 à 5 sont fusionnées en entier** (vague 4 :
+- `main` = `935e389`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
   lot 3 (#132) et le lot 9 (#140)**, puis **les lots 10 (#145), 11
   (#146) et 12 (#147) de la vague 5**, puis le bump Dependabot du groupe
-  `gradle-all` (#143), puis le lot 14 de la vague 6 (#149). **Les six lots de la refonte v2 sont
+  `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6. **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1408 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 14
-  (`2b8fd79`), dont l'arbre est celui de `6474038`. L'intégration des lots 13
-  et 14 en passe 1441. La CI
+- **1455 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 13
+  (`865eb39`), rebasé sur `main` avant sa fusion, si bien que son arbre est
+  celui de `935e389`. La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -140,9 +140,9 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
    lot 12, la bibliothèque (#107, #111, #103), **fusionné le 07/12 (#147)** —
    **faite le 07/12**, voir « La vague 5 ».
 
-6. Lot 13, les écoutes envoyées au serveur (#142), **en revue** · lot 14, les
-   pastilles de Now Playing sur une piste longue (#144), **fusionné le 09/12
-   (#149)** — voir « La vague 6 ».
+6. Lot 13, les écoutes envoyées au serveur (#142), **fusionné le 09/12
+   (#151)** · lot 14, les pastilles de Now Playing sur une piste longue (#144),
+   **fusionné le 09/12 (#149)** — **faite le 09/12**, voir « La vague 6 ».
 
 **Ouvertes, hors vague** :
 - signaler au serveur la piste en cours d'écoute (`submission: false`, qui
@@ -150,7 +150,11 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
   **#148**, le 09/12 ;
 - les 23 avertissements « Unused return value » apparus avec Kotlin 2.5.0
   (#143) : `main` n'est plus à zéro avertissement. Un petit lot `chore` les
-  corrige après la vague 6 (décision du 09/12). Pas encore d'issue.
+  corrige après la vague 6 (décision du 09/12). Pas encore d'issue ;
+- une déconnexion redirigée par un proxy passe pour faite, et le jeton reste
+  valide sur le serveur : le client partagé suit les redirections, et `logout`
+  ne lit pas le corps. **#150**, le 09/12. Le lot 13 a apporté
+  `ServerHttp.sansRedirection()`, sur lequel la correction peut s'appuyer.
 
 Le bump Dependabot du groupe `gradle-all` (#143) est fusionné le 07/12.
 
@@ -208,7 +212,7 @@ Six lots, dans cet ordre :
 Le fondu enchaîné **est hors plan** : Media3 ne le fournit pas, il faudrait deux
 lecteurs ou une chaîne audio maison.
 
-## La vague 6 (le 09/12, en cours)
+## La vague 6 (le 09/12, achevée)
 
 Deux lots en parallèle, sur des fichiers disjoints. C'est le premier passage
 par le circuit Bitbucket.
@@ -225,7 +229,7 @@ par le circuit Bitbucket.
   - Revues : une relecture indépendante (trois remarques justes : durée
     inconnue, seuil arrondi, couverture des tests), puis la PR Bitbucket 2,
     approuvée par CodeRabbit et Greptile sans remarque.
-- **Lot 13, les écoutes envoyées au serveur (#142), en revue (PR Bitbucket 1).**
+- **Lot 13, les écoutes envoyées au serveur (#142), fusionné (#151).**
   - Une écoute terminée d'une piste du serveur part par
     `POST /api/v2/scrobbles`, au seuil et à la date de l'historique local.
   - Elle attend dans une file Room (base en version 3) avec un identifiant
@@ -234,14 +238,34 @@ par le circuit Bitbucket.
   - Décisions du mainteneur : « en cours d'écoute » plus tard, en #148 ; la
     file **reste** à la déconnexion explicite et repart à la reconnexion au
     même compte.
-  - La clé de compte passe par la forme canonique de `parseBase`. Elle sert
-    aussi à la suggestion du jour du lot 12 : l'épinglée est retirée une fois
-    pour qui avait saisi l'adresse avec un « / » final ou sans schéma.
+  - Le compte est figé avant l'écriture de l'historique. Le service note le
+    compte ouvert au début de chaque piste : une piste commencée sous un
+    compte et finie sous un autre n'entre pas en file (la déconnexion n'arrête
+    pas la lecture).
+  - L'envoi ne suit pas les redirections (`ServerHttp.sansRedirection()`).
+    Une `404` ou une `409` dont le corps se coupe garde son statut.
+  - La clé de compte passe par la forme canonique de `parseBase`, qui retire le
+    « / » final de l'adresse entière, query comprise. Elle sert aussi à la
+    suggestion du jour du lot 12. Les anciennes clés des épinglées sont
+    relues (`cleDuCompteRelue`), sauf celles dont l'adresse portait un
+    fragment : ce cas est refusé, l'épinglée est alors tirée de nouveau une fois.
+  - Refusés avec leur raison, et non couverts : la mort du processus entre
+    l'historique et la file (pas de transaction commune, qui inverserait la
+    règle de panne), et un réveil de restauration de session au démarrage qui
+    écourte le premier délai (au plus un essai de plus).
+  - Revues : deux relectures indépendantes, cinq passes sur la PR Bitbucket 1,
+    puis la PR GitHub. Le dernier tour a été arrêté par décision du mainteneur,
+    sans attendre une nouvelle passe de CodeRabbit.
 - **Pièges.**
   - Sous Windows, `bb-revue.py` plante sur un emoji (console en cp1252) :
     le lancer avec `PYTHONIOENCODING=utf-8`.
   - L'API de GitHub peut dire une PR `OPEN` quelques instants après sa
     fusion : relire par `gh api …/pulls/<n>` avant de conclure.
+  - `bb-revue.py --attendre` ne rend la main qu'une fois les deux bots passés,
+    et la sortie est longue : la lire en entier, pas seulement l'en-tête et ses
+    premières lignes. Un premier relevé tronqué a fait manquer trois remarques.
+  - CodeRabbit relance une passe à chaque push et trouve en cascade, de plus
+    en plus marginal. Fixer avec le mainteneur un dernier tour, puis valider.
 
 ## La vague 5 (le 07/12, achevée)
 
