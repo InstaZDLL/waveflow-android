@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.media3.session.MediaSessionService
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.WaveFlowApp
+import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.testing.remoteSong
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -53,6 +54,12 @@ class PlaybackServiceEcoutesTest {
     private val ecoutesRecues: MutableList<RecordedRequest> = CopyOnWriteArrayList()
 
     private var service: ServiceController<PlaybackService>? = null
+
+    /**
+     * La base de l'application, ouverte à côté de la sienne : le test y lit la
+     * file d'envoi, que le conteneur ne montre pas.
+     */
+    private val fileDEnvoi by lazy { WaveFlowDatabase.build(app) }
     private var controller: Media3PlaybackController? = null
 
     @Before
@@ -85,6 +92,7 @@ class PlaybackServiceEcoutesTest {
     fun tearDown() {
         controller?.release()
         service?.destroy()
+        fileDEnvoi.close()
         server.shutdown()
     }
 
@@ -94,11 +102,11 @@ class PlaybackServiceEcoutesTest {
 
         controleur.playRemote(listOf(remoteSong(id = PISTE, durationMs = DUREE_S * 1_000L)), startIndex = 0)
         attendre("l'écoute reçue par le serveur", avancerHorloge = true) { ecoutesRecues.isNotEmpty() }
-        // Une écoute notée deux fois partirait juste après la première, une
-        // fois sa réponse reçue : on la laisse arriver avant de compter.
-        repeat(TOURS_SILENCE) {
-            ecouler(avancerHorloge = true)
-            Thread.sleep(PAUSE_MS)
+        // Une écoute notée deux fois partirait juste après la première, dans la
+        // même tournée : on attend la file vide, réponses reçues, avant de
+        // compter.
+        attendre("la file vidée", avancerHorloge = true) {
+            runBlocking { fileDEnvoi.ecoutesEnAttenteDao().toutes().isEmpty() }
         }
         assertEquals("une seule fois", 1, ecoutesRecues.size)
 
@@ -161,7 +169,6 @@ class PlaybackServiceEcoutesTest {
 
         const val TOURS_MAX = 3_000
         const val PAUSE_MS = 5L
-        const val TOURS_SILENCE = 100
         const val TICK_MS = 100L
 
         val CONNEXION = """

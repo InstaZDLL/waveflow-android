@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.data.local.EcouteEnAttenteEntity
+import app.waveflow.data.local.EcoutesEnAttenteDao
 import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
@@ -53,6 +54,9 @@ class EnvoiDesEcoutesTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var server: MockWebServer
     private lateinit var base: WaveFlowDatabase
+
+    /** La file du dernier envoi construit par [envoi]. */
+    private lateinit var file: FileGuettee
 
     /** Ce que le serveur a reçu, dans l'ordre. */
     private val recues: MutableList<RecordedRequest> = Collections.synchronizedList(mutableListOf())
@@ -424,7 +428,7 @@ class EnvoiDesEcoutesTest {
         attenteMin: kotlin.time.Duration = EnvoiDesEcoutes.ATTENTE_MIN,
         suivi: SuiviDuReseau = SuiviDeTest(),
     ) = EnvoiDesEcoutes(
-        file = base.ecoutesEnAttenteDao(),
+        file = FileGuettee(base.ecoutesEnAttenteDao()).also { file = it },
         api = api,
         session = session ?: sessionOuverte(),
         reseau = suivi,
@@ -453,12 +457,15 @@ class EnvoiDesEcoutesTest {
         ).also { it.restore() }
 
     /**
-     * Lance la boucle d'envoi et la laisse se taire : sa première tournée passe
-     * sur une file vide, et le test part d'une boucle qui attend un réveil.
+     * Lance la boucle d'envoi et attend que sa première tournée ait trouvé la
+     * file vide : le test part d'une boucle qui attend un réveil. Une écoute
+     * notée plus tôt serait prise par cette première tournée, et son réveil,
+     * resté en attente, relancerait de lui-même un essai raté.
      */
-    private fun CoroutineScope.tournerEnFond(envoi: EnvoiDesEcoutes): Job {
+    private suspend fun CoroutineScope.tournerEnFond(envoi: EnvoiDesEcoutes): Job {
+        val guettee = file
         val boucle = launch(Dispatchers.Default) { envoi.tourner() }
-        Thread.sleep(SILENCE_MS)
+        attendre("la première tournée, sur une file vide") { guettee.videsVues > 0 }
         return boucle
     }
 
@@ -511,6 +518,20 @@ class EnvoiDesEcoutesTest {
             }
             api.envoyer(serverUrl, accessToken, operationId, trackId, playedAtMs)
         }
+    }
+
+    /**
+     * La file, qui compte les tournées qui l'ont trouvée vide : la boucle
+     * attend alors un réveil, sans rien lire de plus.
+     */
+    private class FileGuettee(private val dao: EcoutesEnAttenteDao) : EcoutesEnAttenteDao by dao {
+
+        @Volatile
+        var videsVues = 0
+            private set
+
+        override suspend fun premiere(compte: String): EcouteEnAttenteEntity? =
+            dao.premiere(compte).also { if (it == null) videsVues++ }
     }
 
     /** Le suivi du réseau, que le test fait revenir quand il l'est. */
