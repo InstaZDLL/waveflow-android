@@ -61,6 +61,13 @@ class EnvoiDesEcoutesTest {
     @Volatile
     private var reponse: Int = 204
 
+    /**
+     * Un relais qui renvoie les écoutes vers sa page de connexion, par un
+     * `302` ; la page répond `200`.
+     */
+    @Volatile
+    private var redirigees = false
+
     @Before
     fun setUp() {
         effacerLaBase()
@@ -68,6 +75,12 @@ class EnvoiDesEcoutesTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 recues += request
+                if (request.path == PAGE_DE_CONNEXION) {
+                    return MockResponse().setResponseCode(200).setBody("<html>Connexion</html>")
+                }
+                if (redirigees) {
+                    return MockResponse().setResponseCode(302).setHeader("Location", PAGE_DE_CONNEXION)
+                }
                 val code = reponse
                 return if (code == 204) {
                     MockResponse().setResponseCode(204)
@@ -113,6 +126,21 @@ class EnvoiDesEcoutesTest {
         // Une seule fois : la tournée suivante ne trouve plus rien.
         assertEquals(EnvoiDesEcoutes.Issue.Videe, envoi.tournee())
         assertEquals(1, recues.size)
+    }
+
+    @Test
+    fun `une redirection vers une page qui repond ne fait pas tenir l'ecoute pour recue`() = runTest {
+        // Suivi, le `302` changerait l'envoi en `GET` sans corps vers la page
+        // de connexion, dont le `200` passerait pour l'écoute reçue (N8).
+        redirigees = true
+        val envoi = envoi()
+
+        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
+
+        assertEquals(EnvoiDesEcoutes.Issue.Echec, envoi.tournee())
+        assertEquals("la redirection n'est pas suivie", listOf("POST"), recues.map { it.method })
+        val enFile = base.ecoutesEnAttenteDao().toutes().single()
+        assertEquals("sans essai compté", 0, enFile.essais)
     }
 
     @Test
@@ -519,5 +547,6 @@ class EnvoiDesEcoutesTest {
         val ATTENTE_MAX_TEST = 10.seconds
         const val PAUSE_MS = 10L
         const val SILENCE_MS = 500L
+        const val PAGE_DE_CONNEXION = "/login"
     }
 }

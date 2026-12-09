@@ -303,7 +303,8 @@ class EnvoiDesEcoutes(
             else -> Reponse.EnEchec
         }
     } catch (panne: ServerException.Unexpected) {
-        if (panne.httpCode in RELAIS_SANS_SERVEUR) Reponse.Indisponible else Reponse.EnEchec
+        val code = panne.httpCode
+        if (code in RELAIS_SANS_SERVEUR || code in REDIRECTIONS) Reponse.Indisponible else Reponse.EnEchec
     }
 
     /** Le premier essai, puis un second sur un jeton renouvelé s'il est refusé. */
@@ -374,6 +375,13 @@ class EnvoiDesEcoutes(
          * c'est le serveur injoignable, pas un défaut de l'écoute.
          */
         private val RELAIS_SANS_SERVEUR = setOf(502, 503, 504)
+
+        /**
+         * Une redirection, que l'envoi ne suit pas : un relais qui renvoie
+         * vers sa page de connexion, une adresse déplacée. Le serveur n'a pas
+         * vu l'écoute, qui n'y est pour rien.
+         */
+        private val REDIRECTIONS = 300..399
 
         /** Le serveur attend un UUID ; tout autre identifiant serait refusé à chaque essai (N2). */
         private fun estUnUuid(id: String): Boolean = try {

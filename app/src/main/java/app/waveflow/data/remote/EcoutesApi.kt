@@ -20,7 +20,8 @@ interface EcoutesApi {
      * @param playedAtMs en millisecondes depuis l'époque Unix, l'unité de
      *   `played_at` côté serveur.
      * @throws ServerException comme tout appel du serveur ; un `404` arrive en
-     *   [ServerException.Rejected] avec son code.
+     *   [ServerException.Rejected] avec son code, une redirection en
+     *   [ServerException.Unexpected] avec le sien : elle n'est pas suivie.
      */
     suspend fun envoyer(
         serverUrl: String,
@@ -31,10 +32,18 @@ interface EcoutesApi {
     )
 }
 
-/** L'envoi des écoutes, par-dessus [ServerHttp]. */
+/**
+ * L'envoi des écoutes, par-dessus [ServerHttp].
+ *
+ * Les redirections ne sont pas suivies : suivie, une redirection vers une page
+ * qui répond `200` (celle de connexion d'un relais) ferait tenir pour reçue
+ * une écoute que le serveur n'a pas vue (N8).
+ */
 class HttpEcoutesApi(
-    private val http: ServerHttp = ServerHttp(),
+    http: ServerHttp = ServerHttp(),
 ) : EcoutesApi {
+
+    private val http = http.sansRedirection()
 
     override suspend fun envoyer(
         serverUrl: String,

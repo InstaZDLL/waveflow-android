@@ -40,6 +40,14 @@ class ServerHttp(
     val json = Json { ignoreUnknownKeys = true }
 
     /**
+     * Le même tuyau, qui rend une redirection au lieu de la suivre : elle
+     * arrive en [ServerException.Unexpected] avec son code. Suivie, une
+     * redirection `301`, `302` ou `303` change un `POST` en `GET` sans
+     * corps : la page d'arrivée répond `200` sans que le serveur ait rien reçu.
+     */
+    fun sansRedirection(): ServerHttp = ServerHttp(client.newBuilder().followRedirects(false).build())
+
+    /**
      * @param headers ajoutés à la requête tels quels : l'identifiant d'une
      *   opération qu'on pourra rejouer, par exemple.
      */

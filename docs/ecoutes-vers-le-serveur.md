@@ -102,12 +102,16 @@ heures de musique sans réseau ; au-delà, garder les plus récentes.
 | injoignable : pas de réseau, serveur éteint, coupure | reste | non |
 | `502`, `503`, `504` : le relais ne joint pas le serveur | reste | non |
 | `429` : le serveur demande d'attendre | reste | non |
+| `3xx` : une redirection, que l'envoi ne suit pas | reste | non |
 | le jeton ne se renouvelle pas, pour une autre raison qu'un refus | reste | non |
 | toute autre : `500`, `400`, `422`, réponse illisible | reste | oui |
 
 Un `404` et un `409` ne changeront pas en renvoyant la même requête. Un `502`
 d'un relais (Caddy, nginx) devant un serveur arrêté, c'est le serveur
-injoignable. Un `422` peut venir d'une horloge du téléphone en avance de plus
+injoignable. Une redirection n'est pas suivie : suivie, un `302` changerait
+l'envoi en `GET` sans corps, et la page d'arrivée (celle de connexion d'un
+relais) répondrait `200` sans que le serveur ait vu l'écoute. Elle n'est pas le
+fait de l'écoute, d'où l'essai non compté. Un `422` peut venir d'une horloge du téléphone en avance de plus
 de cinq minutes : le temps le résout, d'où l'essai compté plutôt que
 l'abandon.
 
