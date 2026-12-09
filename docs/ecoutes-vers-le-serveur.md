@@ -57,6 +57,8 @@ et `https://musique.test` sont le même compte ; un autre schéma, port ou
 chemin, un autre compte. Elle ne
 part que vers ce compte. Une autre session ouverte entre-temps la laisse en
 file, sans la compter comme un échec ; elle repartira si ce compte revient.
+Une déconnexion explicite ne vide pas non plus la file : ses écoutes repartent
+à la reconnexion au même compte.
 Notée sans session ouverte, elle ne part pas : il n'y a personne à qui
 l'attribuer.
 
@@ -73,7 +75,9 @@ Room `ecoutes_en_attente`, avant le premier essai. Elle survit donc au
 redémarrage de l'application, et repart au démarrage suivant. L'écriture dans
 l'historique local et l'entrée en file vont au bout ensemble : le service
 détruit entre les deux ne fait pas perdre au serveur une écoute que
-l'historique a gardée.
+l'historique a gardée. La table vit dans `waveflow.db`, que la sauvegarde et
+le transfert d'appareil emportent comme l'historique ; seule la session en est
+exclue.
 
 **N6. Chaque écoute porte son identifiant d'opération**, un UUID tiré quand elle
 entre dans la file. Chaque essai l'envoie dans `X-WaveFlow-Operation-Id`, avec
