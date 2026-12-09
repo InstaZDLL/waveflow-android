@@ -94,6 +94,13 @@ class PlaybackServiceEcoutesTest {
 
         controleur.playRemote(listOf(remoteSong(id = PISTE, durationMs = DUREE_S * 1_000L)), startIndex = 0)
         attendre("l'écoute reçue par le serveur", avancerHorloge = true) { ecoutesRecues.isNotEmpty() }
+        // Une écoute notée deux fois partirait juste après la première, une
+        // fois sa réponse reçue : on la laisse arriver avant de compter.
+        repeat(TOURS_SILENCE) {
+            ecouler(avancerHorloge = true)
+            Thread.sleep(PAUSE_MS)
+        }
+        assertEquals("une seule fois", 1, ecoutesRecues.size)
 
         val notee = runBlocking { container.playHistoryRepository.observeRecent(LIMITE).first() }
             .single { it.mediaId == "remote:$PISTE" }
@@ -154,6 +161,7 @@ class PlaybackServiceEcoutesTest {
 
         const val TOURS_MAX = 3_000
         const val PAUSE_MS = 5L
+        const val TOURS_SILENCE = 100
         const val TICK_MS = 100L
 
         val CONNEXION = """
