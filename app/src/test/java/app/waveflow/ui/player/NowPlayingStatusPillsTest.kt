@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -253,6 +254,22 @@ class NowPlayingStatusPillsTest {
         afficher(600_000L, 3_599_000L)
 
         assertEquals(avant, descriptions.map { bornes(it) })
+    }
+
+    /**
+     * Le seuil au-delà duquel la rangée reste entre les durées laisse ses
+     * 48 dp à chacune des trois pastilles, à toute densité : compté d'un bloc,
+     * il manquait d'un pixel à 2,625 (420 dpi, un Pixel 8), où la rangée,
+     * qui arrondit chaque pièce, consomme 400 px quand 152 dp en valent 399.
+     */
+    @Test
+    fun `le seuil de la rangee laisse 48 dp a chaque pastille, a toute densite`() {
+        for (densite in listOf(0.75f, 1f, 1.5f, 2f, 2.625f, 2.75f, 3f, 3.5f, 4f)) {
+            with(Density(densite)) {
+                val parts = partagerLaPlace(List(3) { 10_000 }, statusRowMinPx() - 2 * PILL_GAP.roundToPx())
+                assertTrue("à $densite : $parts", parts.all { it >= 48.dp.roundToPx() })
+            }
+        }
     }
 
     /**
