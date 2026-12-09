@@ -278,15 +278,27 @@ private fun SillageTimes(affichee: Long, durationMs: Long, center: (@Composable 
  * La largeur, en pixels, des formes les plus larges que prennent le temps
  * écoulé et le temps restant d'un morceau de [durationMs] : sa durée écrite
  * avec le chiffre le plus large de [style] partout, et le signe moins devant
- * pour le temps restant. Zéro sans durée : seules comptent alors les durées
- * affichées.
+ * pour le temps restant.
+ *
+ * Sans durée (un transcodage dont le serveur ne publie pas la durée, un
+ * morceau pas encore préparé), le temps écoulé garde la place d'une écoute
+ * de moins de dix heures ([UNKNOWN_DURATION_SPAN_MS]) : sinon la rangée
+ * d'état changerait de ligne à « 10:00 » ou à « 1:00:00 », en pleine écoute.
+ * Le temps restant s'écrit alors « --:-- », qui ne change pas : rien à
+ * réserver. Quand la durée arrive, la décision se reprend une fois, au
+ * début du morceau.
  */
 private fun widestTimes(mesureur: TextMeasurer, style: TextStyle, durationMs: Long): Pair<Int, Int> {
-    if (durationMs <= 0L) return 0 to 0
     val chiffre = ('0'..'9').maxBy { mesureur.measure(it.toString(), style).size.width }
-    val forme = formatDuration(durationMs).map { if (it.isDigit()) chiffre else it }.joinToString("")
-    return mesureur.measure(forme, style).size.width to mesureur.measure("−$forme", style).size.width
+    val forme = formatDuration(if (durationMs > 0L) durationMs else UNKNOWN_DURATION_SPAN_MS)
+        .map { if (it.isDigit()) chiffre else it }
+        .joinToString("")
+    val ecoule = mesureur.measure(forme, style).size.width
+    return if (durationMs > 0L) ecoule to mesureur.measure("−$forme", style).size.width else ecoule to 0
 }
+
+/** L'écoute dont le temps écoulé garde la place quand la durée est inconnue : 9:59:59. */
+private const val UNKNOWN_DURATION_SPAN_MS = 35_999_000L
 
 /**
  * Le sillage du mini-lecteur : une ligne de 2 dp et sa tête, sans onde — il
