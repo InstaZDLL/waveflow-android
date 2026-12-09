@@ -57,14 +57,20 @@ file, sans la compter comme un échec ; elle repartira si ce compte revient.
 Notée sans session ouverte, elle ne part pas : il n'y a personne à qui
 l'attribuer.
 
-**N4. « En cours d'écoute » (`submission: false`) ne part pas.** Décision
-laissée au mainteneur (voir la fin).
+**N4. « En cours d'écoute » (`submission: false`) ne part pas pour
+l'instant.** Le serveur l'accepte et s'en sert pour `GET /api/v2/now-playing` ;
+il ne le transfère pas aux services extérieurs et ne le met pas en file,
+puisqu'il serait périmé à la livraison. Aucun écran du client ne lit
+`now-playing`. Son envoi est un chantier à part.
 
 ### La file
 
 **N5. Toute écoute à envoyer entre d'abord dans une file sur disque**, la table
 Room `ecoutes_en_attente`, avant le premier essai. Elle survit donc au
-redémarrage de l'application, et repart au démarrage suivant.
+redémarrage de l'application, et repart au démarrage suivant. L'écriture dans
+l'historique local et l'entrée en file vont au bout ensemble : le service
+détruit entre les deux ne fait pas perdre au serveur une écoute que
+l'historique a gardée.
 
 **N6. Chaque écoute porte son identifiant d'opération**, un UUID tiré quand elle
 entre dans la file. Chaque essai l'envoie dans `X-WaveFlow-Operation-Id`, avec
@@ -115,9 +121,14 @@ chaque échec qui suit, sans dépasser 30 min. Un envoi réussi ramène l'attent
 **N12. Quatre événements relancent une tournée sans attendre :** une écoute
 notée, l'ouverture d'une session, le démarrage de l'application, et, pendant
 l'attente qui suit un échec, le retour du réseau. Le réseau revient quand un
-réseau par défaut devient disponible, autre que celui de l'inscription, ou le
-même après sa perte : celui sur lequel l'envoi vient d'échouer ne relance
-rien. L'application ne suit le réseau que pendant cette attente. Sans
+réseau par défaut que l'application peut utiliser apparaît : un autre que
+celui du début du suivi, ou le même après sa perte ou son blocage. Celui sur
+lequel l'envoi vient d'échouer ne relance rien, ni un réseau bloqué pour
+l'application (économiseur de données, données en arrière-plan coupées), tant
+qu'il le reste. Le suivi s'ouvre avant le premier envoi d'une tournée, si bien
+qu'un réseau revenu pendant une requête qui échoue compte, et se ferme quand
+la file du compte est vide ou la session bloquée : l'application ne tient pas
+de rappel du système pour une file vide. Sans
 session, ou quand la session est refusée, la tournée ne reprend qu'à une
 écoute notée ou à une session ouverte : rien ne sert de réessayer à
 l'aveugle.
@@ -126,14 +137,6 @@ l'aveugle.
 dans un `WorkManager`. Une écoute part tant que le processus vit ; ce qui reste
 en file repart au démarrage suivant (N5, N12).
 
-## Ce qui reste à trancher
-
-**N4, « en cours d'écoute ».** Le serveur l'accepte (`submission: false`) et
-s'en sert pour `GET /api/v2/now-playing` ; il ne le transfère pas aux services
-extérieurs et ne le met pas en file, puisqu'il serait périmé à la livraison.
-Il coûterait une requête à chaque changement de piste, sans file ni nouvel
-essai. Aucun écran du client ne lit `now-playing`.
-
 ## Ce qui n'est pas éprouvé
 
 - La garde du compte entre la lecture de la session et l'envoi (N3) suit le
@@ -141,3 +144,10 @@ essai. Aucun écran du client ne lit `now-playing`.
   la session. Un changement de compte pendant la requête elle-même n'est pas
   éprouvé (l'application ne permet pas de changer de compte directement,
   voir #136).
+- Le blocage d'un réseau n'est lu qu'à partir d'Android 10, où
+  `onBlockedStatusChanged` existe. Avant, un réseau annoncé compte dès
+  `onAvailable` ; un réseau bloqué y coûte au plus un essai de plus par
+  annonce, sans compter d'échec. Ce chemin n'est éprouvé que sur le rappel
+  seul : les tests tournent sous la version récente d'Android de Robolectric.
+- La perte du processus entre l'écriture dans l'historique et l'entrée en file
+  (N5) : seule l'annulation de la portée du service est couverte.
