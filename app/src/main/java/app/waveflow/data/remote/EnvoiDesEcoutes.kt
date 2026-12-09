@@ -9,14 +9,12 @@ import app.waveflow.suggestion.pisteDuServeurDe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.time.Duration
@@ -34,19 +32,19 @@ import kotlin.time.Duration.Companion.seconds
  * l'ordre (N10). Une écoute ne sort de la file que sur une réponse qui tranche
  * (N8).
  *
+ * @param reseau le suivi du retour du réseau, qui écourte l'attente après un
+ *   échec (N12).
  * @param attenteMin l'attente après un premier échec, et celle où revient un
  *   envoi réussi (N11).
  * @param attenteMax le plafond de l'attente, qui double à chaque échec.
- * @param nouvelleOperation l'identifiant d'opération d'une écoute qui entre
- *   dans la file (N6).
  */
 class EnvoiDesEcoutes(
     private val file: EcoutesEnAttenteDao,
     private val api: EcoutesApi,
     private val session: ServerSessionRepository,
+    private val reseau: SuiviDuReseau,
     private val attenteMin: Duration = ATTENTE_MIN,
     private val attenteMax: Duration = ATTENTE_MAX,
-    private val nouvelleOperation: () -> String = { UUID.randomUUID().toString() },
 ) {
 
     /**
@@ -55,6 +53,16 @@ class EnvoiDesEcoutes(
      * faire.
      */
     private val reveil = Channel<Unit>(Channel.CONFLATED)
+
+    /** Le réseau est revenu depuis l'ouverture du suivi (N12). */
+    private val retourDuReseau = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * Le suivi du réseau en cours : ouvert avant le premier envoi d'une
+     * tournée, fermé quand la file du compte est vide ou la session bloquée.
+     * Lu et écrit par la seule boucle.
+     */
+    private var suivi: AutoCloseable? = null
 
     /** L'attente après le prochain échec (N11). Lue et écrite par la seule boucle. */
     private var attente = attenteMin
@@ -90,7 +98,8 @@ class EnvoiDesEcoutes(
         }
 
         val ecoute = EcouteEnAttenteEntity(
-            operationId = nouvelleOperation(),
+            // Tiré une fois pour toutes : chaque essai le renvoie (N6).
+            operationId = UUID.randomUUID().toString(),
             compte = SuggestionsDuCatalogue.compteDe(connectee),
             trackId = trackId,
             playedAtMs = ecouteeLeMs,
@@ -119,12 +128,11 @@ class EnvoiDesEcoutes(
      * échec, la suivante part au premier réveil, au retour du réseau ou au bout
      * de l'attente (N11) ; sans session, au premier réveil seulement.
      *
-     * @param retoursDuReseau émet quand le réseau revient. Il n'est suivi que
-     *   pendant l'attente qui suit un échec : c'est le seul moment où il y a
-     *   quelque chose à renvoyer, et l'application n'a pas à tenir un rappel du
-     *   système tant que la file est vide.
+     * Le réseau n'est suivi que tant qu'une écoute attend d'être prise : de
+     * son premier envoi jusqu'à ce que la file soit vide. L'application n'a
+     * pas à tenir un rappel du système pour une file vide.
      */
-    suspend fun tourner(retoursDuReseau: Flow<Unit>) {
+    suspend fun tourner() {
         coroutineScope {
             launch {
                 session.session
@@ -134,15 +142,42 @@ class EnvoiDesEcoutes(
                     .collect { reveiller() }
             }
 
-            while (true) {
-                if (tourneeGardee() == Issue.Echec) {
-                    withTimeoutOrNull(attente) { merge(reveil.receiveAsFlow(), retoursDuReseau).first() }
-                    attente = (attente * 2).coerceAtMost(attenteMax)
-                } else {
-                    reveil.receive()
+            try {
+                while (true) {
+                    if (tourneeGardee() == Issue.Echec) {
+                        withTimeoutOrNull(attente) {
+                            select {
+                                reveil.onReceive {}
+                                retourDuReseau.onReceive {}
+                            }
+                        }
+                        attente = (attente * 2).coerceAtMost(attenteMax)
+                    } else {
+                        arreterDeSuivreLeReseau()
+                        reveil.receive()
+                    }
                 }
+            } finally {
+                arreterDeSuivreLeReseau()
             }
         }
+    }
+
+    /**
+     * Ouvre le suivi du réseau avant un envoi, s'il ne l'est pas déjà : un
+     * réseau qui revient pendant la requête relancera la tournée, même si la
+     * requête échoue ensuite (N12). Un retour vu par un suivi précédent ne
+     * compte plus.
+     */
+    private fun suivreLeReseau() {
+        if (suivi != null) return
+        retourDuReseau.tryReceive()
+        suivi = reseau.ouvrir { retourDuReseau.trySend(Unit) }
+    }
+
+    private fun arreterDeSuivreLeReseau() {
+        suivi?.close()
+        suivi = null
     }
 
     /**
@@ -164,6 +199,7 @@ class EnvoiDesEcoutes(
         val connectee = session.session.value as? ServerSession.Connected ?: return Issue.Bloquee
         val ecoute = file.premiere(SuggestionsDuCatalogue.compteDe(connectee)) ?: return Issue.Videe
 
+        suivreLeReseau()
         return when (envoyer(ecoute)) {
             Reponse.Recue -> {
                 file.retirer(ecoute.id)

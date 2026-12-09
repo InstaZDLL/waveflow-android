@@ -6,7 +6,6 @@ import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -90,8 +89,13 @@ class EnvoiDesEcoutesRythmeTest {
             deviceName = "Pixel de test",
             now = { 0L },
         ).also { it.restore() }
-        val envoi = EnvoiDesEcoutes(file = FileEnMemoire(), api = serveur, session = session)
-        backgroundScope.launch { envoi.tourner(emptyFlow()) }
+        val envoi = EnvoiDesEcoutes(
+            file = FileEnMemoire(),
+            api = serveur,
+            session = session,
+            reseau = { AutoCloseable {} },
+        )
+        backgroundScope.launch { envoi.tourner() }
         // Les réveils du démarrage passent sur une file vide.
         runCurrent()
         return envoi

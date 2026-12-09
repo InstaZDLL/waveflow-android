@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
+import app.waveflow.data.remote.SuiviDuReseau
 import app.waveflow.model.StreamNetwork
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -77,44 +79,74 @@ internal fun Context.reseauxSuccessifs(): Flow<StreamNetwork> = callbackFlow {
 }.conflate().distinctUntilChanged()
 
 /**
- * Émet chaque fois que le réseau revient : un réseau par défaut qui devient
- * disponible, autre que celui qui l'était déjà à l'inscription. C'est ce qui
- * relance l'envoi des écoutes après un échec (N12 de
- * `docs/ecoutes-vers-le-serveur.md`).
+ * Le suivi du retour du réseau pour l'envoi des écoutes (N12 de
+ * `docs/ecoutes-vers-le-serveur.md`), sur le rappel du réseau par défaut.
+ * Le rappel est inscrit dès l'ouverture et désinscrit à la fermeture.
  *
- * Android annonce aussi, dès l'inscription, le réseau déjà là. Il ne revient
- * pas : l'envoi vient d'échouer sur lui, et le compter relancerait aussitôt
- * l'essai, sans fin, tant que le serveur reste injoignable. Le même réseau
- * perdu puis retrouvé, lui, revient.
- *
- * Sans service ou sans droit, le flux n'émet jamais : les écoutes repartent
+ * Sans service ou sans droit, le suivi ne voit rien : les écoutes repartent
  * aux autres réveils, ou au bout de l'attente.
  */
-internal fun Context.retoursDuReseau(): Flow<Unit> = callbackFlow {
+internal fun Context.suiviDuReseau(): SuiviDuReseau = SuiviDuReseau { retour ->
     val connectivite: ConnectivityManager? = getSystemService(ConnectivityManager::class.java)
-    val rappel = object : ConnectivityManager.NetworkCallback() {
-        /** Le réseau du moment ; celui de l'inscription, jusqu'à ce qu'il change ou se perde. */
-        @Volatile
-        private var present: Network? = try {
-            connectivite?.activeNetwork
-        } catch (_: SecurityException) {
-            null
-        }
-
-        override fun onAvailable(network: Network) {
-            if (network != present) trySend(Unit)
-            present = network
-        }
-
-        override fun onLost(network: Network) {
-            if (network == present) present = null
-        }
-    }
-    val inscrite = try {
-        connectivite?.also { it.registerDefaultNetworkCallback(rappel) }
+    try {
+        val rappel = RetoursDuReseau(present = connectivite?.activeNetwork, retour = retour)
+        connectivite?.registerDefaultNetworkCallback(rappel)
+        AutoCloseable { connectivite?.unregisterNetworkCallback(rappel) }
     } catch (_: SecurityException) {
-        null
+        AutoCloseable {}
+    }
+}
+
+/**
+ * Appelle [retour] chaque fois que le réseau revient : un réseau par défaut
+ * que l'application peut utiliser, autre que [present], ou le même après sa
+ * perte ou son blocage.
+ *
+ * - Android annonce, dès l'inscription, le réseau déjà là. Il ne revient pas :
+ *   l'envoi vient d'échouer sur lui, et le compter relancerait aussitôt
+ *   l'essai, sans fin, tant que le serveur reste injoignable.
+ * - Un réseau bloqué pour l'application (économiseur de données, données en
+ *   arrière-plan coupées) ne revient qu'une fois débloqué. Android l'annonce
+ *   pourtant, alors que `activeNetwork` le tait : sans cela, il passerait
+ *   pour nouveau à chaque inscription.
+ *
+ * Depuis Android 10, l'annonce d'un réseau finit par
+ * [onBlockedStatusChanged], dans le même appel que [onAvailable] : c'est là
+ * qu'un réseau nouveau est jugé. Avant, ce rappel n'existe pas, et
+ * [onAvailable] décide seul.
+ *
+ * Android appelle le rappel sur un seul fil, l'un après l'autre.
+ *
+ * @param present le réseau par défaut à l'inscription, s'il y en a un.
+ */
+internal class RetoursDuReseau(
+    private var present: Network?,
+    private val retour: () -> Unit,
+    private val blocageAnnonce: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+) : ConnectivityManager.NetworkCallback() {
+
+    /** [present] vient d'arriver ; il reste à savoir s'il est bloqué. */
+    private var nouveau = false
+
+    /** [present] est bloqué pour l'application. */
+    private var bloque = false
+
+    override fun onAvailable(network: Network) {
+        if (network == present) return
+        present = network
+        bloque = false
+        if (blocageAnnonce) nouveau = true else retour()
     }
 
-    awaitClose { inscrite?.unregisterNetworkCallback(rappel) }
-}.conflate()
+    override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+        if (network != present) return
+        val revient = (nouveau || bloque) && !blocked
+        nouveau = false
+        bloque = blocked
+        if (revient) retour()
+    }
+
+    override fun onLost(network: Network) {
+        if (network == present) present = null
+    }
+}

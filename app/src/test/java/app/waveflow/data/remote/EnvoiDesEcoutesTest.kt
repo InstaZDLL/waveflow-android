@@ -8,8 +8,9 @@ import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -22,6 +23,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,6 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
@@ -198,27 +201,98 @@ class EnvoiDesEcoutesTest {
     @Test
     fun `une ecoute faite hors ligne part au retour du reseau, une fois, avec le meme identifiant`() = runBlocking {
         val reseau = ReseauCoupable(HttpEcoutesApi(), coupe = true)
-        val retours = MutableSharedFlow<Unit>()
+        val suivi = SuiviDeTest()
         // Une heure d'attente après l'échec : seul le retour du réseau peut
         // relancer la tournée pendant le test.
-        val envoi = envoi(api = reseau, attenteMin = 1.hours)
-        val boucle = launch(Dispatchers.Default) { envoi.tourner(retours) }
+        val envoi = envoi(api = reseau, attenteMin = 1.hours, suivi = suivi)
+        val boucle = tournerEnFond(envoi)
 
         envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
         attendre("l'essai hors ligne") { reseau.essaisCoupes > 0 }
         val enFile = base.ecoutesEnAttenteDao().toutes().single()
         assertEquals(0, recues.size)
 
-        // L'envoi n'écoute le réseau que pendant l'attente qui suit l'échec.
-        attendre("l'écoute du réseau") { retours.subscriptionCount.value > 0 }
         reseau.coupe = false
-        retours.emit(Unit)
+        suivi.revient()
         attendre("l'écoute reçue") { recues.isNotEmpty() }
         boucle.cancel()
 
         assertEquals(enFile.operationId, recues.single().getHeader("X-WaveFlow-Operation-Id"))
         assertEquals(EnvoiDesEcoutes.Issue.Videe, envoi.tournee())
         assertEquals("une seule fois", 1, recues.size)
+    }
+
+    @Test
+    fun `un reseau revenu pendant l'envoi rate relance l'essai`() = runBlocking {
+        // La requête part sur un réseau qui tombe ; un autre prend la main
+        // avant qu'elle n'échoue. Suivi après l'échec seulement, ce retour
+        // serait manqué, et l'écoute attendrait une heure.
+        val suivi = SuiviDeTest()
+        val reseau = ReseauCoupable(HttpEcoutesApi(), coupe = true) {
+            it.coupe = false
+            suivi.revient()
+        }
+        val envoi = envoi(api = reseau, attenteMin = 1.hours, suivi = suivi)
+        val boucle = tournerEnFond(envoi)
+
+        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
+        attendre("l'écoute reçue après l'essai raté") { recues.isNotEmpty() }
+        boucle.cancel()
+
+        assertEquals(1, reseau.essaisCoupes)
+        assertEquals(1, recues.size)
+    }
+
+    @Test
+    fun `un retour du reseau d'un suivi precedent ne relance pas l'essai suivant`() = runBlocking {
+        // Le réseau revient pendant un envoi qui réussit : ce retour ne vaut
+        // plus rien une fois la file vidée. Gardé, il relancerait aussitôt la
+        // prochaine écoute en échec, au lieu de la laisser attendre.
+        val suivi = SuiviDeTest()
+        val http = HttpEcoutesApi()
+        val envois = AtomicInteger()
+        val api = object : EcoutesApi {
+            override suspend fun envoyer(
+                serverUrl: String,
+                accessToken: String,
+                operationId: String,
+                trackId: String,
+                playedAtMs: Long,
+            ) {
+                val numero = envois.incrementAndGet()
+                if (numero > 1) throw ServerException.Unreachable("Pas de réseau.")
+                suivi.revient()
+                http.envoyer(serverUrl, accessToken, operationId, trackId, playedAtMs)
+            }
+        }
+        val envoi = envoi(api = api, attenteMin = 1.hours, suivi = suivi)
+        val boucle = tournerEnFond(envoi)
+
+        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
+        attendre("le suivi fermé après l'envoi") { recues.isNotEmpty() && !suivi.ouvert }
+        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE + 1)
+        attendre("l'essai raté") { envois.get() == 2 }
+        // Relancé à tort, le second essai suivrait en quelques millisecondes.
+        Thread.sleep(SILENCE_MS)
+        boucle.cancel()
+
+        assertEquals(2, envois.get())
+    }
+
+    @Test
+    fun `le suivi du reseau se ferme une fois la file videe`() = runBlocking {
+        // L'application ne tient pas de rappel du système pour une file vide.
+        val suivi = SuiviDeTest()
+        val envoi = envoi(suivi = suivi)
+        val boucle = tournerEnFond(envoi)
+
+        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
+        attendre("l'écoute reçue") { recues.isNotEmpty() }
+        attendre("le suivi fermé") { !suivi.ouvert }
+        boucle.cancel()
+
+        assertEquals("ouvert pour l'envoi", 1, suivi.ouvertures)
+        assertFalse(suivi.ouvert)
     }
 
     @Test
@@ -244,10 +318,12 @@ class EnvoiDesEcoutesTest {
         api: EcoutesApi = HttpEcoutesApi(),
         session: ServerSessionRepository? = null,
         attenteMin: kotlin.time.Duration = EnvoiDesEcoutes.ATTENTE_MIN,
+        suivi: SuiviDuReseau = SuiviDeTest(),
     ) = EnvoiDesEcoutes(
         file = base.ecoutesEnAttenteDao(),
         api = api,
         session = session ?: sessionOuverte(),
+        reseau = suivi,
         attenteMin = attenteMin,
         attenteMax = attenteMin,
     )
@@ -268,6 +344,18 @@ class EnvoiDesEcoutesTest {
             deviceName = "Pixel de test",
             now = { 0L },
         ).also { it.restore() }
+
+    /**
+     * Lance la boucle d'envoi et la laisse se taire : les réveils du démarrage
+     * (la session ouverte) passent sur une file vide. Resté en attente, l'un
+     * d'eux relancerait de lui-même un essai raté, et masquerait ce que le test
+     * attend du réseau.
+     */
+    private fun CoroutineScope.tournerEnFond(envoi: EnvoiDesEcoutes): Job {
+        val boucle = launch(Dispatchers.Default) { envoi.tourner() }
+        Thread.sleep(SILENCE_MS)
+        return boucle
+    }
 
     /** Bornée : un état qui n'arrive pas fait échouer le test. */
     private suspend fun attendre(quoi: String, condition: () -> Boolean) {
@@ -291,8 +379,14 @@ class EnvoiDesEcoutesTest {
     /**
      * Le réseau, coupé ou non, devant le vrai client : coupé, l'appel échoue
      * comme [ServerHttp] le dit d'une connexion impossible.
+     *
+     * @param pendantLaCoupure ce qui arrive pendant une requête qui va échouer.
      */
-    private class ReseauCoupable(private val api: EcoutesApi, @Volatile var coupe: Boolean) : EcoutesApi {
+    private class ReseauCoupable(
+        private val api: EcoutesApi,
+        @Volatile var coupe: Boolean,
+        private val pendantLaCoupure: (ReseauCoupable) -> Unit = {},
+    ) : EcoutesApi {
 
         @Volatile
         var essaisCoupes = 0
@@ -307,9 +401,34 @@ class EnvoiDesEcoutesTest {
         ) {
             if (coupe) {
                 essaisCoupes++
+                pendantLaCoupure(this)
                 throw ServerException.Unreachable("Pas de réseau.")
             }
             api.envoyer(serverUrl, accessToken, operationId, trackId, playedAtMs)
+        }
+    }
+
+    /** Le suivi du réseau, que le test fait revenir quand il l'est. */
+    private class SuiviDeTest : SuiviDuReseau {
+
+        @Volatile
+        private var retour: (() -> Unit)? = null
+
+        @Volatile
+        var ouvertures = 0
+            private set
+
+        val ouvert: Boolean get() = retour != null
+
+        override fun ouvrir(retour: () -> Unit): AutoCloseable {
+            ouvertures++
+            this.retour = retour
+            return AutoCloseable { this.retour = null }
+        }
+
+        /** Le réseau revient : ne compte que si le suivi est ouvert. */
+        fun revient() {
+            retour?.invoke()
         }
     }
 
@@ -322,5 +441,6 @@ class EnvoiDesEcoutesTest {
 
         val ATTENTE_MAX_TEST = 10.seconds
         const val PAUSE_MS = 10L
+        const val SILENCE_MS = 500L
     }
 }

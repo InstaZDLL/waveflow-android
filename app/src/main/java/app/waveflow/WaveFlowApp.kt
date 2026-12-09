@@ -34,7 +34,7 @@ import app.waveflow.playback.PlaybackController
 import app.waveflow.playback.PlaybackNotices
 import app.waveflow.playback.RemoteMediaCache
 import app.waveflow.playback.SleepTimer
-import app.waveflow.playback.retoursDuReseau
+import app.waveflow.playback.suiviDuReseau
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import kotlinx.coroutines.CoroutineScope
@@ -196,6 +196,7 @@ class AppContainer(app: Application) {
         file = database.ecoutesEnAttenteDao(),
         api = HttpEcoutesApi(serverHttp),
         session = serverSessionRepository,
+        reseau = appContext.suiviDuReseau(),
     )
 
     /**
@@ -220,6 +221,6 @@ class AppContainer(app: Application) {
 
     /** Lance l'envoi des écoutes, pour la vie du processus (N12, N13). */
     fun demarrerEnvoiDesEcoutes() {
-        applicationScope.launch { envoiDesEcoutes.tourner(appContext.retoursDuReseau()) }
+        applicationScope.launch { envoiDesEcoutes.tourner() }
     }
 }
