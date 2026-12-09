@@ -51,7 +51,10 @@ serveur. Une piste du serveur dont l'identifiant n'est pas un UUID ne part pas
 non plus : le serveur la refuserait à chaque essai.
 
 **N3. Une écoute appartient au compte ouvert quand elle est notée** — l'adresse
-et le nom d'utilisateur, la clé que la suggestion du jour emploie déjà. Elle ne
+et le nom d'utilisateur, la clé que la suggestion du jour emploie déjà.
+L'adresse y est prise sous la forme où partent les requêtes : `https://musique.test/`
+et `https://musique.test` sont le même compte ; un autre schéma, port ou
+chemin, un autre compte. Elle ne
 part que vers ce compte. Une autre session ouverte entre-temps la laisse en
 file, sans la compter comme un échec ; elle repartira si ce compte revient.
 Notée sans session ouverte, elle ne part pas : il n'y a personne à qui
@@ -135,7 +138,11 @@ requête qui vient d'échouer ou pendant l'attente : un retour plus ancien, vu
 pendant un envoi réussi, désigne le réseau même sur lequel la requête suivante
 est partie. Un suivi que le système refuse d'ouvrir (trop de rappels pour
 l'application) ne retient pas l'écoute : elle part sans, et l'attente qui suit
-un échec va à son terme. Sans
+un échec va à son terme. Un réveil d'avant une tournée ne lui survit pas :
+elle lit déjà la session et toute la file du moment. Ainsi, au démarrage, ni la
+session relue ni une écoute notée avant la boucle n'écourtent l'attente qui
+suit le premier échec ; seul ce qui arrive pendant une tournée en relance une
+autre. Sans
 session, ou quand la session est refusée, la tournée ne reprend qu'à une
 écoute notée ou à une session ouverte : rien ne sert de réessayer à
 l'aveugle.
@@ -151,10 +158,19 @@ en file repart au démarrage suivant (N5, N12).
   la session. Un changement de compte pendant la requête elle-même n'est pas
   éprouvé (l'application ne permet pas de changer de compte directement,
   voir #136).
+- La session se suit par son compte, dont seule la dernière valeur compte :
+  une déconnexion et une reconnexion au même compte, faites entre deux
+  passages de la collecte, ne réveillent pas. Si la tournée a vu la session
+  fermée entre les deux, les écoutes attendent la prochaine écoute notée ou le
+  démarrage suivant. Il faudrait ressaisir le mot de passe en quelques
+  millisecondes ; ce n'est pas éprouvé.
 - Le blocage d'un réseau n'est lu qu'à partir d'Android 10, où
   `onBlockedStatusChanged` existe. Avant, un réseau annoncé compte dès
   `onAvailable` ; un réseau bloqué y coûte au plus un essai de plus par
   annonce, sans compter d'échec. Ce chemin n'est éprouvé que sur le rappel
   seul : les tests tournent sous la version récente d'Android de Robolectric.
 - La perte du processus entre l'écriture dans l'historique et l'entrée en file
-  (N5) : seule l'annulation de la portée du service est couverte.
+  (N5) : seule l'annulation de la portée du service est couverte. Une base
+  qui refuse l'écriture dans la file (`SQLiteException`, disque plein) laisse
+  de même l'écoute dans l'historique sans qu'elle parte : c'est journalisé, et
+  la lecture continue.

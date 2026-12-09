@@ -11,6 +11,7 @@ import app.waveflow.testing.FakeSessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -199,6 +200,21 @@ class EnvoiDesEcoutesTest {
     }
 
     @Test
+    fun `une ecoute repart vers le meme serveur ecrit sans barre finale`() = runTest {
+        // Notée sous `http://hôte:port/`, puis reconnexion sous
+        // `http://hôte:port` : c'est le même serveur, les requêtes partent
+        // vers la même adresse, l'écoute est la sienne (N3).
+        val adresse = server.url("/").toString()
+        envoi(session = sessionOuverte(serverUrl = adresse)).noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
+
+        val reconnecte = envoi(session = sessionOuverte(serverUrl = adresse.trimEnd('/')))
+
+        assertEquals(EnvoiDesEcoutes.Issue.Videe, reconnecte.tournee())
+        assertEquals(1, recues.size)
+        assertTrue(base.ecoutesEnAttenteDao().toutes().isEmpty())
+    }
+
+    @Test
     fun `une ecoute faite hors ligne part au retour du reseau, une fois, avec le meme identifiant`() = runBlocking {
         val reseau = ReseauCoupable(HttpEcoutesApi(), coupe = true)
         val suivi = SuiviDeTest()
@@ -214,8 +230,13 @@ class EnvoiDesEcoutesTest {
 
         reseau.coupe = false
         suivi.revient()
-        attendre("l'écoute reçue") { recues.isNotEmpty() }
-        boucle.cancel()
+        // Reçue par le serveur ne suffit pas : la réponse doit être revenue et
+        // l'écoute sortie de la file. Annulée avant, la boucle la laisserait en
+        // file, et la tournée ci-dessous la renverrait sans défaut du code.
+        attendre("l'écoute reçue et sortie de la file") {
+            recues.isNotEmpty() && base.ecoutesEnAttenteDao().toutes().isEmpty()
+        }
+        boucle.cancelAndJoin()
 
         assertEquals(enFile.operationId, recues.single().getHeader("X-WaveFlow-Operation-Id"))
         assertEquals(EnvoiDesEcoutes.Issue.Videe, envoi.tournee())
@@ -383,12 +404,15 @@ class EnvoiDesEcoutesTest {
         attenteMax = attenteMin,
     )
 
-    private suspend fun sessionOuverte(username: String = "admin"): ServerSessionRepository =
+    private suspend fun sessionOuverte(
+        username: String = "admin",
+        serverUrl: String = server.url("/").toString().trimEnd('/'),
+    ): ServerSessionRepository =
         ServerSessionRepository(
             api = FakeServerApi(),
             store = FakeSessionStore(
                 stored = ServerSession.Connected(
-                    serverUrl = server.url("/").toString().trimEnd('/'),
+                    serverUrl = serverUrl,
                     username = username,
                     accessToken = "wfa_stocke",
                     refreshToken = "wfr_stocke",
@@ -401,10 +425,8 @@ class EnvoiDesEcoutesTest {
         ).also { it.restore() }
 
     /**
-     * Lance la boucle d'envoi et la laisse se taire : les réveils du démarrage
-     * (la session ouverte) passent sur une file vide. Resté en attente, l'un
-     * d'eux relancerait de lui-même un essai raté, et masquerait ce que le test
-     * attend du réseau.
+     * Lance la boucle d'envoi et la laisse se taire : sa première tournée passe
+     * sur une file vide, et le test part d'une boucle qui attend un réveil.
      */
     private fun CoroutineScope.tournerEnFond(envoi: EnvoiDesEcoutes): Job {
         val boucle = launch(Dispatchers.Default) { envoi.tourner() }
@@ -413,7 +435,7 @@ class EnvoiDesEcoutesTest {
     }
 
     /** Bornée : un état qui n'arrive pas fait échouer le test. */
-    private suspend fun attendre(quoi: String, condition: () -> Boolean) {
+    private suspend fun attendre(quoi: String, condition: suspend () -> Boolean) {
         try {
             withTimeout(ATTENTE_MAX_TEST) {
                 while (!condition()) {

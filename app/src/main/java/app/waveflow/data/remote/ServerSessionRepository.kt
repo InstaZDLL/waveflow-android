@@ -29,11 +29,27 @@ data class AuthorizedCall(
 /**
  * La clé d'un compte : l'adresse du serveur, puis l'utilisateur.
  *
+ * L'adresse est prise sous la forme où partent les requêtes
+ * ([ServerHttp.parseBase]) : `https://musique.test/` et `https://musique.test`
+ * sont le même serveur, et donc le même compte. Le schéma, le port et le
+ * chemin restent : deux serveurs qui en diffèrent sont deux comptes.
+ *
  * Une adresse ne contient pas « # » une fois normalisée : deux comptes
  * différents ne donnent jamais la même clé. Ce qui se range par compte — la
  * suggestion du jour, les écoutes à envoyer — prend cette clé-ci.
  */
-internal fun cleDuCompte(serverUrl: String, username: String): String = "$serverUrl#$username"
+internal fun cleDuCompte(serverUrl: String, username: String): String = "${adresseDuCompte(serverUrl)}#$username"
+
+/**
+ * [serverUrl] telle que [ServerHttp.parseBase] la lit, sans fragment ni « / »
+ * final. Une adresse que [ServerHttp.parseBase] refuse n'a pu ouvrir de
+ * session : elle reste telle quelle.
+ */
+private fun adresseDuCompte(serverUrl: String): String = try {
+    ServerHttp.parseBase(serverUrl).newBuilder().fragment(null).build().toString().trimEnd('/')
+} catch (_: ServerException) {
+    serverUrl
+}
 
 /**
  * La session serveur, et les seuls chemins qui la font changer.
