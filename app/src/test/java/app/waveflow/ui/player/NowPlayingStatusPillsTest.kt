@@ -36,7 +36,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Les pastilles d'état de Now Playing (vitesse, veille, boucle) répondent
- * chacune sur 48 dp, sous la zone du sillage et sans la chevaucher (#135).
+ * chacune sur 48 dp, sous la zone du sillage et sans la chevaucher (#135),
+ * y compris à côté des durées d'une piste longue, où leur rangée passe sous
+ * les durées (#144).
  *
  * Chaque appui se fait au point exact, sur l'écran entier : c'est le vrai
  * aiguillage des touchers qui dit qui répond — la pastille (sa feuille
@@ -232,6 +234,25 @@ class NowPlayingStatusPillsTest {
         assertEquals("la plus étroite garde sa largeur", listOf(30, 60, 60), partagerLaPlace(listOf(30, 90, 70), 150))
         assertEquals("rien ne tient", listOf(40, 40, 40), partagerLaPlace(listOf(60, 90, 70), 120))
         assertEquals(emptyList<Int>(), partagerLaPlace(emptyList(), 100))
+    }
+
+    /**
+     * La rangée d'état ne bouge pas en cours de morceau : quand « 9:59 »
+     * devient « 10:00 », le temps écoulé s'élargit d'un chiffre, mais les
+     * durées gardent déjà la place de leur forme la plus large. Sans elle,
+     * les pastilles glissaient d'un demi-chiffre à chaque dizaine de minutes,
+     * et la rangée pouvait changer de ligne au milieu de l'écoute (#144).
+     */
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 2f)
+    fun `la rangee d'etat ne bouge pas quand le temps ecoule s'allonge`() {
+        val descriptions = listOf("Vitesse de lecture :", "Minuterie de veille", "Boucle A-B :")
+        afficher(599_000L, 3_599_000L)
+        val avant = descriptions.map { bornes(it) }
+
+        afficher(600_000L, 3_599_000L)
+
+        assertEquals(avant, descriptions.map { bornes(it) })
     }
 
     /**
