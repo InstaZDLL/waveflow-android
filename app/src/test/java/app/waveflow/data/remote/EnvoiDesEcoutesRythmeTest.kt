@@ -73,13 +73,63 @@ class EnvoiDesEcoutesRythmeTest {
         assertEquals(listOf(0L, 30_000L), apres)
     }
 
-    private suspend fun TestScope.demarrer(serveur: ServeurEnPanne): EnvoiDesEcoutes {
+    @Test
+    fun `une file deja remplie au demarrage attend le minimum apres son premier echec`() = runTest {
+        // Le redémarrage : des écoutes restées en file, la session relue du
+        // disque. La première tournée lit l'une et l'autre ; aucun réveil du
+        // démarrage ne doit écourter l'attente qui suit son échec.
+        val serveur = ServeurEnPanne(this)
+        val file = FileEnMemoire()
+        file.inserer(
+            EcouteEnAttenteEntity(
+                operationId = "0d3c5e7a-1b2c-4d5e-8f90-a1b2c3d4e5f6",
+                compte = cleDuCompte(ADRESSE, UTILISATEUR),
+                trackId = PISTE.removePrefix("remote:"),
+                playedAtMs = 1L,
+            ),
+        )
+
+        demarrer(serveur, file)
+        advanceTimeBy(40_000)
+        runCurrent()
+
+        assertEquals(listOf(0L, 30_000L), serveur.essaisAMs)
+    }
+
+    @Test
+    fun `une ecoute notee avant le demarrage de la boucle attend aussi le minimum`() = runTest {
+        // Le réveil de cette écoute précède la première tournée, qui la lit
+        // déjà : il ne doit pas relancer l'essai raté.
+        val serveur = ServeurEnPanne(this)
+        val envoi = creer(serveur, FileEnMemoire())
+        envoi.noter(PISTE, ecouteeLeMs = 1L)
+
+        backgroundScope.launch { envoi.tourner() }
+        runCurrent()
+        advanceTimeBy(40_000)
+        runCurrent()
+
+        assertEquals(listOf(0L, 30_000L), serveur.essaisAMs)
+    }
+
+    private suspend fun TestScope.demarrer(
+        serveur: ServeurEnPanne,
+        file: FileEnMemoire = FileEnMemoire(),
+    ): EnvoiDesEcoutes {
+        val envoi = creer(serveur, file)
+        backgroundScope.launch { envoi.tourner() }
+        // La première tournée part, sur la file telle qu'elle est.
+        runCurrent()
+        return envoi
+    }
+
+    private suspend fun creer(serveur: ServeurEnPanne, file: FileEnMemoire): EnvoiDesEcoutes {
         val session = ServerSessionRepository(
             api = FakeServerApi(),
             store = FakeSessionStore(
                 stored = ServerSession.Connected(
-                    serverUrl = "https://musique.test",
-                    username = "alice",
+                    serverUrl = ADRESSE,
+                    username = UTILISATEUR,
                     accessToken = "wfa_stocke",
                     refreshToken = "wfr_stocke",
                     deviceId = "appareil-1",
@@ -89,16 +139,12 @@ class EnvoiDesEcoutesRythmeTest {
             deviceName = "Pixel de test",
             now = { 0L },
         ).also { it.restore() }
-        val envoi = EnvoiDesEcoutes(
-            file = FileEnMemoire(),
+        return EnvoiDesEcoutes(
+            file = file,
             api = serveur,
             session = session,
             reseau = { AutoCloseable {} },
         )
-        backgroundScope.launch { envoi.tourner() }
-        // Les réveils du démarrage passent sur une file vide.
-        runCurrent()
-        return envoi
     }
 
     /** Un serveur injoignable tant que [enPanne], qui note l'heure de chaque essai. */
@@ -156,5 +202,7 @@ class EnvoiDesEcoutesRythmeTest {
     private companion object {
         const val PISTE = "remote:0b6f2c1e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
         const val HEURE_MS = 3_600_000L
+        const val ADRESSE = "https://musique.test"
+        const val UTILISATEUR = "alice"
     }
 }

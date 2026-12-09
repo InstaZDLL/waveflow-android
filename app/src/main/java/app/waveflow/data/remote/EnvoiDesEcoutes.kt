@@ -7,6 +7,7 @@ import app.waveflow.data.local.EcoutesEnAttenteDao
 import app.waveflow.model.ServerSession
 import app.waveflow.suggestion.pisteDuServeurDe
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -131,12 +132,21 @@ class EnvoiDesEcoutes(
      * Le réseau n'est suivi que tant qu'une écoute attend d'être prise : de
      * son premier envoi jusqu'à ce que la file soit vide. L'application n'a
      * pas à tenir un rappel du système pour une file vide.
+     *
+     * Un réveil d'avant une tournée ne survit pas à son début : la tournée lit
+     * la session et toute la file du moment, il n'a plus rien à lui apprendre.
+     * Gardé, il écourterait l'attente qui suit son échec. C'est le cas de celui
+     * que la session du départ donne en s'abonnant, avant la première tournée.
+     * Seul ce qui arrive pendant une tournée en relance une autre.
      */
     suspend fun tourner() {
         coroutineScope {
-            launch {
+            // Abonné avant la première tournée, sans attendre son tour : tout
+            // changement de session après cet abonnement réveille, et le réveil
+            // de la session du départ précède la tournée, qui l'efface.
+            launch(start = CoroutineStart.UNDISPATCHED) {
                 session.session
-                    .map { (it as? ServerSession.Connected)?.let(SuggestionsDuCatalogue::compteDe) }
+                    .map(::compteDe)
                     .distinctUntilChanged()
                     .filterNotNull()
                     .collect { reveiller() }
@@ -144,6 +154,7 @@ class EnvoiDesEcoutes(
 
             try {
                 while (true) {
+                    reveil.tryReceive()
                     if (tourneeGardee() == Issue.Echec) {
                         withTimeoutOrNull(attente) {
                             select {
@@ -190,6 +201,10 @@ class EnvoiDesEcoutes(
         suivi?.close()
         suivi = null
     }
+
+    /** Le compte de [session], ou `null` sans session ouverte (N3). */
+    private fun compteDe(session: ServerSession): String? =
+        (session as? ServerSession.Connected)?.let(SuggestionsDuCatalogue::compteDe)
 
     /**
      * Envoie les écoutes du compte ouvert, la plus ancienne d'abord, jusqu'à
