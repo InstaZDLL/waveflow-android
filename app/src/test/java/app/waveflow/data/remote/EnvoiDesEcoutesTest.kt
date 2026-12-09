@@ -22,6 +22,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -36,7 +37,6 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.util.Collections
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
@@ -67,6 +67,10 @@ class EnvoiDesEcoutesTest {
     @Volatile
     private var reponse: Int = 204
 
+    /** La connexion se coupe au milieu du corps de la réponse. */
+    @Volatile
+    private var corpsCoupe = false
+
     /**
      * Un relais qui renvoie les écoutes vers sa page de connexion, par un
      * `302` ; la page répond `200`.
@@ -93,6 +97,7 @@ class EnvoiDesEcoutesTest {
                 } else {
                     MockResponse().setResponseCode(code)
                         .setBody("""{"code":"erreur","message":"Réponse $code"}""")
+                        .apply { if (corpsCoupe) setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY) }
                 }
             }
         }
@@ -176,6 +181,22 @@ class EnvoiDesEcoutesTest {
         session.connect(server.url("/").toString().trimEnd('/'), "bruno", "mot de passe de test")
 
         assertNull(envoi.preparer(PISTE_DU_SERVEUR, ECOUTEE_LE, compteDeLaPiste = auDebutDeLaPiste))
+    }
+
+    @Test
+    fun `un 404 dont le corps se coupe abandonne quand meme l'ecoute`() = runTest {
+        // Le statut est arrivé : la piste a disparu. Une coupure dans le corps
+        // n'en fait pas un serveur injoignable, qui garderait l'écoute en
+        // tête de file devant les suivantes (N8).
+        reponse = 404
+        corpsCoupe = true
+        val envoi = envoi()
+
+        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
+
+        assertEquals(EnvoiDesEcoutes.Issue.Videe, envoi.tournee())
+        assertEquals(1, recues.size)
+        assertTrue(base.ecoutesEnAttenteDao().toutes().isEmpty())
     }
 
     @Test
@@ -325,85 +346,6 @@ class EnvoiDesEcoutesTest {
 
         assertEquals(1, reseau.essaisCoupes)
         assertEquals(1, recues.size)
-    }
-
-    @Test
-    fun `un retour du reseau d'un suivi precedent ne relance pas l'essai suivant`() = runBlocking {
-        // Le réseau revient pendant un envoi qui réussit : ce retour ne vaut
-        // plus rien une fois la file vidée. Gardé, il relancerait aussitôt la
-        // prochaine écoute en échec, au lieu de la laisser attendre.
-        val suivi = SuiviDeTest()
-        val http = HttpEcoutesApi()
-        val envois = AtomicInteger()
-        val api = object : EcoutesApi {
-            override suspend fun envoyer(
-                serverUrl: String,
-                accessToken: String,
-                operationId: String,
-                trackId: String,
-                playedAtMs: Long,
-            ) {
-                val numero = envois.incrementAndGet()
-                if (numero > 1) throw ServerException.Unreachable("Pas de réseau.")
-                suivi.revient()
-                http.envoyer(serverUrl, accessToken, operationId, trackId, playedAtMs)
-            }
-        }
-        val envoi = envoi(api = api, attenteMin = 1.hours, suivi = suivi)
-        val boucle = tournerEnFond(envoi)
-
-        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
-        attendre("le suivi fermé après l'envoi") { recues.isNotEmpty() && !suivi.ouvert }
-        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE + 1)
-        attendre("l'essai raté") { envois.get() == 2 }
-        // Relancé à tort, le second essai suivrait en quelques millisecondes.
-        Thread.sleep(SILENCE_MS)
-        boucle.cancel()
-
-        assertEquals(2, envois.get())
-    }
-
-    @Test
-    fun `un retour du reseau vu pendant un envoi reussi ne relance pas l'echec suivant du meme suivi`() = runBlocking {
-        // Deux écoutes en file, un seul suivi. Le réseau change pendant
-        // l'envoi de la première, qui réussit ; la seconde échoue sur ce même
-        // réseau. Le retour, déjà vieux, ne doit pas la relancer aussitôt.
-        val suivi = SuiviDeTest()
-        val http = HttpEcoutesApi()
-        val envois = AtomicInteger()
-        val api = object : EcoutesApi {
-            override suspend fun envoyer(
-                serverUrl: String,
-                accessToken: String,
-                operationId: String,
-                trackId: String,
-                playedAtMs: Long,
-            ) {
-                val numero = envois.incrementAndGet()
-                if (numero > 1) throw ServerException.Unreachable("Pas de réseau.")
-                // La seconde entre en file sans réveil : seul le retour du
-                // réseau pourrait relancer son échec.
-                val premiere = base.ecoutesEnAttenteDao().toutes().single()
-                base.ecoutesEnAttenteDao().ajouter(
-                    premiere.copy(id = 0, operationId = UUID.randomUUID().toString(), playedAtMs = ECOUTEE_LE + 1),
-                    plafond = EnvoiDesEcoutes.PLAFOND_FILE,
-                )
-                suivi.revient()
-                http.envoyer(serverUrl, accessToken, operationId, trackId, playedAtMs)
-            }
-        }
-        val envoi = envoi(api = api, attenteMin = 1.hours, suivi = suivi)
-        val boucle = tournerEnFond(envoi)
-
-        envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
-        attendre("l'essai raté de la seconde") { envois.get() == 2 }
-        // Relancé à tort, le troisième essai suivrait en quelques millisecondes.
-        Thread.sleep(SILENCE_MS)
-        boucle.cancel()
-
-        assertEquals(1, recues.size)
-        assertEquals("un seul suivi pour les deux", 1, suivi.ouvertures)
-        assertEquals(2, envois.get())
     }
 
     @Test
@@ -598,7 +540,6 @@ class EnvoiDesEcoutesTest {
 
         val ATTENTE_MAX_TEST = 10.seconds
         const val PAUSE_MS = 10L
-        const val SILENCE_MS = 500L
         const val PAGE_DE_CONNEXION = "/login"
     }
 }

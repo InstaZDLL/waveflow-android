@@ -111,7 +111,9 @@ heures de musique sans réseau ; au-delà, garder les plus récentes.
 | le jeton ne se renouvelle pas, pour une autre raison qu'un refus | reste | non |
 | toute autre : `500`, `400`, `422`, réponse illisible | reste | oui |
 
-Un `404` et un `409` ne changeront pas en renvoyant la même requête. Un `502`
+Un `404` et un `409` ne changeront pas en renvoyant la même requête. C'est le
+statut qui classe : une réponse dont le corps se coupe en route garde le sien,
+et ne passe pas pour un serveur injoignable. Un `502`
 d'un relais (Caddy, nginx) devant un serveur arrêté, c'est le serveur
 injoignable. Une redirection n'est pas suivie : suivie, un `302` changerait
 l'envoi en `GET` sans corps, et la page d'arrivée (celle de connexion d'un

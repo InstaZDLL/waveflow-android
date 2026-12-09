@@ -147,6 +147,24 @@ class HttpServerApiTest {
     }
 
     @Test
+    fun `un refus dont le corps se coupe garde son statut et sa cause`() = runTest {
+        // Le statut est arrivé avant la coupure : il classe l'échec. Un 2xx
+        // coupé, lui, reste injoignable (le test précédent).
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(404)
+                .setBody("""{"code":"not_found","message":"Inconnu de ce serveur, coupé en route."}""")
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+        )
+
+        val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+        assertTrue(error.toString(), error is ServerException.Rejected)
+        assertEquals(404, (error as ServerException.Rejected).httpCode)
+        assertTrue(error.cause.toString(), error.cause is java.io.IOException)
+    }
+
+    @Test
     fun `une reponse illisible est signalee comme inattendue`() = runTest {
         server.enqueue(MockResponse().setBody("""{"pas":"ce qu'on attend"}"""))
 

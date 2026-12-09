@@ -55,7 +55,7 @@ sealed class ServerException(
 ) : Exception(message, cause) {
 
     /** Identifiants refusés, ou jeton de rafraîchissement périmé. */
-    class Unauthorized(message: String) : ServerException(message)
+    class Unauthorized(message: String, cause: Throwable? = null) : ServerException(message, cause)
 
     /**
      * Requête rejetée : adresse mal formée, nom d'appareil vide.
@@ -64,7 +64,8 @@ sealed class ServerException(
      *   une, `null` pour un refus du client lui-même. Un `404` (ressource
      *   inconnue) ne se traite pas comme un `429` (réessayer plus tard).
      */
-    class Rejected(message: String, val httpCode: Int? = null) : ServerException(message)
+    class Rejected(message: String, val httpCode: Int? = null, cause: Throwable? = null) :
+        ServerException(message, cause)
 
     /** Serveur injoignable, TLS invalide, coupure en cours de route. */
     class Unreachable(message: String, cause: Throwable? = null) :

@@ -175,19 +175,31 @@ class ServerHttp(
             .toString()
     }
 
-    private fun Response.toException(): ServerException {
+    private suspend fun Response.toException(): ServerException {
         // Le serveur répond `{code, message}` sur ses erreurs métier, mais un
         // corps mal formé lui fait renvoyer du texte brut : lire le message
         // sans supposer du JSON.
-        val raw = body.string()
+        //
+        // Le statut est arrivé avant le corps, et c'est lui qui classe : un
+        // `404` dont le corps se coupe en route reste un `404`, et non un
+        // serveur injoignable. La coupure en devient la cause. L'annulation,
+        // qu'OkHttp signale aussi par une IOException, repart telle quelle.
+        var coupure: IOException? = null
+        val raw = try {
+            body.string()
+        } catch (coupe: IOException) {
+            currentCoroutineContext().ensureActive()
+            coupure = coupe
+            ""
+        }
         val message = runCatching { json.decodeFromString<ErrorBody>(raw).message }
             .getOrNull()
             ?: raw.ifBlank { "Erreur $code" }
 
         return when (code) {
-            401, 403 -> ServerException.Unauthorized(message)
-            in 400..499 -> ServerException.Rejected(message, httpCode = code)
-            else -> ServerException.Unexpected(message, httpCode = code)
+            401, 403 -> ServerException.Unauthorized(message, coupure)
+            in 400..499 -> ServerException.Rejected(message, httpCode = code, cause = coupure)
+            else -> ServerException.Unexpected(message, coupure, httpCode = code)
         }
     }
 

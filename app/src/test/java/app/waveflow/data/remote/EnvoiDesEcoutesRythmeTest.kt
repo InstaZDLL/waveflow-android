@@ -112,18 +112,91 @@ class EnvoiDesEcoutesRythmeTest {
         assertEquals(listOf(0L, 30_000L), serveur.essaisAMs)
     }
 
+    @Test
+    fun `un retour du reseau d'un suivi precedent ne relance pas l'essai suivant`() = runTest {
+        // Le réseau revient pendant un envoi qui réussit : ce retour ne vaut
+        // plus rien une fois la file vidée. Gardé, il relancerait aussitôt la
+        // prochaine écoute en échec, au lieu de la laisser attendre (N12).
+        val serveur = ServeurEnPanne(this).apply { enPanne = false }
+        val suivi = SuiviEnMemoire()
+        serveur.avantChaqueEssai = { numero -> if (numero == 1) suivi.revient() }
+        val envoi = demarrer(serveur, reseau = suivi)
+
+        envoi.noter(PISTE, ecouteeLeMs = 1L)
+        runCurrent()
+        assertEquals("reçue, suivi fermé", 1 to false, serveur.recues to suivi.ouvert)
+        serveur.enPanne = true
+        envoi.noter(PISTE, ecouteeLeMs = 2L)
+        runCurrent()
+
+        attendreLEcheance(serveur)
+    }
+
+    @Test
+    fun `un retour du reseau vu pendant un envoi reussi ne relance pas l'echec suivant du meme suivi`() = runTest {
+        // Deux écoutes, un seul suivi. Le réseau change pendant l'envoi de la
+        // première, qui réussit ; la seconde, entrée en file sans réveil,
+        // échoue sur ce même réseau. Le retour, déjà vieux, ne doit pas la
+        // relancer aussitôt.
+        val serveur = ServeurEnPanne(this).apply { enPanne = false }
+        val suivi = SuiviEnMemoire()
+        val file = FileEnMemoire()
+        serveur.avantChaqueEssai = { numero ->
+            if (numero == 1) {
+                file.inserer(
+                    EcouteEnAttenteEntity(
+                        operationId = "1f2e3d4c-5b6a-4789-8a9b-0c1d2e3f4a5b",
+                        compte = cleDuCompte(ADRESSE, UTILISATEUR),
+                        trackId = PISTE.removePrefix("remote:"),
+                        playedAtMs = 2L,
+                    ),
+                )
+                suivi.revient()
+            } else {
+                serveur.enPanne = true
+            }
+        }
+        val envoi = demarrer(serveur, file, reseau = suivi)
+
+        envoi.noter(PISTE, ecouteeLeMs = 1L)
+        runCurrent()
+        assertEquals("un seul suivi pour les deux", 1, suivi.ouvertures)
+
+        attendreLEcheance(serveur)
+    }
+
+    /**
+     * Un essai réussi puis un essai raté, au même instant : le suivant attend
+     * l'échéance, ni plus tôt ni plus tard.
+     */
+    private fun TestScope.attendreLEcheance(serveur: ServeurEnPanne) {
+        val rate = serveur.essaisAMs.last()
+        assertEquals("réussi, puis raté", 2, serveur.essaisAMs.size)
+        advanceTimeBy(EnvoiDesEcoutes.ATTENTE_MIN.inWholeMilliseconds - 1)
+        runCurrent()
+        assertEquals("aucun essai avant l'échéance", 2, serveur.essaisAMs.size)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(rate + EnvoiDesEcoutes.ATTENTE_MIN.inWholeMilliseconds, serveur.essaisAMs.getOrNull(2))
+    }
+
     private suspend fun TestScope.demarrer(
         serveur: ServeurEnPanne,
         file: FileEnMemoire = FileEnMemoire(),
+        reseau: SuiviDuReseau = SuiviDuReseau { AutoCloseable {} },
     ): EnvoiDesEcoutes {
-        val envoi = creer(serveur, file)
+        val envoi = creer(serveur, file, reseau)
         backgroundScope.launch { envoi.tourner() }
         // La première tournée part, sur la file telle qu'elle est.
         runCurrent()
         return envoi
     }
 
-    private suspend fun creer(serveur: ServeurEnPanne, file: FileEnMemoire): EnvoiDesEcoutes {
+    private suspend fun creer(
+        serveur: ServeurEnPanne,
+        file: FileEnMemoire,
+        reseau: SuiviDuReseau = SuiviDuReseau { AutoCloseable {} },
+    ): EnvoiDesEcoutes {
         val session = ServerSessionRepository(
             api = FakeServerApi(),
             store = FakeSessionStore(
@@ -143,13 +216,17 @@ class EnvoiDesEcoutesRythmeTest {
             file = file,
             api = serveur,
             session = session,
-            reseau = { AutoCloseable {} },
+            reseau = reseau,
         )
     }
 
-    /** Un serveur injoignable tant que [enPanne], qui note l'heure de chaque essai. */
+    /**
+     * Un serveur injoignable tant que [enPanne], qui note l'heure de chaque
+     * essai. [avantChaqueEssai] reçoit le numéro de l'essai, à partir de 1.
+     */
     private class ServeurEnPanne(private val scope: TestScope) : EcoutesApi {
         var enPanne = true
+        var avantChaqueEssai: suspend (numero: Int) -> Unit = {}
         val essaisAMs = mutableListOf<Long>()
         var recues = 0
             private set
@@ -162,8 +239,28 @@ class EnvoiDesEcoutesRythmeTest {
             playedAtMs: Long,
         ) {
             essaisAMs += scope.currentTime
+            avantChaqueEssai(essaisAMs.size)
             if (enPanne) throw ServerException.Unreachable("Pas de réseau.")
             recues++
+        }
+    }
+
+    /** Le suivi du réseau, que le test fait revenir quand il l'est. */
+    private class SuiviEnMemoire : SuiviDuReseau {
+        private var retour: (() -> Unit)? = null
+        var ouvertures = 0
+            private set
+        val ouvert: Boolean get() = retour != null
+
+        override fun ouvrir(retour: () -> Unit): AutoCloseable {
+            ouvertures++
+            this.retour = retour
+            return AutoCloseable { this.retour = null }
+        }
+
+        /** Le réseau revient : ne compte que si le suivi est ouvert. */
+        fun revient() {
+            retour?.invoke()
         }
     }
 
