@@ -60,12 +60,8 @@ class SuggestionsDuCatalogue(
         ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds / SECONDES_PAR_MINUTE
 
     internal companion object {
-        /**
-         * La clé du compte de [session] : l'adresse du serveur, puis
-         * l'utilisateur. Une adresse ne contient pas « # » une fois
-         * normalisée : deux comptes différents ne donnent jamais la même clé.
-         */
-        fun compteDe(session: ServerSession.Connected): String = "${session.serverUrl}#${session.username}"
+        /** La clé du compte de [session] ; voir [cleDuCompte]. */
+        fun compteDe(session: ServerSession.Connected): String = cleDuCompte(session.serverUrl, session.username)
 
         private const val MIX_JAMAIS_ECOUTEES = "never-played"
         private const val SECONDES_PAR_MINUTE = 60

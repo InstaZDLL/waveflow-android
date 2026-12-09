@@ -70,7 +70,13 @@ sealed class ServerException(
     class Unreachable(message: String, cause: Throwable? = null) :
         ServerException(message, cause)
 
-    /** Panne côté serveur, ou réponse que le client ne sait pas lire. */
-    class Unexpected(message: String, cause: Throwable? = null) :
+    /**
+     * Panne côté serveur, ou réponse que le client ne sait pas lire.
+     *
+     * @property httpCode le code de la réponse quand il y en a une : un `503`
+     *   d'un relais qui ne joint pas le serveur ne se traite pas comme un
+     *   `500` du serveur lui-même.
+     */
+    class Unexpected(message: String, cause: Throwable? = null, val httpCode: Int? = null) :
         ServerException(message, cause)
 }

@@ -1,0 +1,73 @@
+package app.waveflow.data.remote
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+
+/**
+ * L'envoi d'une écoute au serveur WaveFlow.
+ *
+ * Interface pour que les règles de la file (`docs/ecoutes-vers-le-serveur.md`)
+ * s'éprouvent aussi bien face au vrai client HTTP qu'à un faux.
+ */
+interface EcoutesApi {
+
+    /**
+     * `POST /api/v2/scrobbles`, une écoute terminée (`submission: true`).
+     *
+     * @param operationId envoyé dans `X-WaveFlow-Operation-Id` : le serveur
+     *   n'écrit pas deux fois une opération qu'il a déjà acceptée (N6).
+     * @param playedAtMs en millisecondes depuis l'époque Unix, l'unité de
+     *   `played_at` côté serveur.
+     * @throws ServerException comme tout appel du serveur ; un `404` arrive en
+     *   [ServerException.Rejected] avec son code.
+     */
+    suspend fun envoyer(
+        serverUrl: String,
+        accessToken: String,
+        operationId: String,
+        trackId: String,
+        playedAtMs: Long,
+    )
+}
+
+/** L'envoi des écoutes, par-dessus [ServerHttp]. */
+class HttpEcoutesApi(
+    private val http: ServerHttp = ServerHttp(),
+) : EcoutesApi {
+
+    override suspend fun envoyer(
+        serverUrl: String,
+        accessToken: String,
+        operationId: String,
+        trackId: String,
+        playedAtMs: Long,
+    ) {
+        http.post(
+            serverUrl = serverUrl,
+            path = SCROBBLES,
+            body = http.json.encodeToString(
+                ScrobbleRequest(trackId = trackId, submission = true, playedAt = playedAtMs),
+            ),
+            accessToken = accessToken,
+            headers = mapOf(OPERATION_ID to operationId),
+        )
+    }
+
+    private companion object {
+        const val SCROBBLES = "api/v2/scrobbles"
+        const val OPERATION_ID = "X-WaveFlow-Operation-Id"
+    }
+}
+
+/**
+ * Le corps de `POST /api/v2/scrobbles`. Sans valeur par défaut : le `Json` du
+ * client n'écrit pas les valeurs par défaut, et `submission` omis vaudrait
+ * `false` côté serveur, « en cours d'écoute ».
+ */
+@Serializable
+internal data class ScrobbleRequest(
+    @SerialName("track_id") val trackId: String,
+    val submission: Boolean,
+    @SerialName("played_at") val playedAt: Long,
+)

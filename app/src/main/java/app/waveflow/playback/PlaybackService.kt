@@ -10,6 +10,7 @@ import androidx.media3.session.MediaSession
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.PlayHistoryRepository
 import app.waveflow.data.PreferencesStore
+import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.model.StreamRendering
 import app.waveflow.playback.audio.ChaineAudio
 import coil.imageLoader
@@ -128,7 +129,7 @@ class PlaybackService : MediaLibraryService() {
             .setBitmapLoader(bitmapLoader)
             .build()
 
-        player.addListener(historyListener(container.playHistoryRepository, player))
+        player.addListener(historyListener(container.playHistoryRepository, container.envoiDesEcoutes, player))
         observeSleepTimer(container.sleepTimer, player)
         observePlaybackSpeed(container.preferencesStore, player)
         observeStreamQuality(container.preferencesStore, lecture.pistesAVenir)
@@ -285,14 +286,25 @@ class PlaybackService : MediaLibraryService() {
      * La position est celle de l'enveloppe, logique : une relance tue d'un
      * morceau transcodé ne la fait pas sauter (R1, R5). Voir [listeningListener]
      * pour ce qui distingue une écoute d'un survol.
+     *
+     * La même écoute part au serveur si c'est une de ses pistes, à la même
+     * date : l'instant est lu une fois, pour les deux
+     * (`docs/ecoutes-vers-le-serveur.md`, N1).
      */
-    private fun historyListener(history: PlayHistoryRepository, player: Player): Player.Listener =
-        listeningListener(
-            player = player,
-            scope = artworkScope,
-            thresholdMs = DELAI_ECOUTE_MS,
-            onListened = history::record,
-        )
+    private fun historyListener(
+        history: PlayHistoryRepository,
+        envoi: EnvoiDesEcoutes,
+        player: Player,
+    ): Player.Listener = listeningListener(
+        player = player,
+        scope = artworkScope,
+        thresholdMs = DELAI_ECOUTE_MS,
+        onListened = { mediaId ->
+            val ecouteeLe = System.currentTimeMillis()
+            history.record(mediaId, ecouteeLe)
+            envoi.noter(mediaId, ecouteeLe)
+        },
+    )
 
     /**
      * Tient [browseSnapshot] à jour tant que le service vit.

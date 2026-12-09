@@ -1,0 +1,156 @@
+package app.waveflow.data.remote
+
+import app.waveflow.data.local.EcouteEnAttenteEntity
+import app.waveflow.data.local.EcoutesEnAttenteDao
+import app.waveflow.model.ServerSession
+import app.waveflow.testing.FakeServerApi
+import app.waveflow.testing.FakeSessionStore
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * Le rythme des tournées après un échec (`docs/ecoutes-vers-le-serveur.md`,
+ * N11), en temps virtuel.
+ *
+ * Rien ici ne part sur un vrai fil : ni Room, ni OkHttp. Une attente réelle
+ * laisserait `runTest` avancer son horloge pendant qu'une requête est en vol,
+ * et une tournée partirait avant son heure sans que le test le voie. La file
+ * est donc un faux qui borne et range comme la table ([FileEnMemoire]).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class EnvoiDesEcoutesRythmeTest {
+
+    @Test
+    fun `apres chaque echec l'attente double, jusqu'a son plafond`() = runTest {
+        val serveur = ServeurEnPanne(this)
+        val envoi = demarrer(serveur)
+
+        envoi.noter(PISTE, ecouteeLeMs = 1L)
+        advanceTimeBy(3 * HEURE_MS)
+        runCurrent()
+
+        // Les écarts : 30 s, 1 min, 2, 4, 8, 16, puis 30 min au plus.
+        assertEquals(
+            listOf(0L, 30L, 90L, 210L, 450L, 930L, 1_890L, 3_690L, 5_490L, 7_290L, 9_090L),
+            serveur.essaisAMs.map { it / 1_000 },
+        )
+    }
+
+    @Test
+    fun `un envoi reussi ramene l'attente au minimum`() = runTest {
+        val serveur = ServeurEnPanne(this)
+        val envoi = demarrer(serveur)
+
+        // Trois échecs : à 0, 30 et 90 s. L'attente suivante serait de 2 min.
+        envoi.noter(PISTE, ecouteeLeMs = 1L)
+        advanceTimeBy(100_000)
+        runCurrent()
+        serveur.enPanne = false
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertEquals("reçue à 210 s", 1, serveur.recues)
+
+        // Une autre écoute, le serveur de nouveau en panne : l'échec ne
+        // reprend pas la progression d'avant.
+        serveur.enPanne = true
+        val avant = serveur.essaisAMs.size
+        envoi.noter(PISTE, ecouteeLeMs = 2L)
+        runCurrent()
+        advanceTimeBy(30_000)
+        runCurrent()
+
+        val apres = serveur.essaisAMs.drop(avant).map { it - serveur.essaisAMs[avant] }
+        assertEquals(listOf(0L, 30_000L), apres)
+    }
+
+    private suspend fun TestScope.demarrer(serveur: ServeurEnPanne): EnvoiDesEcoutes {
+        val session = ServerSessionRepository(
+            api = FakeServerApi(),
+            store = FakeSessionStore(
+                stored = ServerSession.Connected(
+                    serverUrl = "https://musique.test",
+                    username = "alice",
+                    accessToken = "wfa_stocke",
+                    refreshToken = "wfr_stocke",
+                    deviceId = "appareil-1",
+                    accessExpiresAtMs = Long.MAX_VALUE,
+                ),
+            ),
+            deviceName = "Pixel de test",
+            now = { 0L },
+        ).also { it.restore() }
+        val envoi = EnvoiDesEcoutes(file = FileEnMemoire(), api = serveur, session = session)
+        backgroundScope.launch { envoi.tourner(emptyFlow()) }
+        // Les réveils du démarrage passent sur une file vide.
+        runCurrent()
+        return envoi
+    }
+
+    /** Un serveur injoignable tant que [enPanne], qui note l'heure de chaque essai. */
+    private class ServeurEnPanne(private val scope: TestScope) : EcoutesApi {
+        var enPanne = true
+        val essaisAMs = mutableListOf<Long>()
+        var recues = 0
+            private set
+
+        override suspend fun envoyer(
+            serverUrl: String,
+            accessToken: String,
+            operationId: String,
+            trackId: String,
+            playedAtMs: Long,
+        ) {
+            essaisAMs += scope.currentTime
+            if (enPanne) throw ServerException.Unreachable("Pas de réseau.")
+            recues++
+        }
+    }
+
+    /** La table, en mémoire : même ordre, même plafond, mêmes essais. */
+    private class FileEnMemoire : EcoutesEnAttenteDao {
+        private val lignes = mutableListOf<EcouteEnAttenteEntity>()
+        private var suivant = 1L
+
+        override suspend fun inserer(ecoute: EcouteEnAttenteEntity) {
+            if (lignes.none { it.operationId == ecoute.operationId }) lignes += ecoute.copy(id = suivant++)
+        }
+
+        override suspend fun retirerAuDelaDe(plafond: Int) {
+            while (lignes.size > plafond) lignes.removeAt(0)
+        }
+
+        override suspend fun premiere(compte: String) = lignes.firstOrNull { it.compte == compte }
+
+        override suspend fun retirer(id: Long) {
+            lignes.removeAll { it.id == id }
+        }
+
+        override suspend fun compterUnEssai(id: Long) {
+            lignes.replaceAll { if (it.id == id) it.copy(essais = it.essais + 1) else it }
+        }
+
+        override suspend fun retirerSiEpuisee(id: Long, plafond: Int): Int {
+            val avant = lignes.size
+            lignes.removeAll { it.id == id && it.essais >= plafond }
+            return avant - lignes.size
+        }
+
+        override suspend fun toutes() = lignes.toList()
+    }
+
+    private companion object {
+        const val PISTE = "remote:0b6f2c1e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
+        const val HEURE_MS = 3_600_000L
+    }
+}

@@ -1,0 +1,310 @@
+package app.waveflow.data.remote
+
+import android.database.sqlite.SQLiteException
+import android.util.Log
+import app.waveflow.data.local.EcouteEnAttenteEntity
+import app.waveflow.data.local.EcoutesEnAttenteDao
+import app.waveflow.model.ServerSession
+import app.waveflow.suggestion.pisteDuServeurDe
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Les écoutes des pistes du serveur, mises en file sur le téléphone puis
+ * envoyées au serveur. Les règles N1 à N13 sont dans
+ * `docs/ecoutes-vers-le-serveur.md`.
+ *
+ * [noter] met l'écoute en file, sur disque, puis réveille l'envoi. L'envoi
+ * vit dans [tourner], une seule boucle pour le processus : une écoute n'est
+ * donc jamais envoyée par deux tournées à la fois, et la file se lit dans
+ * l'ordre (N10). Une écoute ne sort de la file que sur une réponse qui tranche
+ * (N8).
+ *
+ * @param attenteMin l'attente après un premier échec, et celle où revient un
+ *   envoi réussi (N11).
+ * @param attenteMax le plafond de l'attente, qui double à chaque échec.
+ * @param nouvelleOperation l'identifiant d'opération d'une écoute qui entre
+ *   dans la file (N6).
+ */
+class EnvoiDesEcoutes(
+    private val file: EcoutesEnAttenteDao,
+    private val api: EcoutesApi,
+    private val session: ServerSessionRepository,
+    private val attenteMin: Duration = ATTENTE_MIN,
+    private val attenteMax: Duration = ATTENTE_MAX,
+    private val nouvelleOperation: () -> String = { UUID.randomUUID().toString() },
+) {
+
+    /**
+     * Ce qui relance une tournée (N12). Un seul réveil en attente suffit :
+     * une tournée lit toute la file, quel que soit le nombre de raisons de la
+     * faire.
+     */
+    private val reveil = Channel<Unit>(Channel.CONFLATED)
+
+    /** L'attente après le prochain échec (N11). Lue et écrite par la seule boucle. */
+    private var attente = attenteMin
+
+    /** Comment finit une tournée. */
+    enum class Issue {
+        /** Plus rien à envoyer pour le compte ouvert. */
+        Videe,
+
+        /** Pas de session, ou la session refuse : on attend qu'elle change. */
+        Bloquee,
+
+        /** Le serveur n'a pas pris l'écoute de tête ; on réessaiera après l'attente. */
+        Echec,
+    }
+
+    /**
+     * Met en file l'écoute de [mediaId], faite à [ecouteeLeMs], si c'est une
+     * piste du serveur (N1, N2), pour le compte ouvert (N3) ; puis réveille
+     * l'envoi.
+     *
+     * La session est attendue si elle n'est pas encore relue du disque : au
+     * démarrage, une écoute notée avant la relecture ne doit pas se perdre
+     * pour avoir cru la session fermée.
+     */
+    suspend fun noter(mediaId: String, ecouteeLeMs: Long) {
+        val trackId = pisteDuServeurDe(mediaId)?.takeIf(::estUnUuid) ?: return
+        session.restored.first { it }
+        val connectee = session.session.value as? ServerSession.Connected
+        if (connectee == null) {
+            Log.i(TAG, "Écoute d'une piste du serveur sans session ouverte : elle ne part pas")
+            return
+        }
+
+        val ecoute = EcouteEnAttenteEntity(
+            operationId = nouvelleOperation(),
+            compte = SuggestionsDuCatalogue.compteDe(connectee),
+            trackId = trackId,
+            playedAtMs = ecouteeLeMs,
+        )
+        try {
+            file.ajouter(ecoute, plafond = PLAFOND_FILE)
+        } catch (panne: SQLiteException) {
+            // La file est perdue pour cette écoute, pas l'historique local ni
+            // la lecture : le service qui note ne doit pas tomber pour elle.
+            Log.w(TAG, "Écoute non mise en file", panne)
+            return
+        }
+        reveiller()
+    }
+
+    /** Relance une tournée sans attendre (N12). */
+    fun reveiller() {
+        reveil.trySend(Unit)
+    }
+
+    /**
+     * La boucle d'envoi, jusqu'à l'annulation de l'appelant.
+     *
+     * Une tournée part tout de suite (le démarrage de l'application, N12), puis
+     * à chaque réveil : une écoute notée, [retoursDuReseau], une session qui
+     * s'ouvre. Après un échec, la suivante part au premier réveil ou au bout de
+     * l'attente (N11) ; sans session, au premier réveil seulement.
+     *
+     * @param retoursDuReseau émet quand le réseau redevient disponible.
+     */
+    suspend fun tourner(retoursDuReseau: Flow<Unit>) {
+        coroutineScope {
+            launch { retoursDuReseau.collect { reveiller() } }
+            launch {
+                session.session
+                    .map { (it as? ServerSession.Connected)?.let(SuggestionsDuCatalogue::compteDe) }
+                    .distinctUntilChanged()
+                    .filterNotNull()
+                    .collect { reveiller() }
+            }
+
+            while (true) {
+                if (tourneeGardee() == Issue.Echec) {
+                    withTimeoutOrNull(attente) { reveil.receive() }
+                    attente = (attente * 2).coerceAtMost(attenteMax)
+                } else {
+                    reveil.receive()
+                }
+            }
+        }
+    }
+
+    /**
+     * Envoie les écoutes du compte ouvert, la plus ancienne d'abord, jusqu'à
+     * vider sa file ou au premier échec (N10).
+     *
+     * Interne : seule la boucle de [tourner] l'appelle, une tournée à la fois.
+     * Deux tournées ensemble enverraient deux fois la même écoute, que le
+     * serveur ne compterait qu'une fois, mais pour une requête de trop.
+     */
+    internal suspend fun tournee(): Issue {
+        while (true) {
+            val connectee = session.session.value as? ServerSession.Connected ?: return Issue.Bloquee
+            val ecoute = file.premiere(SuggestionsDuCatalogue.compteDe(connectee)) ?: return Issue.Videe
+
+            when (envoyer(ecoute)) {
+                Reponse.Recue -> {
+                    file.retirer(ecoute.id)
+                    attente = attenteMin
+                }
+                Reponse.SansSuite -> {
+                    Log.i(TAG, "Écoute abandonnée : le serveur ne connaît plus la piste ${ecoute.trackId}")
+                    file.retirer(ecoute.id)
+                    attente = attenteMin
+                }
+                Reponse.EnEchec -> {
+                    if (file.compterUnEchec(ecoute.id, plafond = ESSAIS_MAX)) {
+                        Log.w(TAG, "Écoute abandonnée après $ESSAIS_MAX essais : piste ${ecoute.trackId}")
+                    }
+                    return Issue.Echec
+                }
+                Reponse.Indisponible -> return Issue.Echec
+                Reponse.Refusee -> return Issue.Bloquee
+            }
+        }
+    }
+
+    /**
+     * Une tournée dont la panne ne tue pas la boucle : une base illisible un
+     * instant compte comme un échec, et la file se relira après l'attente.
+     */
+    private suspend fun tourneeGardee(): Issue = try {
+        tournee()
+    } catch (annulee: CancellationException) {
+        throw annulee
+    } catch (panne: Exception) {
+        Log.w(TAG, "Tournée d'envoi interrompue", panne)
+        Issue.Echec
+    }
+
+    /** Ce qu'une réponse fait de l'écoute (N8). */
+    private enum class Reponse {
+        /** Reçue : elle sort de la file. */
+        Recue,
+
+        /** `404` ou `409` : la renvoyer n'y changerait rien, elle sort de la file. */
+        SansSuite,
+
+        /** Le serveur l'a refusée pour une raison qui compte un essai. */
+        EnEchec,
+
+        /** Le serveur n'a pas pu la prendre : elle reste, sans essai compté. */
+        Indisponible,
+
+        /** Pas de session, autre compte, ou jeton refusé deux fois : elle reste. */
+        Refusee,
+    }
+
+    /**
+     * Envoie [ecoute] au compte qui l'a notée, avec un second essai sur un
+     * jeton refusé, comme le catalogue : un jeton révoqué ailleurs paraît
+     * encore valide à l'horloge locale.
+     */
+    private suspend fun envoyer(ecoute: EcouteEnAttenteEntity): Reponse = try {
+        val premier = autorisePour(ecoute)
+        if (premier == null) {
+            Reponse.Refusee
+        } else {
+            try {
+                poster(premier, ecoute)
+            } catch (refuse: ServerException.Unauthorized) {
+                // Périmer d'abord, sinon le second essai reprendrait le jeton
+                // refusé, que l'horloge locale croit bon.
+                session.expireAccessToken(premier.accessToken)
+                autorisePour(ecoute)?.let { poster(it, ecoute) } ?: throw refuse
+            }
+        }
+    } catch (refuse: ServerException.Unauthorized) {
+        Log.i(TAG, "Session refusée : les écoutes attendent la prochaine", refuse)
+        Reponse.Refusee
+    } catch (coupe: ServerException.Unreachable) {
+        Log.i(TAG, "Serveur injoignable : les écoutes attendent", coupe)
+        Reponse.Indisponible
+    } catch (indisponible: SessionIndisponible) {
+        Log.i(TAG, "Session impossible à renouveler pour l'instant", indisponible)
+        Reponse.Indisponible
+    } catch (rejet: ServerException.Rejected) {
+        when (rejet.httpCode) {
+            HTTP_NOT_FOUND, HTTP_CONFLICT -> Reponse.SansSuite
+            HTTP_TOO_MANY_REQUESTS -> Reponse.Indisponible
+            else -> Reponse.EnEchec
+        }
+    } catch (panne: ServerException.Unexpected) {
+        if (panne.httpCode in RELAIS_SANS_SERVEUR) Reponse.Indisponible else Reponse.EnEchec
+    }
+
+    private suspend fun poster(appel: AuthorizedCall, ecoute: EcouteEnAttenteEntity): Reponse {
+        api.envoyer(
+            serverUrl = appel.serverUrl,
+            accessToken = appel.accessToken,
+            operationId = ecoute.operationId,
+            trackId = ecoute.trackId,
+            playedAtMs = ecoute.playedAtMs,
+        )
+        return Reponse.Recue
+    }
+
+    /**
+     * Un jeton du compte qui a noté [ecoute], ou `null` si la session est
+     * fermée ou tenue par un autre compte (N3). L'adresse, le compte et le
+     * jeton viennent d'une seule prise du verrou de la session : le jeton est
+     * bien celui du compte comparé.
+     *
+     * @throws SessionIndisponible si le renouvellement du jeton n'a pas abouti
+     *   pour une autre raison qu'un refus : l'écoute n'y est pour rien, et ne
+     *   doit pas compter un essai.
+     */
+    private suspend fun autorisePour(ecoute: EcouteEnAttenteEntity): AuthorizedCall? {
+        val appel = try {
+            session.authorize()
+        } catch (panne: ServerException) {
+            throw SessionIndisponible(panne)
+        }
+        return appel?.takeIf { it.compte == ecoute.compte }
+    }
+
+    private class SessionIndisponible(cause: ServerException) : Exception(cause.message, cause)
+
+    internal companion object {
+        private const val TAG = "EnvoiDesEcoutes"
+
+        /** N7. */
+        const val PLAFOND_FILE = 1_000
+
+        /** N9. */
+        const val ESSAIS_MAX = 10
+
+        /** N11. */
+        val ATTENTE_MIN = 30.seconds
+        val ATTENTE_MAX = 30.minutes
+
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_CONFLICT = 409
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+
+        /**
+         * Un relais (Caddy, nginx) qui ne joint pas le serveur derrière lui :
+         * c'est le serveur injoignable, pas un défaut de l'écoute.
+         */
+        private val RELAIS_SANS_SERVEUR = setOf(502, 503, 504)
+
+        /** Le serveur attend un UUID ; tout autre identifiant serait refusé à chaque essai (N2). */
+        private fun estUnUuid(id: String): Boolean = try {
+            UUID.fromString(id).toString().equals(id, ignoreCase = true)
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
+}

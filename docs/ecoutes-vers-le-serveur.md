@@ -87,15 +87,20 @@ heures de musique sans réseau ; au-delà, garder les plus récentes.
 | `401` ou `403` | jeton renouvelé et un second essai ; refusé encore, elle reste | non |
 | pas de session ouverte | reste | non |
 | injoignable : pas de réseau, serveur éteint, coupure | reste | non |
-| toute autre : `5xx`, `400`, `422`, `429`, réponse illisible | reste | oui |
+| `502`, `503`, `504` : le relais ne joint pas le serveur | reste | non |
+| `429` : le serveur demande d'attendre | reste | non |
+| le jeton ne se renouvelle pas, pour une autre raison qu'un refus | reste | non |
+| toute autre : `500`, `400`, `422`, réponse illisible | reste | oui |
 
-Un `404` et un `409` ne changeront pas en renvoyant la même requête. Un `422`
-peut venir d'une horloge du téléphone en avance de plus de cinq minutes : le
-temps le résout, d'où l'essai compté plutôt que l'abandon.
+Un `404` et un `409` ne changeront pas en renvoyant la même requête. Un `502`
+d'un relais (Caddy, nginx) devant un serveur arrêté, c'est le serveur
+injoignable. Un `422` peut venir d'une horloge du téléphone en avance de plus
+de cinq minutes : le temps le résout, d'où l'essai compté plutôt que
+l'abandon.
 
-**N9. Dix essais comptés, puis l'écoute est abandonnée.** Seules les réponses
-du serveur comptent : une semaine sans réseau ne perd aucune écoute (N7 la
-borne autrement).
+**N9. Dix essais comptés, puis l'écoute est abandonnée.** Seule compte une
+réponse qui dit un défaut de la requête ou du serveur lui-même : une semaine
+sans réseau ne perd aucune écoute (N7 la borne autrement).
 
 ### Le rythme
 

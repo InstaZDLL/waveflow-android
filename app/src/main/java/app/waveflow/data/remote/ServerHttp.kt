@@ -39,12 +39,18 @@ class ServerHttp(
      */
     val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * @param headers ajoutés à la requête tels quels : l'identifiant d'une
+     *   opération qu'on pourra rejouer, par exemple.
+     */
     suspend fun post(
         serverUrl: String,
         path: String,
         body: String,
         accessToken: String? = null,
+        headers: Map<String, String> = emptyMap(),
     ): String = execute(serverUrl, path, accessToken) {
+        headers.forEach { (name, value) -> header(name, value) }
         post(body.toRequestBody(JSON_MEDIA_TYPE))
     }
 
@@ -173,7 +179,7 @@ class ServerHttp(
         return when (code) {
             401, 403 -> ServerException.Unauthorized(message)
             in 400..499 -> ServerException.Rejected(message, httpCode = code)
-            else -> ServerException.Unexpected(message)
+            else -> ServerException.Unexpected(message, httpCode = code)
         }
     }
 

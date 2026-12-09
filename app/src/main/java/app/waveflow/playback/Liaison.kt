@@ -75,3 +75,29 @@ internal fun Context.reseauxSuccessifs(): Flow<StreamNetwork> = callbackFlow {
 
     awaitClose { inscrite?.unregisterNetworkCallback(rappel) }
 }.conflate().distinctUntilChanged()
+
+/**
+ * Émet chaque fois que le réseau par défaut devient disponible : le retour du
+ * réseau, qui relance l'envoi des écoutes (N12 de
+ * `docs/ecoutes-vers-le-serveur.md`).
+ *
+ * Android annonce aussi le réseau déjà là à l'inscription : une émission de
+ * plus au démarrage, sans conséquence, la tournée qu'elle relance trouvant la
+ * file vide ou la vidant. Sans service ou sans droit, le flux n'émet jamais,
+ * et les écoutes repartent aux autres réveils.
+ */
+internal fun Context.retoursDuReseau(): Flow<Unit> = callbackFlow {
+    val connectivite: ConnectivityManager? = getSystemService(ConnectivityManager::class.java)
+    val rappel = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            trySend(Unit)
+        }
+    }
+    val inscrite = try {
+        connectivite?.also { it.registerDefaultNetworkCallback(rappel) }
+    } catch (_: SecurityException) {
+        null
+    }
+
+    awaitClose { inscrite?.unregisterNetworkCallback(rappel) }
+}.conflate()
