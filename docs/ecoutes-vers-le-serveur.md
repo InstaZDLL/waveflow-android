@@ -1,0 +1,134 @@
+# Les écoutes envoyées au serveur
+
+Règles arrêtées **avant le code**, comme celles du déplacement dans un
+transcodage. Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver
+par un test. Une règle qui change se change ici d'abord.
+
+Issue #142. Ce qui est dit du serveur a été lu dans son code
+(`src/api/playback.rs`, `src/services/playback.rs`, `src/api/access.rs`,
+`src/storage/sync/mod.rs`) et dans `docs/guides/api-v2-guide.md`, au commit
+`0d378edf`.
+
+## Le problème
+
+Le téléphone ne notait ses écoutes que dans son historique local. Une piste du
+serveur écoutée sur le téléphone restait inconnue du serveur : son historique,
+ses compteurs, ses mixes (`never-played`, `forgotten-favourites`) et le
+transfert vers ListenBrainz, Maloja ou Last.fm, qu'il fait à partir de
+`POST /api/v2/scrobbles`, ne la voyaient pas.
+
+## Ce que le serveur attend
+
+- `POST /api/v2/scrobbles`, corps
+  `{"track_id": "<uuid>", "submission": true, "played_at": <i64>}`, réponse
+  `204` sans corps.
+- **`played_at` est en millisecondes** depuis l'époque Unix : le serveur le
+  compare à `now_ms()` (`chrono::Utc::now().timestamp_millis()`). Il refuse en
+  `422` une date négative ou de plus de cinq minutes dans son futur.
+- La route demande l'accès `write`. **Le jeton du client l'a** : une connexion
+  par mot de passe ouvre une session sans liste de scopes
+  (`SessionGrant { scopes: &[] }`), et une liste vide accorde tout
+  (`Access::granted_by`). Le renouvellement garde les scopes de la session.
+- Le serveur reconnaît `X-WaveFlow-Operation-Id` (un UUID) : une opération déjà
+  acceptée, renvoyée avec le même identifiant et le même corps, n'écrit rien de
+  plus et répond comme la première. Le même identifiant avec un autre corps
+  répond `409`. Le rejeu est reconnu **avant** la vérification de la piste.
+- Une piste disparue, ou un identifiant qui n'a jamais été une piste, répond
+  `404` et rien n'est écrit.
+
+## Les règles
+
+### Ce qui part
+
+**N1. Une écoute terminée d'une piste du serveur part, au moment où
+l'historique local la note.** Le même seuil (`ListeningCounter` : vingt
+secondes du morceau parcourues en lecture), la même date : l'instant est lu une
+seule fois, et l'historique comme l'envoi le reçoivent. `submission` vaut
+`true`.
+
+**N2. Une piste de l'appareil ne part jamais.** Elle n'a pas d'identifiant côté
+serveur. Une piste du serveur dont l'identifiant n'est pas un UUID ne part pas
+non plus : le serveur la refuserait à chaque essai.
+
+**N3. Une écoute appartient au compte ouvert quand elle est notée** — l'adresse
+et le nom d'utilisateur, la clé que la suggestion du jour emploie déjà. Elle ne
+part que vers ce compte. Une autre session ouverte entre-temps la laisse en
+file, sans la compter comme un échec ; elle repartira si ce compte revient.
+Notée sans session ouverte, elle ne part pas : il n'y a personne à qui
+l'attribuer.
+
+**N4. « En cours d'écoute » (`submission: false`) ne part pas.** Décision
+laissée au mainteneur (voir la fin).
+
+### La file
+
+**N5. Toute écoute à envoyer entre d'abord dans une file sur disque**, la table
+Room `ecoutes_en_attente`, avant le premier essai. Elle survit donc au
+redémarrage de l'application, et repart au démarrage suivant.
+
+**N6. Chaque écoute porte son identifiant d'opération**, un UUID tiré quand elle
+entre dans la file. Chaque essai l'envoie dans `X-WaveFlow-Operation-Id`, avec
+le même corps : une écoute que le serveur a reçue sans que la réponse revienne
+ne compte donc pas deux fois.
+
+**N7. La file tient au plus 1 000 écoutes.** Une écoute de plus fait sortir la
+plus ancienne. Mille écoutes de vingt secondes au moins, c'est plus de cinq
+heures de musique sans réseau ; au-delà, garder les plus récentes.
+
+### Les réponses
+
+**N8. Ce que décide une réponse :**
+
+| Réponse | L'écoute | Essai compté |
+|---|---|---|
+| `2xx` | sort de la file | — |
+| `404` : la piste a disparu | sort de la file, abandonnée | — |
+| `409` : l'identifiant sert déjà à autre chose | sort de la file, abandonnée | — |
+| `401` ou `403` | jeton renouvelé et un second essai ; refusé encore, elle reste | non |
+| pas de session ouverte | reste | non |
+| injoignable : pas de réseau, serveur éteint, coupure | reste | non |
+| toute autre : `5xx`, `400`, `422`, `429`, réponse illisible | reste | oui |
+
+Un `404` et un `409` ne changeront pas en renvoyant la même requête. Un `422`
+peut venir d'une horloge du téléphone en avance de plus de cinq minutes : le
+temps le résout, d'où l'essai compté plutôt que l'abandon.
+
+**N9. Dix essais comptés, puis l'écoute est abandonnée.** Seules les réponses
+du serveur comptent : une semaine sans réseau ne perd aucune écoute (N7 la
+borne autrement).
+
+### Le rythme
+
+**N10. Un seul envoi à la fois, la plus ancienne écoute d'abord.** Le premier
+échec arrête la tournée : un serveur en panne ne reçoit pas toute la file d'un
+coup.
+
+**N11. Après un échec, la tournée suivante attend** : 30 s, puis le double à
+chaque échec qui suit, sans dépasser 30 min. Un envoi réussi ramène l'attente à
+30 s.
+
+**N12. Quatre événements relancent une tournée sans attendre :** une écoute
+notée, le retour du réseau (le réseau par défaut redevient disponible),
+l'ouverture d'une session, et le démarrage de l'application. Sans session, ou
+quand la session est refusée, la tournée ne reprend qu'à l'un d'eux : rien ne
+sert de réessayer à l'aveugle.
+
+**N13. L'envoi vit dans l'application**, dans la portée du processus, et non
+dans un `WorkManager`. Une écoute part tant que le processus vit ; ce qui reste
+en file repart au démarrage suivant (N5, N12).
+
+## Ce qui reste à trancher
+
+**N4, « en cours d'écoute ».** Le serveur l'accepte (`submission: false`) et
+s'en sert pour `GET /api/v2/now-playing` ; il ne le transfère pas aux services
+extérieurs et ne le met pas en file, puisqu'il serait périmé à la livraison.
+Il coûterait une requête à chaque changement de piste, sans file ni nouvel
+essai. Aucun écran du client ne lit `now-playing`.
+
+## Ce qui n'est pas éprouvé
+
+- La garde du compte entre la lecture de la session et l'envoi (N3) suit le
+  jeton : l'adresse, le nom et le jeton viennent d'une seule prise du verrou de
+  la session. Un changement de compte pendant la requête elle-même n'est pas
+  éprouvé (l'application ne permet pas de changer de compte directement,
+  voir #136).
