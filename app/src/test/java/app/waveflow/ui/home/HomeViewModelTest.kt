@@ -73,7 +73,7 @@ class HomeViewModelTest {
 
     private class FakeHistory(entrees: List<PlayHistoryEntry>) : PlayHistoryRepository {
         private val flux = MutableStateFlow(entrees)
-        override suspend fun record(mediaId: String) = Unit
+        override suspend fun record(mediaId: String, playedAtMs: Long) = Unit
 
         // Comme la requête : la plus récente d'abord, bornée.
         override fun observeRecent(limit: Int): Flow<List<PlayHistoryEntry>> =
@@ -427,7 +427,7 @@ class HomeViewModelTest {
             val vue = accueil(
                 libraryStore = magasin,
                 history = object : PlayHistoryRepository {
-                    override suspend fun record(mediaId: String) = Unit
+                    override suspend fun record(mediaId: String, playedAtMs: Long) = Unit
                     override fun observeRecent(limit: Int): Flow<List<PlayHistoryEntry>> =
                         RoomPlayHistoryRepository(DaoEnPanne()).observeRecent(limit)
                     override fun observeMostPlayed(limit: Int): Flow<List<PlayHistoryEntry>> =

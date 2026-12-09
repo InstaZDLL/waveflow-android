@@ -39,12 +39,26 @@ class ServerHttp(
      */
     val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * Le même tuyau, qui rend une redirection au lieu de la suivre : elle
+     * arrive en [ServerException.Unexpected] avec son code. Suivie, une
+     * redirection `301`, `302` ou `303` change un `POST` en `GET` sans
+     * corps : la page d'arrivée répond `200` sans que le serveur ait rien reçu.
+     */
+    fun sansRedirection(): ServerHttp = ServerHttp(client.newBuilder().followRedirects(false).build())
+
+    /**
+     * @param headers ajoutés à la requête tels quels : l'identifiant d'une
+     *   opération qu'on pourra rejouer, par exemple.
+     */
     suspend fun post(
         serverUrl: String,
         path: String,
         body: String,
         accessToken: String? = null,
+        headers: Map<String, String> = emptyMap(),
     ): String = execute(serverUrl, path, accessToken) {
+        headers.forEach { (name, value) -> header(name, value) }
         post(body.toRequestBody(JSON_MEDIA_TYPE))
     }
 
@@ -161,19 +175,31 @@ class ServerHttp(
             .toString()
     }
 
-    private fun Response.toException(): ServerException {
+    private suspend fun Response.toException(): ServerException {
         // Le serveur répond `{code, message}` sur ses erreurs métier, mais un
         // corps mal formé lui fait renvoyer du texte brut : lire le message
         // sans supposer du JSON.
-        val raw = body.string()
+        //
+        // Le statut est arrivé avant le corps, et c'est lui qui classe : un
+        // `404` dont le corps se coupe en route reste un `404`, et non un
+        // serveur injoignable. La coupure en devient la cause. L'annulation,
+        // qu'OkHttp signale aussi par une IOException, repart telle quelle.
+        var coupure: IOException? = null
+        val raw = try {
+            body.string()
+        } catch (coupe: IOException) {
+            currentCoroutineContext().ensureActive()
+            coupure = coupe
+            ""
+        }
         val message = runCatching { json.decodeFromString<ErrorBody>(raw).message }
             .getOrNull()
             ?: raw.ifBlank { "Erreur $code" }
 
         return when (code) {
-            401, 403 -> ServerException.Unauthorized(message)
-            in 400..499 -> ServerException.Rejected(message, httpCode = code)
-            else -> ServerException.Unexpected(message)
+            401, 403 -> ServerException.Unauthorized(message, coupure)
+            in 400..499 -> ServerException.Rejected(message, httpCode = code, cause = coupure)
+            else -> ServerException.Unexpected(message, coupure, httpCode = code)
         }
     }
 

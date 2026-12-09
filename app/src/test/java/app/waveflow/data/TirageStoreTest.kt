@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.model.RemoteReplayGain
 import app.waveflow.model.RemoteSong
 import app.waveflow.suggestion.PisteDuServeur
@@ -150,6 +151,23 @@ class TirageStoreTest {
         ),
         raison = Raison(ajouteeMs = 1_700_000_000_000),
     )
+
+    @Test
+    fun `l'epinglee du serveur ecrite sous l'ancienne cle reste celle de son compte`() = runTest {
+        // Avant que la clé ne prenne l'adresse normalisée, une adresse saisie
+        // avec un « / » final l'y gardait. Relue telle quelle, l'épinglée ne
+        // serait plus reconnue par la session du même compte.
+        val ancienne = duServeur.copy(
+            piste = (duServeur.piste as PisteDuServeur).copy(serveur = "https://musique.example/#alice"),
+        )
+        avecUnMagasin { magasin, _ ->
+            magasin.modifier { TirageDuJour(jour = 20_418, essais = 0, epinglee = ancienne) }
+        }
+
+        val relue = avecUnMagasin { magasin, _ -> magasin.tirage.first() }?.epinglee?.piste as PisteDuServeur
+        assertEquals(cleDuCompte("https://musique.example", "alice"), relue.serveur)
+        assertEquals("https://musique.example#alice", relue.serveur)
+    }
 
     @Test
     fun `l'epinglee du serveur survit au redemarrage, entiere`() = runTest {

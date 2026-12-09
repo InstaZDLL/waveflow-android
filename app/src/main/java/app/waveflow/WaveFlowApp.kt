@@ -20,7 +20,9 @@ import app.waveflow.data.lyrics.SidecarLyricsReader
 import app.waveflow.data.preferencesStoreOf
 import app.waveflow.data.remote.CatalogRepository
 import app.waveflow.data.remote.DataStoreSessionStore
+import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.data.remote.HttpCatalogApi
+import app.waveflow.data.remote.HttpEcoutesApi
 import app.waveflow.data.remote.HttpServerApi
 import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerImageAuthInterceptor
@@ -32,6 +34,7 @@ import app.waveflow.playback.PlaybackController
 import app.waveflow.playback.PlaybackNotices
 import app.waveflow.playback.RemoteMediaCache
 import app.waveflow.playback.SleepTimer
+import app.waveflow.playback.suiviDuReseau
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +58,7 @@ class WaveFlowApp : Application(), ImageLoaderFactory {
         super.onCreate()
         container = AppContainer(this)
         container.restoreServerSession()
+        container.demarrerEnvoiDesEcoutes()
     }
 
     /**
@@ -184,6 +188,18 @@ class AppContainer(app: Application) {
     )
 
     /**
+     * Les écoutes des pistes du serveur, mises en file puis envoyées
+     * (`docs/ecoutes-vers-le-serveur.md`). Portées par l'application : la file
+     * se vide aussi quand le service ne joue plus, et elle repart au démarrage.
+     */
+    val envoiDesEcoutes = EnvoiDesEcoutes(
+        file = database.ecoutesEnAttenteDao(),
+        api = HttpEcoutesApi(serverHttp),
+        session = serverSessionRepository,
+        reseau = appContext.suiviDuReseau(),
+    )
+
+    /**
      * Les paroles, pour tous les écrans qui en montrent : un seul cache pour le
      * processus (`docs/paroles.md`, P7). Une piste locale ne passe jamais par le
      * catalogue, une piste du serveur jamais par les fichiers (P1, P5).
@@ -201,5 +217,10 @@ class AppContainer(app: Application) {
     /** Relit la session persistée, sans bloquer le démarrage. */
     fun restoreServerSession() {
         applicationScope.launch { serverSessionRepository.restore() }
+    }
+
+    /** Lance l'envoi des écoutes, pour la vie du processus (N12, N13). */
+    fun demarrerEnvoiDesEcoutes() {
+        applicationScope.launch { envoiDesEcoutes.tourner() }
     }
 }

@@ -10,12 +10,14 @@ import androidx.media3.session.MediaSession
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.PlayHistoryRepository
 import app.waveflow.data.PreferencesStore
+import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.model.StreamRendering
 import app.waveflow.playback.audio.ChaineAudio
 import coil.imageLoader
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Service de lecture porté par Media3.
@@ -128,7 +131,7 @@ class PlaybackService : MediaLibraryService() {
             .setBitmapLoader(bitmapLoader)
             .build()
 
-        player.addListener(historyListener(container.playHistoryRepository, player))
+        player.addListener(historyListener(container.playHistoryRepository, container.envoiDesEcoutes, player))
         observeSleepTimer(container.sleepTimer, player)
         observePlaybackSpeed(container.preferencesStore, player)
         observeStreamQuality(container.preferencesStore, lecture.pistesAVenir)
@@ -285,14 +288,30 @@ class PlaybackService : MediaLibraryService() {
      * La position est celle de l'enveloppe, logique : une relance tue d'un
      * morceau transcodé ne la fait pas sauter (R1, R5). Voir [listeningListener]
      * pour ce qui distingue une écoute d'un survol.
+     *
+     * La même écoute part au serveur si c'est une de ses pistes, à la même
+     * date : l'instant est lu une fois, pour les deux
+     * (`docs/ecoutes-vers-le-serveur.md`, N1). Elle ne part qu'au compte ouvert
+     * quand la piste a commencé, sous lequel son flux a été ouvert (N3) : une
+     * déconnexion n'arrête pas la lecture, et le compte ouvert ensuite n'a pas
+     * fait cette écoute.
      */
-    private fun historyListener(history: PlayHistoryRepository, player: Player): Player.Listener =
-        listeningListener(
+    private fun historyListener(
+        history: PlayHistoryRepository,
+        envoi: EnvoiDesEcoutes,
+        player: Player,
+    ): Player.Listener {
+        var compteDeLaPiste: String? = null
+        return listeningListener(
             player = player,
             scope = artworkScope,
             thresholdMs = DELAI_ECOUTE_MS,
-            onListened = history::record,
+            onListened = { mediaId ->
+                noterLEcoute(history, envoi, mediaId, ecouteeLeMs = System.currentTimeMillis(), compteDeLaPiste)
+            },
+            onTrackChanged = { compteDeLaPiste = envoi.compteOuvert() },
         )
+    }
 
     /**
      * Tient [browseSnapshot] à jour tant que le service vit.
@@ -356,4 +375,31 @@ class PlaybackService : MediaLibraryService() {
          */
         const val DELAI_ECOUTE_MS = 20_000L
     }
+}
+
+/**
+ * Note l'écoute de [mediaId] dans l'historique, puis dans la file d'envoi au
+ * serveur si c'est une de ses pistes, à la même date (N1, N5 de
+ * `docs/ecoutes-vers-le-serveur.md`).
+ *
+ * L'écoute est préparée avant l'historique : son compte est celui de la
+ * session à cet instant (N3), même si elle change pendant l'écriture. Elle
+ * n'entre pas en file si ce compte n'est plus [compteDeLaPiste].
+ *
+ * Les deux écritures vont au bout ensemble, même si la portée qui les lance
+ * tombe entre elles : le service annule la sienne à sa destruction, et une
+ * écoute gardée dans l'historique serait sinon perdue pour le serveur. Rien
+ * ne peut attendre sans fin : `preparer` n'attend que la relecture de la
+ * session, qui finit toujours.
+ */
+internal suspend fun noterLEcoute(
+    history: PlayHistoryRepository,
+    envoi: EnvoiDesEcoutes,
+    mediaId: String,
+    ecouteeLeMs: Long,
+    compteDeLaPiste: String? = null,
+) = withContext(NonCancellable) {
+    val ecoute = envoi.preparer(mediaId, ecouteeLeMs, compteDeLaPiste)
+    history.record(mediaId, ecouteeLeMs)
+    ecoute?.let { envoi.mettreEnFile(it) }
 }

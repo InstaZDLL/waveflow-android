@@ -15,8 +15,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * identifiants.
  */
 @Database(
-    entities = [PlaylistEntity::class, PlaylistSongEntity::class, PlayHistoryEntity::class],
-    version = 2,
+    entities = [
+        PlaylistEntity::class,
+        PlaylistSongEntity::class,
+        PlayHistoryEntity::class,
+        EcouteEnAttenteEntity::class,
+    ],
+    version = 3,
     exportSchema = true,
 )
 abstract class WaveFlowDatabase : RoomDatabase() {
@@ -24,6 +29,8 @@ abstract class WaveFlowDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
 
     abstract fun playHistoryDao(): PlayHistoryDao
+
+    abstract fun ecoutesEnAttenteDao(): EcoutesEnAttenteDao
 
     companion object {
         private const val NAME = "waveflow.db"
@@ -47,9 +54,40 @@ abstract class WaveFlowDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Ajoute la file des écoutes à envoyer au serveur
+         * (`docs/ecoutes-vers-le-serveur.md`, N5). Une table à côté des autres,
+         * qui ne touche à rien de ce qui existait.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ecoutes_en_attente` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`operation_id` TEXT NOT NULL, " +
+                        "`compte` TEXT NOT NULL, " +
+                        "`track_id` TEXT NOT NULL, " +
+                        "`played_at` INTEGER NOT NULL, " +
+                        "`essais` INTEGER NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_ecoutes_en_attente_operation_id` " +
+                        "ON `ecoutes_en_attente` (`operation_id`)",
+                )
+            }
+        }
+
         fun build(context: Context): WaveFlowDatabase =
             Room.databaseBuilder(context.applicationContext, WaveFlowDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2)
+                .avecLesMigrations()
                 .build()
     }
 }
+
+/**
+ * Toutes les migrations, de la plus ancienne à la plus récente. L'application
+ * et le test de migration ouvrent la base par elles, et une migration ajoutée
+ * ici vaut pour les deux.
+ */
+internal fun RoomDatabase.Builder<WaveFlowDatabase>.avecLesMigrations(): RoomDatabase.Builder<WaveFlowDatabase> =
+    addMigrations(WaveFlowDatabase.MIGRATION_1_2, WaveFlowDatabase.MIGRATION_2_3)

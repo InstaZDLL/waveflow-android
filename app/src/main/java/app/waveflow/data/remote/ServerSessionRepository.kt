@@ -20,7 +20,46 @@ import kotlinx.coroutines.sync.withLock
 data class AuthorizedCall(
     val serverUrl: String,
     val accessToken: String,
-)
+    val username: String,
+) {
+    /** Le compte de cette session ; voir [cleDuCompte]. */
+    val compte: String get() = cleDuCompte(serverUrl, username)
+}
+
+/**
+ * La clé d'un compte : l'adresse du serveur, puis l'utilisateur.
+ *
+ * L'adresse est prise sous la forme où partent les requêtes
+ * ([ServerHttp.parseBase]) : `https://musique.test/` et `https://musique.test`
+ * sont le même serveur, et donc le même compte. Le schéma, le port et le
+ * chemin restent : deux serveurs qui en diffèrent sont deux comptes.
+ *
+ * Une adresse ne contient pas « # » une fois normalisée : deux comptes
+ * différents ne donnent jamais la même clé. Ce qui se range par compte — la
+ * suggestion du jour, les écoutes à envoyer — prend cette clé-ci.
+ */
+internal fun cleDuCompte(serverUrl: String, username: String): String = "${adresseDuCompte(serverUrl)}#$username"
+
+/**
+ * Une clé de compte relue du disque, sous la forme que [cleDuCompte] lui
+ * donne aujourd'hui. Une clé écrite avant que l'adresse n'y soit normalisée
+ * (`https://musique.test/#alice`) désigne le même compte que la clé d'à
+ * présent (`https://musique.test#alice`) ; une clé déjà normalisée revient
+ * telle quelle, son adresse ne contenant pas « # ».
+ */
+internal fun cleDuCompteRelue(cle: String): String =
+    if ('#' in cle) cleDuCompte(cle.substringBefore('#'), cle.substringAfter('#')) else cle
+
+/**
+ * [serverUrl] telle que [ServerHttp.parseBase] la lit, sans fragment ni « / »
+ * final. Une adresse que [ServerHttp.parseBase] refuse n'a pu ouvrir de
+ * session : elle reste telle quelle.
+ */
+private fun adresseDuCompte(serverUrl: String): String = try {
+    ServerHttp.parseBase(serverUrl).newBuilder().fragment(null).build().toString().trimEnd('/')
+} catch (_: ServerException) {
+    serverUrl
+}
 
 /**
  * La session serveur, et les seuls chemins qui la font changer.
@@ -131,13 +170,13 @@ class ServerSessionRepository(
     suspend fun authorize(): AuthorizedCall? = mutex.withLock {
         val current = _session.value as? ServerSession.Connected ?: return@withLock null
         if (now() < current.accessExpiresAtMs - EXPIRY_MARGIN_MS) {
-            return@withLock AuthorizedCall(current.serverUrl, current.accessToken)
+            return@withLock AuthorizedCall(current.serverUrl, current.accessToken, current.username)
         }
 
         try {
             val tokens = api.refresh(current.serverUrl, current.refreshToken)
             persist(tokens.toSession(current.serverUrl))
-            AuthorizedCall(current.serverUrl, tokens.accessToken)
+            AuthorizedCall(current.serverUrl, tokens.accessToken, tokens.username)
         } catch (refused: ServerException.Unauthorized) {
             // Le jeton de rafraîchissement est mort : révoqué ailleurs, ou
             // périmé. Rien à réessayer, il faut une nouvelle connexion.

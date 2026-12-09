@@ -21,8 +21,13 @@ data class PlayHistoryEntry(
  */
 interface PlayHistoryRepository {
 
-    /** Note qu'on vient d'écouter cette piste. */
-    suspend fun record(mediaId: String)
+    /**
+     * Note qu'on vient d'écouter cette piste, à [playedAtMs].
+     *
+     * L'instant est reçu et non lu ici : l'envoi au serveur note la même
+     * écoute à la même date (`docs/ecoutes-vers-le-serveur.md`, N1).
+     */
+    suspend fun record(mediaId: String, playedAtMs: Long)
 
     fun observeRecent(limit: Int): Flow<List<PlayHistoryEntry>>
 
@@ -31,10 +36,9 @@ interface PlayHistoryRepository {
 
 class RoomPlayHistoryRepository(
     private val dao: PlayHistoryDao,
-    private val now: () -> Long = System::currentTimeMillis,
 ) : PlayHistoryRepository {
 
-    override suspend fun record(mediaId: String) = dao.record(mediaId, now())
+    override suspend fun record(mediaId: String, playedAtMs: Long) = dao.record(mediaId, playedAtMs)
 
     override fun observeRecent(limit: Int): Flow<List<PlayHistoryEntry>> =
         dao.observeRecent(limit).enEntrees()
