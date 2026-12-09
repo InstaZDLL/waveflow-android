@@ -3,6 +3,7 @@ package app.waveflow.ui.player
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import app.waveflow.playback.AbLoopState
+import app.waveflow.ui.formatDuration
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,9 +56,17 @@ class NowPlayingStatusPillsTest {
     private var sauts = 0
     private var lectures = 0
     private var ecran by mutableIntStateOf(0)
+    private var etat by mutableStateOf(ETAT_PASTILLES)
+    private var affiche = false
 
+    /** L'écran, composé une fois, aux durées de [positionMs] sur [durationMs]. */
     private fun afficher(positionMs: Long, durationMs: Long) {
-        val etat = ETAT_PASTILLES.copy(positionMs = positionMs, durationMs = durationMs)
+        etat = ETAT_PASTILLES.copy(positionMs = positionMs, durationMs = durationMs)
+        if (affiche) {
+            compose.waitForIdle()
+            return
+        }
+        affiche = true
         compose.setContent {
             WaveFlowTheme {
                 key(ecran) {
@@ -108,19 +118,25 @@ class NowPlayingStatusPillsTest {
         )
             .map { (nom, description) -> nom to bornes(description) }
         val lecture = bornes("Lecture", substring = false)
+        // La ligne du sillage est au milieu des 48 dp du bas de sa zone.
+        val ligne = bornes("Position dans le morceau").bottom - 24.dp
 
         for ((nom, p) in pastilles) {
             val cx = (p.left + p.right) / 2
             val cy = (p.top + p.bottom) / 2
-            assertTrue("$nom : $p", p.bottom - p.top >= 48.dp && p.right - p.left >= 48.dp)
+            val ou = "$nom à ${formatDuration(positionMs)} sur ${formatDuration(durationMs)} : $p"
+            assertTrue(ou, p.bottom - p.top >= 48.dp && p.right - p.left >= 48.dp)
             // Toute la cible répond, jusqu'à ses bords.
-            assertEquals("$nom, bord haut", nom, appuyer(cx, p.top + BORD))
-            assertEquals("$nom, bord bas", nom, appuyer(cx, p.bottom - BORD))
-            assertEquals("$nom, bord gauche", nom, appuyer(p.left + BORD, cy))
-            assertEquals("$nom, bord droit", nom, appuyer(p.right - BORD, cy))
-            // Au-dessus, le sillage garde ses 48 dp entiers.
-            assertEquals("$nom, juste au-dessus", SILLAGE, appuyer(cx, p.top - BORD))
-            assertEquals("$nom, 48 dp au-dessus", SILLAGE, appuyer(cx, p.top - 48.dp + BORD))
+            assertEquals("$ou, bord haut", nom, appuyer(cx, p.top + BORD))
+            assertEquals("$ou, bord bas", nom, appuyer(cx, p.bottom - BORD))
+            assertEquals("$ou, bord gauche", nom, appuyer(p.left + BORD, cy))
+            assertEquals("$ou, bord droit", nom, appuyer(p.right - BORD, cy))
+            // Au-dessus, le sillage garde ses 48 dp entiers : jusqu'au haut de
+            // la pastille quand elle touche sa zone, jusqu'au bas de la zone
+            // (24 dp sous la ligne) quand elle passe plus bas.
+            val haut = minOf(p.top, ligne + 24.dp)
+            assertEquals("$ou, juste au-dessus", SILLAGE, appuyer(cx, haut - BORD))
+            assertEquals("$ou, 48 dp au-dessus", SILLAGE, appuyer(cx, haut - 48.dp + BORD))
         }
         // Et les pastilles ne prennent rien au bouton de lecture.
         assertEquals(LECTURE, appuyer((lecture.left + lecture.right) / 2, lecture.top + BORD))
@@ -139,14 +155,32 @@ class NowPlayingStatusPillsTest {
     fun `dans une fenetre etroite a police doublee chaque pastille garde ses 48 dp`() = verifierLesCibles()
 
     /**
-     * Les durées les plus larges d'un morceau de moins d'une heure, sur un
-     * petit téléphone à police doublée. Au-delà, ou dans une fenêtre plus
-     * étroite, la place peut manquer : voir #144.
+     * Les durées des pistes longues (#144), là où elles laissaient le moins de
+     * place : chaque pastille garde ses 48 dp, et le sillage les siens.
      */
+    private fun verifierLesCiblesDesPistesLongues() {
+        for ((positionMs, durationMs) in PISTES_LONGUES) verifierLesCibles(positionMs, durationMs)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi", fontScale = 2f)
+    fun `sur un Pixel 8 a police doublee, a cote des durees d'une piste longue`() =
+        verifierLesCiblesDesPistesLongues()
+
     @Test
     @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 2f)
-    fun `meme a cote des durees d'un morceau de presque une heure`() =
-        verifierLesCibles(positionMs = 1_800_000L, durationMs = 3_599_000L)
+    fun `sur un petit telephone a police doublee, a cote des durees d'une piste longue`() =
+        verifierLesCiblesDesPistesLongues()
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2f)
+    fun `dans une fenetre etroite a police doublee, a cote des durees d'une piste longue`() =
+        verifierLesCiblesDesPistesLongues()
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    fun `dans une fenetre etroite a police agrandie, a cote des durees d'une piste longue`() =
+        verifierLesCiblesDesPistesLongues()
 
     /**
      * Les trois tiennent côte à côte, mais « Veille » est plus large que le
@@ -241,5 +275,16 @@ class NowPlayingStatusPillsTest {
 
         /** Un appui juste à l'intérieur (ou à l'extérieur) d'un bord. */
         val BORD = 1.dp
+
+        /**
+         * Position et durée des pistes longues de #144 : « 30:00 / −29:59 »
+         * (presque une heure), « 1:00:00 / −30:00 » (1 h 30) et
+         * « 1:00:00 / −10:00:00 » (11 h).
+         */
+        val PISTES_LONGUES = listOf(
+            1_800_000L to 3_599_000L,
+            3_600_000L to 5_400_000L,
+            3_600_000L to 39_600_000L,
+        )
     }
 }
