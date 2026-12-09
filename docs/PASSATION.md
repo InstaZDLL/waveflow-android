@@ -4,26 +4,26 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-08**. La revue d'avant GitHub passe désormais
-par **Bitbucket**, et non plus par GitLab (voir « Le mode orchestration »).
-**La vague 5 est fusionnée en entier** : lots 10 (la lecture), 11 (l'interface)
-et 12 (la bibliothèque), puis le bump Dependabot #143, sur `main` = `64e0ef8`.
+Dernière mise à jour : **2026-12-09**. **La vague 6 est en cours** : le lot 14
+(les pastilles de Now Playing, #144) est fusionné (#149), le lot 13 (les écoutes
+envoyées au serveur, #142) est en revue. `main` = `6474038`. La revue d'avant
+GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
+orchestration »).
 
 ## État du dépôt
 
-- `main` = `64e0ef8`. **Les vagues 1 à 5 sont fusionnées en entier** (vague 4 :
+- `main` = `6474038`. **Les vagues 1 à 5 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
   lot 3 (#132) et le lot 9 (#140)**, puis **les lots 10 (#145), 11
   (#146) et 12 (#147) de la vague 5**, puis le bump Dependabot du groupe
-  `gradle-all` (#143). **Les six lots de la refonte v2 sont
+  `gradle-all` (#143), puis le lot 14 de la vague 6 (#149). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1397 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 12
-  (`76d7c5b`), rebasé sur `main` après les lots 10 et 11 ; l'arbre de
-  `d6bba33` est le même. Le bump #143 (Kotlin 2.5.0) n'a pas encore repassé
-  `checks.sh` en local : le prochain lot le fera, avertissements compris. La CI
+- **1408 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 14
+  (`2b8fd79`), dont l'arbre est celui de `6474038`. L'intégration des lots 13
+  et 14 en passe 1441. La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -140,17 +140,23 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
    lot 12, la bibliothèque (#107, #111, #103), **fusionné le 07/12 (#147)** —
    **faite le 07/12**, voir « La vague 5 ».
 
+6. Lot 13, les écoutes envoyées au serveur (#142), **en revue** · lot 14, les
+   pastilles de Now Playing sur une piste longue (#144), **fusionné le 09/12
+   (#149)** — voir « La vague 6 ».
+
 **Ouvertes, hors vague** :
-- les écoutes faites sur le téléphone ne remontent pas au serveur
-  (`POST /api/v2/scrobbles`) : **#142**, le 07/12 ;
-- les pastilles de Now Playing sous 48 dp quand les durées s'allongent, en
-  fenêtre étroite à grande police, limite laissée par le lot 11 : **#144**.
+- signaler au serveur la piste en cours d'écoute (`submission: false`, qui
+  alimente `now-playing`), laissé hors du lot 13 par décision du mainteneur :
+  **#148**, le 09/12 ;
+- les 23 avertissements « Unused return value » apparus avec Kotlin 2.5.0
+  (#143) : `main` n'est plus à zéro avertissement. Un petit lot `chore` les
+  corrige après la vague 6 (décision du 09/12). Pas encore d'issue.
 
 Le bump Dependabot du groupe `gradle-all` (#143) est fusionné le 07/12.
 
 #108 (« <unknown> » dans la file) est fermée le 07/12 : plus reproduite.
 
-Aucune vague n'est tracée après la vague 5 : la suivante se trace à la
+Aucune vague n'est tracée après la vague 6 : la suivante se trace à la
 demande de l'utilisateur.
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
@@ -201,6 +207,41 @@ Six lots, dans cet ordre :
 
 Le fondu enchaîné **est hors plan** : Media3 ne le fournit pas, il faudrait deux
 lecteurs ou une chaîne audio maison.
+
+## La vague 6 (le 09/12, en cours)
+
+Deux lots en parallèle, sur des fichiers disjoints. C'est le premier passage
+par le circuit Bitbucket.
+
+- **Lot 14, les pastilles de Now Playing (#144), fusionné (#149).**
+  - Le mainteneur a choisi sur captures la piste A, plutôt qu'une pastille
+    unique qui cachait le réglage actif.
+  - Les durées gardent la place de leur forme la plus large pour tout le
+    morceau. Une durée inconnue réserve celle de « 9:59:59 ».
+  - Si la rangée d'état n'y trouve pas 152 dp, elle passe sur sa propre ligne,
+    sous les durées, pour tout le morceau.
+  - Le seuil est compté en pixels pièce par pièce, comme la rangée : à 2,625,
+    un arrondi d'un bloc laissait une pastille à 47,6 dp.
+  - Revues : une relecture indépendante (trois remarques justes : durée
+    inconnue, seuil arrondi, couverture des tests), puis la PR Bitbucket 2,
+    approuvée par CodeRabbit et Greptile sans remarque.
+- **Lot 13, les écoutes envoyées au serveur (#142), en revue (PR Bitbucket 1).**
+  - Une écoute terminée d'une piste du serveur part par
+    `POST /api/v2/scrobbles`, au seuil et à la date de l'historique local.
+  - Elle attend dans une file Room (base en version 3) avec un identifiant
+    d'opération créé une seule fois.
+  - Règles N1 à N13 dans `docs/ecoutes-vers-le-serveur.md`.
+  - Décisions du mainteneur : « en cours d'écoute » plus tard, en #148 ; la
+    file **reste** à la déconnexion explicite et repart à la reconnexion au
+    même compte.
+  - La clé de compte passe par la forme canonique de `parseBase`. Elle sert
+    aussi à la suggestion du jour du lot 12 : l'épinglée est retirée une fois
+    pour qui avait saisi l'adresse avec un « / » final ou sans schéma.
+- **Pièges.**
+  - Sous Windows, `bb-revue.py` plante sur un emoji (console en cp1252) :
+    le lancer avec `PYTHONIOENCODING=utf-8`.
+  - L'API de GitHub peut dire une PR `OPEN` quelques instants après sa
+    fusion : relire par `gh api …/pulls/<n>` avant de conclure.
 
 ## La vague 5 (le 07/12, achevée)
 
