@@ -68,6 +68,19 @@ class RetoursDuReseauTest {
     }
 
     @Test
+    fun `le reseau de depart qui reprend la main apres un autre revient`() {
+        // Android ne dit pas toujours `onLost` du réseau par défaut quitté :
+        // le retour se juge sur le réseau du moment, pas sur celui du début.
+        assertEquals(
+            2,
+            suivre {
+                it.annoncer(autre)
+                it.annoncer(present)
+            },
+        )
+    }
+
+    @Test
     fun `un reseau bloque a l'inscription ne revient pas`() {
         // Bloqué pour l'application, le réseau par défaut est tu par
         // `activeNetwork`, mais Android l'annonce au rappel. Le prendre pour

@@ -121,8 +121,10 @@ chaque échec qui suit, sans dépasser 30 min. Un envoi réussi ramène l'attent
 **N12. Quatre événements relancent une tournée sans attendre :** une écoute
 notée, l'ouverture d'une session, le démarrage de l'application, et, pendant
 l'attente qui suit un échec, le retour du réseau. Le réseau revient quand un
-réseau par défaut que l'application peut utiliser apparaît : un autre que
-celui du début du suivi, ou le même après sa perte ou son blocage. Celui sur
+réseau par défaut que l'application peut utiliser apparaît : un autre que le
+réseau par défaut du moment (celui du début du suivi, puis chaque réseau
+annoncé depuis), ou le même après sa perte ou son blocage. Le réseau de départ
+qui reprend la main après un autre revient donc. Celui sur
 lequel l'envoi vient d'échouer ne relance rien, ni un réseau bloqué pour
 l'application (économiseur de données, données en arrière-plan coupées), tant
 qu'il le reste. Le suivi s'ouvre avant le premier envoi d'une tournée, si bien
