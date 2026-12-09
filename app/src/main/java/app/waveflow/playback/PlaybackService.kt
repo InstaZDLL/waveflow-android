@@ -373,10 +373,13 @@ class PlaybackService : MediaLibraryService() {
  * serveur si c'est une de ses pistes, à la même date (N1, N5 de
  * `docs/ecoutes-vers-le-serveur.md`).
  *
+ * L'écoute est préparée avant l'historique : son compte est celui de la
+ * session à cet instant (N3), même si elle change pendant l'écriture.
+ *
  * Les deux écritures vont au bout ensemble, même si la portée qui les lance
  * tombe entre elles : le service annule la sienne à sa destruction, et une
- * écoute gardée dans l'historique serait sinon perdue pour le serveur. Aucune
- * des deux ne peut attendre sans fin : `noter` n'attend que la relecture de la
+ * écoute gardée dans l'historique serait sinon perdue pour le serveur. Rien
+ * ne peut attendre sans fin : `preparer` n'attend que la relecture de la
  * session, qui finit toujours.
  */
 internal suspend fun noterLEcoute(
@@ -385,6 +388,7 @@ internal suspend fun noterLEcoute(
     mediaId: String,
     ecouteeLeMs: Long,
 ) = withContext(NonCancellable) {
+    val ecoute = envoi.preparer(mediaId, ecouteeLeMs)
     history.record(mediaId, ecouteeLeMs)
-    envoi.noter(mediaId, ecouteeLeMs)
+    ecoute?.let { envoi.mettreEnFile(it) }
 }

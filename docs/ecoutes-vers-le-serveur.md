@@ -54,7 +54,9 @@ non plus : le serveur la refuserait à chaque essai.
 et le nom d'utilisateur, la clé que la suggestion du jour emploie déjà.
 L'adresse y est prise sous la forme où partent les requêtes : `https://musique.test/`
 et `https://musique.test` sont le même compte ; un autre schéma, port ou
-chemin, un autre compte. Elle ne
+chemin, un autre compte. Le compte est lu avant l'écriture dans
+l'historique : une session qui change pendant cette écriture ne change pas le
+compte de l'écoute. Elle ne
 part que vers ce compte. Une autre session ouverte entre-temps la laisse en
 file, sans la compter comme un échec ; elle repartira si ce compte revient.
 Une déconnexion explicite ne vide pas non plus la file : ses écoutes repartent

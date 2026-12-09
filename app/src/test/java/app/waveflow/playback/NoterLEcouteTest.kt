@@ -9,6 +9,7 @@ import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.data.remote.EcoutesApi
 import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.data.remote.ServerSessionRepository
+import app.waveflow.data.remote.SuggestionsDuCatalogue
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
@@ -65,6 +66,30 @@ class NoterLEcouteTest {
         assertEquals(listOf(PISTE_DU_SERVEUR to ECOUTEE_LE), historique.notees)
         val enFile = base.ecoutesEnAttenteDao().toutes().single()
         assertEquals(ECOUTEE_LE, enFile.playedAtMs)
+    }
+
+    @Test
+    fun `une ecoute reste au compte qui l'a faite si la session change pendant l'historique`() = runBlocking {
+        // L'utilisateur se déconnecte, puis ouvre le compte de bruno, pendant
+        // que l'historique s'écrit. L'écoute était celle d'admin.
+        val historique = HistoriqueInterrompu()
+        val session = sessionOuverte()
+        val compteDAdmin = SuggestionsDuCatalogue.compteDe(session.session.value as ServerSession.Connected)
+        val envoi = EnvoiDesEcoutes(
+            file = base.ecoutesEnAttenteDao(),
+            api = PasDEnvoi,
+            session = session,
+            reseau = { AutoCloseable {} },
+        )
+
+        val ecriture = launch(Dispatchers.Default) { noterLEcoute(historique, envoi, PISTE_DU_SERVEUR, ECOUTEE_LE) }
+        historique.ecrite.await()
+        session.disconnect()
+        session.connect("https://musique.test", "bruno", "mot de passe de test")
+        historique.reprendre.complete(Unit)
+        ecriture.join()
+
+        assertEquals(compteDAdmin, base.ecoutesEnAttenteDao().toutes().single().compte)
     }
 
     private suspend fun sessionOuverte(): ServerSessionRepository = ServerSessionRepository(

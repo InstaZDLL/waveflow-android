@@ -81,30 +81,46 @@ class EnvoiDesEcoutes(
     }
 
     /**
-     * Met en file l'écoute de [mediaId], faite à [ecouteeLeMs], si c'est une
-     * piste du serveur (N1, N2), pour le compte ouvert (N3) ; puis réveille
-     * l'envoi.
+     * Met en file l'écoute de [mediaId], faite à [ecouteeLeMs] : [preparer],
+     * puis [mettreEnFile].
+     */
+    suspend fun noter(mediaId: String, ecouteeLeMs: Long) {
+        preparer(mediaId, ecouteeLeMs)?.let { mettreEnFile(it) }
+    }
+
+    /**
+     * L'écoute de [mediaId], faite à [ecouteeLeMs], prête à entrer en file :
+     * une piste du serveur (N1, N2), attribuée au compte ouvert à cet instant
+     * (N3). `null` pour une piste de l'appareil, ou sans session ouverte.
+     *
+     * Le compte est lu ici, une fois : préparée avant l'écriture de
+     * l'historique, l'écoute reste celle du compte qui l'a faite, même si la
+     * session change pendant cette écriture.
      *
      * La session est attendue si elle n'est pas encore relue du disque : au
      * démarrage, une écoute notée avant la relecture ne doit pas se perdre
      * pour avoir cru la session fermée.
      */
-    suspend fun noter(mediaId: String, ecouteeLeMs: Long) {
-        val trackId = pisteDuServeurDe(mediaId)?.takeIf(::estUnUuid) ?: return
+    suspend fun preparer(mediaId: String, ecouteeLeMs: Long): EcouteEnAttenteEntity? {
+        val trackId = pisteDuServeurDe(mediaId)?.takeIf(::estUnUuid) ?: return null
         session.restored.first { it }
         val connectee = session.session.value as? ServerSession.Connected
         if (connectee == null) {
             Log.i(TAG, "Écoute d'une piste du serveur sans session ouverte : elle ne part pas")
-            return
+            return null
         }
 
-        val ecoute = EcouteEnAttenteEntity(
+        return EcouteEnAttenteEntity(
             // Tiré une fois pour toutes : chaque essai le renvoie (N6).
             operationId = UUID.randomUUID().toString(),
             compte = SuggestionsDuCatalogue.compteDe(connectee),
             trackId = trackId,
             playedAtMs = ecouteeLeMs,
         )
+    }
+
+    /** Met en file [ecoute], préparée par [preparer], puis réveille l'envoi. */
+    suspend fun mettreEnFile(ecoute: EcouteEnAttenteEntity) {
         try {
             file.ajouter(ecoute, plafond = PLAFOND_FILE)
         } catch (panne: SQLiteException) {
