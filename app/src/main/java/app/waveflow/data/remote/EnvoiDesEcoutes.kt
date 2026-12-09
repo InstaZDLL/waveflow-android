@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
@@ -113,15 +115,17 @@ class EnvoiDesEcoutes(
      * La boucle d'envoi, jusqu'à l'annulation de l'appelant.
      *
      * Une tournée part tout de suite (le démarrage de l'application, N12), puis
-     * à chaque réveil : une écoute notée, [retoursDuReseau], une session qui
-     * s'ouvre. Après un échec, la suivante part au premier réveil ou au bout de
-     * l'attente (N11) ; sans session, au premier réveil seulement.
+     * à chaque réveil : une écoute notée, une session qui s'ouvre. Après un
+     * échec, la suivante part au premier réveil, au retour du réseau ou au bout
+     * de l'attente (N11) ; sans session, au premier réveil seulement.
      *
-     * @param retoursDuReseau émet quand le réseau redevient disponible.
+     * @param retoursDuReseau émet quand le réseau revient. Il n'est suivi que
+     *   pendant l'attente qui suit un échec : c'est le seul moment où il y a
+     *   quelque chose à renvoyer, et l'application n'a pas à tenir un rappel du
+     *   système tant que la file est vide.
      */
     suspend fun tourner(retoursDuReseau: Flow<Unit>) {
         coroutineScope {
-            launch { retoursDuReseau.collect { reveiller() } }
             launch {
                 session.session
                     .map { (it as? ServerSession.Connected)?.let(SuggestionsDuCatalogue::compteDe) }
@@ -132,7 +136,7 @@ class EnvoiDesEcoutes(
 
             while (true) {
                 if (tourneeGardee() == Issue.Echec) {
-                    withTimeoutOrNull(attente) { reveil.receive() }
+                    withTimeoutOrNull(attente) { merge(reveil.receiveAsFlow(), retoursDuReseau).first() }
                     attente = (attente * 2).coerceAtMost(attenteMax)
                 } else {
                     reveil.receive()
@@ -150,29 +154,36 @@ class EnvoiDesEcoutes(
      * serveur ne compterait qu'une fois, mais pour une requête de trop.
      */
     internal suspend fun tournee(): Issue {
-        while (true) {
-            val connectee = session.session.value as? ServerSession.Connected ?: return Issue.Bloquee
-            val ecoute = file.premiere(SuggestionsDuCatalogue.compteDe(connectee)) ?: return Issue.Videe
+        var issue: Issue? = null
+        while (issue == null) issue = envoyerLaPremiere()
+        return issue
+    }
 
-            when (envoyer(ecoute)) {
-                Reponse.Recue -> {
-                    file.retirer(ecoute.id)
-                    attente = attenteMin
-                }
-                Reponse.SansSuite -> {
-                    Log.i(TAG, "Écoute abandonnée : le serveur ne connaît plus la piste ${ecoute.trackId}")
-                    file.retirer(ecoute.id)
-                    attente = attenteMin
-                }
-                Reponse.EnEchec -> {
-                    if (file.compterUnEchec(ecoute.id, plafond = ESSAIS_MAX)) {
-                        Log.w(TAG, "Écoute abandonnée après $ESSAIS_MAX essais : piste ${ecoute.trackId}")
-                    }
-                    return Issue.Echec
-                }
-                Reponse.Indisponible -> return Issue.Echec
-                Reponse.Refusee -> return Issue.Bloquee
+    /** Envoie l'écoute de tête ; `null` si elle a quitté la file et que la tournée continue. */
+    private suspend fun envoyerLaPremiere(): Issue? {
+        val connectee = session.session.value as? ServerSession.Connected ?: return Issue.Bloquee
+        val ecoute = file.premiere(SuggestionsDuCatalogue.compteDe(connectee)) ?: return Issue.Videe
+
+        return when (envoyer(ecoute)) {
+            Reponse.Recue -> {
+                file.retirer(ecoute.id)
+                attente = attenteMin
+                null
             }
+            Reponse.SansSuite -> {
+                Log.i(TAG, "Écoute abandonnée : le serveur ne connaît plus la piste ${ecoute.trackId}")
+                file.retirer(ecoute.id)
+                attente = attenteMin
+                null
+            }
+            Reponse.EnEchec -> {
+                if (file.compterUnEchec(ecoute.id, plafond = ESSAIS_MAX)) {
+                    Log.w(TAG, "Écoute abandonnée après $ESSAIS_MAX essais : piste ${ecoute.trackId}")
+                }
+                Issue.Echec
+            }
+            Reponse.Indisponible -> Issue.Echec
+            Reponse.Refusee -> Issue.Bloquee
         }
     }
 
@@ -213,19 +224,7 @@ class EnvoiDesEcoutes(
      * encore valide à l'horloge locale.
      */
     private suspend fun envoyer(ecoute: EcouteEnAttenteEntity): Reponse = try {
-        val premier = autorisePour(ecoute)
-        if (premier == null) {
-            Reponse.Refusee
-        } else {
-            try {
-                poster(premier, ecoute)
-            } catch (refuse: ServerException.Unauthorized) {
-                // Périmer d'abord, sinon le second essai reprendrait le jeton
-                // refusé, que l'horloge locale croit bon.
-                session.expireAccessToken(premier.accessToken)
-                autorisePour(ecoute)?.let { poster(it, ecoute) } ?: throw refuse
-            }
-        }
+        envoyerAvecUnSecondJeton(ecoute)
     } catch (refuse: ServerException.Unauthorized) {
         Log.i(TAG, "Session refusée : les écoutes attendent la prochaine", refuse)
         Reponse.Refusee
@@ -243,6 +242,20 @@ class EnvoiDesEcoutes(
         }
     } catch (panne: ServerException.Unexpected) {
         if (panne.httpCode in RELAIS_SANS_SERVEUR) Reponse.Indisponible else Reponse.EnEchec
+    }
+
+    /** Le premier essai, puis un second sur un jeton renouvelé s'il est refusé. */
+    private suspend fun envoyerAvecUnSecondJeton(ecoute: EcouteEnAttenteEntity): Reponse {
+        val premier = autorisePour(ecoute) ?: return Reponse.Refusee
+        return try {
+            poster(premier, ecoute)
+        } catch (refuse: ServerException.Unauthorized) {
+            // Périmer d'abord, sinon le second essai reprendrait le jeton
+            // refusé, que l'horloge locale croit bon.
+            session.expireAccessToken(premier.accessToken)
+            val renouvele = autorisePour(ecoute) ?: throw refuse
+            poster(renouvele, ecoute)
+        }
     }
 
     private suspend fun poster(appel: AuthorizedCall, ecoute: EcouteEnAttenteEntity): Reponse {

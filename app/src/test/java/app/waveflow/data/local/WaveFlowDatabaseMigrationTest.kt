@@ -86,7 +86,7 @@ class WaveFlowDatabaseMigrationTest {
 
     /** La base du fichier, ouverte comme l'application l'ouvre : toutes les migrations. */
     private fun migree(): WaveFlowDatabase = Room.databaseBuilder(context, WaveFlowDatabase::class.java, BASE)
-        .addMigrations(*WaveFlowDatabase.MIGRATIONS)
+        .avecLesMigrations()
         .build()
 
     /**

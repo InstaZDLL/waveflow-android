@@ -77,12 +77,17 @@ abstract class WaveFlowDatabase : RoomDatabase() {
             }
         }
 
-        /** Toutes les migrations, de la plus ancienne à la plus récente. */
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
-
         fun build(context: Context): WaveFlowDatabase =
             Room.databaseBuilder(context.applicationContext, WaveFlowDatabase::class.java, NAME)
-                .addMigrations(*MIGRATIONS)
+                .avecLesMigrations()
                 .build()
     }
 }
+
+/**
+ * Toutes les migrations, de la plus ancienne à la plus récente. L'application
+ * et le test de migration ouvrent la base par elles, et une migration ajoutée
+ * ici vaut pour les deux.
+ */
+internal fun RoomDatabase.Builder<WaveFlowDatabase>.avecLesMigrations(): RoomDatabase.Builder<WaveFlowDatabase> =
+    addMigrations(WaveFlowDatabase.MIGRATION_1_2, WaveFlowDatabase.MIGRATION_2_3)

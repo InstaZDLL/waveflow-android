@@ -209,6 +209,8 @@ class EnvoiDesEcoutesTest {
         val enFile = base.ecoutesEnAttenteDao().toutes().single()
         assertEquals(0, recues.size)
 
+        // L'envoi n'écoute le réseau que pendant l'attente qui suit l'échec.
+        attendre("l'écoute du réseau") { retours.subscriptionCount.value > 0 }
         reseau.coupe = false
         retours.emit(Unit)
         attendre("l'écoute reçue") { recues.isNotEmpty() }

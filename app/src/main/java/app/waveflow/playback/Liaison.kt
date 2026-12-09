@@ -77,20 +77,37 @@ internal fun Context.reseauxSuccessifs(): Flow<StreamNetwork> = callbackFlow {
 }.conflate().distinctUntilChanged()
 
 /**
- * Émet chaque fois que le réseau par défaut devient disponible : le retour du
- * réseau, qui relance l'envoi des écoutes (N12 de
+ * Émet chaque fois que le réseau revient : un réseau par défaut qui devient
+ * disponible, autre que celui qui l'était déjà à l'inscription. C'est ce qui
+ * relance l'envoi des écoutes après un échec (N12 de
  * `docs/ecoutes-vers-le-serveur.md`).
  *
- * Android annonce aussi le réseau déjà là à l'inscription : une émission de
- * plus au démarrage, sans conséquence, la tournée qu'elle relance trouvant la
- * file vide ou la vidant. Sans service ou sans droit, le flux n'émet jamais,
- * et les écoutes repartent aux autres réveils.
+ * Android annonce aussi, dès l'inscription, le réseau déjà là. Il ne revient
+ * pas : l'envoi vient d'échouer sur lui, et le compter relancerait aussitôt
+ * l'essai, sans fin, tant que le serveur reste injoignable. Le même réseau
+ * perdu puis retrouvé, lui, revient.
+ *
+ * Sans service ou sans droit, le flux n'émet jamais : les écoutes repartent
+ * aux autres réveils, ou au bout de l'attente.
  */
 internal fun Context.retoursDuReseau(): Flow<Unit> = callbackFlow {
     val connectivite: ConnectivityManager? = getSystemService(ConnectivityManager::class.java)
     val rappel = object : ConnectivityManager.NetworkCallback() {
+        /** Le réseau du moment ; celui de l'inscription, jusqu'à ce qu'il change ou se perde. */
+        @Volatile
+        private var present: Network? = try {
+            connectivite?.activeNetwork
+        } catch (_: SecurityException) {
+            null
+        }
+
         override fun onAvailable(network: Network) {
-            trySend(Unit)
+            if (network != present) trySend(Unit)
+            present = network
+        }
+
+        override fun onLost(network: Network) {
+            if (network == present) present = null
         }
     }
     val inscrite = try {

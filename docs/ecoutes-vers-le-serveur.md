@@ -113,10 +113,14 @@ chaque échec qui suit, sans dépasser 30 min. Un envoi réussi ramène l'attent
 30 s.
 
 **N12. Quatre événements relancent une tournée sans attendre :** une écoute
-notée, le retour du réseau (le réseau par défaut redevient disponible),
-l'ouverture d'une session, et le démarrage de l'application. Sans session, ou
-quand la session est refusée, la tournée ne reprend qu'à l'un d'eux : rien ne
-sert de réessayer à l'aveugle.
+notée, l'ouverture d'une session, le démarrage de l'application, et, pendant
+l'attente qui suit un échec, le retour du réseau. Le réseau revient quand un
+réseau par défaut devient disponible, autre que celui de l'inscription, ou le
+même après sa perte : celui sur lequel l'envoi vient d'échouer ne relance
+rien. L'application ne suit le réseau que pendant cette attente. Sans
+session, ou quand la session est refusée, la tournée ne reprend qu'à une
+écoute notée ou à une session ouverte : rien ne sert de réessayer à
+l'aveugle.
 
 **N13. L'envoi vit dans l'application**, dans la portée du processus, et non
 dans un `WorkManager`. Une écoute part tant que le processus vit ; ce qui reste
