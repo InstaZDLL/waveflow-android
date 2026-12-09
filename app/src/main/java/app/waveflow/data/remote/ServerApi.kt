@@ -5,6 +5,9 @@ package app.waveflow.data.remote
  *
  * Interface plutôt qu'implémentation directe : les tests de session doivent
  * pouvoir simuler un refus ou une panne réseau sans serveur en face.
+ *
+ * Aucun de ces appels ne suit une redirection : elle arrive en
+ * [ServerException.Unexpected] avec son code (voir [HttpServerApi]).
  */
 interface ServerApi {
 
@@ -28,7 +31,8 @@ interface ServerApi {
      * `POST /api/v2/auth/logout`.
      *
      * Révoque la session côté serveur. L'échec n'est pas fatal : l'appelant
-     * oublie ses jetons de toute façon.
+     * oublie ses jetons de toute façon. Seule une réponse en `2xx` du serveur
+     * lui-même vaut révocation : une redirection est un échec.
      */
     suspend fun logout(serverUrl: String, accessToken: String)
 }

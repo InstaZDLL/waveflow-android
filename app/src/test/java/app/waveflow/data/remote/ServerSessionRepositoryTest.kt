@@ -8,6 +8,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -307,6 +309,39 @@ class ServerSessionRepositoryTest {
         assertEquals("wfa_stocke", api.revokedAccessToken)
         assertEquals(ServerSession.Disconnected, repository.session.value)
         assertTrue(store.cleared)
+    }
+
+    @Test
+    fun `un renouvellement redirige vers une page qui refuse ne ferme pas la session`() = runTest {
+        // Par le vrai client : un relais renvoie le renouvellement vers sa page
+        // de connexion, qui répond `401`. Suivie, la redirection ferait lire ce
+        // refus comme celui du jeton de rafraîchissement, et la session
+        // tomberait sans que le serveur ait rien jugé.
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/connexion"))
+            server.enqueue(MockResponse().setResponseCode(401).setBody("<html>Refusé</html>"))
+            val stockee = connectedSession(expiresAtMs = maintenant).copy(
+                serverUrl = server.url("/").toString().trimEnd('/'),
+            )
+            val store = FakeSessionStore(stored = stockee)
+            val repository = ServerSessionRepository(
+                api = HttpServerApi(),
+                store = store,
+                deviceName = "Pixel de test",
+                now = { maintenant },
+            )
+            repository.restore()
+
+            val echec = runCatching { repository.authorize() }.exceptionOrNull()
+
+            assertTrue(echec.toString(), echec is ServerException.Unexpected)
+            assertEquals(stockee, repository.session.value)
+            assertFalse(store.cleared)
+        } finally {
+            server.shutdown()
+        }
     }
 
     @Test

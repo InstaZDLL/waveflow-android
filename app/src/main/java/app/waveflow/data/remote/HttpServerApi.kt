@@ -3,10 +3,24 @@ package app.waveflow.data.remote
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 
-/** Authentification du serveur WaveFlow, par-dessus [ServerHttp]. */
+/**
+ * Authentification du serveur WaveFlow, par-dessus [ServerHttp].
+ *
+ * Les redirections ne sont suivies pour aucun appel ; elles arrivent en
+ * [ServerException.Unexpected] avec leur code. Suivie, une redirection `301`,
+ * `302` ou `303` change le `POST` en `GET` sans corps, et la page d'arrivée d'un
+ * relais répond à la place du serveur : son `200` ferait tenir pour faite une
+ * déconnexion que le serveur n'a pas reçue, son `401` ferait lire un refus
+ * d'identifiants, ou fermer une session encore valide. Un `307` ou un `308`
+ * garde le `POST` et son corps : suivi vers un autre hôte, il lui livrerait le
+ * mot de passe ou le jeton de rafraîchissement, et sa réponse passerait pour
+ * des jetons du serveur.
+ */
 class HttpServerApi(
-    private val http: ServerHttp = ServerHttp(),
+    http: ServerHttp = ServerHttp(),
 ) : ServerApi {
+
+    private val http = http.sansRedirection()
 
     override suspend fun login(
         serverUrl: String,

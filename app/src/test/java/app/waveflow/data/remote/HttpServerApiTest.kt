@@ -40,6 +40,12 @@ class HttpServerApiTest {
         runCatching { bloc() }.exceptionOrNull()
             ?: throw AssertionError("aucune exception levée")
 
+    /** Une redirection rendue telle quelle : une panne, avec son code. */
+    private fun assertRedirectionRendue(error: Throwable, code: Int) {
+        assertTrue(error.toString(), error is ServerException.Unexpected)
+        assertEquals(code, (error as ServerException.Unexpected).httpCode)
+    }
+
     @Test
     fun `la connexion envoie les identifiants et lit les jetons`() = runTest {
         server.enqueue(MockResponse().setBody(AUTH_BODY))
@@ -208,6 +214,70 @@ class HttpServerApiTest {
     }
 
     @Test
+    fun `une deconnexion redirigee n'est pas tenue pour faite`() = runTest {
+        // Suivi, le `302` changerait le `POST` en `GET` sans corps vers la page
+        // de connexion du relais, dont le `200` passerait pour la révocation
+        // faite : le jeton resterait pourtant valide sur le serveur.
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", PAGE_DE_CONNEXION))
+        server.enqueue(MockResponse().setBody("<html>Connexion</html>"))
+
+        val error = echecDe { api.logout(url(), "wfa_acces") }
+
+        assertRedirectionRendue(error, 302)
+        assertEquals("la redirection n'est pas suivie", 1, server.requestCount)
+    }
+
+    @Test
+    fun `une connexion redirigee vers une page qui refuse n'est pas un refus d'identifiants`() = runTest {
+        // Suivie, la redirection ferait lire le `401` de la page d'arrivée
+        // comme un mot de passe refusé : le serveur n'a pourtant rien jugé.
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", PAGE_DE_CONNEXION))
+        server.enqueue(MockResponse().setResponseCode(401).setBody("<html>Refusé</html>"))
+
+        val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+        assertRedirectionRendue(error, 302)
+        assertEquals("la redirection n'est pas suivie", 1, server.requestCount)
+    }
+
+    @Test
+    fun `une redirection qui garde la methode n'emporte pas le mot de passe ailleurs`() = runTest {
+        // Un `307` garde le `POST` et son corps : suivi vers un autre hôte, il
+        // lui livrerait les identifiants, et sa réponse passerait pour des
+        // jetons du serveur.
+        val ailleurs = MockWebServer()
+        ailleurs.start()
+        try {
+            ailleurs.enqueue(MockResponse().setBody(AUTH_BODY))
+            server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", ailleurs.url("/capture")))
+
+            val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+            assertRedirectionRendue(error, 307)
+            assertEquals("rien n'est parti vers l'autre hôte", 0, ailleurs.requestCount)
+        } finally {
+            ailleurs.shutdown()
+        }
+    }
+
+    @Test
+    fun `une redirection qui garde la methode n'emporte pas le jeton de rafraichissement ailleurs`() = runTest {
+        val ailleurs = MockWebServer()
+        ailleurs.start()
+        try {
+            ailleurs.enqueue(MockResponse().setBody(AUTH_BODY))
+            server.enqueue(MockResponse().setResponseCode(308).setHeader("Location", ailleurs.url("/capture")))
+
+            val error = echecDe { api.refresh(url(), "wfr_ancien") }
+
+            assertRedirectionRendue(error, 308)
+            assertEquals("rien n'est parti vers l'autre hôte", 0, ailleurs.requestCount)
+        } finally {
+            ailleurs.shutdown()
+        }
+    }
+
+    @Test
     fun `une adresse sans schema est jointe en HTTPS`() = runTest {
         // Le serveur de test parle en clair : joint en HTTPS, il ne répond pas.
         // C'est précisément ce qui prouve le schéma retenu — une adresse restée
@@ -236,6 +306,9 @@ class HttpServerApiTest {
     }
 
     private companion object {
+        /** La page de connexion d'un relais placé devant le serveur. */
+        const val PAGE_DE_CONNEXION = "/connexion"
+
         val AUTH_BODY = """
             {
               "access_token": "wfa_acces",
