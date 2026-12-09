@@ -291,18 +291,27 @@ class PlaybackService : MediaLibraryService() {
      *
      * La même écoute part au serveur si c'est une de ses pistes, à la même
      * date : l'instant est lu une fois, pour les deux
-     * (`docs/ecoutes-vers-le-serveur.md`, N1).
+     * (`docs/ecoutes-vers-le-serveur.md`, N1). Elle ne part qu'au compte ouvert
+     * quand la piste a commencé, sous lequel son flux a été ouvert (N3) : une
+     * déconnexion n'arrête pas la lecture, et le compte ouvert ensuite n'a pas
+     * fait cette écoute.
      */
     private fun historyListener(
         history: PlayHistoryRepository,
         envoi: EnvoiDesEcoutes,
         player: Player,
-    ): Player.Listener = listeningListener(
-        player = player,
-        scope = artworkScope,
-        thresholdMs = DELAI_ECOUTE_MS,
-        onListened = { mediaId -> noterLEcoute(history, envoi, mediaId, ecouteeLeMs = System.currentTimeMillis()) },
-    )
+    ): Player.Listener {
+        var compteDeLaPiste: String? = null
+        return listeningListener(
+            player = player,
+            scope = artworkScope,
+            thresholdMs = DELAI_ECOUTE_MS,
+            onListened = { mediaId ->
+                noterLEcoute(history, envoi, mediaId, ecouteeLeMs = System.currentTimeMillis(), compteDeLaPiste)
+            },
+            onTrackChanged = { compteDeLaPiste = envoi.compteOuvert() },
+        )
+    }
 
     /**
      * Tient [browseSnapshot] à jour tant que le service vit.
@@ -374,7 +383,8 @@ class PlaybackService : MediaLibraryService() {
  * `docs/ecoutes-vers-le-serveur.md`).
  *
  * L'écoute est préparée avant l'historique : son compte est celui de la
- * session à cet instant (N3), même si elle change pendant l'écriture.
+ * session à cet instant (N3), même si elle change pendant l'écriture. Elle
+ * n'entre pas en file si ce compte n'est plus [compteDeLaPiste].
  *
  * Les deux écritures vont au bout ensemble, même si la portée qui les lance
  * tombe entre elles : le service annule la sienne à sa destruction, et une
@@ -387,8 +397,9 @@ internal suspend fun noterLEcoute(
     envoi: EnvoiDesEcoutes,
     mediaId: String,
     ecouteeLeMs: Long,
+    compteDeLaPiste: String? = null,
 ) = withContext(NonCancellable) {
-    val ecoute = envoi.preparer(mediaId, ecouteeLeMs)
+    val ecoute = envoi.preparer(mediaId, ecouteeLeMs, compteDeLaPiste)
     history.record(mediaId, ecouteeLeMs)
     ecoute?.let { envoi.mettreEnFile(it) }
 }

@@ -19,6 +19,7 @@ import okio.Buffer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
@@ -52,6 +53,7 @@ class PlaybackServiceEcoutesTest {
 
     private lateinit var server: MockWebServer
     private val ecoutesRecues: MutableList<RecordedRequest> = CopyOnWriteArrayList()
+    private val fluxOuverts: MutableList<RecordedRequest> = CopyOnWriteArrayList()
 
     private var service: ServiceController<PlaybackService>? = null
 
@@ -69,11 +71,16 @@ class PlaybackServiceEcoutesTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val chemin = request.requestUrl!!.encodedPath
                 return when {
-                    chemin == "/api/v2/auth/login" -> MockResponse().setBody(CONNEXION)
+                    chemin == "/api/v2/auth/login" -> {
+                        val utilisateur = JSONObject(request.body.readUtf8()).getString("username")
+                        MockResponse().setBody(CONNEXION.replace("\"alice\"", "\"$utilisateur\""))
+                    }
                     chemin.endsWith("/stream-ticket") ->
                         MockResponse().setBody("""{"url":"/api/v2/stream/ticket-1","expires_at":4102444800000}""")
-                    chemin.startsWith("/api/v2/stream/") ->
+                    chemin.startsWith("/api/v2/stream/") -> {
+                        fluxOuverts += request
                         MockResponse().setHeader("Content-Type", "audio/wav").setBody(Buffer().write(WAV))
+                    }
                     chemin == "/api/v2/scrobbles" -> {
                         ecoutesRecues += request
                         MockResponse().setResponseCode(204)
@@ -116,6 +123,32 @@ class PlaybackServiceEcoutesTest {
         assertEquals(PISTE, corps.getString("track_id"))
         assertEquals(true, corps.getBoolean("submission"))
         assertEquals("la date de l'historique", notee.lastPlayedAtMs, corps.getLong("played_at"))
+    }
+
+    @Test
+    fun `une ecoute commencee sous un compte ne part pas sous le suivant`() {
+        // La déconnexion n'arrête pas la lecture : la piste ouverte sous alice
+        // atteint son seuil une fois bruno connecté. L'écoute n'est pas la sienne.
+        val controleur = controleurConnecte()
+        controleur.playRemote(listOf(remoteSong(id = PISTE, durationMs = DUREE_S * 1_000L)), startIndex = 0)
+        attendre("le flux ouvert sous alice") { fluxOuverts.isNotEmpty() }
+
+        runBlocking {
+            container.serverSessionRepository.disconnect()
+            container.serverSessionRepository.connect(server.url("/").toString().trimEnd('/'), "bruno", "secret")
+        }
+        attendre("l'écoute notée par l'historique", avancerHorloge = true) {
+            runBlocking { container.playHistoryRepository.observeRecent(LIMITE).first() }
+                .any { it.mediaId == "remote:$PISTE" }
+        }
+        // Mise en file à tort, elle partirait aussitôt après l'historique.
+        repeat(TOURS_SILENCE) {
+            ecouler(avancerHorloge = true)
+            Thread.sleep(PAUSE_MS)
+        }
+
+        assertEquals(0, ecoutesRecues.size)
+        assertTrue(runBlocking { fileDEnvoi.ecoutesEnAttenteDao().toutes().isEmpty() })
     }
 
     private fun controleurConnecte(): Media3PlaybackController {
@@ -170,6 +203,9 @@ class PlaybackServiceEcoutesTest {
         const val TOURS_MAX = 3_000
         const val PAUSE_MS = 5L
         const val TICK_MS = 100L
+
+        /** Une absence ne s'attend pas : un temps borné, au-delà de l'envoi d'une écoute. */
+        const val TOURS_SILENCE = 100
 
         val CONNEXION = """
             {

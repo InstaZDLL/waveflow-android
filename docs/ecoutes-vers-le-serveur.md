@@ -56,7 +56,10 @@ L'adresse y est prise sous la forme où partent les requêtes : `https://musique
 et `https://musique.test` sont le même compte ; un autre schéma, port ou
 chemin, un autre compte. Le compte est lu avant l'écriture dans
 l'historique : une session qui change pendant cette écriture ne change pas le
-compte de l'écoute. Elle ne
+compte de l'écoute. Une piste du serveur commencée sous un compte ne donne pas
+d'écoute à un autre ouvert depuis : la déconnexion n'arrête pas la lecture, et
+le flux en cours a été ouvert sous le premier. L'écoute ne part alors pas.
+Elle ne
 part que vers ce compte. Une autre session ouverte entre-temps la laisse en
 file, sans la compter comme un échec ; elle repartira si ce compte revient.
 Une déconnexion explicite ne vide pas non plus la file : ses écoutes repartent

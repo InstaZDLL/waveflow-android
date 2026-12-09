@@ -26,6 +26,8 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -145,6 +147,35 @@ class EnvoiDesEcoutesTest {
         assertEquals("la redirection n'est pas suivie", listOf("POST"), recues.map { it.method })
         val enFile = base.ecoutesEnAttenteDao().toutes().single()
         assertEquals("sans essai compté", 0, enFile.essais)
+    }
+
+    @Test
+    fun `une ecoute commencee sous un autre compte n'entre pas en file`() = runTest {
+        // La piste a commencé sous le compte de bruno, sur un autre serveur ;
+        // celui d'admin est ouvert quand le seuil est atteint (N3).
+        val envoi = envoi()
+
+        assertNull(
+            envoi.preparer(
+                PISTE_DU_SERVEUR,
+                ECOUTEE_LE,
+                compteDeLaPiste = cleDuCompte("https://ailleurs.test", "bruno"),
+            ),
+        )
+        assertNotNull(envoi.preparer(PISTE_DU_SERVEUR, ECOUTEE_LE, compteDeLaPiste = envoi.compteOuvert()))
+    }
+
+    @Test
+    fun `une ecoute commencee sans session ne part pas sous celle ouverte depuis`() = runTest {
+        // Une piste du serveur jouée depuis le cache après une déconnexion,
+        // puis un compte ouvert avant le seuil : elle n'est pas la sienne.
+        val session = sessionOuverte()
+        val envoi = envoi(session = session)
+        session.disconnect()
+        val auDebutDeLaPiste = envoi.compteOuvert()
+        session.connect(server.url("/").toString().trimEnd('/'), "bruno", "mot de passe de test")
+
+        assertNull(envoi.preparer(PISTE_DU_SERVEUR, ECOUTEE_LE, compteDeLaPiste = auDebutDeLaPiste))
     }
 
     @Test

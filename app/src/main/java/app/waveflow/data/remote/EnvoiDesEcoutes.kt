@@ -100,24 +100,45 @@ class EnvoiDesEcoutes(
      * La session est attendue si elle n'est pas encore relue du disque : au
      * démarrage, une écoute notée avant la relecture ne doit pas se perdre
      * pour avoir cru la session fermée.
+     *
+     * @param compteDeLaPiste le compte ouvert quand la piste a commencé
+     *   ([compteOuvert]), sous lequel son flux a été ouvert. Un autre compte
+     *   ouvert depuis ne reçoit pas l'écoute : elle n'est pas la sienne. Pas
+     *   plus qu'une piste commencée sans session ([SANS_COMPTE]), jouée depuis
+     *   le cache. `null` quand il n'était pas connu.
      */
-    suspend fun preparer(mediaId: String, ecouteeLeMs: Long): EcouteEnAttenteEntity? {
+    suspend fun preparer(
+        mediaId: String,
+        ecouteeLeMs: Long,
+        compteDeLaPiste: String? = null,
+    ): EcouteEnAttenteEntity? {
         val trackId = pisteDuServeurDe(mediaId)?.takeIf(::estUnUuid) ?: return null
         session.restored.first { it }
-        val connectee = session.session.value as? ServerSession.Connected
-        if (connectee == null) {
-            Log.i(TAG, "Écoute d'une piste du serveur sans session ouverte : elle ne part pas")
-            return null
+        val compte = compteDe(session.session.value)
+        return when {
+            compte == null -> null.also {
+                Log.i(TAG, "Écoute d'une piste du serveur sans session ouverte : elle ne part pas")
+            }
+            compteDeLaPiste != null && compteDeLaPiste != compte -> null.also {
+                Log.i(TAG, "Écoute commencée sous un autre compte : elle ne part pas")
+            }
+            else -> EcouteEnAttenteEntity(
+                // Tiré une fois pour toutes : chaque essai le renvoie (N6).
+                operationId = UUID.randomUUID().toString(),
+                compte = compte,
+                trackId = trackId,
+                playedAtMs = ecouteeLeMs,
+            )
         }
-
-        return EcouteEnAttenteEntity(
-            // Tiré une fois pour toutes : chaque essai le renvoie (N6).
-            operationId = UUID.randomUUID().toString(),
-            compte = SuggestionsDuCatalogue.compteDe(connectee),
-            trackId = trackId,
-            playedAtMs = ecouteeLeMs,
-        )
     }
+
+    /**
+     * Le compte ouvert à cet instant ; [SANS_COMPTE] sans session ouverte, et
+     * `null` tant que la session n'est pas relue du disque, quand on ne le sait
+     * pas encore.
+     */
+    fun compteOuvert(): String? =
+        if (session.restored.value) compteDe(session.session.value) ?: SANS_COMPTE else null
 
     /** Met en file [ecoute], préparée par [preparer], puis réveille l'envoi. */
     suspend fun mettreEnFile(ecoute: EcouteEnAttenteEntity) {
@@ -371,6 +392,12 @@ class EnvoiDesEcoutes(
 
     internal companion object {
         private const val TAG = "EnvoiDesEcoutes"
+
+        /**
+         * Aucun compte ouvert, pour [compteOuvert]. Jamais une clé de compte,
+         * qui contient toujours « # » ([cleDuCompte]).
+         */
+        const val SANS_COMPTE = ""
 
         /** N7. */
         const val PLAFOND_FILE = 1_000
