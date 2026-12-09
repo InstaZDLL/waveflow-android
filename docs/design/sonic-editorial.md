@@ -265,7 +265,10 @@ se tait.
    s'écarte de l'ordinaire : « ×1,5 », la lune de la minuterie, « A–B ». Une
    vitesse active et invisible est un défaut qu'on cherche longtemps. Leur
    rangée a une hauteur constante : une pastille qui paraît ne déplace rien
-   (posée d'abord sous le titre, elle faisait remonter la pochette).
+   (posée d'abord sous le titre, elle faisait remonter la pochette). Chaque
+   pastille répond sur 48 dp : quand les durées d'une piste longue, dans une
+   fenêtre étroite à grande police, ne leur laissent pas cette place, la
+   rangée passe sur sa propre ligne, sous les durées, pour tout le morceau.
 5. **Les commandes** : aléatoire · précédent · **lecture (72 dp, l'accent)** ·
    suivant · répétition.
 6. **Le dock** au pouce : « Paroles » et « Ensuite · *le titre suivant* » (ou

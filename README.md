@@ -141,7 +141,7 @@ in-memory SQLite for Room, so the DAO is exercised without a device.
 | `AtmosphereTest` | the cover's light pool: readable second ink over the whole hue wheel, a new cover never starts from the previous one |
 | `SillageTest` | the player's progress line: tap, drag-then-release, gestures dropped on a track or duration change, screen-reader and keyboard seeking, remaining time, A-B loop marks |
 | `NowPlayingScreenTest` | cover fitting by window and font size, status pills shown only off the defaults, gestures on a repeated track |
-| `NowPlayingStatusPillsTest` | each status pill answers on 48 dp, below the progress line's own 48, down to a narrow window at doubled font while the times leave room for them (see #144); the elapsed and remaining times stay in place |
+| `NowPlayingStatusPillsTest` | each status pill answers on 48 dp, below the progress line's own 48, down to a narrow window at doubled font, next to the times of a track of up to eleven hours, where the row moves below the times; the row does not move while the track plays; the elapsed and remaining times stay in place |
 | `QueueScreenTest` | previous / current / up next, row menus by long press and keyboard, keys of repeated tracks |
 | `PlaybackRulesTest` | player label, place in the queue, end of queue under shuffle and repeat, French plurals |
 | `WaveFlowSymbolTest` | the W's breath: when, how deep, settling on pause |
