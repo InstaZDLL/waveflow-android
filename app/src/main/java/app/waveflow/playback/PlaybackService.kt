@@ -17,6 +17,7 @@ import coil.imageLoader
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Service de lecture porté par Media3.
@@ -299,11 +301,7 @@ class PlaybackService : MediaLibraryService() {
         player = player,
         scope = artworkScope,
         thresholdMs = DELAI_ECOUTE_MS,
-        onListened = { mediaId ->
-            val ecouteeLe = System.currentTimeMillis()
-            history.record(mediaId, ecouteeLe)
-            envoi.noter(mediaId, ecouteeLe)
-        },
+        onListened = { mediaId -> noterLEcoute(history, envoi, mediaId, ecouteeLeMs = System.currentTimeMillis()) },
     )
 
     /**
@@ -368,4 +366,25 @@ class PlaybackService : MediaLibraryService() {
          */
         const val DELAI_ECOUTE_MS = 20_000L
     }
+}
+
+/**
+ * Note l'écoute de [mediaId] dans l'historique, puis dans la file d'envoi au
+ * serveur si c'est une de ses pistes, à la même date (N1, N5 de
+ * `docs/ecoutes-vers-le-serveur.md`).
+ *
+ * Les deux écritures vont au bout ensemble, même si la portée qui les lance
+ * tombe entre elles : le service annule la sienne à sa destruction, et une
+ * écoute gardée dans l'historique serait sinon perdue pour le serveur. Aucune
+ * des deux ne peut attendre sans fin : `noter` n'attend que la relecture de la
+ * session, qui finit toujours.
+ */
+internal suspend fun noterLEcoute(
+    history: PlayHistoryRepository,
+    envoi: EnvoiDesEcoutes,
+    mediaId: String,
+    ecouteeLeMs: Long,
+) = withContext(NonCancellable) {
+    history.record(mediaId, ecouteeLeMs)
+    envoi.noter(mediaId, ecouteeLeMs)
 }
