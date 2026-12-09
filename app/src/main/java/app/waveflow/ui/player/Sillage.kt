@@ -7,14 +7,10 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +37,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -49,7 +47,11 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.ui.formatDuration
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -88,6 +90,8 @@ import kotlin.math.sin
  *   d'elles, prend [STATUS_REACH] de plus vers le haut, dans l'air qui le
  *   sépare du titre (#135). La rangée est ainsi plus haute de 6 dp que celle
  *   des durées seules : à l'appelant de les reprendre.
+ * @param centerMinWidth la largeur dont [center] a besoin entre les durées ;
+ *   s'il ne l'y trouve pas, il passe sur sa propre ligne, sous elles (#144).
  */
 @Composable
 fun Sillage(
@@ -100,6 +104,7 @@ fun Sillage(
     loop: LoopMarks? = null,
     loopDescription: String? = null,
     center: (@Composable () -> Unit)? = null,
+    centerMinWidth: Dp = 0.dp,
 ) {
     val hasDuration = durationMs > 0L
     var scrub by remember(trackKey, hasDuration) { mutableStateOf<Float?>(null) }
@@ -174,56 +179,126 @@ fun Sillage(
                 )
             }
         }
-        SillageTimes(affichee, durationMs, center)
+        SillageTimes(affichee, durationMs, center, centerMinWidth)
     }
 }
 
 /**
  * Les deux durées sous la ligne, et entre elles la rangée d'état ([center])
  * quand il y en a une.
+ *
+ * Les durées gardent la place de leur forme la plus large pour ce morceau
+ * ([widestTimes]) : ce qui reste entre elles ne change pas pendant l'écoute,
+ * quand « 9:59 » devient « 10:00 », et la rangée d'état ne change pas de
+ * place en cours de morceau.
+ *
+ * La rangée d'état reste entre les durées tant qu'elle y trouve
+ * [centerMinWidth]. Sinon (fenêtre étroite, police agrandie, piste longue),
+ * elle passe sur sa propre ligne, sous les durées, sur toute la largeur
+ * (#144).
  */
 @Composable
-private fun SillageTimes(affichee: Long, durationMs: Long, center: (@Composable () -> Unit)?) {
+private fun SillageTimes(affichee: Long, durationMs: Long, center: (@Composable () -> Unit)?, centerMinWidth: Dp) {
     val colors = WaveFlowTheme.colors
-    // Sous une rangée d'état, les durées redescendent de ce que son milieu
-    // monte : elles restent où les durées seules les posaient.
-    val place = Modifier.offset(y = if (center != null) STATUS_TIMES_DROP else 0.dp)
-    Row(
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            // Remontée sous la ligne : la zone de toucher de 48 dp laisse un
-            // vide sous le trait, que les durées viennent occuper. Elles ne
-            // prennent pas de geste — le toucher les traverse. La rangée
-            // d'état, plus haute, remonte davantage : elle commence 4 dp
-            // sous la ligne.
-            .layout { mesurable, contraintes ->
-                val place = mesurable.measure(contraintes)
-                val remonte = (if (center != null) STATUS_LIFT else TIMES_LIFT).roundToPx()
-                layout(place.width, (place.height - remonte).coerceAtLeast(0)) { place.place(0, -remonte) }
+    val style = MaterialTheme.typography.labelMedium
+    val mesureur = rememberTextMeasurer()
+    val (largeEcoule, largeReste) = remember(mesureur, style, durationMs) { widestTimes(mesureur, style, durationMs) }
+    Layout(
+        content = {
+            Text(text = formatDuration(affichee), style = style, color = colors.ink3)
+            Box(contentAlignment = Alignment.Center) { center?.invoke() }
+            Text(
+                // Le temps restant, en négatif : ce qu'on se demande en
+                // écoutant, plus que la durée qu'on lit une fois.
+                text = if (durationMs > 0L) remainingTimeLabel(durationMs, affichee) else "--:--",
+                style = style,
+                color = colors.ink3,
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { (ecoule, milieu, reste), contraintes ->
+        val libres = contraintes.copy(minWidth = 0, minHeight = 0)
+        val gauche = ecoule.measure(libres)
+        val droite = reste.measure(libres)
+        val reserveGauche = maxOf(gauche.width, largeEcoule)
+        val reserveDroite = maxOf(droite.width, largeReste)
+        val largeur = contraintes.maxWidth
+        val entre = (largeur - reserveGauche - reserveDroite).coerceAtLeast(0)
+        val durees = maxOf(gauche.height, droite.height)
+
+        // Remontée sous la ligne : la zone de toucher de 48 dp laisse un vide
+        // sous le trait, que les durées viennent occuper. Elles ne prennent
+        // pas de geste — le toucher les traverse.
+        val placerLesDurees: Placeable.PlacementScope.(Int) -> Unit = { milieuY ->
+            gauche.placeRelative(0, milieuY - gauche.height / 2)
+            droite.placeRelative(largeur - droite.width, milieuY - droite.height / 2)
+        }
+        when {
+            center == null -> {
+                val rangee = maxOf(TIMES_HEIGHT.roundToPx(), durees)
+                val remonte = TIMES_LIFT.roundToPx()
+                layout(largeur, (rangee - remonte).coerceAtLeast(0)) { placerLesDurees(rangee / 2 - remonte) }
             }
-            .heightIn(min = if (center != null) STATUS_HEIGHT else TIMES_HEIGHT),
-    ) {
-        Text(
-            text = formatDuration(affichee),
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.ink3,
-            modifier = place,
-        )
-        // Les deux durées se mesurent d'abord ; les pastilles prennent ce qui
-        // reste, et cèdent si la police agrandie manque de place.
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center?.invoke() }
-        Text(
-            // Le temps restant, en négatif : ce qu'on se demande en
-            // écoutant, plus que la durée qu'on lit une fois.
-            text = if (durationMs > 0L) remainingTimeLabel(durationMs, affichee) else "--:--",
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.ink3,
-            modifier = place,
-        )
+            entre >= centerMinWidth.roundToPx() -> {
+                // La rangée d'état entre les durées : plus haute, elle remonte
+                // davantage et commence 4 dp sous la ligne ; les durées
+                // redescendent de ce que son milieu monte, et restent où les
+                // durées seules les posaient.
+                val pastilles = milieu.measure(libres.copy(maxWidth = entre))
+                val rangee = maxOf(STATUS_HEIGHT.roundToPx(), pastilles.height, durees)
+                val remonte = STATUS_LIFT.roundToPx()
+                layout(largeur, (rangee - remonte).coerceAtLeast(0)) {
+                    placerLesDurees(rangee / 2 - remonte + STATUS_TIMES_DROP.roundToPx())
+                    pastilles.placeRelative(
+                        reserveGauche + (entre - pastilles.width) / 2,
+                        (rangee - pastilles.height) / 2 - remonte,
+                    )
+                }
+            }
+            else -> {
+                // Sa propre ligne, sous les durées, qui gardent leur place
+                // de toujours : elle ne touche pas la zone du sillage.
+                val pastilles = milieu.measure(libres)
+                val rangee = maxOf(TIMES_HEIGHT.roundToPx(), durees)
+                val remonte = TIMES_LIFT.roundToPx()
+                val ligne = maxOf(STATUS_HEIGHT.roundToPx(), pastilles.height)
+                layout(largeur, (rangee - remonte).coerceAtLeast(0) + ligne) {
+                    placerLesDurees(rangee / 2 - remonte)
+                    pastilles.placeRelative(
+                        (largeur - pastilles.width) / 2,
+                        rangee - remonte + (ligne - pastilles.height) / 2,
+                    )
+                }
+            }
+        }
     }
 }
+
+/**
+ * La largeur, en pixels, des formes les plus larges que prennent le temps
+ * écoulé et le temps restant d'un morceau de [durationMs] : sa durée écrite
+ * avec le chiffre le plus large de [style] partout, et le signe moins devant
+ * pour le temps restant.
+ *
+ * Sans durée (un transcodage dont le serveur ne publie pas la durée, un
+ * morceau pas encore préparé), le temps écoulé garde la place d'une écoute
+ * de moins de dix heures ([UNKNOWN_DURATION_SPAN_MS]) : sinon la rangée
+ * d'état changerait de ligne à « 10:00 » ou à « 1:00:00 », en pleine écoute.
+ * Le temps restant s'écrit alors « --:-- », qui ne change pas : rien à
+ * réserver. Quand la durée arrive, la décision se reprend une fois, au
+ * début du morceau.
+ */
+private fun widestTimes(mesureur: TextMeasurer, style: TextStyle, durationMs: Long): Pair<Int, Int> {
+    val chiffre = ('0'..'9').maxBy { mesureur.measure(it.toString(), style).size.width }
+    val forme = formatDuration(if (durationMs > 0L) durationMs else UNKNOWN_DURATION_SPAN_MS)
+        .map { if (it.isDigit()) chiffre else it }
+        .joinToString("")
+    val ecoule = mesureur.measure(forme, style).size.width
+    return if (durationMs > 0L) ecoule to mesureur.measure("−$forme", style).size.width else ecoule to 0
+}
+
+/** L'écoute dont le temps écoulé garde la place quand la durée est inconnue : 9:59:59. */
+private const val UNKNOWN_DURATION_SPAN_MS = 35_999_000L
 
 /**
  * Le sillage du mini-lecteur : une ligne de 2 dp et sa tête, sans onde — il

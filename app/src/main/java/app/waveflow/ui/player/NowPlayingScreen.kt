@@ -89,6 +89,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -595,13 +596,12 @@ private fun TitleBlock(
  * couper de ce qui tient ([PillsRow]) : une étiquette se coupe plutôt qu'une
  * pastille ne tombe sous 48 dp (#135).
  *
- * Ce partage ne tient que si les durées laissent aux trois pastilles les
- * 152 dp qu'elles demandent. Mesuré : à 360 dp et police ×2, un morceau de
- * moins d'une heure les laisse (55 dp par pastille au pire) ; au-delà, les
- * durées s'allongent (« 1:00:00 », « −10:00:00 ») et chaque pastille tombe à
- * 47,5 dp de large pour un morceau d'1 h 30, 37 dp pour 10 h. À 320 dp et
- * police ×2, il faut déjà que l'une des deux durées reste sous dix minutes
- * (« 30:00 » et « −29:59 » ne laissent que 41,5 dp, 10 h que 23,5). Voir #144.
+ * Quand les durées du morceau, à leur plus large, ne laissent pas entre elles
+ * les 48 dp de chacune des trois ([statusRowMinPx]) — une piste longue dans
+ * une fenêtre étroite à grande police —, la rangée passe sur sa propre ligne,
+ * sous les durées (#144). La décision se prend pour le morceau entier, sur
+ * les trois pastilles possibles et non sur celles qui paraissent : la rangée
+ * garde sa place quand on en allume une.
  */
 @Composable
 private fun StatusPills(state: PlayerUiState, trackKey: String, onOpen: (Feuille) -> Unit) {
@@ -692,7 +692,23 @@ internal fun partagerLaPlace(naturelles: List<Int>, disponible: Int): List<Int> 
 }
 
 /** L'écart entre deux pastilles d'état. */
-private val PILL_GAP = 4.dp
+internal val PILL_GAP = 4.dp
+
+/**
+ * La place des trois pastilles d'état à leur cible minimale de 48 dp, écarts
+ * compris, en pixels : chaque pièce arrondie à part, comme [PillsRow] la
+ * consomme. Arrondie d'un bloc, elle manquait d'un pixel à certaines
+ * densités : à 2,625, 152 dp valent 399 px, la rangée en consomme
+ * 3 × 126 + 2 × 11 = 400, et la première pastille tombait à 47,6 dp.
+ */
+internal fun Density.statusRowMinPx(): Int =
+    STATUS_PILLS * PILL_TARGET.roundToPx() + (STATUS_PILLS - 1) * PILL_GAP.roundToPx()
+
+/** Les pastilles d'état possibles : vitesse, veille, boucle. */
+private const val STATUS_PILLS = 3
+
+/** La cible minimale d'une pastille d'état. */
+private val PILL_TARGET = 48.dp
 
 /**
  * Le titre, dans la gouttière, puis le pont.
@@ -728,6 +744,7 @@ private fun Details(
                 loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
                 loopDescription = loopBoundsDescription(loopOfTrack(state.abLoop, track.mediaId)),
                 center = { StatusPills(state = state, trackKey = track.mediaId, onOpen = onOpen) },
+                centerMinWidth = with(LocalDensity.current) { statusRowMinPx().toDp() },
             )
             Transport(
                 state,
