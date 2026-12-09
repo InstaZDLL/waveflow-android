@@ -22,7 +22,7 @@ import androidx.compose.ui.text.TextLayoutResult
  */
 fun SemanticsNodeInteraction.texteEntier(): Boolean {
     val mises = mutableListOf<TextLayoutResult>()
-    fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(mises)
+    val _ = fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(mises)
     val mise = mises.single()
     return mise.lineCount == 1 &&
         !mise.didOverflowHeight &&

@@ -93,7 +93,7 @@ class SillageTest {
         barre()
             .assertIsEnabled()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0:30 sur 3:20"))
-        barre().performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
+        barre().performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(0.5f) }
 
         assertEquals(listOf(DUREE / 2), sauts)
     }

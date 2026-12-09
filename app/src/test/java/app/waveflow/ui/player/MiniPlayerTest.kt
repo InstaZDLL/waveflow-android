@@ -139,7 +139,7 @@ class MiniPlayerTest {
         val noeud = compose.onNodeWithText("Résonance")
         val action = noeud.fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
         assertEquals("Morceau précédent", action.label)
-        action.action()
+        val _ = action.action()
 
         assertEquals(listOf("précédent"), appels)
     }

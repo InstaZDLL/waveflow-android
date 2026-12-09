@@ -205,7 +205,7 @@ class PlaybackServiceBrowseTest {
             .filter { it.thread.isAlive }
             // `getAllLoopers` ramasse aussi les boucles des tests précédents,
             // dont les fils s'arrêtent — « Looper is quitting ».
-            .forEach { boucle -> runCatching { shadowOf(boucle).idle() } }
+            .forEach { boucle -> val _ = runCatching { shadowOf(boucle).idle() } }
     }
 
     /**

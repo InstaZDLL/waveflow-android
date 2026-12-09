@@ -204,7 +204,7 @@ class ServerScreenTest {
     private fun texteAffiche(champ: Int): String {
         val noeud = compose.onAllNodes(hasSetTextAction(), useUnmergedTree = true)[champ].fetchSemanticsNode()
         val mises = mutableListOf<TextLayoutResult>()
-        noeud.config[SemanticsActions.GetTextLayoutResult].action?.invoke(mises)
+        val _ = noeud.config[SemanticsActions.GetTextLayoutResult].action?.invoke(mises)
         return mises.single().layoutInput.text.text
     }
 

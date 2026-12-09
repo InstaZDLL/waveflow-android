@@ -718,7 +718,7 @@ class HomeScreenTest {
 
         val ligne = "Une première écoute · $raison"
         val mises = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(ligne, useUnmergedTree = true).fetchSemanticsNode()
+        val _ = compose.onNodeWithText(ligne, useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult].action!!.invoke(mises)
         assertEquals("la ligne est coupée : ${mises.first().lineCount} lignes", false, mises.first().hasVisualOverflow)
     }

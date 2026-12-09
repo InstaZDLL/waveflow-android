@@ -148,7 +148,7 @@ class PlaybackServiceSeekTest {
     private fun ecouler() {
         ShadowLooper.getAllLoopers()
             .filter { it.thread.isAlive }
-            .forEach { boucle -> runCatching { shadowOf(boucle).idle() } }
+            .forEach { boucle -> val _ = runCatching { shadowOf(boucle).idle() } }
     }
 
     private companion object {

@@ -133,7 +133,7 @@ class SonicComponentsTest {
         }
 
         val mises = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(etiquette, useUnmergedTree = true)
+        val _ = compose.onNodeWithText(etiquette, useUnmergedTree = true)
             .fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(mises)
         // Coupée net, l'étiquette passerait à la ligne et n'en montrerait que
         // la première, finie au dernier mot entier : rien ne dirait qu'il en

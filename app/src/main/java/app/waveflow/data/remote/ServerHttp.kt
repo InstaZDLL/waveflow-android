@@ -261,7 +261,7 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { conti
             // le corps ouvert, donc la connexion retenue : c'est à cette
             // variante de `resume` de le refermer.
             continuation.resume(response) { _, delivered, _ ->
-                runCatching { delivered.close() }
+                val _ = runCatching { delivered.close() }
             }
         }
 

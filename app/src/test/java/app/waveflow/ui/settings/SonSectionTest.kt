@@ -98,7 +98,7 @@ class SonSectionTest {
 
         compose.onNodeWithContentDescription("Pré-amplification")
             .performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(3f) }
 
         assertEquals(listOf<GesteSon>(GesteSon.Preampli(3f)), gestes)
     }
@@ -135,7 +135,7 @@ class SonSectionTest {
 
         compose.onNodeWithContentDescription("Gain par défaut")
             .performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(-3.3f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(-3.3f) }
 
         assertEquals(listOf<GesteSon>(GesteSon.GainParDefaut(-3.5f)), gestes)
     }

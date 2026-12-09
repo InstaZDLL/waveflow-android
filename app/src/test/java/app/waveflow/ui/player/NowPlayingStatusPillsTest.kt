@@ -224,7 +224,7 @@ class NowPlayingStatusPillsTest {
         assertTrue(etiquette, places.isNotEmpty())
         places.any { (i, _) ->
             val mises = mutableListOf<TextLayoutResult>()
-            noeuds[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(mises) }
+            noeuds[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { val _ = it(mises) }
             mises.single().isLineEllipsized(0)
         }
     }

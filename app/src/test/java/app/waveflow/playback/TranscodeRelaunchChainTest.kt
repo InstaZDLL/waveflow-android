@@ -484,7 +484,7 @@ class TranscodeRelaunchChainTest {
         shadowOf(Looper.getMainLooper()).idle()
         ShadowLooper.getAllLoopers()
             .filter { it.thread.isAlive }
-            .forEach { boucle -> runCatching { shadowOf(boucle).idle() } }
+            .forEach { boucle -> val _ = runCatching { shadowOf(boucle).idle() } }
     }
 
     /** Avance l'horloge du lecteur, puis écoule ce qu'elle a rendu dû. */
