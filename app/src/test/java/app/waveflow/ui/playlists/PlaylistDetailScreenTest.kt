@@ -228,8 +228,8 @@ class PlaylistDetailScreenTest {
         // Deux appels dans la même fenêtre : aucune recomposition entre eux ne
         // rafraîchit le rang que la ligne connaît.
         compose.runOnUiThread {
-            descendre.action()
-            descendre.action()
+            val _ = descendre.action()
+            val _ = descendre.action()
         }
         compose.waitForIdle()
 

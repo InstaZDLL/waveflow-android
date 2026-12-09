@@ -332,7 +332,7 @@ class LyricsPaneTest {
     fun `le lecteur d'ecran qui fait defiler les paroles suspend aussi le suivi`() {
         afficher(result = LyricsResult.Found(Lyrics.Synced(beaucoupDeLignes)))
 
-        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 600f) }
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { val _ = it(0f, 600f) }
 
         compose.onNodeWithText("Revenir à la ligne").assertIsDisplayed()
     }

@@ -112,7 +112,7 @@ class SettingsScreenTest {
  */
 private fun SemanticsNodeInteraction.pasCoupe(): Boolean {
     val mises = mutableListOf<TextLayoutResult>()
-    fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(mises)
+    val _ = fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(mises)
     val mise = mises.single()
     return !mise.didOverflowHeight &&
         (0 until mise.lineCount).none { mise.isLineEllipsized(it) || mise.getLineRight(it) > mise.size.width }

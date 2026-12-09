@@ -936,7 +936,7 @@ class Media3PlaybackControllerTest {
                 // précédents, dont les fils s'arrêtent — « Looper is quitting ».
                 // Le filtre écarte le gros du lot, ce garde-fou couvre la
                 // course qui reste.
-                runCatching { shadowOf(boucle).idle() }
+                val _ = runCatching { shadowOf(boucle).idle() }
             }
     }
 

@@ -207,7 +207,7 @@ class CollectionScreenTest {
         // barre change à chaque pas. Lue en composition, cette progression
         // recomposait la page à chaque pas.
         repeat(12) {
-            liste.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 20f) }
+            liste.performSemanticsAction(SemanticsActions.ScrollBy) { val _ = it(0f, 20f) }
             compose.waitForIdle()
         }
         inscription?.dispose()
