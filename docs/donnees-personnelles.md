@@ -129,6 +129,8 @@ ci-dessus), de façon idempotente : recevoir deux fois la même page ne change
 rien à la projection. Un type, une action ou un champ inconnus s'ignorent, et
 le curseur avance. Un changement d'un type connu dont le corps ne se lit pas
 fait jeter la projection du compte et reprendre un instantané (RFC-003).
+Un corps qui n'est pas un objet JSON (`null`, un tableau) se lit comme un
+corps vide : c'est ce changement seul qui est jugé, pas toute la page.
 
 **D5. Un `409` dont le code est `cursor_expired` fait jeter la projection du
 compte et reprendre un instantané**, puis les changements depuis son curseur.
@@ -143,7 +145,9 @@ la réponse reste celle de ce compte, et se range sous lui. Si les données de
 ce compte ont été effacées pendant la requête (D8 bis), la réponse se jette :
 l'effacement et l'écriture d'une réponse passent l'un après l'autre sous un
 même verrou, et l'écriture vérifie sous ce verrou qu'aucun effacement de ce
-compte n'est passé depuis le début de la relève.
+compte n'est passé depuis le début de la relève. Ce début se lit avant de
+demander le jeton : un effacement qui passerait pendant qu'on l'obtient
+jette aussi la réponse.
 
 **D7. L'historique ne garde que les écoutes terminées** (`submission: true`,
 action `append`) ; les signaux « en cours » s'ignorent. Il garde au plus les
@@ -223,12 +227,20 @@ réponse revienne ne s'applique pas deux fois.
 compte par-dessus**, dans l'ordre de la file : un cœur touché hors ligne
 reste plein. Un changement du serveur sur la même cible ne défait pas une
 écriture en attente. Une fois l'écriture remise, le journal du serveur la
-porte après l'autre, et la relève suivante converge.
+porte après l'autre, et la relève suivante converge. Entre la remise et
+cette relève (un aller-retour, D10), l'affichage revient à la projection :
+le cœur peut se vider un instant. Une remise n'écrit pas elle-même dans la
+projection : elle pourrait y rétablir ce qu'une relève, partie entre-temps,
+a déjà retiré sur l'ordre d'un autre appareil, et l'écart resterait
+jusqu'au changement suivant.
 
 **D17. Une nouvelle écriture sur une cible remplace celle qui l'attend
 encore sans avoir jamais été essayée**, qui sort de la file. Une écriture
 déjà essayée reste : le serveur a pu l'appliquer ; la nouvelle la suit.
 Toucher dix fois le cœur hors ligne laisse donc une écriture, pas dix.
+L'envoi marque l'écriture « essayée » avant de partir ; si une nouvelle
+l'a remplacée entre sa lecture et cette marque, elle ne part pas, et la
+nouvelle passe ensuite.
 
 **D18. Une écriture ne part que vers le compte qui l'a faite**, comme une
 écoute (N3) : une autre session la laisse en file sans compter d'essai, et
@@ -282,14 +294,18 @@ serveur.
 
 - à Now Playing, à droite du titre, pour une piste du serveur : l'en-tête du
   lecteur est plein et le reste (voir PASSATION, « L'en-tête du lecteur ») ;
-- dans la barre d'actions d'une page d'album ou d'artiste du serveur, à côté
-  de Lire et Aléatoire ;
-- dans le menu ⋮ d'une ligne de piste du serveur : « Ajouter aux favoris » ou
-  « Retirer des favoris ». Pas de cœur sur chaque ligne.
+- dans la barre du haut d'une page d'album ou d'artiste du serveur, à côté
+  du retour, avec l'étoile qui ouvre « Noter… » : la rangée de Lire et
+  Aléatoire est celle de toutes les collections, et reste telle quelle ;
+- dans le menu ⋮ d'une ligne de piste du serveur (pages d'album et
+  d'artiste, résultats d'une recherche dans le catalogue, page des favoris) :
+  « Ajouter aux favoris » ou « Retirer des favoris ». Pas de cœur sur chaque
+  ligne.
 
 **D25. Les étoiles, dans un menu seulement.** « Noter… » ouvre une feuille à
-cinq étoiles, depuis le menu ⋮ d'une ligne de piste du serveur, depuis
-Now Playing et depuis les pages d'album et d'artiste. Toucher l'étoile de la
+cinq étoiles, depuis le menu ⋮ d'une ligne de piste du serveur, depuis les
+options de Now Playing et depuis la barre du haut des pages d'album et
+d'artiste. Toucher l'étoile de la
 note en cours l'efface (`rating: 0`). Les étoiles ne s'affichent pas dans les
 listes.
 
@@ -309,13 +325,18 @@ rafale à l'ouverture de la page :
   demande s'annule quand la ligne en sort avant la réponse ;
 - **quatre requêtes au plus** en même temps, pour toute l'application ; une
   même fiche n'est jamais demandée deux fois à la fois ;
-- une fiche déjà connue ne se redemande pas : celles de la table, et celles
-  que portent les pistes des signets de l'instantané ;
+- une fiche déjà connue ne se redemande pas : celles de la table, celles
+  que portent les pistes des signets de l'instantané, et celles que le
+  catalogue vient de rendre (les albums et les artistes de ses listes, un
+  album et ses pistes, un artiste et ses albums, les résultats d'une
+  recherche), rangées sous le compte qui les a lues ;
 - une entité qui répond `404` ne s'affiche pas, sans être retirée des
   favoris : le serveur la cache peut-être seulement. Une autre erreur laisse
   la ligne en attente, et la prochaine composition redemande.
 
-Une lecture groupée côté serveur est demandée par le coordinateur.
+Une lecture groupée côté serveur est demandée :
+[InstaZDLL/waveflow-server#507](https://github.com/InstaZDLL/waveflow-server/issues/507).
+Elle remplacerait ces appels un par un sans rien changer à la table.
 
 ### L'historique et les signets
 
@@ -356,4 +377,36 @@ la sauvegarde emporte comme l'historique.
 
 ## Ce qui n'est pas éprouvé
 
-À remplir avec le code.
+- **Rien n'a été vu à l'écran.** Le cœur, les étoiles, la page des favoris,
+  l'avis « Repris à… » et l'effacement à la déconnexion demandent une
+  session ouverte sur un serveur, que seul l'utilisateur ouvre : ils sont
+  compilés et câblés, pas regardés.
+- **Les signets au lecteur.** Les seuils et le pilote (`SignetsDuLecteur`)
+  sont éprouvés sur la JVM ; la traduction des événements de Media3
+  (`SuiviDesSignets` : changement de piste, pause, saut, fin, arrêt du
+  service) ne l'est pas : Robolectric ne décode pas l'audio, la position
+  n'avance pas. L'ordre « discontinuité puis changement de piste » de Media3
+  est supposé ; s'il s'inversait, l'écriture de la piste quittée se perdrait
+  sans rien casser d'autre.
+- **Les courses entre fils** : le verrou du basculement d'un favori (deux
+  touchers en rafale), l'effacement d'un compte pendant une relève hors du
+  cas testé (effacé pendant la requête de l'instantané ; pas pendant
+  l'obtention du jeton, D6), la file qui relit le compte de la session
+  après avoir pris un jeton (une session changée entre la lecture d'une
+  écriture et son envoi, D18), une écriture remplacée entre sa lecture et sa
+  marque « essayée » (D17), un toucher du cœur pendant l'effacement de son
+  compte, et une fiche rangée par une autre demande entre le regard d'une
+  ligne et sa requête. Les gardes sont posées ; `runTest` ne les éprouve
+  pas. Sans garde : une note, ou un signet que le lecteur pose pour la piste
+  en cours, peut entrer en file sous un compte qu'on vient d'effacer ;
+  l'écriture ne part que si ce compte se reconnecte (D18). Le cas testé de D18 est celui
+  d'une session déjà ouverte sur un autre compte.
+- **Les fiches** sont éprouvées contre un faux catalogue, sur de vrais fils
+  (concurrence de quatre, une requête par fiche, annulation à la dernière
+  ligne) ; pas contre un vrai serveur. Elles partent une par une, en
+  attendant la lecture groupée demandée au serveur
+  ([InstaZDLL/waveflow-server#507](https://github.com/InstaZDLL/waveflow-server/issues/507)).
+  Tant qu'elles se chargent ligne à ligne, la file d'une section de la page
+  des favoris ne compte que les titres dont la fiche est déjà là.
+- **L'accusé de lecture** part au mieux ; aucun test ne vérifie ce que le
+  serveur en fait (la purge du journal, D13).
