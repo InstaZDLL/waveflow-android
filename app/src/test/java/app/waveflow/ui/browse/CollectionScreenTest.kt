@@ -201,6 +201,8 @@ class CollectionScreenTest {
         // qui en descendent : le corps de la page, sa liste, ses lignes.
         val inscription = compose.runOnIdle { racine!!.setObserver(compteur) }
         val liste = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
+        val titre = compose.onNode(hasText("Long") and isHeading())
+        val hautAvant = titre.fetchSemanticsNode().boundsInRoot.top
         val premierPas = recompositions
 
         // Douze pas de 20 px : l'en-tête se replie en partie, et le fond de la
@@ -212,6 +214,11 @@ class CollectionScreenTest {
         }
         inscription?.dispose()
 
+        // La liste a défilé pour de bon : sans défilement, rien ne recomposait
+        // non plus, et le test passait sans rien éprouver. Monté des 240 px,
+        // l'en-tête reste le premier élément, donc replié en partie.
+        assertEquals(hautAvant - 12 * 20f, titre.fetchSemanticsNode().boundsInRoot.top, 0.5f)
+        titre.assertIsDisplayed()
         assertEquals(premierPas, recompositions)
     }
 
