@@ -117,11 +117,13 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
 - **La revue CodeRabbit locale ne change pas** :
   `coderabbit review --agent --use-credits`, sur le diff exact, avant **chaque**
   push. La CLI est connectée au nouveau compte sur le PC, le Mac et le Fedora.
-  **Depuis le 10/12, elle refuse toute revue sur le PC**, avec ou sans
-  `--use-credits` (« Sign in to CodeRabbit with the account linked to this
-  organization… »), alors que `coderabbit auth status` montre le bon compte et
-  un siège attribué. Cause inconnue, pas réparé : le lot 17 est passé sans
-  revue locale, avec l'accord du mainteneur, et sa PR le dit.
+  Le 10/12, elle a refusé toute revue sur le PC (« Sign in to CodeRabbit with
+  the account linked to this organization… »), alors que `coderabbit auth
+  status` montrait le bon compte : la CLI déduit la plateforme du remote git,
+  et `origin` pointe sur **GitHub**, alors que le compte et le plan sont sur
+  **Bitbucket**. Réparé le 10/12. Si le message revient, chercher d'abord
+  de ce côté. Le lot 17 est passé sans revue locale, avec l'accord du
+  mainteneur, et sa PR le dit.
   `bkt` est connecté sur le PC et le Mac, **pas sur le Fedora**. Le SSH vers
   `ssh.bitbucket.org` utilise la clé de GitHub sur le PC. S'il échoue, le
   signaler à l'utilisateur au lieu de le contourner. Le coordinateur pousse
