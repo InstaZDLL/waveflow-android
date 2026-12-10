@@ -1,0 +1,558 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 4,
+    "identityHash": "61aba97fc586250320b14c6fc0ef6fef",
+    "entities": [
+      {
+        "tableName": "playlists",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "playlist_songs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`playlistId` INTEGER NOT NULL, `songId` INTEGER NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`playlistId`, `songId`), FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "playlistId",
+            "columnName": "playlistId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "songId",
+            "columnName": "songId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "playlistId",
+            "songId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_playlist_songs_playlistId",
+            "unique": false,
+            "columnNames": [
+              "playlistId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_playlist_songs_playlistId` ON `${TABLE_NAME}` (`playlistId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "playlists",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "playlistId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "play_history",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`media_id` TEXT NOT NULL, `last_played_at` INTEGER NOT NULL, `play_count` INTEGER NOT NULL, PRIMARY KEY(`media_id`))",
+        "fields": [
+          {
+            "fieldPath": "mediaId",
+            "columnName": "media_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastPlayedAtMs",
+            "columnName": "last_played_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "playCount",
+            "columnName": "play_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "media_id"
+          ]
+        }
+      },
+      {
+        "tableName": "ecoutes_en_attente",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `operation_id` TEXT NOT NULL, `compte` TEXT NOT NULL, `track_id` TEXT NOT NULL, `played_at` INTEGER NOT NULL, `essais` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operationId",
+            "columnName": "operation_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trackId",
+            "columnName": "track_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "playedAtMs",
+            "columnName": "played_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "essais",
+            "columnName": "essais",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_ecoutes_en_attente_operation_id",
+            "unique": true,
+            "columnNames": [
+              "operation_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_ecoutes_en_attente_operation_id` ON `${TABLE_NAME}` (`operation_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "synchro_curseurs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `curseur` INTEGER NOT NULL, PRIMARY KEY(`compte`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "curseur",
+            "columnName": "curseur",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte"
+          ]
+        }
+      },
+      {
+        "tableName": "favoris_du_serveur",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `sorte` TEXT NOT NULL, `entite_id` TEXT NOT NULL, `pose_le` INTEGER NOT NULL, PRIMARY KEY(`compte`, `sorte`, `entite_id`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sorte",
+            "columnName": "sorte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entiteId",
+            "columnName": "entite_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "poseLeMs",
+            "columnName": "pose_le",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte",
+            "sorte",
+            "entite_id"
+          ]
+        }
+      },
+      {
+        "tableName": "notes_du_serveur",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `sorte` TEXT NOT NULL, `entite_id` TEXT NOT NULL, `note` INTEGER NOT NULL, PRIMARY KEY(`compte`, `sorte`, `entite_id`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sorte",
+            "columnName": "sorte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entiteId",
+            "columnName": "entite_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte",
+            "sorte",
+            "entite_id"
+          ]
+        }
+      },
+      {
+        "tableName": "historique_du_serveur",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `track_id` TEXT NOT NULL, `joue_le` INTEGER NOT NULL, PRIMARY KEY(`compte`, `track_id`, `joue_le`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trackId",
+            "columnName": "track_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "joueLeMs",
+            "columnName": "joue_le",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte",
+            "track_id",
+            "joue_le"
+          ]
+        }
+      },
+      {
+        "tableName": "signets_du_serveur",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `track_id` TEXT NOT NULL, `position_ms` INTEGER NOT NULL, `commentaire` TEXT, `maj_le` INTEGER NOT NULL, PRIMARY KEY(`compte`, `track_id`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trackId",
+            "columnName": "track_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "positionMs",
+            "columnName": "position_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "commentaire",
+            "columnName": "commentaire",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "majLeMs",
+            "columnName": "maj_le",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte",
+            "track_id"
+          ]
+        }
+      },
+      {
+        "tableName": "fiches_du_serveur",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `sorte` TEXT NOT NULL, `entite_id` TEXT NOT NULL, `titre` TEXT NOT NULL, `artiste` TEXT, `artiste_id` TEXT, `album` TEXT, `album_id` TEXT, `numero` INTEGER, `annee` INTEGER, `duree_ms` INTEGER NOT NULL, `pochette` TEXT, `gain_piste` REAL, `crete_piste` REAL, `gain_album` REAL, `crete_album` REAL, `absente` INTEGER NOT NULL, PRIMARY KEY(`compte`, `sorte`, `entite_id`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sorte",
+            "columnName": "sorte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entiteId",
+            "columnName": "entite_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "titre",
+            "columnName": "titre",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artiste",
+            "columnName": "artiste",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artisteId",
+            "columnName": "artiste_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "album",
+            "columnName": "album",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "albumId",
+            "columnName": "album_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "numero",
+            "columnName": "numero",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "annee",
+            "columnName": "annee",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "dureeMs",
+            "columnName": "duree_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pochette",
+            "columnName": "pochette",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "gainPisteDb",
+            "columnName": "gain_piste",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "cretePiste",
+            "columnName": "crete_piste",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "gainAlbumDb",
+            "columnName": "gain_album",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "creteAlbum",
+            "columnName": "crete_album",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "absente",
+            "columnName": "absente",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte",
+            "sorte",
+            "entite_id"
+          ]
+        }
+      },
+      {
+        "tableName": "ecritures_en_attente",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `compte` TEXT NOT NULL, `operation_id` TEXT NOT NULL, `methode` TEXT NOT NULL, `chemin` TEXT NOT NULL, `corps` TEXT, `cible` TEXT NOT NULL, `essayee` INTEGER NOT NULL, `essais` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operationId",
+            "columnName": "operation_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "methode",
+            "columnName": "methode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chemin",
+            "columnName": "chemin",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "corps",
+            "columnName": "corps",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "cible",
+            "columnName": "cible",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "essayee",
+            "columnName": "essayee",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "essais",
+            "columnName": "essais",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_ecritures_en_attente_operation_id",
+            "unique": true,
+            "columnNames": [
+              "operation_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_ecritures_en_attente_operation_id` ON `${TABLE_NAME}` (`operation_id`)"
+          },
+          {
+            "name": "index_ecritures_en_attente_compte_cible",
+            "unique": false,
+            "columnNames": [
+              "compte",
+              "cible"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_ecritures_en_attente_compte_cible` ON `${TABLE_NAME}` (`compte`, `cible`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '61aba97fc586250320b14c6fc0ef6fef')"
+    ]
+  }
+}

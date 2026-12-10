@@ -84,6 +84,42 @@ class WaveFlowDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `la migration vers les donnees personnelles garde la file des ecoutes et les playlists`() = runTest {
+        creerBaseVersion(3) { base ->
+            base.execSQL(
+                "INSERT INTO ecoutes_en_attente (operation_id, compte, track_id, played_at, essais) " +
+                    "VALUES ('op', 'c', 't', 5, 0)",
+            )
+        }
+
+        val base = migree()
+
+        try {
+            assertEquals(NOM, base.playlistDao().observePlaylists().first().single().name)
+            assertEquals("t", base.ecoutesEnAttenteDao().toutes().single().trackId)
+            // Les tables neuves répondent, l'index d'unicité de la file d'écritures compris.
+            val perso = base.donneesPersoDao()
+            perso.insererFavoris(listOf(FavoriEntity("c", "track", "a", poseLeMs = 1L)))
+            assertEquals("a", perso.observerFavoris("c").first().single().entiteId)
+            val ecritures = base.ecrituresEnAttenteDao()
+            val ecriture = EcritureEnAttenteEntity(
+                compte = "c",
+                operationId = "op",
+                methode = "PUT",
+                chemin = "api/v2/favorites/track/a",
+                corps = null,
+                cible = "favorite:track:a",
+                essayee = true,
+            )
+            ecritures.ajouter(ecriture, plafond = 10)
+            ecritures.ajouter(ecriture, plafond = 10)
+            assertEquals(1, ecritures.toutes().size)
+        } finally {
+            base.close()
+        }
+    }
+
     /** La base du fichier, ouverte comme l'application l'ouvre : toutes les migrations. */
     private fun migree(): WaveFlowDatabase = Room.databaseBuilder(context, WaveFlowDatabase::class.java, BASE)
         .avecLesMigrations()

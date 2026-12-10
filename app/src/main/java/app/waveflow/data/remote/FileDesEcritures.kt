@@ -1,0 +1,405 @@
+package app.waveflow.data.remote
+
+import android.database.sqlite.SQLiteException
+import android.util.Log
+import app.waveflow.data.local.EcritureEnAttenteEntity
+import app.waveflow.data.local.EcrituresEnAttenteDao
+import app.waveflow.model.ServerSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Une écriture vers le serveur, avant d'entrer en file : ce qu'elle change
+ * ([cible]) et la requête qui le change. Les fabriques sont dans le
+ * compagnon : elles seules savent les chemins et les corps du serveur.
+ */
+data class Ecriture(val cible: String, val requete: RequeteDEcriture) {
+
+    companion object {
+
+        /** Pose ([pose] vrai) ou retire un favori (D14). `null` pour une entité que le serveur ne prend pas (D23). */
+        fun favori(sorte: String, entiteId: String, pose: Boolean): Ecriture? {
+            if (sorte !in SORTES_D_ENTITES || !estUnUuid(entiteId)) return null
+            return Ecriture(
+                cible = cibleDuFavori(sorte, entiteId),
+                requete = RequeteDEcriture(
+                    methode = if (pose) MethodeDEcriture.PUT else MethodeDEcriture.DELETE,
+                    chemin = "api/v2/favorites/$sorte/$entiteId",
+                ),
+            )
+        }
+
+        /** Pose une note de 1 à [NOTE_MAX], ou l'efface (0) ; D25. */
+        fun note(sorte: String, entiteId: String, note: Int): Ecriture? {
+            if (sorte !in SORTES_D_ENTITES || !estUnUuid(entiteId) || note !in 0..NOTE_MAX) return null
+            return Ecriture(
+                cible = cibleDeLaNote(sorte, entiteId),
+                requete = RequeteDEcriture(
+                    methode = MethodeDEcriture.PUT,
+                    chemin = "api/v2/ratings/$sorte/$entiteId",
+                    corps = """{"rating":$note}""",
+                ),
+            )
+        }
+
+        /** Pose le signet de [trackId] à [positionMs] (D29), sans commentaire. */
+        fun signet(trackId: String, positionMs: Long): Ecriture? {
+            if (!estUnUuid(trackId) || positionMs < 0) return null
+            return Ecriture(
+                cible = cibleDuSignet(trackId),
+                requete = RequeteDEcriture(
+                    methode = MethodeDEcriture.PUT,
+                    chemin = "api/v2/bookmarks/$trackId",
+                    corps = """{"position_ms":$positionMs}""",
+                ),
+            )
+        }
+
+        /** Efface le signet de [trackId] (D29) ; le serveur répond `204` même sans signet. */
+        fun sansSignet(trackId: String): Ecriture? {
+            if (!estUnUuid(trackId)) return null
+            return Ecriture(
+                cible = cibleDuSignet(trackId),
+                requete = RequeteDEcriture(methode = MethodeDEcriture.DELETE, chemin = "api/v2/bookmarks/$trackId"),
+            )
+        }
+
+        fun cibleDuFavori(sorte: String, entiteId: String) = "favorite:$sorte:$entiteId"
+
+        fun cibleDeLaNote(sorte: String, entiteId: String) = "rating:$sorte:$entiteId"
+
+        fun cibleDuSignet(trackId: String) = "bookmark:$trackId"
+
+        /** Le serveur attend un UUID ; tout autre identifiant répondrait `404` ou `422` à chaque essai. */
+        fun estUnUuid(id: String): Boolean = try {
+            UUID.fromString(id).toString().equals(id, ignoreCase = true)
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
+}
+
+/**
+ * Les écritures des données personnelles, mises en file sur le téléphone
+ * puis remises au serveur. Les règles D14 à D22 sont dans
+ * `docs/donnees-personnelles.md` ; le rythme est celui des écoutes
+ * (`EnvoiDesEcoutes`, N10 à N12), dans une boucle à part.
+ *
+ * @param apresRemise appelé après une tournée qui a remis au moins une
+ *   écriture : la relève suivante en ramène l'effet (D10).
+ */
+class FileDesEcritures(
+    private val file: EcrituresEnAttenteDao,
+    private val api: SynchroApi,
+    private val session: ServerSessionRepository,
+    private val reseau: SuiviDuReseau,
+    private val apresRemise: () -> Unit = {},
+) {
+
+    private val reveil = Channel<Unit>(Channel.CONFLATED)
+    private val retourDuReseau = Channel<Unit>(Channel.CONFLATED)
+
+    /** Le suivi du réseau en cours. Lu et écrit par la seule boucle. */
+    private var suivi: AutoCloseable? = null
+
+    /** L'attente après le prochain échec. Lue et écrite par la seule boucle. */
+    private var attente = ATTENTE_MIN
+
+    /** Comment finit une tournée. */
+    enum class Issue {
+        /** Plus rien à remettre pour le compte ouvert. */
+        Videe,
+
+        /** Pas de session, ou la session refuse : on attend qu'elle change. */
+        Bloquee,
+
+        /** Le serveur n'a pas pris l'écriture de tête ; on réessaiera après l'attente. */
+        Echec,
+    }
+
+    /**
+     * Met [ecriture] en file sous [compte], le compte qui l'a faite (D18),
+     * avec son identifiant d'opération, tiré une fois pour toutes (D15), puis
+     * réveille la file.
+     *
+     * @return faux si la base l'a refusée : rien n'est en file.
+     */
+    suspend fun mettreEnFile(compte: String, ecriture: Ecriture): Boolean {
+        val ligne = EcritureEnAttenteEntity(
+            compte = compte,
+            operationId = UUID.randomUUID().toString(),
+            methode = ecriture.requete.methode.name,
+            chemin = ecriture.requete.chemin,
+            corps = ecriture.requete.corps,
+            cible = ecriture.cible,
+        )
+        try {
+            file.ajouter(ligne, plafond = PLAFOND_FILE)
+        } catch (panne: SQLiteException) {
+            Log.w(TAG, "Écriture non mise en file", panne)
+            return false
+        }
+        reveiller()
+        return true
+    }
+
+    /** Relance une tournée sans attendre (D19). */
+    fun reveiller() {
+        reveil.trySend(Unit)
+    }
+
+    /**
+     * La boucle de la file, jusqu'à l'annulation de l'appelant : celle des
+     * écoutes (`EnvoiDesEcoutes.tourner`), à l'identique.
+     */
+    suspend fun tourner() {
+        coroutineScope {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                session.session
+                    .map(::compteDe)
+                    .distinctUntilChanged()
+                    .filterNotNull()
+                    .collect { reveiller() }
+            }
+
+            try {
+                while (true) {
+                    reveil.tryReceive()
+                    if (tourneeGardee() == Issue.Echec) {
+                        withTimeoutOrNull(attente) {
+                            select {
+                                reveil.onReceive {}
+                                retourDuReseau.onReceive {}
+                            }
+                        }
+                        attente = (attente * 2).coerceAtMost(ATTENTE_MAX)
+                    } else {
+                        arreterDeSuivreLeReseau()
+                        reveil.receive()
+                    }
+                }
+            } finally {
+                arreterDeSuivreLeReseau()
+            }
+        }
+    }
+
+    private fun suivreLeReseau() {
+        if (suivi == null) {
+            suivi = try {
+                reseau.ouvrir { retourDuReseau.trySend(Unit) }
+            } catch (refus: RuntimeException) {
+                Log.w(TAG, "Réseau non suivi : les écritures repartiront au bout de l'attente", refus)
+                AutoCloseable {}
+            }
+        }
+        retourDuReseau.tryReceive()
+    }
+
+    private fun arreterDeSuivreLeReseau() {
+        suivi?.close()
+        suivi = null
+    }
+
+    private fun compteDe(session: ServerSession): String? =
+        (session as? ServerSession.Connected)?.let(SuggestionsDuCatalogue::compteDe)
+
+    /**
+     * Remet les écritures du compte ouvert, la plus ancienne d'abord, jusqu'à
+     * vider sa file ou au premier échec (D19) ; puis réveille la relève si
+     * l'une d'elles a été remise (D10).
+     *
+     * Interne : seule la boucle de [tourner] l'appelle, une tournée à la fois.
+     */
+    internal suspend fun tournee(): Issue {
+        var remises = 0
+        var issue: Issue? = null
+        try {
+            while (issue == null) {
+                issue = when (val suite = remettreLaPremiere()) {
+                    Suite.Remise -> null.also { remises++ }
+                    Suite.Sortie -> null
+                    is Suite.Fin -> suite.issue
+                }
+            }
+        } finally {
+            // Même si la tournée casse ensuite : ce que le serveur a reçu doit
+            // revenir par la relève (D10).
+            if (remises > 0) apresRemise()
+        }
+        return issue
+    }
+
+    private sealed interface Suite {
+        data object Remise : Suite
+        data object Sortie : Suite
+        data class Fin(val issue: Issue) : Suite
+    }
+
+    private suspend fun remettreLaPremiere(): Suite {
+        val connectee = session.session.value as? ServerSession.Connected ?: return Suite.Fin(Issue.Bloquee)
+        val ecriture = file.premiere(SuggestionsDuCatalogue.compteDe(connectee)) ?: return Suite.Fin(Issue.Videe)
+
+        suivreLeReseau()
+        // Avant l'envoi : le serveur a pu l'appliquer même sans réponse, elle
+        // ne se remplace plus (D17). Remplacée entre sa lecture et ici, elle
+        // ne part pas : celle qui l'a remplacée vient ensuite. L'écriture de la
+        // marque est le seul point où les deux se tranchent.
+        val reservee = file.marquerEssayee(ecriture.id) > 0
+        return if (!reservee) {
+            Suite.Sortie
+        } else {
+            when (val reponse = envoyer(ecriture)) {
+                Reponse.Recue -> {
+                    file.retirer(ecriture.id)
+                    attente = ATTENTE_MIN
+                    Suite.Remise
+                }
+                is Reponse.Abandonnee -> {
+                    Log.i(TAG, "Écriture abandonnée (${reponse.raison}) : ${ecriture.cible}")
+                    file.retirer(ecriture.id)
+                    attente = ATTENTE_MIN
+                    Suite.Sortie
+                }
+                Reponse.Conflit -> {
+                    val nouvelle = UUID.randomUUID().toString()
+                    if (file.renouvelerLOperation(ecriture.id, nouvelle, plafond = ESSAIS_MAX)) {
+                        Log.w(TAG, "Écriture abandonnée après $ESSAIS_MAX essais : ${ecriture.cible}")
+                    }
+                    Suite.Fin(Issue.Echec)
+                }
+                Reponse.EnEchec -> {
+                    if (file.compterUnEchec(ecriture.id, plafond = ESSAIS_MAX)) {
+                        Log.w(TAG, "Écriture abandonnée après $ESSAIS_MAX essais : ${ecriture.cible}")
+                    }
+                    Suite.Fin(Issue.Echec)
+                }
+                Reponse.Indisponible -> Suite.Fin(Issue.Echec)
+                Reponse.Refusee -> Suite.Fin(Issue.Bloquee)
+            }
+        }
+    }
+
+    private suspend fun tourneeGardee(): Issue = try {
+        tournee()
+    } catch (annulee: CancellationException) {
+        throw annulee
+    } catch (panne: Exception) {
+        Log.w(TAG, "Tournée des écritures interrompue", panne)
+        Issue.Echec
+    }
+
+    /** Ce qu'une réponse fait de l'écriture : le tableau de D20. */
+    private sealed interface Reponse {
+        data object Recue : Reponse
+        data class Abandonnee(val raison: Int?) : Reponse
+
+        /** `409` `conflict` : un nouvel identifiant, et un essai compté. */
+        data object Conflit : Reponse
+        data object EnEchec : Reponse
+        data object Indisponible : Reponse
+        data object Refusee : Reponse
+    }
+
+    private suspend fun envoyer(ecriture: EcritureEnAttenteEntity): Reponse = try {
+        envoyerAvecUnSecondJeton(ecriture)
+    } catch (refuse: ServerException.Unauthorized) {
+        Log.i(TAG, "Session refusée : les écritures attendent la prochaine", refuse)
+        Reponse.Refusee
+    } catch (coupe: ServerException.Unreachable) {
+        Log.i(TAG, "Serveur injoignable : les écritures attendent", coupe)
+        Reponse.Indisponible
+    } catch (redirigee: ServerException.Redirected) {
+        Log.i(TAG, "Écriture redirigée, non suivie : elle attend", redirigee)
+        Reponse.Indisponible
+    } catch (indisponible: SessionIndisponible) {
+        Log.i(TAG, "Session impossible à renouveler pour l'instant", indisponible)
+        Reponse.Indisponible
+    } catch (rejet: ServerException.Rejected) {
+        reponseAuRejet(rejet)
+    } catch (panne: ServerException.Unexpected) {
+        val code = panne.httpCode
+        if (code in RELAIS_SANS_SERVEUR || code in REDIRECTIONS) Reponse.Indisponible else Reponse.EnEchec
+    }
+
+    /** Un refus du serveur, selon le tableau de D20. */
+    private fun reponseAuRejet(rejet: ServerException.Rejected): Reponse = when {
+        rejet.httpCode == HTTP_NOT_FOUND || rejet.httpCode == HTTP_UNPROCESSABLE ->
+            Reponse.Abandonnee(rejet.httpCode)
+        rejet.httpCode == HTTP_CONFLICT && rejet.code == CONFLICT -> Reponse.Conflit
+        rejet.httpCode == HTTP_TOO_MANY_REQUESTS -> Reponse.Indisponible
+        else -> Reponse.EnEchec
+    }
+
+    private suspend fun envoyerAvecUnSecondJeton(ecriture: EcritureEnAttenteEntity): Reponse {
+        val premier = autorisePour(ecriture) ?: return Reponse.Refusee
+        return try {
+            remettre(premier, ecriture)
+        } catch (refuse: ServerException.Unauthorized) {
+            session.expireAccessToken(premier.accessToken)
+            val renouvele = autorisePour(ecriture) ?: throw refuse
+            remettre(renouvele, ecriture)
+        }
+    }
+
+    private suspend fun remettre(appel: AuthorizedCall, ecriture: EcritureEnAttenteEntity): Reponse {
+        api.ecrire(
+            serverUrl = appel.serverUrl,
+            accessToken = appel.accessToken,
+            operationId = ecriture.operationId,
+            requete = RequeteDEcriture(
+                methode = MethodeDEcriture.valueOf(ecriture.methode),
+                chemin = ecriture.chemin,
+                corps = ecriture.corps,
+            ),
+        )
+        return Reponse.Recue
+    }
+
+    /** Un jeton du compte qui a fait [ecriture], ou `null` (D18). */
+    private suspend fun autorisePour(ecriture: EcritureEnAttenteEntity): AuthorizedCall? {
+        val appel = try {
+            session.authorize()
+        } catch (panne: ServerException) {
+            throw SessionIndisponible(panne)
+        }
+        return appel?.takeIf { it.compte == ecriture.compte }
+    }
+
+    private class SessionIndisponible(cause: ServerException) : Exception(cause.message, cause)
+
+    internal companion object {
+        private const val TAG = "FileDesEcritures"
+
+        /** D21. */
+        const val PLAFOND_FILE = 1_000
+
+        /** D21. */
+        const val ESSAIS_MAX = 10
+
+        /** D19 : comme les écoutes (N11). */
+        val ATTENTE_MIN = 30.seconds
+        val ATTENTE_MAX = 30.minutes
+
+        /** Le `code` du `409` d'un identifiant d'opération déjà servi (D20). */
+        const val CONFLICT = "conflict"
+
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_CONFLICT = 409
+        private const val HTTP_UNPROCESSABLE = 422
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+        private val RELAIS_SANS_SERVEUR = setOf(502, 503, 504)
+        private val REDIRECTIONS = 300..399
+    }
+}

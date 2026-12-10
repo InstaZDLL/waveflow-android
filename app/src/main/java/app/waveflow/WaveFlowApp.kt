@@ -20,10 +20,15 @@ import app.waveflow.data.lyrics.SidecarLyricsReader
 import app.waveflow.data.preferencesStoreOf
 import app.waveflow.data.remote.CatalogRepository
 import app.waveflow.data.remote.DataStoreSessionStore
+import app.waveflow.data.remote.DonneesPersonnelles
 import app.waveflow.data.remote.EnvoiDesEcoutes
+import app.waveflow.data.remote.FichesDuServeur
+import app.waveflow.data.remote.FileDesEcritures
 import app.waveflow.data.remote.HttpCatalogApi
 import app.waveflow.data.remote.HttpEcoutesApi
 import app.waveflow.data.remote.HttpServerApi
+import app.waveflow.data.remote.HttpSynchroApi
+import app.waveflow.data.remote.ReleveDesDonnees
 import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerImageAuthInterceptor
 import app.waveflow.data.remote.ServerSessionRepository
@@ -33,6 +38,7 @@ import app.waveflow.playback.Media3PlaybackController
 import app.waveflow.playback.PlaybackController
 import app.waveflow.playback.PlaybackNotices
 import app.waveflow.playback.RemoteMediaCache
+import app.waveflow.playback.SignetsDuLecteur
 import app.waveflow.playback.SleepTimer
 import app.waveflow.playback.suiviDuReseau
 import coil.ImageLoader
@@ -59,6 +65,7 @@ class WaveFlowApp : Application(), ImageLoaderFactory {
         container = AppContainer(this)
         container.restoreServerSession()
         container.demarrerEnvoiDesEcoutes()
+        container.demarrerLaSynchro()
     }
 
     /**
@@ -182,9 +189,14 @@ class AppContainer(app: Application) {
         deviceName = Build.MODEL ?: "Android",
     )
 
+    private val catalogApi = HttpCatalogApi(serverHttp)
+
     val catalogRepository = CatalogRepository(
-        api = HttpCatalogApi(serverHttp),
+        api = catalogApi,
         sessionRepository = serverSessionRepository,
+        // Par la relève : sous son verrou, et pour le compte ouvert seulement
+        // (D8 bis). Lue à l'appel, une fois le conteneur construit.
+        rangerLesFiches = { releveDesDonnees.rangerLesFiches(it) },
     )
 
     /**
@@ -197,6 +209,49 @@ class AppContainer(app: Application) {
         api = HttpEcoutesApi(serverHttp),
         session = serverSessionRepository,
         reseau = appContext.suiviDuReseau(),
+    )
+
+    private val synchroApi = HttpSynchroApi(serverHttp)
+
+    /**
+     * La relève des données personnelles (`docs/donnees-personnelles.md`, D1 à
+     * D13) : portée par l'application, comme l'envoi des écoutes, et sans
+     * minuteur (D10).
+     */
+    val releveDesDonnees = ReleveDesDonnees(
+        dao = database.donneesPersoDao(),
+        api = synchroApi,
+        session = serverSessionRepository,
+    )
+
+    /** Les écritures des données personnelles, en file puis remises (D14 à D22). */
+    val fileDesEcritures = FileDesEcritures(
+        file = database.ecrituresEnAttenteDao(),
+        api = synchroApi,
+        session = serverSessionRepository,
+        reseau = appContext.suiviDuReseau(),
+        apresRemise = releveDesDonnees::reveiller,
+    )
+
+    /** Les données personnelles, pour les écrans et le lecteur (D14 à D29). */
+    val donneesPersonnelles = DonneesPersonnelles(
+        dao = database.donneesPersoDao(),
+        ecritures = database.ecrituresEnAttenteDao(),
+        file = fileDesEcritures,
+        releve = releveDesDonnees,
+        session = serverSessionRepository,
+    )
+
+    /** Les signets des pistes longues, au fil de la lecture (D29). */
+    val signetsDuLecteur = SignetsDuLecteur(magasin = donneesPersonnelles, portee = applicationScope)
+
+    /** Les fiches des favoris, de l'historique et des signets (D27). */
+    val fichesDuServeur = FichesDuServeur(
+        dao = database.donneesPersoDao(),
+        api = catalogApi,
+        session = serverSessionRepository,
+        portee = applicationScope,
+        ranger = releveDesDonnees::rangerLesFiches,
     )
 
     /**
@@ -222,5 +277,11 @@ class AppContainer(app: Application) {
     /** Lance l'envoi des écoutes, pour la vie du processus (N12, N13). */
     fun demarrerEnvoiDesEcoutes() {
         applicationScope.launch { envoiDesEcoutes.tourner() }
+    }
+
+    /** Lance la relève et la file d'écritures, pour la vie du processus (D10, D19). */
+    fun demarrerLaSynchro() {
+        applicationScope.launch { releveDesDonnees.tourner() }
+        applicationScope.launch { fileDesEcritures.tourner() }
     }
 }

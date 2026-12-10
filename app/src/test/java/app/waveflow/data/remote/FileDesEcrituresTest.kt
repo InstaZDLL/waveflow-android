@@ -1,0 +1,265 @@
+package app.waveflow.data.remote
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.waveflow.data.local.EcritureEnAttenteEntity
+import app.waveflow.data.local.EcrituresEnAttenteDao
+import app.waveflow.data.local.FavoriEntity
+import app.waveflow.data.local.WaveFlowDatabase
+import app.waveflow.model.ServerSession
+import app.waveflow.testing.FakeServerApi
+import app.waveflow.testing.FakeSessionStore
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.util.Collections
+import java.util.UUID
+
+/**
+ * La file des écritures face à un serveur de test qui répond comme
+ * `waveflow-server` (`docs/donnees-personnelles.md`, D14 à D22). La file est la
+ * vraie table Room, et les requêtes partent par le vrai client HTTP.
+ */
+@RunWith(RobolectricTestRunner::class)
+class FileDesEcrituresTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private lateinit var server: MockWebServer
+    private lateinit var base: WaveFlowDatabase
+    private val dao: EcrituresEnAttenteDao get() = base.ecrituresEnAttenteDao()
+
+    private val recues: MutableList<RecordedRequest> = Collections.synchronizedList(mutableListOf())
+
+    /** Le statut que rend la prochaine écriture, et le `code` de son corps d'erreur. */
+    @Volatile
+    private var reponse: Pair<Int, String> = 204 to ""
+
+    /** Les remises annoncées à la relève (D10). */
+    @Volatile
+    private var remisesAnnoncees = 0
+
+    @Before
+    fun setUp() {
+        effacerLaBase()
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                recues += request
+                val (statut, code) = reponse
+                return when {
+                    statut == 204 -> MockResponse().setResponseCode(204)
+                    statut in 300..399 -> MockResponse().setResponseCode(statut).setHeader("Location", "/login")
+                    else -> MockResponse().setResponseCode(statut)
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("""{"code":"$code","message":"Réponse $statut"}""")
+                }
+            }
+        }
+        server.start()
+        base = WaveFlowDatabase.build(context)
+    }
+
+    @After
+    fun tearDown() {
+        base.close()
+        server.shutdown()
+        effacerLaBase()
+    }
+
+    @Test
+    fun `une ecriture part avec son identifiant d'operation, sans appareil, puis sort et reveille la releve`() =
+        runTest {
+            val file = file()
+
+            file.mettreEnFile(compte(), Ecriture.note("track", PISTE, 4)!!)
+
+            assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+            val requete = recues.single()
+            assertEquals("PUT", requete.method)
+            assertEquals("/api/v2/ratings/track/$PISTE", requete.path)
+            assertEquals("""{"rating":4}""", requete.body.readUtf8())
+            assertEquals("Bearer wfa_admin", requete.getHeader("Authorization"))
+            val operation = requete.getHeader("X-WaveFlow-Operation-Id")
+            assertEquals(operation, UUID.fromString(operation).toString())
+            // D22 : un appareil révoqué ferait refuser toutes les écritures.
+            assertNull(requete.getHeader("X-WaveFlow-Device-Id"))
+            assertTrue(dao.toutes().isEmpty())
+            assertEquals(1, remisesAnnoncees)
+        }
+
+    @Test
+    fun `une ecriture renvoyee garde son identifiant d'operation et son corps`() = runTest {
+        val file = file()
+        file.mettreEnFile(compte(), Ecriture.signet(PISTE, 754_000L)!!)
+        reponse = 503 to "indisponible"
+        file.tournee()
+
+        reponse = 204 to ""
+        file.tournee()
+
+        val (premiere, seconde) = recues
+        assertEquals(premiere.getHeader("X-WaveFlow-Operation-Id"), seconde.getHeader("X-WaveFlow-Operation-Id"))
+        assertEquals("""{"position_ms":754000}""", seconde.body.readUtf8())
+        assertEquals(1, remisesAnnoncees)
+    }
+
+    @Test
+    fun `une nouvelle ecriture remplace celle qui n'a jamais ete essayee, pas celle qui est partie`() = runTest {
+        val file = file()
+        val compte = compte()
+        // Dix touchers du cœur hors ligne : une écriture, la dernière (D17).
+        repeat(10) { file.mettreEnFile(compte, Ecriture.favori("track", PISTE, pose = it % 2 == 0)!!) }
+        assertEquals(listOf("DELETE"), dao.toutes().map { it.methode })
+
+        // Partie une fois sans réponse qui tranche : le serveur a pu l'appliquer.
+        reponse = 503 to "indisponible"
+        file.tournee()
+        file.mettreEnFile(compte, Ecriture.favori("track", PISTE, pose = true)!!)
+
+        assertEquals(listOf("DELETE", "PUT"), dao.toutes().map { it.methode })
+    }
+
+    @Test
+    fun `un 404 ou un 422 abandonnent l'ecriture sans arreter la tournee`() = runTest {
+        val file = file()
+        val compte = compte()
+        file.mettreEnFile(compte, Ecriture.favori("album", ALBUM, pose = true)!!)
+        reponse = 404 to "not_found"
+
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+        file.mettreEnFile(compte, Ecriture.note("album", ALBUM, 2)!!)
+        reponse = 422 to "invalid"
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+        assertTrue(dao.toutes().isEmpty())
+        assertEquals("rien de remis : la relève n'a rien à ramener", 0, remisesAnnoncees)
+    }
+
+    @Test
+    fun `un 409 conflict donne un nouvel identifiant et compte un essai`() = runTest {
+        val file = file()
+        file.mettreEnFile(compte(), Ecriture.favori("track", PISTE, pose = true)!!)
+        val avant = dao.toutes().single().operationId
+        reponse = 409 to "conflict"
+
+        assertEquals(FileDesEcritures.Issue.Echec, file.tournee())
+
+        val apres = dao.toutes().single()
+        assertNotEquals(avant, apres.operationId)
+        assertEquals(1, apres.essais)
+    }
+
+    @Test
+    fun `un 409 d'un autre code compte un essai sans changer d'identifiant`() = runTest {
+        val file = file()
+        file.mettreEnFile(compte(), Ecriture.favori("track", PISTE, pose = true)!!)
+        val avant = dao.toutes().single().operationId
+        reponse = 409 to "cursor_expired"
+
+        assertEquals(FileDesEcritures.Issue.Echec, file.tournee())
+
+        val apres = dao.toutes().single()
+        assertEquals(avant, apres.operationId)
+        assertEquals(1, apres.essais)
+    }
+
+    @Test
+    fun `ce qui ne vient pas de l'ecriture la garde sans compter d'essai, le reste compte`() = runTest {
+        val file = file()
+        file.mettreEnFile(compte(), Ecriture.sansSignet(PISTE)!!)
+
+        for (statut in listOf(429, 502, 503, 504, 302)) {
+            reponse = statut to "indisponible"
+            assertEquals(FileDesEcritures.Issue.Echec, file.tournee())
+            assertEquals("$statut ne compte pas", 0, dao.toutes().single().essais)
+        }
+        reponse = 500 to "panne"
+        assertEquals(FileDesEcritures.Issue.Echec, file.tournee())
+        assertEquals(1, dao.toutes().single().essais)
+    }
+
+    @Test
+    fun `une ecriture ne part que vers le compte qui l'a faite`() = runTest {
+        val file = file(sessionOuverte("bruno"))
+        file.mettreEnFile(compte("admin"), Ecriture.favori("track", PISTE, pose = true)!!)
+
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+        assertTrue(recues.isEmpty())
+        assertEquals(0, dao.toutes().single().essais)
+    }
+
+    @Test
+    fun `dix essais comptes abandonnent l'ecriture`() = runTest {
+        val file = file()
+        file.mettreEnFile(compte(), Ecriture.favori("track", PISTE, pose = true)!!)
+        reponse = 500 to "panne"
+
+        repeat(FileDesEcritures.ESSAIS_MAX) { file.tournee() }
+
+        assertTrue(dao.toutes().isEmpty())
+    }
+
+    @Test
+    fun `les fabriques refusent ce que le serveur refuserait a chaque essai`() {
+        assertNull(Ecriture.favori("playlist", PISTE, pose = true))
+        assertNull(Ecriture.favori("track", "local:42", pose = true))
+        assertNull(Ecriture.note("track", PISTE, 6))
+        assertNull(Ecriture.signet(PISTE, -1))
+        assertFalse(Ecriture.estUnUuid("pas-un-uuid"))
+    }
+
+    private suspend fun file(session: ServerSessionRepository? = null) = FileDesEcritures(
+        file = dao,
+        api = HttpSynchroApi(),
+        session = session ?: sessionOuverte(),
+        reseau = object : SuiviDuReseau {
+            override fun ouvrir(retour: () -> Unit) = AutoCloseable {}
+        },
+        apresRemise = { remisesAnnoncees++ },
+    )
+
+    private fun compte(username: String = "admin") =
+        cleDuCompte(server.url("/").toString().trimEnd('/'), username)
+
+    private suspend fun sessionOuverte(username: String = "admin"): ServerSessionRepository =
+        ServerSessionRepository(
+            api = FakeServerApi(),
+            store = FakeSessionStore(
+                stored = ServerSession.Connected(
+                    serverUrl = server.url("/").toString().trimEnd('/'),
+                    username = username,
+                    accessToken = "wfa_$username",
+                    refreshToken = "wfr_stocke",
+                    deviceId = "appareil-1",
+                    accessExpiresAtMs = Long.MAX_VALUE,
+                ),
+            ),
+            deviceName = "Pixel de test",
+            now = { 0L },
+        ).also { it.restore() }
+
+    private fun effacerLaBase() {
+        val fichier = context.getDatabasePath("waveflow.db")
+        listOf("", "-shm", "-wal", "-journal").forEach { File(fichier.path + it).delete() }
+    }
+
+    private companion object {
+        const val PISTE = "0b6f2c1e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
+        const val ALBUM = "1c7f3d2e-4e5b-4c6d-9e0f-1a2b3c4d5e6f"
+    }
+}

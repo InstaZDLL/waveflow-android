@@ -21,6 +21,8 @@ data class AuthorizedCall(
     val serverUrl: String,
     val accessToken: String,
     val username: String,
+    /** L'appareil de la session, pour l'accusé de synchronisation (D13). */
+    val deviceId: String = "",
 ) {
     /** Le compte de cette session ; voir [cleDuCompte]. */
     val compte: String get() = cleDuCompte(serverUrl, username)
@@ -170,13 +172,13 @@ class ServerSessionRepository(
     suspend fun authorize(): AuthorizedCall? = mutex.withLock {
         val current = _session.value as? ServerSession.Connected ?: return@withLock null
         if (now() < current.accessExpiresAtMs - EXPIRY_MARGIN_MS) {
-            return@withLock AuthorizedCall(current.serverUrl, current.accessToken, current.username)
+            return@withLock AuthorizedCall(current.serverUrl, current.accessToken, current.username, current.deviceId)
         }
 
         try {
             val tokens = api.refresh(current.serverUrl, current.refreshToken)
             persist(tokens.toSession(current.serverUrl))
-            AuthorizedCall(current.serverUrl, tokens.accessToken, tokens.username)
+            AuthorizedCall(current.serverUrl, tokens.accessToken, tokens.username, tokens.deviceId)
         } catch (refused: ServerException.Unauthorized) {
             // Le jeton de rafraîchissement est mort : révoqué ailleurs, ou
             // périmé. Rien à réessayer, il faut une nouvelle connexion.

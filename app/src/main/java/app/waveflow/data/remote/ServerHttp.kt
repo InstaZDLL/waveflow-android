@@ -21,6 +21,7 @@ import okhttp3.Response
 import okio.BufferedSink
 import java.io.IOException
 import kotlin.coroutines.resumeWithException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 
@@ -51,6 +52,14 @@ class ServerHttp(
     fun sansRedirection(): ServerHttp = ServerHttp(client.newBuilder().followRedirects(false).build())
 
     /**
+     * Le même tuyau, avec un plafond d'appel de [delai] au lieu de
+     * `CALL_TIMEOUT` : l'instantané des données personnelles arrive en une
+     * seule réponse, que de grandes playlists alourdissent.
+     */
+    fun avecUnPlafondDe(delai: Duration): ServerHttp =
+        ServerHttp(client.newBuilder().callTimeout(delai.toJavaDuration()).build())
+
+    /**
      * @param headers ajoutés à la requête tels quels : l'identifiant d'une
      *   opération qu'on pourra rejouer, par exemple.
      */
@@ -78,6 +87,24 @@ class ServerHttp(
         accessToken: String,
     ): String = execute(serverUrl, path, accessToken) {
         post(body.toRequestBody(JSON_MEDIA_TYPE).nonRejouable())
+    }
+
+    /**
+     * Un `PUT` ou un `DELETE`, pour les écritures des données personnelles.
+     *
+     * @param headers ajoutés tels quels, comme pour [post].
+     */
+    suspend fun ecrire(
+        serverUrl: String,
+        requete: RequeteDEcriture,
+        accessToken: String,
+        headers: Map<String, String> = emptyMap(),
+    ): String = execute(serverUrl, requete.chemin, accessToken) {
+        headers.forEach { (name, value) -> header(name, value) }
+        when (requete.methode) {
+            MethodeDEcriture.PUT -> put(requete.corps.orEmpty().toRequestBody(JSON_MEDIA_TYPE))
+            MethodeDEcriture.DELETE -> delete()
+        }
     }
 
     // `execute` prend son `method` en dernier pour la syntaxe de lambda finale ;
@@ -223,7 +250,12 @@ class ServerHttp(
                 coupure,
             )
             401, 403 -> ServerException.Unauthorized(message, coupure)
-            in 400..499 -> ServerException.Rejected(message, httpCode = code, cause = coupure)
+            in 400..499 -> ServerException.Rejected(
+                message,
+                httpCode = code,
+                cause = coupure,
+                code = runCatching { json.decodeFromString<ErrorBody>(raw).code }.getOrNull(),
+            )
             else -> ServerException.Unexpected(message, coupure, httpCode = code)
         }
     }
@@ -370,3 +402,21 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { conti
 private fun CancellableContinuation<Response>.resumeIfActive(error: Throwable) {
     if (isActive) resumeWithException(error)
 }
+
+/** Les deux méthodes des écritures vers le serveur ([ServerHttp.ecrire]). */
+enum class MethodeDEcriture { PUT, DELETE }
+
+/**
+ * Une écriture vers le serveur, telle qu'elle part.
+ *
+ * @property chemin relatif à l'adresse du serveur, sans « / » en tête :
+ *   `api/v2/favorites/track/<id>`. Ses segments sont des valeurs déjà
+ *   vérifiées (un type connu, un UUID), jamais une saisie.
+ * @property corps celui d'un `PUT`, `null` s'il n'en a pas ; un `DELETE`
+ *   part sans corps.
+ */
+data class RequeteDEcriture(
+    val methode: MethodeDEcriture,
+    val chemin: String,
+    val corps: String? = null,
+)

@@ -20,8 +20,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistSongEntity::class,
         PlayHistoryEntity::class,
         EcouteEnAttenteEntity::class,
+        CurseurDeSynchroEntity::class,
+        FavoriEntity::class,
+        NoteEntity::class,
+        EcouteDuServeurEntity::class,
+        SignetEntity::class,
+        FicheEntity::class,
+        EcritureEnAttenteEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class WaveFlowDatabase : RoomDatabase() {
@@ -31,6 +38,10 @@ abstract class WaveFlowDatabase : RoomDatabase() {
     abstract fun playHistoryDao(): PlayHistoryDao
 
     abstract fun ecoutesEnAttenteDao(): EcoutesEnAttenteDao
+
+    abstract fun donneesPersoDao(): DonneesPersoDao
+
+    abstract fun ecrituresEnAttenteDao(): EcrituresEnAttenteDao
 
     companion object {
         private const val NAME = "waveflow.db"
@@ -77,6 +88,65 @@ abstract class WaveFlowDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Ajoute les données personnelles synchronisées avec le serveur
+         * (`docs/donnees-personnelles.md`, D30) : la seule migration de la
+         * vague 7. Des tables à côté des autres, qui ne touchent à rien de ce
+         * qui existait. Les playlists du serveur auront la leur (D9).
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `synchro_curseurs` (" +
+                        "`compte` TEXT NOT NULL, `curseur` INTEGER NOT NULL, PRIMARY KEY(`compte`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favoris_du_serveur` (" +
+                        "`compte` TEXT NOT NULL, `sorte` TEXT NOT NULL, `entite_id` TEXT NOT NULL, " +
+                        "`pose_le` INTEGER NOT NULL, PRIMARY KEY(`compte`, `sorte`, `entite_id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `notes_du_serveur` (" +
+                        "`compte` TEXT NOT NULL, `sorte` TEXT NOT NULL, `entite_id` TEXT NOT NULL, " +
+                        "`note` INTEGER NOT NULL, PRIMARY KEY(`compte`, `sorte`, `entite_id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `historique_du_serveur` (" +
+                        "`compte` TEXT NOT NULL, `track_id` TEXT NOT NULL, `joue_le` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`compte`, `track_id`, `joue_le`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `signets_du_serveur` (" +
+                        "`compte` TEXT NOT NULL, `track_id` TEXT NOT NULL, `position_ms` INTEGER NOT NULL, " +
+                        "`commentaire` TEXT, `maj_le` INTEGER NOT NULL, PRIMARY KEY(`compte`, `track_id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `fiches_du_serveur` (" +
+                        "`compte` TEXT NOT NULL, `sorte` TEXT NOT NULL, `entite_id` TEXT NOT NULL, " +
+                        "`titre` TEXT NOT NULL, `artiste` TEXT, `artiste_id` TEXT, `album` TEXT, " +
+                        "`album_id` TEXT, `numero` INTEGER, `annee` INTEGER, `duree_ms` INTEGER NOT NULL, " +
+                        "`pochette` TEXT, `gain_piste` REAL, `crete_piste` REAL, `gain_album` REAL, " +
+                        "`crete_album` REAL, `absente` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`compte`, `sorte`, `entite_id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ecritures_en_attente` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `compte` TEXT NOT NULL, " +
+                        "`operation_id` TEXT NOT NULL, `methode` TEXT NOT NULL, `chemin` TEXT NOT NULL, " +
+                        "`corps` TEXT, `cible` TEXT NOT NULL, `essayee` INTEGER NOT NULL, " +
+                        "`essais` INTEGER NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_ecritures_en_attente_operation_id` " +
+                        "ON `ecritures_en_attente` (`operation_id`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ecritures_en_attente_compte_cible` " +
+                        "ON `ecritures_en_attente` (`compte`, `cible`)",
+                )
+            }
+        }
+
         fun build(context: Context): WaveFlowDatabase =
             Room.databaseBuilder(context.applicationContext, WaveFlowDatabase::class.java, NAME)
                 .avecLesMigrations()
@@ -90,4 +160,4 @@ abstract class WaveFlowDatabase : RoomDatabase() {
  * ici vaut pour les deux.
  */
 internal fun RoomDatabase.Builder<WaveFlowDatabase>.avecLesMigrations(): RoomDatabase.Builder<WaveFlowDatabase> =
-    addMigrations(WaveFlowDatabase.MIGRATION_1_2, WaveFlowDatabase.MIGRATION_2_3)
+    addMigrations(WaveFlowDatabase.MIGRATION_1_2, WaveFlowDatabase.MIGRATION_2_3, WaveFlowDatabase.MIGRATION_3_4)

@@ -1,0 +1,278 @@
+package app.waveflow.data.remote
+
+import android.util.Log
+import app.waveflow.data.local.ChangementPerso
+import app.waveflow.data.local.DonneesPersoDao
+import app.waveflow.data.local.EcouteDuServeurEntity
+import app.waveflow.data.local.EcritureEnAttenteEntity
+import app.waveflow.data.local.EcrituresEnAttenteDao
+import app.waveflow.data.local.FavoriEntity
+import app.waveflow.data.local.NoteEntity
+import app.waveflow.data.local.SignetEntity
+import app.waveflow.model.ServerSession
+import app.waveflow.playback.MagasinDeSignets
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+
+/** Une entité du serveur, telle qu'un favori ou une note la vise (D23). */
+data class EntiteDuServeur(val sorte: String, val id: String)
+
+/**
+ * Un favori tel qu'il s'affiche.
+ *
+ * @property enAttente posé sur le téléphone, pas encore remis : il vient en
+ *   tête (D26).
+ */
+data class FavoriVu(val entite: EntiteDuServeur, val enAttente: Boolean)
+
+/**
+ * Les données personnelles d'un compte, telles que l'affichage les montre :
+ * la projection, puis les écritures en attente du compte par-dessus (D16).
+ *
+ * @property favoris le plus récent d'abord, ceux en attente en tête.
+ * @property signets le plus récemment posé d'abord, ceux en attente en tête.
+ * @property historique les dernières écoutes terminées, la plus récente
+ *   d'abord (D28).
+ */
+data class VueDesDonnees(
+    val compte: String,
+    val favoris: List<FavoriVu> = emptyList(),
+    val notes: Map<EntiteDuServeur, Int> = emptyMap(),
+    val signets: List<SignetEntity> = emptyList(),
+    val historique: List<EcouteDuServeurEntity> = emptyList(),
+) {
+    private val cles: Set<EntiteDuServeur> = favoris.mapTo(HashSet()) { it.entite }
+
+    fun estFavori(entite: EntiteDuServeur): Boolean = entite in cles
+
+    fun note(entite: EntiteDuServeur): Int = notes[entite] ?: 0
+
+    /** La position du signet de [trackId], ou `null` sans signet. */
+    fun signet(trackId: String): Long? = signets.firstOrNull { it.trackId == trackId }?.positionMs
+}
+
+/** La projection d'un compte, telle que la base la rend. */
+data class ProjectionDuCompte(
+    val favoris: List<FavoriEntity> = emptyList(),
+    val notes: List<NoteEntity> = emptyList(),
+    val signets: List<SignetEntity> = emptyList(),
+    val historique: List<EcouteDuServeurEntity> = emptyList(),
+)
+
+/**
+ * Pose [ecritures], dans l'ordre de la file, sur la [projection] de [compte]
+ * (D16). Une écriture se lit par sa cible et sa requête, comme elle partira :
+ * l'affichage montre exactement ce que le serveur recevra.
+ */
+fun superposer(
+    compte: String,
+    projection: ProjectionDuCompte,
+    ecritures: List<EcritureEnAttenteEntity>,
+): VueDesDonnees = Superposition(compte, projection).apply { ecritures.forEach(::poser) }.vue()
+
+/** La vue de [superposer], écriture après écriture. */
+private class Superposition(private val compte: String, private val projection: ProjectionDuCompte) {
+
+    private val favorisRecus = LinkedHashMap<EntiteDuServeur, FavoriVu>().apply {
+        projection.favoris.forEach {
+            val entite = EntiteDuServeur(it.sorte, it.entiteId)
+            put(entite, FavoriVu(entite, enAttente = false))
+        }
+    }
+    private val favorisEnTete = ArrayDeque<FavoriVu>()
+    private val notes = projection.notes.associateTo(HashMap()) { EntiteDuServeur(it.sorte, it.entiteId) to it.note }
+    private val signetsRecus = LinkedHashMap<String, SignetEntity>().apply {
+        projection.signets.forEach { put(it.trackId, it) }
+    }
+    private val signetsEnTete = ArrayDeque<SignetEntity>()
+
+    fun poser(ecriture: EcritureEnAttenteEntity) {
+        when (val changement = changementDe(ecriture, maintenantMs = 0L)) {
+            is ChangementPerso.FavoriPose -> favori(EntiteDuServeur(changement.sorte, changement.entiteId), pose = true)
+            is ChangementPerso.FavoriRetire -> favori(
+                EntiteDuServeur(changement.sorte, changement.entiteId),
+                pose = false,
+            )
+            is ChangementPerso.NotePosee -> notes[EntiteDuServeur(changement.sorte, changement.entiteId)] =
+                changement.note
+            is ChangementPerso.NoteEffacee -> notes.remove(EntiteDuServeur(changement.sorte, changement.entiteId))
+            is ChangementPerso.SignetPose -> signet(changement.trackId, changement.positionMs)
+            is ChangementPerso.SignetEfface -> signet(changement.trackId, null)
+            is ChangementPerso.EcouteTerminee, null -> Unit
+        }
+    }
+
+    private fun favori(entite: EntiteDuServeur, pose: Boolean) {
+        favorisRecus.remove(entite)
+        favorisEnTete.removeAll { it.entite == entite }
+        // La plus récente d'abord.
+        if (pose) favorisEnTete.addFirst(FavoriVu(entite, enAttente = true))
+    }
+
+    /** Pose le signet de [piste] à [position], ou l'efface sans position. */
+    private fun signet(piste: String, position: Long?) {
+        signetsRecus.remove(piste)
+        signetsEnTete.removeAll { it.trackId == piste }
+        if (position != null) {
+            signetsEnTete.addFirst(SignetEntity(compte, piste, position, commentaire = null, majLeMs = 0L))
+        }
+    }
+
+    fun vue() = VueDesDonnees(
+        compte = compte,
+        favoris = favorisEnTete + favorisRecus.values,
+        notes = notes,
+        signets = signetsEnTete + signetsRecus.values,
+        historique = projection.historique,
+    )
+}
+
+/**
+ * Ce que fait [ecriture] à l'affichage (D16), lue par sa cible et sa requête
+ * comme elle part. [maintenantMs] date un favori ou un signet posés.
+ */
+private fun changementDe(ecriture: EcritureEnAttenteEntity, maintenantMs: Long): ChangementPerso? {
+    val cible = ecriture.cible.split(':')
+    val pose = ecriture.methode == MethodeDEcriture.PUT.name
+    val entite = cible.takeIf { it.size == PARTIES_D_UNE_ENTITE }?.let { EntiteDuServeur(it[1], it[2]) }
+    val piste = cible.takeIf { it.size == PARTIES_D_UNE_PISTE }?.get(1)
+    return when {
+        cible.first() == "favorite" && entite != null -> if (pose) {
+            ChangementPerso.FavoriPose(entite.sorte, entite.id, maintenantMs)
+        } else {
+            ChangementPerso.FavoriRetire(entite.sorte, entite.id)
+        }
+        cible.first() == "rating" && entite != null ->
+            champ(ecriture.corps, "rating")?.toInt()?.takeIf { it > 0 }
+                ?.let { ChangementPerso.NotePosee(entite.sorte, entite.id, it) }
+                ?: ChangementPerso.NoteEffacee(entite.sorte, entite.id)
+        cible.first() == "bookmark" && piste != null ->
+            champ(ecriture.corps, "position_ms")?.takeIf { pose }
+                ?.let { ChangementPerso.SignetPose(piste, it, commentaire = null, majLeMs = maintenantMs) }
+                ?: ChangementPerso.SignetEfface(piste)
+        else -> null
+    }
+}
+
+/** `favorite:<sorte>:<id>`, `rating:<sorte>:<id>`. */
+private const val PARTIES_D_UNE_ENTITE = 3
+
+/** `bookmark:<piste>`. */
+private const val PARTIES_D_UNE_PISTE = 2
+
+/** Un champ entier du corps d'une écriture, tel que [Ecriture] l'a écrit. */
+private fun champ(corps: String?, cle: String): Long? = corps?.let {
+    runCatching { (Json.parseToJsonElement(it) as JsonObject)[cle]?.jsonPrimitive?.long }.getOrNull()
+}
+
+/**
+ * Les données personnelles, pour les écrans et le lecteur : ce qu'ils
+ * montrent ([vue]) et ce qu'ils écrivent, mis en file (D14) sous le compte
+ * qui l'a fait.
+ */
+class DonneesPersonnelles(
+    private val dao: DonneesPersoDao,
+    private val ecritures: EcrituresEnAttenteDao,
+    private val file: FileDesEcritures,
+    private val releve: ReleveDesDonnees,
+    private val session: ServerSessionRepository,
+) : MagasinDeSignets {
+
+    /**
+     * Sérialise la lecture de l'affichage et la mise en file d'un basculement :
+     * deux touchers rapides du cœur lisent chacun l'état que l'autre a laissé,
+     * au lieu de poser deux fois le même favori.
+     */
+    private val bascule = Mutex()
+
+    /** Le compte ouvert, `null` sans session. */
+    val compteOuvert: Flow<String?> = session.session.map(::compteDe).distinctUntilChanged()
+
+    /** Ce que montre l'affichage pour [compte] (D16). */
+    fun vue(compte: String): Flow<VueDesDonnees> = combine(
+        dao.observerFavoris(compte),
+        dao.observerNotes(compte),
+        dao.observerSignets(compte),
+        dao.observerHistorique(compte, HISTORIQUE_AFFICHE),
+        ecritures.observer(compte),
+    ) { favoris, notes, signets, historique, enAttente ->
+        superposer(compte, ProjectionDuCompte(favoris, notes, signets, historique), enAttente)
+    }
+
+    /** La vue du compte ouvert ; `null` sans session. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val vueOuverte: Flow<VueDesDonnees?> = compteOuvert.flatMapLatest { compte ->
+        // Des flux Room : une base illisible ne coupe pas l'observation des
+        // comptes qui suivent.
+        // Rien plutôt que la vue du compte d'avant.
+        (compte?.let(::vue) ?: flowOf(null)).catch {
+            Log.w(TAG, "Données personnelles illisibles", it)
+            emit(null)
+        }
+    }
+
+    /**
+     * Pose ou retire le favori [entite] du compte ouvert, selon ce que
+     * l'affichage montre (D16).
+     *
+     * @return faux sans session, ou pour une entité que le serveur ne prend
+     *   pas (D23).
+     */
+    suspend fun basculerFavori(entite: EntiteDuServeur): Boolean = bascule.withLock {
+        val compte = compteDe(session.session.value) ?: return@withLock false
+        val pose = !vue(compte).first().estFavori(entite)
+        val ecriture = Ecriture.favori(entite.sorte, entite.id, pose) ?: return@withLock false
+        file.mettreEnFile(compte, ecriture)
+    }
+
+    /** Pose la note [note] (0 efface) sur [entite], sous le compte ouvert (D25). */
+    suspend fun noter(entite: EntiteDuServeur, note: Int): Boolean {
+        val compte = compteDe(session.session.value) ?: return false
+        val ecriture = Ecriture.note(entite.sorte, entite.id, note) ?: return false
+        return file.mettreEnFile(compte, ecriture)
+    }
+
+    /** Le signet de [trackId] sous [compte], tel que l'affichage le montre ; `null` sans. */
+    override suspend fun signet(compte: String, trackId: String): Long? = vue(compte).first().signet(trackId)
+
+    /** Pose le signet de [trackId] sous [compte], le compte de la piste (D29). */
+    override suspend fun poserSignet(compte: String, trackId: String, positionMs: Long): Boolean =
+        Ecriture.signet(trackId, positionMs)?.let { file.mettreEnFile(compte, it) } ?: false
+
+    /** Efface le signet de [trackId] sous [compte] (D29). */
+    override suspend fun effacerSignet(compte: String, trackId: String): Boolean =
+        Ecriture.sansSignet(trackId)?.let { file.mettreEnFile(compte, it) } ?: false
+
+    /** Relance une relève (D10). */
+    fun relever() = releve.reveiller()
+
+    /**
+     * Efface tout ce que [compte] garde sur le téléphone (D8 bis), après le
+     * basculement en cours : il ne remet pas en file une écriture du compte
+     * effacé.
+     */
+    suspend fun effacerLesDonnees(compte: String) = bascule.withLock { releve.effacerLeCompte(compte) }
+
+    private fun compteDe(session: ServerSession): String? =
+        (session as? ServerSession.Connected)?.let(SuggestionsDuCatalogue::compteDe)
+
+    companion object {
+        /** D28. */
+        const val HISTORIQUE_AFFICHE = 50
+
+        private const val TAG = "DonneesPersonnelles"
+    }
+}
