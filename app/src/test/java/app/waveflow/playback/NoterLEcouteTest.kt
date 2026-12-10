@@ -137,6 +137,9 @@ class NoterLEcouteTest {
             trackId: String,
             playedAtMs: Long,
         ) = error("Rien ne doit partir dans ce test")
+
+        override suspend fun signalerEnCours(serverUrl: String, accessToken: String, trackId: String) =
+            error("Rien ne doit partir dans ce test")
     }
 
     private companion object {

@@ -3,12 +3,15 @@ package app.waveflow.playback
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import androidx.media3.session.MediaSessionService
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.local.WaveFlowDatabase
+import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.testing.remoteSong
+import app.waveflow.testing.song
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
@@ -19,6 +22,7 @@ import okio.Buffer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -28,7 +32,9 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowLooper
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
@@ -37,7 +43,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * L'écoute d'une piste du serveur, de la lecture jusqu'au serveur, sur la
  * vraie chaîne : le service, son compteur, l'historique, la file et l'envoi
- * que l'application a lancés (`docs/ecoutes-vers-le-serveur.md`, N1).
+ * que l'application a lancés (`docs/ecoutes-vers-le-serveur.md`, N1). Et le
+ * signal « en cours d'écoute » de la piste qui commence (N14, N15).
+ *
+ * La reprise après une pause (N17) ne s'éprouve pas ici : sous Robolectric, la
+ * piste du serveur mise en pause reste en tampon, et la reprise ne la fait
+ * jamais rejouer. Elle s'éprouve dans `SignalEnCoursTest`.
  *
  * La piste est un WAV de silence servi par le serveur de test, derrière un
  * vrai ticket de diffusion. Le seuil ne s'observe pas ici, la position d'un
@@ -52,7 +63,12 @@ class PlaybackServiceEcoutesTest {
     private val container get() = (app as WaveFlowApp).container
 
     private lateinit var server: MockWebServer
-    private val ecoutesRecues: MutableList<RecordedRequest> = CopyOnWriteArrayList()
+
+    /** Les écoutes terminées reçues (`submission: true`). */
+    private val ecoutesRecues: MutableList<Recue> = CopyOnWriteArrayList()
+
+    /** Les signaux « en cours d'écoute » reçus (`submission: false`). */
+    private val signauxRecus: MutableList<Recue> = CopyOnWriteArrayList()
     private val fluxOuverts: MutableList<RecordedRequest> = CopyOnWriteArrayList()
 
     private var service: ServiceController<PlaybackService>? = null
@@ -64,6 +80,9 @@ class PlaybackServiceEcoutesTest {
     private val fileDEnvoi by lazy { WaveFlowDatabase.build(app) }
     private var controller: Media3PlaybackController? = null
 
+    /** Une requête à `/api/v2/scrobbles`, lue à son arrivée. */
+    private class Recue(val corps: JSONObject, val autorisation: String?, val operation: String?)
+
     @Before
     fun setUp() {
         server = MockWebServer()
@@ -72,8 +91,12 @@ class PlaybackServiceEcoutesTest {
                 val chemin = request.requestUrl!!.encodedPath
                 return when {
                     chemin == "/api/v2/auth/login" -> {
+                        // Un jeton par compte : le test voit sous quel compte part
+                        // une requête.
                         val utilisateur = JSONObject(request.body.readUtf8()).getString("username")
-                        MockResponse().setBody(CONNEXION.replace("\"alice\"", "\"$utilisateur\""))
+                        MockResponse().setBody(
+                            CONNEXION.replace("\"alice\"", "\"$utilisateur\"").replace("wfa_acces", "wfa_$utilisateur"),
+                        )
                     }
                     chemin.endsWith("/stream-ticket") ->
                         MockResponse().setBody("""{"url":"/api/v2/stream/ticket-1","expires_at":4102444800000}""")
@@ -82,7 +105,13 @@ class PlaybackServiceEcoutesTest {
                         MockResponse().setHeader("Content-Type", "audio/wav").setBody(Buffer().write(WAV))
                     }
                     chemin == "/api/v2/scrobbles" -> {
-                        ecoutesRecues += request
+                        val corps = JSONObject(request.body.readUtf8())
+                        val recue = Recue(
+                            corps,
+                            request.getHeader("Authorization"),
+                            request.getHeader("X-WaveFlow-Operation-Id"),
+                        )
+                        if (corps.getBoolean("submission")) ecoutesRecues += recue else signauxRecus += recue
                         MockResponse().setResponseCode(204)
                     }
                     else -> MockResponse().setResponseCode(404)
@@ -91,7 +120,7 @@ class PlaybackServiceEcoutesTest {
         }
         server.start()
         runBlocking {
-            container.serverSessionRepository.connect(server.url("/").toString().trimEnd('/'), "alice", "secret")
+            container.serverSessionRepository.connect(adresse(), "alice", "secret")
         }
     }
 
@@ -119,7 +148,7 @@ class PlaybackServiceEcoutesTest {
 
         val notee = runBlocking { container.playHistoryRepository.observeRecent(LIMITE).first() }
             .single { it.mediaId == "remote:$PISTE" }
-        val corps = JSONObject(ecoutesRecues.single().body.readUtf8())
+        val corps = ecoutesRecues.single().corps
         assertEquals(PISTE, corps.getString("track_id"))
         assertEquals(true, corps.getBoolean("submission"))
         assertEquals("la date de l'historique", notee.lastPlayedAtMs, corps.getLong("played_at"))
@@ -135,21 +164,86 @@ class PlaybackServiceEcoutesTest {
 
         runBlocking {
             container.serverSessionRepository.disconnect()
-            container.serverSessionRepository.connect(server.url("/").toString().trimEnd('/'), "bruno", "secret")
+            container.serverSessionRepository.connect(adresse(), "bruno", "secret")
         }
         attendre("l'écoute notée par l'historique", avancerHorloge = true) {
             runBlocking { container.playHistoryRepository.observeRecent(LIMITE).first() }
                 .any { it.mediaId == "remote:$PISTE" }
         }
         // Mise en file à tort, elle partirait aussitôt après l'historique.
-        repeat(TOURS_SILENCE) {
-            ecouler(avancerHorloge = true)
-            Thread.sleep(PAUSE_MS)
-        }
+        attendreEnVain()
 
         assertEquals(0, ecoutesRecues.size)
         assertTrue(runBlocking { fileDEnvoi.ecoutesEnAttenteDao().toutes().isEmpty() })
     }
+
+    @Test
+    fun `une piste du serveur qui commence est signalee en cours une fois, au compte ouvert`() {
+        val controleur = controleurConnecte()
+
+        controleur.playRemote(listOf(remoteSong(id = PISTE, durationMs = DUREE_S * 1_000L)), startIndex = 0)
+        attendre("le signal reçu par le serveur", avancerHorloge = true) { signauxRecus.isNotEmpty() }
+        // Un second signal de la même piste partirait à un autre événement du
+        // lecteur : l'écoute terminée, que la lecture atteint ensuite, en est un.
+        attendre("l'écoute reçue par le serveur", avancerHorloge = true) { ecoutesRecues.isNotEmpty() }
+        attendreEnVain()
+
+        val signal = signauxRecus.single()
+        assertEquals("Bearer wfa_alice", signal.autorisation)
+        assertEquals(PISTE, signal.corps.getString("track_id"))
+        assertEquals(false, signal.corps.getBoolean("submission"))
+        assertEquals(
+            "sans played_at : le serveur date le début lui-même",
+            setOf("track_id", "submission"),
+            signal.corps.keys().asSequence().toSet(),
+        )
+        assertNull("le signal n'est jamais renvoyé", signal.operation)
+    }
+
+    @Test
+    fun `une piste de l'appareil n'est pas signalee en cours`() {
+        val controleur = controleurConnecte()
+        val wav = File.createTempFile("silence", ".wav").apply {
+            deleteOnExit()
+            writeBytes(WAV)
+        }
+
+        controleur.play(listOf(song(1L).copy(uri = Uri.fromFile(wav), durationMs = DUREE_S * 1_000L)), startIndex = 0)
+        // Notée par l'historique, elle a joué : un signal serait parti avant.
+        attendre("l'écoute notée par l'historique", avancerHorloge = true) {
+            runBlocking { container.playHistoryRepository.observeRecent(LIMITE).first() }
+                .any { it.mediaId == "local:1" }
+        }
+        attendreEnVain()
+
+        assertEquals(0, signauxRecus.size)
+    }
+
+    @Test
+    fun `une piste commencee sous un compte n'est pas signalee sous le suivant`() {
+        // La piste commence sous alice, en pause : elle n'a pas encore joué, et
+        // rien n'est parti. bruno se connecte, puis la lecture reprend.
+        val controleur = controleurConnecte()
+        controleur.playRemote(listOf(remoteSong(id = PISTE, durationMs = DUREE_S * 1_000L)), startIndex = 0)
+        controleur.playPause()
+        attendre("le flux ouvert sous alice", avancerHorloge = true) { fluxOuverts.isNotEmpty() }
+        assertEquals("rien avant la première lecture", 0, signauxRecus.size)
+
+        runBlocking {
+            container.serverSessionRepository.disconnect()
+            container.serverSessionRepository.connect(adresse(), "bruno", "secret")
+        }
+        controleur.playPause()
+        // Le signal a fini quand il a renoncé : une absence de requête attendue
+        // un temps borné ne dirait pas s'il a seulement eu le temps de partir.
+        attendre("le signal refusé, faute du compte de la piste", avancerHorloge = true) {
+            ShadowLog.getLogs().any { it.msg == EnvoiDesEcoutes.PAS_AU_COMPTE_DE_LA_PISTE }
+        }
+
+        assertEquals(0, signauxRecus.size)
+    }
+
+    private fun adresse() = server.url("/").toString().trimEnd('/')
 
     private fun controleurConnecte(): Media3PlaybackController {
         val demarre = Robolectric.buildService(PlaybackService::class.java).create()
@@ -178,6 +272,17 @@ class PlaybackServiceEcoutesTest {
             Thread.sleep(PAUSE_MS)
         }
         fail("Délai dépassé en attendant : $quoi")
+    }
+
+    /**
+     * Une absence ne s'attend pas : la lecture continue, horloge poussée, un
+     * temps borné, au-delà de ce que prend l'envoi d'une requête.
+     */
+    private fun attendreEnVain() {
+        repeat(TOURS_SILENCE) {
+            ecouler(avancerHorloge = true)
+            Thread.sleep(PAUSE_MS)
+        }
     }
 
     private fun ecouler(avancerHorloge: Boolean) {

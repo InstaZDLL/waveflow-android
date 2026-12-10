@@ -78,6 +78,10 @@ class EnvoiDesEcoutesTest {
     @Volatile
     private var redirigees = false
 
+    /** Une réponse d'erreur demande de reprendre sans délai (`Retry-After: 0`). */
+    @Volatile
+    private var reprendreSansDelai = false
+
     @Before
     fun setUp() {
         effacerLaBase()
@@ -98,6 +102,7 @@ class EnvoiDesEcoutesTest {
                     MockResponse().setResponseCode(code)
                         .setBody("""{"code":"erreur","message":"Réponse $code"}""")
                         .apply { if (corpsCoupe) setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY) }
+                        .apply { if (reprendreSansDelai) setHeader("Retry-After", "0") }
                 }
             }
         }
@@ -395,6 +400,123 @@ class EnvoiDesEcoutesTest {
         assertEquals(ECOUTEE_LE, JSONObject(requete.body.readUtf8()).getLong("played_at"))
     }
 
+    @Test
+    fun `un signal en cours qui echoue n'entre pas en file et ne repart pas`() = runTest {
+        reponse = 500
+        val envoi = envoi()
+
+        // Rien ne remonte : l'échec est journalisé, et la lecture continue.
+        envoi.signalerEnCours(PISTE_DU_SERVEUR, envoi.compteOuvert())
+
+        assertEquals(1, recues.size)
+        assertEquals(false, JSONObject(recues.single().body.readUtf8()).getBoolean("submission"))
+        assertTrue(base.ecoutesEnAttenteDao().toutes().isEmpty())
+        reponse = 204
+        assertEquals(EnvoiDesEcoutes.Issue.Videe, envoi.tournee())
+        assertEquals("aucun second essai", 1, recues.size)
+    }
+
+    @Test
+    fun `un signal en cours n'est pas rejoue par le client http`() = runTest {
+        // OkHttp reprend de lui-même un 408, et un 503 qui demande de reprendre
+        // sans délai : le signal partirait deux fois (N16).
+        reprendreSansDelai = true
+        val envoi = envoi()
+        for (code in listOf(408, 503)) {
+            recues.clear()
+            reponse = code
+
+            envoi.signalerEnCours(PISTE_DU_SERVEUR, envoi.compteOuvert())
+
+            assertEquals("un seul envoi sur un $code", 1, recues.size)
+        }
+
+        // Le corps qui ne se rejoue pas part bien : un 204 reste un succès.
+        recues.clear()
+        reponse = 204
+        HttpEcoutesApi().signalerEnCours(server.url("/").toString().trimEnd('/'), "wfa_stocke", PISTE)
+        assertEquals(PISTE, JSONObject(recues.single().body.readUtf8()).getString("track_id"))
+    }
+
+    @Test
+    fun `un signal en cours redirige n'est pas suivi`() = runTest {
+        redirigees = true
+        val envoi = envoi()
+
+        envoi.signalerEnCours(PISTE_DU_SERVEUR, envoi.compteOuvert())
+
+        assertEquals(listOf("/api/v2/scrobbles"), recues.map { it.path })
+    }
+
+    @Test
+    fun `un disque de session en panne pendant le renouvellement ne fait pas tomber le signal`() = runTest {
+        // Le jeton d'accès a expiré : le signal le renouvelle, et l'écriture de
+        // la session neuve échoue. Remontée, la panne tuerait le service.
+        val session = ServerSessionRepository(
+            api = FakeServerApi(),
+            store = FakeSessionStore(
+                stored = ServerSession.Connected(
+                    serverUrl = server.url("/").toString().trimEnd('/'),
+                    username = "admin",
+                    accessToken = "wfa_perime",
+                    refreshToken = "wfr_stocke",
+                    deviceId = "appareil-1",
+                    accessExpiresAtMs = 0L,
+                ),
+                writeFailure = java.io.IOException("Disque plein"),
+            ),
+            deviceName = "Pixel de test",
+            now = { 1_000_000L },
+        ).also { it.restore() }
+        val envoi = envoi(session = session)
+
+        envoi.signalerEnCours(PISTE_DU_SERVEUR, envoi.compteOuvert())
+
+        assertTrue(recues.isEmpty())
+    }
+
+    @Test
+    fun `un signal sous un autre compte ne touche pas a la session de celui-ci`() = runTest {
+        // La piste a commencé sous admin ; bruno est connecté depuis, son jeton
+        // d'accès a expiré, et le serveur refusera son renouvellement. Lancé à
+        // tort par le signal, ce renouvellement fermerait la session de bruno.
+        val compteDAdmin = envoi().compteOuvert()
+        val auth = FakeServerApi(refreshFailure = ServerException.Unauthorized("Jeton révoqué"))
+        val session = ServerSessionRepository(
+            api = auth,
+            store = FakeSessionStore(
+                stored = ServerSession.Connected(
+                    serverUrl = server.url("/").toString().trimEnd('/'),
+                    username = "bruno",
+                    accessToken = "wfa_perime",
+                    refreshToken = "wfr_stocke",
+                    deviceId = "appareil-1",
+                    accessExpiresAtMs = 0L,
+                ),
+            ),
+            deviceName = "Pixel de test",
+            now = { 1_000_000L },
+        ).also { it.restore() }
+        val envoi = envoi(session = session)
+
+        envoi.signalerEnCours(PISTE_DU_SERVEUR, compteDAdmin)
+
+        assertEquals("aucun renouvellement", 0, auth.refreshCalls)
+        assertTrue(session.session.value is ServerSession.Connected)
+        assertTrue(recues.isEmpty())
+    }
+
+    @Test
+    fun `une piste commencee sans session n'est pas signalee sous la session ouverte depuis`() = runTest {
+        // Jouée depuis le cache, sans session (N15) : le compte ouvert ensuite
+        // ne l'a pas commencée.
+        val envoi = envoi()
+
+        envoi.signalerEnCours(PISTE_DU_SERVEUR, EnvoiDesEcoutes.SANS_COMPTE)
+
+        assertTrue(recues.isEmpty())
+    }
+
     private suspend fun envoi(
         api: EcoutesApi = HttpEcoutesApi(),
         session: ServerSessionRepository? = null,
@@ -490,6 +612,11 @@ class EnvoiDesEcoutesTest {
                 throw ServerException.Unreachable("Pas de réseau.")
             }
             api.envoyer(serverUrl, accessToken, operationId, trackId, playedAtMs)
+        }
+
+        override suspend fun signalerEnCours(serverUrl: String, accessToken: String, trackId: String) {
+            if (coupe) throw ServerException.Unreachable("Pas de réseau.")
+            api.signalerEnCours(serverUrl, accessToken, trackId)
         }
     }
 

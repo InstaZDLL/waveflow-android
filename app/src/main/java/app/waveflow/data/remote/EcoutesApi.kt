@@ -30,14 +30,30 @@ interface EcoutesApi {
         trackId: String,
         playedAtMs: Long,
     )
+
+    /**
+     * `POST /api/v2/scrobbles`, la piste en cours d'écoute
+     * (`submission: false`, N14).
+     *
+     * Sans `played_at` : le serveur date lui-même le début de la piste. Sans
+     * identifiant d'opération : le signal n'est jamais renvoyé (N16).
+     *
+     * @throws ServerException comme [envoyer].
+     */
+    suspend fun signalerEnCours(
+        serverUrl: String,
+        accessToken: String,
+        trackId: String,
+    )
 }
 
 /**
- * L'envoi des écoutes, par-dessus [ServerHttp].
+ * L'envoi des écoutes, et du signal « en cours d'écoute », par-dessus
+ * [ServerHttp].
  *
  * Les redirections ne sont pas suivies : suivie, une redirection vers une page
  * qui répond `200` (celle de connexion d'un relais) ferait tenir pour reçue
- * une écoute que le serveur n'a pas vue (N8).
+ * une écoute que le serveur n'a pas vue (N8, N16).
  */
 class HttpEcoutesApi(
     http: ServerHttp = ServerHttp(),
@@ -63,6 +79,20 @@ class HttpEcoutesApi(
         )
     }
 
+    override suspend fun signalerEnCours(
+        serverUrl: String,
+        accessToken: String,
+        trackId: String,
+    ) {
+        // Pas de second essai, pas même celui qu'OkHttp ferait de lui-même (N16).
+        http.postUneFois(
+            serverUrl = serverUrl,
+            path = SCROBBLES,
+            body = http.json.encodeToString(EnCoursRequest(trackId = trackId, submission = false)),
+            accessToken = accessToken,
+        )
+    }
+
     private companion object {
         const val SCROBBLES = "api/v2/scrobbles"
         const val OPERATION_ID = "X-WaveFlow-Operation-Id"
@@ -79,4 +109,14 @@ internal data class ScrobbleRequest(
     @SerialName("track_id") val trackId: String,
     val submission: Boolean,
     @SerialName("played_at") val playedAt: Long,
+)
+
+/**
+ * Le corps du signal « en cours d'écoute » (N14). `submission` sans valeur par
+ * défaut, donc toujours écrit, comme dans [ScrobbleRequest].
+ */
+@Serializable
+internal data class EnCoursRequest(
+    @SerialName("track_id") val trackId: String,
+    val submission: Boolean,
 )
