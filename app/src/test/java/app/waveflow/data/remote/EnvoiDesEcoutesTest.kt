@@ -395,6 +395,70 @@ class EnvoiDesEcoutesTest {
         assertEquals(ECOUTEE_LE, JSONObject(requete.body.readUtf8()).getLong("played_at"))
     }
 
+    @Test
+    fun `un signal en cours qui echoue n'entre pas en file et ne repart pas`() = runTest {
+        reponse = 500
+        val envoi = envoi()
+
+        // Rien ne remonte : l'échec est journalisé, et la lecture continue.
+        envoi.signalerEnCours(PISTE_DU_SERVEUR, envoi.compteOuvert())
+
+        assertEquals(1, recues.size)
+        assertEquals(false, JSONObject(recues.single().body.readUtf8()).getBoolean("submission"))
+        assertTrue(base.ecoutesEnAttenteDao().toutes().isEmpty())
+        reponse = 204
+        assertEquals(EnvoiDesEcoutes.Issue.Videe, envoi.tournee())
+        assertEquals("aucun second essai", 1, recues.size)
+    }
+
+    @Test
+    fun `un signal en cours redirige n'est pas suivi`() = runTest {
+        redirigees = true
+        val envoi = envoi()
+
+        envoi.signalerEnCours(PISTE_DU_SERVEUR, envoi.compteOuvert())
+
+        assertEquals(listOf("/api/v2/scrobbles"), recues.map { it.path })
+    }
+
+    @Test
+    fun `un disque de session en panne pendant le renouvellement ne fait pas tomber le signal`() = runTest {
+        // Le jeton d'accès a expiré : le signal le renouvelle, et l'écriture de
+        // la session neuve échoue. Remontée, la panne tuerait le service.
+        val session = ServerSessionRepository(
+            api = FakeServerApi(),
+            store = FakeSessionStore(
+                stored = ServerSession.Connected(
+                    serverUrl = server.url("/").toString().trimEnd('/'),
+                    username = "admin",
+                    accessToken = "wfa_perime",
+                    refreshToken = "wfr_stocke",
+                    deviceId = "appareil-1",
+                    accessExpiresAtMs = 0L,
+                ),
+                writeFailure = java.io.IOException("Disque plein"),
+            ),
+            deviceName = "Pixel de test",
+            now = { 1_000_000L },
+        ).also { it.restore() }
+        val envoi = envoi(session = session)
+
+        envoi.signalerEnCours(PISTE_DU_SERVEUR, envoi.compteOuvert())
+
+        assertTrue(recues.isEmpty())
+    }
+
+    @Test
+    fun `une piste commencee sans session n'est pas signalee sous la session ouverte depuis`() = runTest {
+        // Jouée depuis le cache, sans session (N15) : le compte ouvert ensuite
+        // ne l'a pas commencée.
+        val envoi = envoi()
+
+        envoi.signalerEnCours(PISTE_DU_SERVEUR, EnvoiDesEcoutes.SANS_COMPTE)
+
+        assertTrue(recues.isEmpty())
+    }
+
     private suspend fun envoi(
         api: EcoutesApi = HttpEcoutesApi(),
         session: ServerSessionRepository? = null,
@@ -490,6 +554,11 @@ class EnvoiDesEcoutesTest {
                 throw ServerException.Unreachable("Pas de réseau.")
             }
             api.envoyer(serverUrl, accessToken, operationId, trackId, playedAtMs)
+        }
+
+        override suspend fun signalerEnCours(serverUrl: String, accessToken: String, trackId: String) {
+            if (coupe) throw ServerException.Unreachable("Pas de réseau.")
+            api.signalerEnCours(serverUrl, accessToken, trackId)
         }
     }
 

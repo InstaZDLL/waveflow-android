@@ -131,7 +131,7 @@ class PlaybackService : MediaLibraryService() {
             .setBitmapLoader(bitmapLoader)
             .build()
 
-        player.addListener(historyListener(container.playHistoryRepository, container.envoiDesEcoutes, player))
+        ecouterLesPistes(container.playHistoryRepository, container.envoiDesEcoutes, player)
         observeSleepTimer(container.sleepTimer, player)
         observePlaybackSpeed(container.preferencesStore, player)
         observeStreamQuality(container.preferencesStore, lecture.pistesAVenir)
@@ -295,21 +295,36 @@ class PlaybackService : MediaLibraryService() {
      * quand la piste a commencé, sous lequel son flux a été ouvert (N3) : une
      * déconnexion n'arrête pas la lecture, et le compte ouvert ensuite n'a pas
      * fait cette écoute.
+     *
+     * La piste du serveur qui commence à jouer lui est aussi signalée « en
+     * cours d'écoute », au mieux et sous le même compte (N14 à N18) : un
+     * second écouteur lui dit quand le lecteur se met à jouer.
      */
-    private fun historyListener(
+    private fun ecouterLesPistes(
         history: PlayHistoryRepository,
         envoi: EnvoiDesEcoutes,
         player: Player,
-    ): Player.Listener {
+    ) {
         var compteDeLaPiste: String? = null
-        return listeningListener(
-            player = player,
-            scope = artworkScope,
-            thresholdMs = DELAI_ECOUTE_MS,
-            onListened = { mediaId ->
-                noterLEcoute(history, envoi, mediaId, ecouteeLeMs = System.currentTimeMillis(), compteDeLaPiste)
+        val enCours = SignalEnCours(scope = artworkScope, signaler = envoi::signalerEnCours)
+        player.addListener(
+            listeningListener(
+                player = player,
+                scope = artworkScope,
+                thresholdMs = DELAI_ECOUTE_MS,
+                onListened = { mediaId ->
+                    noterLEcoute(history, envoi, mediaId, ecouteeLeMs = System.currentTimeMillis(), compteDeLaPiste)
+                },
+                onTrackChanged = { mediaId ->
+                    compteDeLaPiste = envoi.compteOuvert()
+                    enCours.pisteCommencee(mediaId, compteDeLaPiste, enLecture = player.isPlaying)
+                },
+            ),
+        )
+        player.addListener(
+            object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) = enCours.lectureChangee(isPlaying)
             },
-            onTrackChanged = { compteDeLaPiste = envoi.compteOuvert() },
         )
     }
 

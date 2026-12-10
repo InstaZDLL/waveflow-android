@@ -18,15 +18,15 @@ import kotlinx.coroutines.launch
  * si elle vient en retard, a déjà avancé. Sans saut dans le lot (une première
  * file, posée sur un lecteur vide), la piste commence où le lecteur en est.
  *
- * @param onTrackChanged appelé à chaque piste qui commence, avant que le
- *   compteur ne la prenne.
+ * @param onTrackChanged appelé à chaque piste qui commence, avec son
+ *   `mediaId` (`null` sans piste), avant que le compteur ne la prenne.
  */
 internal fun listeningListener(
     player: Player,
     scope: CoroutineScope,
     thresholdMs: Long,
     onListened: suspend (mediaId: String) -> Unit,
-    onTrackChanged: () -> Unit = {},
+    onTrackChanged: (mediaId: String?) -> Unit = {},
 ): Player.Listener {
     val compteur = ListeningCounter(
         scope = scope,
@@ -50,7 +50,7 @@ internal fun listeningListener(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            onTrackChanged()
+            onTrackChanged(mediaItem?.mediaId)
             compteur.trackChanged(mediaItem?.mediaId, debutAnnonce ?: player.currentPosition)
         }
 

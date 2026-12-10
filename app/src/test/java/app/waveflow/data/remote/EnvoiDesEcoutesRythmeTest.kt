@@ -243,6 +243,9 @@ class EnvoiDesEcoutesRythmeTest {
             if (enPanne) throw ServerException.Unreachable("Pas de réseau.")
             recues++
         }
+
+        override suspend fun signalerEnCours(serverUrl: String, accessToken: String, trackId: String) =
+            error("Le rythme de la file ne passe pas par le signal en cours")
     }
 
     /** Le suivi du réseau, que le test fait revenir quand il l'est. */

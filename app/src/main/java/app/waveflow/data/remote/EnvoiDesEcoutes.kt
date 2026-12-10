@@ -8,6 +8,7 @@ import app.waveflow.model.ServerSession
 import app.waveflow.suggestion.pisteDuServeurDe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.time.Duration
@@ -151,6 +153,40 @@ class EnvoiDesEcoutes(
             return
         }
         reveiller()
+    }
+
+    /**
+     * Signale au serveur que la piste [mediaId] est en cours d'écoute : une
+     * requête, au mieux, sans file ni second essai (N14 à N16). Un échec se
+     * journalise, et rien d'autre.
+     *
+     * @param compteDeLaPiste le compte ouvert quand la piste a commencé
+     *   ([compteOuvert]). Le signal ne part que si la session est encore à ce
+     *   compte (N15), jamais quand elle a commencé sans session
+     *   ([SANS_COMPTE]). `null` quand il n'était pas connu : la session une
+     *   fois relue, le compte ouvert est alors le sien, comme pour [preparer].
+     */
+    suspend fun signalerEnCours(mediaId: String, compteDeLaPiste: String?) {
+        val trackId = pisteDuServeurDe(mediaId)?.takeIf(::estUnUuid) ?: return
+        session.restored.first { it }
+        try {
+            // Le signal s'annule à chaque piste passée (N18), mais pas un
+            // renouvellement du jeton en cours : le serveur a pu remplacer le
+            // jeton de rafraîchissement sans que la réponse arrive, et la
+            // session serait perdue. Seul le signal lui-même s'annule.
+            val appel = withContext(NonCancellable) { session.authorize() }
+            if (appel == null || (compteDeLaPiste != null && appel.compte != compteDeLaPiste)) {
+                Log.i(TAG, "Piste en cours non signalée : la session n'est plus au compte de la piste")
+                return
+            }
+            api.signalerEnCours(appel.serverUrl, appel.accessToken, trackId)
+        } catch (annule: CancellationException) {
+            throw annule
+        } catch (echec: Exception) {
+            // Le serveur, comme le disque de la session pendant un
+            // renouvellement : rien ne remonte au lecteur (N16).
+            Log.w(TAG, "Piste en cours non signalée", echec)
+        }
     }
 
     /** Relance une tournée sans attendre (N12). */
