@@ -52,7 +52,10 @@ seulement au serveur.
 **D4. Une radio se joue depuis son adresse, sans passer par le serveur.** Son
 `mediaId` est `radio:<id>`, son URI est `stream_url` telle quelle : ni marqueur
 `waveflow://`, ni ticket. Le `mediaId` suffit à reconnaître une radio, sans
-consulter aucune liste (`estUneRadio`).
+consulter aucune liste (`estUneRadio`). Une station dont l'adresse n'est pas
+`http` ou `https` absolue est écartée dès la lecture de la liste : le serveur
+n'en garde pas d'autres, mais une réponse altérée en route ferait lire une
+adresse locale ou un marqueur de piste par la chaîne du serveur.
 
 **D5. Le flux d'une radio ne reçoit aucun jeton WaveFlow** : ni en-tête
 `Authorization`, ni ticket, ni cookie. Après une redirection non plus. La
@@ -89,22 +92,30 @@ rebase.
 ### La lecture
 
 **D10. Jouer une radio remplace la file** par cette seule station. Rien ne se
-joue avant ni après elle.
+joue avant ni après elle. L'écran Serveur n'est pas gardé par la permission
+audio, qui seule fait lier le service : sans elle, la station touchée lance
+elle-même la liaison et se joue dès qu'elle est établie.
 
 **D11. Une radio ne se déplace pas.** La session ne lui offre ni
-`COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM`, ni avance ni recul, ni piste précédente
-ou suivante, même si son format se prêterait à un déplacement. La
-notification et Android Auto n'affichent donc pas de barre de déplacement.
+`COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM`, ni déplacement avec rang
+(`COMMAND_SEEK_TO_MEDIA_ITEM`), ni avance ni recul, ni piste précédente ou
+suivante, même si son format se prêterait à un déplacement. La notification et
+Android Auto n'affichent donc pas de barre de déplacement. Seul reste le retour
+à la position par défaut, qui ne choisit aucune position : la session s'en sert
+pour relancer d'un appui sur Lecture un flux que la station a terminé.
 
 **D12. Une radio se joue à ×1.** La vitesse choisie reste dans les réglages et
 reprend sur la piste suivante. À ×1,5, un direct se viderait et rechargerait
-sans fin.
+sans fin. Une autre vitesse demandée par un contrôleur pendant le direct est
+ramenée à ×1.
 
 **D13. Le titre diffusé (ICY) s'affiche, sans jamais toucher à la lecture.**
 Dans la notification et Android Auto, le titre est le morceau annoncé par le
 flux (`StreamTitle`), ou le nom de la station tant qu'il n'en annonce aucun, et
 le sous-titre est le nom de la station. Un changement de titre ne change que
-les métadonnées : ni nouvelle requête, ni changement de piste, ni pause.
+les métadonnées : ni nouvelle requête, ni changement de piste, ni pause. Le
+titre d'une station ne vaut que pour elle : celle qui la suit dans la file
+montre son nom jusqu'à son propre titre.
 
 **D14. Reprendre après une pause revient au direct.** La lecture rouvre le
 flux au lieu de rejouer un tampon vieux de plusieurs minutes. Le premier
@@ -141,6 +152,11 @@ devant une limite démontrée par un test.
   même station, à moins de 30 s l'une de l'autre, et rend la panne à la
   huitième : le moment même où Media3 renonce à une station muette. Une
   liaison qui a tenu 30 s remet le compte à un.
+- Ce compte appartient à une lecture. Une station choisie de nouveau, même
+  celle qui jouait, ou relancée après sa panne, repart avec un compte neuf :
+  épuisée puis touchée aussitôt, elle se reprend d'une coupure brève. Les
+  réouvertures de Media3, elles, ne le remettent pas : le lecteur ne repasse
+  pas par l'arrêt et sa file ne change pas.
 
 **D16. Une reprise ne relance jamais la lecture.** Elle rouvre le flux, rien
 d'autre : une radio arrêtée pendant une reprise ne se rouvre plus, une autre
@@ -156,8 +172,10 @@ de boucle A-B. Pas de pastille de vitesse ni de qualité, pas de paroles. La
 station en grand, le titre diffusé dessous, ou « En direct » tant qu'elle n'en
 annonce aucun. Tant que le lecteur attend le flux, la rangée dit « En attente
 du flux ». La minuterie de veille garde sa pastille. Le précédent, le
-suivant, l'aléatoire et la répétition restent à leur place, grisés ; le
-balayage de la pochette ne change pas de piste. Le mini-lecteur et le panneau
+suivant, l'aléatoire et la répétition restent à leur place, grisés ; la
+pochette n'est qu'une image, sans appui, balayage ni action d'accessibilité.
+Une police agrandie tronque « En attente du flux » plutôt que la pastille de
+veille. Le mini-lecteur et le panneau
 latéral suivent les mêmes règles.
 
 Une panne se dit d'une station, pas du serveur : « La station ne répond

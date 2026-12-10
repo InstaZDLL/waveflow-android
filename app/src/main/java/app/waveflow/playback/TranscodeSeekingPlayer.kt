@@ -7,6 +7,7 @@ import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.Timeline
@@ -156,9 +157,11 @@ internal class TranscodeSeekingPlayer(
         val metadonnees = if (radio == null) {
             etat.currentMetadata
         } else {
-            // Une radio remplace la file (D10) : le titre retenu est le sien,
-            // celui d'une station quittée étant oublié avec sa fenêtre.
-            val titre = titreDiffuse?.second
+            // Le titre retenu n'est celui de la station courante que s'il vient
+            // de sa fenêtre : une radio remplace la file (D10), mais un
+            // contrôleur peut en ajouter une seconde et passer à elle, la
+            // première restant dans la file avec son titre.
+            val titre = titreDiffuse?.takeIf { it.first == radio.uid }?.second
             etat.currentMetadata.duDirect(radio.mediaItem.mediaMetadata, titre)
         }
         val builder = etat.buildUpon().setPlaylist(logique, etat.currentTracks, metadonnees)
@@ -636,6 +639,20 @@ internal class TranscodeSeekingPlayer(
     private var occurrences = 0L
 
     private fun nouvelleOccurrence(): String = "occurrence:" + ++occurrences
+
+    /**
+     * Une radio se joue à ×1 (`docs/radios.md`, D12), d'où que vienne la
+     * demande : le service pose la vitesse réglée, mais un contrôleur peut en
+     * demander une autre par la session pendant le direct. La commande reste
+     * offerte, parce que le service lui-même s'en sert pour ramener la radio
+     * à ×1 ; c'est ici qu'elle se borne.
+     */
+    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
+        val enDirect = radioCourante(player.currentTimeline, player.currentMediaItemIndex) != null
+        return super.handleSetPlaybackParameters(
+            if (enDirect) playbackParameters.withSpeed(VITESSE_DU_DIRECT) else playbackParameters,
+        )
+    }
 
     /** R9 : un arrêt demandé, même après une panne, n'est pas une panne à réparer. */
     override fun handleStop(): ListenableFuture<*> {

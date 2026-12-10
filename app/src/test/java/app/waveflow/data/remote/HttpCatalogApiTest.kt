@@ -110,6 +110,30 @@ class HttpCatalogApiTest {
     }
 
     @Test
+    fun `une station dont l'adresse n'est pas http ou https absolue est ecartee`() = runTest {
+        // D4 : une réponse altérée en route ne fait lire par la chaîne du
+        // serveur ni une adresse locale, ni un marqueur de piste.
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                [
+                  {"id": "r-1", "name": "Fichier", "stream_url": "file:///sdcard/Music/a.mp3"},
+                  {"id": "r-2", "name": "Contenu", "stream_url": "content://media/external/audio/media/1"},
+                  {"id": "r-3", "name": "Piste", "stream_url": "waveflow://track/c07f8d98"},
+                  {"id": "r-4", "name": "Relative", "stream_url": "/flux/nuit"},
+                  {"id": "r-5", "name": "Radio Nuit", "stream_url": "HTTPS://flux.example/nuit"}
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        val radios = api.radioStations(url(), "wfa_1")
+
+        assertEquals(listOf("Radio Nuit"), radios.map { it.name })
+        assertEquals("l'adresse telle quelle", "HTTPS://flux.example/nuit", radios.single().streamUrl)
+    }
+
+    @Test
     fun `le detail d'un album est aplati et ses morceaux ordonnes`() = runTest {
         server.enqueue(MockResponse().setBody(ALBUM_DETAIL_BODY))
 

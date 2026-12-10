@@ -194,7 +194,7 @@ class HttpCatalogApi(
         serverUrl = serverUrl,
         path = RADIO_STATIONS,
         accessToken = accessToken,
-    ).decode<List<RadioStationResponse>>().map { it.toModel(artwork(serverUrl)) }
+    ).decode<List<RadioStationResponse>>().mapNotNull { it.toModel(artwork(serverUrl)) }
 
     /**
      * [appel], ou [absent] quand le serveur répond 404 : il ne connaît pas ce

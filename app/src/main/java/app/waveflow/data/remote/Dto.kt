@@ -7,6 +7,7 @@ import app.waveflow.model.RemoteReplayGain
 import app.waveflow.model.RemoteSong
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Ce qui circule sur le fil, et qui ne sort pas de ce paquet.
@@ -187,10 +188,21 @@ internal data class RadioStationResponse(
     @SerialName("stream_url") val streamUrl: String,
     @SerialName("artwork_hash") val artworkHash: String? = null,
 ) {
-    fun toModel(artwork: ArtworkUrls) = RadioStation(
-        id = id,
-        name = name,
-        streamUrl = streamUrl,
-        artworkUri = artwork.forHash(artworkHash),
-    )
+    /**
+     * La station, ou `null` si son adresse sort du contrat : `http` ou
+     * `https`, absolue. Le serveur ne garde que celles-là, mais la réponse
+     * peut avoir été altérée en route, et une autre adresse ne mènerait pas à
+     * la source des radios (D4 de `docs/radios.md`) : une adresse locale
+     * (`file://`, `content://`) ou un marqueur de piste (`waveflow://`) serait
+     * lu par la chaîne du serveur.
+     */
+    fun toModel(artwork: ArtworkUrls): RadioStation? {
+        if (streamUrl.toHttpUrlOrNull() == null) return null
+        return RadioStation(
+            id = id,
+            name = name,
+            streamUrl = streamUrl,
+            artworkUri = artwork.forHash(artworkHash),
+        )
+    }
 }

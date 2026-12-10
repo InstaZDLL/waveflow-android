@@ -712,6 +712,34 @@ class TranscodeSeekingPlayerTest {
         assertEquals("le nom, tant que b n'annonce rien", "Station b", enveloppe.mediaMetadata.title?.toString())
     }
 
+    @Test
+    fun `le titre annonce par une station ne passe pas a celle qui la suit dans la file`() {
+        // Une radio remplace la file (D10), mais un contrôleur peut y ajouter
+        // une seconde station : la première finie, le lecteur passe à elle, et
+        // la première reste dans la file, avec le titre qu'elle a annoncé.
+        faux.dureeUs = { DUREE_MS * 1_000L }
+        val emetteur = EmetteurDeMetadonnees(faux)
+        val enveloppe = TranscodeSeekingPlayer(emetteur)
+        enveloppe.setMediaItems(listOf(radio("a")), 0, 0L)
+        ecouler()
+        emetteur.annoncer("Groupe - Morceau de a")
+        ecouler()
+
+        enveloppe.addMediaItem(radio("b"))
+        ecouler()
+        faux.finirLeFlux()
+        ecouler()
+
+        assertEquals(
+            listOf("radio:a", "radio:b"),
+            List(enveloppe.mediaItemCount) {
+                enveloppe.getMediaItemAt(it).mediaId
+            },
+        )
+        assertEquals("radio:b", enveloppe.currentMediaItem?.mediaId)
+        assertEquals("le nom, tant que b n'annonce rien", "Station b", enveloppe.mediaMetadata.title?.toString())
+    }
+
     private companion object {
         const val DUREE_MS = 245_000L
     }

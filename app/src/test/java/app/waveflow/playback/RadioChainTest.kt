@@ -34,6 +34,7 @@ import java.io.File
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.random.Random
 
 /**
@@ -152,7 +153,31 @@ class RadioChainTest {
         assertFalse(lecteur.isCommandAvailable(Player.COMMAND_SEEK_BACK))
         assertFalse(lecteur.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
         assertFalse(lecteur.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+        assertFalse(lecteur.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM))
         assertTrue("la lecture reste commandable", lecteur.isCommandAvailable(Player.COMMAND_PLAY_PAUSE))
+
+        // Ce qu'un contrôleur enverrait par la session : un déplacement avec
+        // rang, vers la station même.
+        val avant = lecteur.currentPosition
+        val cible = if (avant > DEPLACEMENT_MS) avant - DEPLACEMENT_MS else avant + DEPLACEMENT_MS
+        lecteur.seekTo(0, cible)
+        ecouler()
+        val ecart = abs(lecteur.currentPosition - avant)
+        assertTrue("position $avant puis ${lecteur.currentPosition}", ecart < DEPLACEMENT_MS / 2)
+    }
+
+    @Test
+    fun `une radio reste a x1, meme quand un controleur demande une autre vitesse`() {
+        // D12 : la session transmet à l'enveloppe la vitesse qu'un contrôleur
+        // demande ; le service ne la reposerait pas, sa préférence n'ayant pas
+        // changé.
+        jouer()
+        attendre("la radio prête") { lecteur.playbackState == Player.STATE_READY }
+
+        lecteur.setPlaybackSpeed(VITESSE_DEMANDEE)
+        ecouler()
+
+        assertEquals(VITESSE_DU_DIRECT, lecteur.playbackParameters.speed)
     }
 
     @Test
@@ -257,6 +282,26 @@ class RadioChainTest {
         assertTrue("${demandes.size} demandes", demandes.size in tentatives..2 * tentatives)
         assertEquals("plus rien après la panne", apresLaPanne, demandes.size)
         assertEquals(PlaybackFailure.Unreachable, lecteur.playerError!!.toPlaybackFailure())
+    }
+
+    @Test
+    fun `une station epuisee puis choisie de nouveau aussitot se reprend d'une coupure breve`() {
+        // D15 : le compte des coupures appartient à une lecture. La station a
+        // épuisé le sien ; choisie de nouveau dans la foulée, elle coupe une
+        // fois, brièvement, puis tient : Media3 doit la rouvrir.
+        repondre = { flux(COURT_FLUX_S, coupe = true) }
+        jouer()
+        attendre("la panne", timeoutS = LONG_TIMEOUT_S) { lecteur.playerError != null }
+
+        val avant = demandes.size
+        repondre = { if (demandes.size == avant + 1) flux(COURT_FLUX_S, coupe = true) else flux(LONG_FLUX_S) }
+        jouer()
+
+        attendre("le flux rouvert après la coupure") { demandes.size >= avant + 2 }
+        attendre("la station rejouée au-delà de la coupure") {
+            lecteur.playbackState == Player.STATE_READY && lecteur.currentPosition > COURT_FLUX_S * 1_000L
+        }
+        assertNull(lecteur.playerError)
     }
 
     @Test
@@ -397,6 +442,10 @@ class RadioChainTest {
         const val LAISSER_PARTIR_PAUSE_MS = 50L
         const val TAILLE_DES_MORCEAUX = 4_096
         const val PAUSE_UTILISATEUR_MS = 3_000L
+
+        /** Un déplacement franc, dans un sens ou dans l'autre. */
+        const val DEPLACEMENT_MS = 30_000L
+        const val VITESSE_DEMANDEE = 1.5f
 
         /** Un flux qui ne s'épuise pas pendant un test. */
         const val LONG_FLUX_S = 120

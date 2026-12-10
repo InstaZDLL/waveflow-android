@@ -132,6 +132,19 @@ class PlaybackServiceRadioTest {
     }
 
     @Test
+    fun `une radio choisie avant la liaison au service se joue des qu'elle est etablie`() {
+        // L'écran Serveur n'est pas gardé par la permission audio : sans elle,
+        // rien n'a lié le service quand on touche la station.
+        val controleur = controleurNonLie()
+
+        controleur.playRadio(station())
+        attendre("la station posée") { controleur.state.value.current?.source == TrackSource.Radio }
+
+        assertEquals(listOf("radio:$STATION"), controleur.state.value.queue.map { it.mediaId })
+        attendre("le flux ouvert") { fluxDeLaStation.isNotEmpty() }
+    }
+
+    @Test
     fun `jouer une radio remplace la file par la station seule`() {
         // D10.
         val controleur = controleurConnecte()
@@ -153,7 +166,12 @@ class PlaybackServiceRadioTest {
         val controleur = controleurConnecte()
         controleur.playRadio(station())
         attendre("le flux ouvert") { fluxDeLaStation.size == 2 }
-        repeat(TOURS_D_ECOUTE) { ecouler(avancerHorloge = true) }
+        // La radio jouée au-delà du seuil d'écoute, et pas seulement demandée :
+        // sans cela, la piste suivante la remplacerait avant qu'elle ait pu
+        // compter, et le test passerait sans l'exclusion.
+        attendre("la radio jouée au-delà du seuil d'écoute", avancerHorloge = true) {
+            controleur.currentPositionMs() > SEUIL_D_ECOUTE_MS
+        }
 
         val fichier = File.createTempFile("silence", ".wav").apply {
             deleteOnExit()
@@ -179,7 +197,14 @@ class PlaybackServiceRadioTest {
     private fun adresse() = server.url("/").toString().trimEnd('/')
 
     /** Voir `PlaybackServiceEcoutesTest.controleurConnecte`. */
-    private fun controleurConnecte(): Media3PlaybackController {
+    private fun controleurConnecte(): Media3PlaybackController =
+        controleurNonLie().also {
+            it.connect()
+            attendre("la liaison au service") { it.state.value.isConnected }
+        }
+
+    /** Un contrôleur que rien n'a encore lié au service démarré. */
+    private fun controleurNonLie(): Media3PlaybackController {
         val demarre = Robolectric.buildService(PlaybackService::class.java).create()
         service = demarre
 
@@ -187,11 +212,7 @@ class PlaybackServiceRadioTest {
         val intent = Intent(MediaSessionService.SERVICE_INTERFACE).setComponent(composant)
         shadowOf(app).setComponentNameAndServiceForBindServiceForIntent(intent, composant, demarre.get().onBind(intent))
 
-        return Media3PlaybackController(app).also {
-            controller = it
-            it.connect()
-            attendre("la liaison au service") { it.state.value.isConnected }
-        }
+        return Media3PlaybackController(app).also { controller = it }
     }
 
     /** Voir `PlaybackServiceHistoryTest.attendre`. */
@@ -221,8 +242,8 @@ class PlaybackServiceRadioTest {
         const val PAUSE_MS = 5L
         const val TICK_MS = 100L
 
-        /** Une minute d'horloge sur la radio : au-delà de tout seuil d'écoute. */
-        const val TOURS_D_ECOUTE = 600
+        /** Le seuil d'une écoute, `PlaybackService.DELAI_ECOUTE_MS`, plus une marge. */
+        const val SEUIL_D_ECOUTE_MS = 25_000L
 
         /** Une absence ne s'attend pas : un temps borné, au-delà de l'envoi d'une écoute. */
         const val TOURS_SILENCE = 100

@@ -88,12 +88,19 @@ internal fun MediaMetadata.duDirect(element: MediaMetadata, titreDiffuse: String
  * autre piste (D11). Retirées même quand le format du flux se prêterait à un
  * déplacement, comme un WAV qui annonce sa taille : la notification et
  * Android Auto n'ont alors pas de barre à montrer.
+ *
+ * Le déplacement avec rang (`seekTo(rang, position)`) en est aussi : un
+ * contrôleur s'en servirait pour se déplacer dans la station même. Reste le
+ * retour à la position par défaut, sans rang : il ne choisit aucune position,
+ * et la session s'en sert pour relancer, d'un appui sur Lecture, un flux que
+ * la station a terminé.
  */
 internal fun Player.Commands.duDirect(): Player.Commands =
     COMMANDES_SANS_DIRECT.fold(buildUpon()) { commandes, commande -> commandes.remove(commande) }.build()
 
 private val COMMANDES_SANS_DIRECT = listOf(
     Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+    Player.COMMAND_SEEK_TO_MEDIA_ITEM,
     Player.COMMAND_SEEK_BACK,
     Player.COMMAND_SEEK_FORWARD,
     Player.COMMAND_SEEK_TO_PREVIOUS,
@@ -103,6 +110,9 @@ private val COMMANDES_SANS_DIRECT = listOf(
 )
 
 internal const val RADIO_PREFIX = "radio:"
+
+/** La vitesse d'une radio, quel que soit le réglage (D12). */
+internal const val VITESSE_DU_DIRECT = 1f
 
 /**
  * Vrai si [uri] est le flux d'une radio, et non une piste du serveur ou de

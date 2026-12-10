@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -37,6 +38,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Le lecteur plein écran : la pochette s'adapte à la hauteur qui reste, et les
@@ -143,6 +145,28 @@ class NowPlayingScreenTest {
 
         compose.onNodeWithText("EN ATTENTE DU FLUX").assertIsDisplayed()
         compose.onAllNodes(hasText("EN DIRECT")).assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `la pochette d'une radio n'offre ni appui ni action d'accessibilite`() {
+        // D17 : TalkBack ne propose pas ce que la pochette d'un direct ne fait pas.
+        afficher(RADIO)
+
+        compose.onNodeWithContentDescription("Pochette")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2f)
+    // Le texte ne prend sa vraie largeur qu'en rendu natif (voir `TexteEntier`).
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `en grande police, l'attente du flux ne rogne pas la pastille de veille`() {
+        afficher(RADIO.copy(isBuffering = true, playWhenReady = true, showsPlay = false, sleepTimerActive = true))
+
+        val pastille = compose.onNodeWithContentDescription("Minuterie de veille active").getUnclippedBoundsInRoot()
+        assertTrue("$pastille", pastille.right - pastille.left >= CIBLE_TACTILE)
     }
 
     @Test
@@ -403,6 +427,9 @@ class NowPlayingScreenTest {
     }
 
     companion object {
+        /** La cible tactile minimale d'une commande. */
+        val CIBLE_TACTILE = 48.dp
+
         val COMMANDES = listOf("Lecture aléatoire", "Morceau précédent", "Lecture", "Morceau suivant", "Répétition")
 
         val PISTE = PlayingTrack(

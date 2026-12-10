@@ -56,6 +56,15 @@ class Media3PlaybackController(
     private var pendingVoiceRequest: VoiceRequest? = null
 
     /**
+     * La station choisie avant la liaison, jouée à la connexion.
+     *
+     * Seuls les écrans gardés par la permission audio lient le service ;
+     * l'écran Serveur, d'où l'on choisit une radio, ne l'est pas. Sans la
+     * permission, la station lance donc elle-même la liaison, et l'attend ici.
+     */
+    private var pendingRadio: RadioStation? = null
+
+    /**
      * L'ordre de lecture que la session va confirmer après un remaniement de
      * la file fait par ce contrôleur en aléatoire. `null` en dehors, à une
      * exception sans effet : confirmé par l'ordre de la liste, il reste posé,
@@ -114,6 +123,10 @@ class Media3PlaybackController(
                     pendingVoiceRequest = null
                     sendVoiceRequest(ctrl, request)
                 }
+                pendingRadio?.let { station ->
+                    pendingRadio = null
+                    jouerLaRadio(ctrl, station)
+                }
             },
             ContextCompat.getMainExecutor(context),
         )
@@ -143,8 +156,19 @@ class Media3PlaybackController(
     }
 
     override fun playRadio(station: RadioStation) {
-        val ctrl = controller ?: return
+        val ctrl = controller
+        if (ctrl == null) {
+            // La dernière demande l'emporte, vocale comprise : c'est la
+            // station que l'utilisateur vient de toucher.
+            pendingVoiceRequest = null
+            pendingRadio = station
+            connect()
+            return
+        }
+        jouerLaRadio(ctrl, station)
+    }
 
+    private fun jouerLaRadio(ctrl: MediaController, station: RadioStation) {
         // D10 : la station seule, rien avant ni après elle.
         ctrl.shuffleModeEnabled = false
         ctrl.setMediaItem(station.toMediaItem())
@@ -184,6 +208,7 @@ class Media3PlaybackController(
             // La dernière demande l'emporte : c'est celle que l'utilisateur
             // vient de prononcer.
             pendingVoiceRequest = request
+            pendingRadio = null
             return
         }
         sendVoiceRequest(ctrl, request)
@@ -327,6 +352,7 @@ class Media3PlaybackController(
     override fun release() {
         stopPositionUpdates()
         pendingVoiceRequest = null
+        pendingRadio = null
         ordreAttendu = null
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }

@@ -225,9 +225,12 @@ fun NowPlayingScreen(
                         playing = state.isPlaying,
                         glow = nappe,
                         lyricsShown = parolesVisibles,
-                        onTap = horsDirect(enDirect, actions.onToggleLyrics),
-                        onNext = horsDirect(enDirect, actions.onSkipNext),
-                        onPrevious = horsDirect(enDirect, actions.onSkipPrevious),
+                        onTap = actions.onToggleLyrics,
+                        onNext = actions.onSkipNext,
+                        onPrevious = actions.onSkipPrevious,
+                        // D17 : la pochette d'un direct n'ouvre pas de paroles
+                        // et ne change pas de piste.
+                        gestes = !enDirect,
                         modifier = m,
                     )
                 }
@@ -486,6 +489,9 @@ private fun TopBar(state: PlayerUiState, track: PlayingTrack, onCollapse: () -> 
  * passé [SWIPE_THRESHOLD], et la pochette suit le doigt, amortie.
  *
  * Son ombre est teintée de la nappe : la seule ombre de la direction.
+ *
+ * @param gestes faux, la pochette n'est qu'une image : ni appui, ni balayage,
+ *   ni actions d'accessibilité, qui ne feraient rien (une radio, D17).
  */
 @Composable
 private fun CoverStage(
@@ -498,6 +504,7 @@ private fun CoverStage(
     onTap: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    gestes: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val motion = WaveFlowTheme.motion
@@ -529,40 +536,50 @@ private fun CoverStage(
             }
             .shadow(elevation = 28.dp, shape = WaveFlowTheme.shapes.cover, ambientColor = glow, spotColor = glow)
             .clip(WaveFlowTheme.shapes.cover)
-            // Relancé à chaque occurrence de la file : un balayage commencé sur
-            // la fin d'un morceau ne saute pas le suivant, arrivé sous le doigt,
-            // même quand c'est le même titre.
-            .pointerInput(trackKey) {
-                // Le geste compte sa propre course : commencé pendant le retour
-                // du précédent, il ne reprend pas ce qui en restait.
-                var course = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { course = 0f },
-                    onDragEnd = {
-                        when {
-                            course <= -seuil -> suivant()
-                            course >= seuil -> precedent()
+            .then(
+                if (!gestes) {
+                    Modifier
+                } else {
+                    Modifier
+                        // Relancé à chaque occurrence de la file : un balayage
+                        // commencé sur la fin d'un morceau ne saute pas le
+                        // suivant, arrivé sous le doigt, même quand c'est le
+                        // même titre.
+                        .pointerInput(trackKey) {
+                            // Le geste compte sa propre course : commencé pendant le retour
+                            // du précédent, il ne reprend pas ce qui en restait.
+                            var course = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { course = 0f },
+                                onDragEnd = {
+                                    when {
+                                        course <= -seuil -> suivant()
+                                        course >= seuil -> precedent()
+                                    }
+                                    portee.launch { decalage.animateTo(0f, motion.shape()) }
+                                },
+                                onDragCancel = { portee.launch { decalage.animateTo(0f, motion.shape()) } },
+                            ) { change, glisse ->
+                                change.consume()
+                                course += glisse
+                                portee.launch { decalage.snapTo(course) }
+                            }
                         }
-                        portee.launch { decalage.animateTo(0f, motion.shape()) }
-                    },
-                    onDragCancel = { portee.launch { decalage.animateTo(0f, motion.shape()) } },
-                ) { change, glisse ->
-                    change.consume()
-                    course += glisse
-                    portee.launch { decalage.snapTo(course) }
-                }
-            }
-            .clickable(
-                onClickLabel = if (lyricsShown) "Masquer les paroles" else "Afficher les paroles",
-                role = Role.Button,
-                onClick = onTap,
+                        .clickable(
+                            onClickLabel = if (lyricsShown) "Masquer les paroles" else "Afficher les paroles",
+                            role = Role.Button,
+                            onClick = onTap,
+                        )
+                },
             )
             .semantics {
                 contentDescription = "Pochette"
-                customActions = listOf(
-                    CustomAccessibilityAction("Morceau suivant") { suivant().let { true } },
-                    CustomAccessibilityAction("Morceau précédent") { precedent().let { true } },
-                )
+                if (gestes) {
+                    customActions = listOf(
+                        CustomAccessibilityAction("Morceau suivant") { suivant().let { true } },
+                        CustomAccessibilityAction("Morceau précédent") { precedent().let { true } },
+                    )
+                }
             },
     )
 }
@@ -787,12 +804,6 @@ private fun Details(
 }
 
 /**
- * Le geste [geste], ou rien pendant une radio : la pochette d'un direct
- * n'ouvre pas de paroles et ne change pas de piste (`docs/radios.md`, D17).
- */
-private fun horsDirect(enDirect: Boolean, geste: () -> Unit): () -> Unit = if (enDirect) ({}) else geste
-
-/**
  * Ce qui tient la place du sillage pendant une radio (`docs/radios.md`, D17) :
  * « En direct », sans durée ni curseur, puisqu'un direct ne se déplace pas.
  * La minuterie de veille garde sa pastille ; la vitesse et la boucle A-B n'ont
@@ -831,6 +842,10 @@ internal fun EnDirect(state: PlayerUiState, modifier: Modifier = Modifier, onOpe
             style = MaterialTheme.typography.labelLarge,
             color = encre,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            // Mesuré après la pastille de veille : une police agrandie
+            // tronque le texte, sans rogner la cible de la pastille.
+            modifier = Modifier.weight(1f, fill = false),
         )
         val ouvrirVeille = onOpenSleepTimer
         if (state.sleepTimerActive && ouvrirVeille != null) {
