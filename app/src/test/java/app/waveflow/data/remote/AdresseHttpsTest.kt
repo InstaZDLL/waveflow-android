@@ -1,6 +1,5 @@
 package app.waveflow.data.remote
 
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -15,9 +14,14 @@ import org.junit.Test
  */
 class AdresseHttpsTest {
 
+    /**
+     * L'URL de départ est construite comme le client construit ses appels :
+     * l'adresse saisie lue par [ServerHttp.parseBase], le chemin d'API ajouté
+     * à la suite. Sa requête, s'il y en a une, part avec.
+     */
     private fun adresse(serverUrl: String, location: String?): String? = ServerHttp.adresseHttps(
         serverUrl = serverUrl,
-        depart = "${serverUrl.trimEnd('/')}/$LOGIN".toHttpUrl(),
+        depart = ServerHttp.parseBase(serverUrl).newBuilder().addPathSegments(LOGIN).build(),
         location = location,
     )
 
@@ -54,6 +58,18 @@ class AdresseHttpsTest {
         assertEquals(
             "https://musique.test",
             adresse("http://alice:motdepasse@musique.test", "https://musique.test/$LOGIN"),
+        )
+    }
+
+    @Test
+    fun `le slash final d'une requete saisie est garde`() {
+        // La requête saisie part telle quelle avec chaque appel. Le « / »
+        // final appartient à la requête, pas au chemin : le retirer
+        // proposerait une adresse dont les appels partiraient avec une autre
+        // requête. Le fragment, lui, ne part jamais, et ne se propose pas.
+        assertEquals(
+            "https://musique.test/?route=a/",
+            adresse("http://musique.test/?route=a/#x", "https://musique.test/$LOGIN?route=a/"),
         )
     }
 

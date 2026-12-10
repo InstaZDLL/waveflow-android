@@ -267,15 +267,17 @@ class ServerHttp(
                 cible.encodedPath == depart.encodedPath &&
                 cible.encodedQuery == depart.encodedQuery
             if (!seulementHttps) return null
-            return parseBase(serverUrl).newBuilder()
+            val proposee = parseBase(serverUrl).newBuilder()
                 .scheme("https")
                 .port(cible.port)
                 .username("")
                 .password("")
                 .fragment(null)
                 .build()
-                .toString()
-                .trimEnd('/')
+            // Le « / » final ne s'ôte que s'il termine le chemin : dans une
+            // requête saisie, il part avec chaque appel, et la proposition doit
+            // le garder.
+            return if (proposee.encodedQuery == null) proposee.toString().trimEnd('/') else proposee.toString()
         }
 
         /**
