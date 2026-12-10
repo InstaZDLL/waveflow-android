@@ -166,6 +166,81 @@ class ReleveDesDonneesTest {
     }
 
     @Test
+    fun `l'accuse part pour le dernier curseur ecrit, meme si la page suivante echoue`() = runTest {
+        val releve = releve()
+        val compte = compteDe("admin")
+        compteAccuse = compte
+        repondre = { _, requete ->
+            // L'instantané s'écrit, puis le journal ne répond plus.
+            if (requete.path!!.contains("changes")) MockResponse().setResponseCode(500) else null
+        }
+
+        assertEquals(ReleveDesDonnees.Issue.Echec, releve.releve())
+        // La relève suivante n'avance plus : elle n'accuse pas deux fois.
+        repondre = { _, _ -> null }
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+        assertEquals(listOf<Pair<Long?, Long>>(0L to 0L), accuses.toList())
+    }
+
+    @Test
+    fun `les ecritures remises quittent l'affichage avec la derniere page de la releve qui les ramene`() = runTest {
+        val releve = releve()
+        val compte = compteDe("admin")
+        val ecritures = base.ecrituresEnAttenteDao()
+        dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+        // Une plus ancienne, pas encore remise : elle reste.
+        ecritures.ajouter(ecritureDe(compte), plafond = 10)
+        ecritures.ajouter(ecritureDe(compte, cible = "bookmark:$PISTE"), plafond = 10)
+        ecritures.marquerRemise(ecritures.toutes().last().id)
+        val pendantLaPremierePage = mutableListOf<Int>()
+        repondre = { _, requete ->
+            when (requete.path) {
+                "/api/v2/sync/changes?after=3&limit=500" -> json(
+                    """{"changes":[],"next_cursor":5,"has_more":true}""",
+                )
+                "/api/v2/sync/changes?after=5&limit=500" -> {
+                    // La première page ne porte peut-être pas encore l'écriture remise.
+                    pendantLaPremierePage += runBlocking { ecritures.toutes().size }
+                    json(page(suivant = 8))
+                }
+                else -> null
+            }
+        }
+
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+        assertEquals(listOf(2), pendantLaPremierePage)
+        assertEquals(listOf("favorite:track:$PISTE"), ecritures.toutes().map { it.cible })
+    }
+
+    @Test
+    fun `une ecoute du journal sans submission est illisible`() = runTest {
+        val releve = releve()
+        val compte = compteDe("admin")
+        dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+        repondre = { _, requete ->
+            when {
+                requete.path == "/api/v2/sync/changes?after=3&limit=500" -> json(
+                    page(
+                        suivant = 7,
+                        """{"entity_type":"scrobble","entity_id":"$PISTE","action":"append",""" +
+                            """"payload":{"track_id":"$PISTE","played_at":9},"changed_at":9}""",
+                    ),
+                )
+                requete.path!!.contains("snapshot") -> json(INSTANTANE_COMPLET)
+                else -> null
+            }
+        }
+
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+        // Rien ne dit qu'elle est terminée : la projection se reprend d'un instantané (D4, D7).
+        assertTrue(recues.any { it.path!!.contains("snapshot") })
+        assertEquals(listOf(2_000L), dao.observerHistorique(compte, 50).first().map { it.joueLeMs })
+    }
+
+    @Test
     fun `une releve dont le compte est efface pendant la requete jette la reponse et n'accuse rien`() = runTest {
         val releve = releve()
         val compte = compteDe("admin")
@@ -381,13 +456,13 @@ class ReleveDesDonneesTest {
 
     private fun compteDe(username: String) = cleDuCompte(server.url("/").toString().trimEnd('/'), username)
 
-    private fun ecritureDe(compte: String) = EcritureEnAttenteEntity(
+    private fun ecritureDe(compte: String, cible: String = "favorite:track:$PISTE") = EcritureEnAttenteEntity(
         compte = compte,
-        operationId = "op-$compte",
+        operationId = "op-$compte-$cible",
         methode = "PUT",
         chemin = "api/v2/favorites/track/$PISTE",
         corps = null,
-        cible = "favorite:track:$PISTE",
+        cible = cible,
     )
 
     /** Une session ouverte ; son jeton nomme le compte, pour que le serveur de test les distingue. */

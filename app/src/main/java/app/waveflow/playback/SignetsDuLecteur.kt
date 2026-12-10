@@ -7,8 +7,10 @@ import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.suggestion.pisteDuServeurDe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -71,18 +73,29 @@ object ReglesDesSignets {
  *
  * @property compte le compte de la piste, sous lequel son signet s'efface si
  *   l'on demande le début.
+ * @property epoque celle du compte quand la piste a commencé (D8 bis).
  */
-data class RepriseAuSignet(val mediaId: String, val trackId: String, val compte: String, val positionMs: Long)
+data class RepriseAuSignet(
+    val mediaId: String,
+    val trackId: String,
+    val compte: String,
+    val epoque: Int,
+    val positionMs: Long,
+)
 
 /**
  * Ce que les signets demandent aux données personnelles : les lire et les
  * écrire sous un compte. Une interface, pour éprouver [SignetsDuLecteur] sans
  * base ni serveur.
+ *
+ * Une écriture porte l'[epoque] du compte lue quand la piste a commencé : si
+ * ses données ont été effacées depuis, elle est refusée (D8 bis).
  */
 interface MagasinDeSignets {
+    fun epoque(compte: String): Int
     suspend fun signet(compte: String, trackId: String): Long?
-    suspend fun poserSignet(compte: String, trackId: String, positionMs: Long): Boolean
-    suspend fun effacerSignet(compte: String, trackId: String): Boolean
+    suspend fun poserSignet(compte: String, epoque: Int, trackId: String, positionMs: Long): Boolean
+    suspend fun effacerSignet(compte: String, epoque: Int, trackId: String): Boolean
 }
 
 /**
@@ -115,6 +128,9 @@ class SignetsDuLecteur(
     /** Les reprises, pour l'avis de l'écran ; sans rejeu, comme les autres avis du lecteur. */
     val reprises: SharedFlow<RepriseAuSignet> = _reprises.asSharedFlow()
 
+    /** L'époque de [compte], à lire quand une piste commence (D8 bis). */
+    fun epoque(compte: String): Int = magasin.epoque(compte)
+
     /**
      * Une piste commence : si son signet le dit, [sauter] la ramène à lui,
      * par l'enveloppe (R16). [toujoursLa] dit, au retour du signet, si la même
@@ -143,7 +159,7 @@ class SignetsDuLecteur(
             val saute = withContext(filDuLecteur) {
                 toujoursLa().also { if (it) sauter(reprise) }
             }
-            if (saute) _reprises.tryEmit(RepriseAuSignet(piste.mediaId, trackId, piste.compte, reprise))
+            if (saute) _reprises.tryEmit(RepriseAuSignet(piste.mediaId, trackId, piste.compte, piste.epoque, reprise))
         }
     }
 
@@ -152,7 +168,7 @@ class SignetsDuLecteur(
         val trackId = piste.trackId ?: return
         when (val ecriture = ReglesDesSignets.aLaPosition(piste.dureeMs, piste.positionMs)) {
             is ReglesDesSignets.Ecriture.Poser -> apres {
-                magasin.poserSignet(piste.compte, trackId, ecriture.positionMs)
+                magasin.poserSignet(piste.compte, piste.epoque, trackId, ecriture.positionMs)
             }
             ReglesDesSignets.Ecriture.Effacer -> pisteFinie(piste)
             ReglesDesSignets.Ecriture.Rien -> Unit
@@ -163,21 +179,25 @@ class SignetsDuLecteur(
     fun pisteFinie(piste: PisteJouee) {
         val trackId = piste.trackId ?: return
         if (!ReglesDesSignets.estLongue(piste.dureeMs)) return
-        apres { magasin.effacerSignet(piste.compte, trackId) }
+        apres { magasin.effacerSignet(piste.compte, piste.epoque, trackId) }
     }
 
-    /** « Depuis le début » : le signet de la reprise s'efface (D29). */
-    fun depuisLeDebut(reprise: RepriseAuSignet) {
-        apres { magasin.effacerSignet(reprise.compte, reprise.trackId) }
-    }
+    /**
+     * « Depuis le début » : le signet de la reprise s'efface (D29).
+     *
+     * @return vrai une fois l'effacement en file ; faux si la base l'a refusé,
+     *   et le signet reste : l'écran le dit et propose de réessayer.
+     */
+    fun depuisLeDebut(reprise: RepriseAuSignet): Deferred<Boolean> =
+        apres { magasin.effacerSignet(reprise.compte, reprise.epoque, reprise.trackId) }
 
-    /** Lance [ecriture] une fois la précédente finie. */
-    private fun apres(ecriture: suspend () -> Unit) {
+    /** Lance [ecriture] une fois la précédente finie ; faux si elle a échoué. */
+    private fun apres(ecriture: suspend () -> Boolean): Deferred<Boolean> {
         val precedente = derniere
-        derniere = portee.launch {
+        return portee.async {
             precedente?.join()
-            auMieux(ecriture)
-        }
+            auMieux(ecriture) ?: false
+        }.also { derniere = it }
     }
 
     private suspend fun <T> auMieux(lire: suspend () -> T): T? = try {
@@ -197,9 +217,16 @@ class SignetsDuLecteur(
 
 /**
  * Une piste au moment où le lecteur en parle : son identifiant, le compte
- * ouvert quand elle a commencé (N3), sa durée et sa position.
+ * ouvert quand elle a commencé (N3) et l'époque de ce compte à cet instant
+ * (D8 bis), sa durée et sa position.
  */
-data class PisteJouee(val mediaId: String, val compte: String, val dureeMs: Long, val positionMs: Long) {
+data class PisteJouee(
+    val mediaId: String,
+    val compte: String,
+    val epoque: Int,
+    val dureeMs: Long,
+    val positionMs: Long,
+) {
 
     /** La piste du serveur, ou `null` : une piste de l'appareil n'a pas de signet (D23). */
     val trackId: String? = pisteDuServeurDe(mediaId)?.takeIf { compte != EnvoiDesEcoutes.SANS_COMPTE }
@@ -222,11 +249,14 @@ internal class SuiviDesSignets(
     private val compteOuvert: () -> String?,
 ) : Player.Listener {
 
+    /** Une piste commencée, son compte et l'époque de ce compte à cet instant. */
+    private data class Commencee(val item: MediaItem, val compte: String, val epoque: Int)
+
     /**
      * La piste en cours et son compte, gardés pour le moment où on la quitte :
      * le lecteur parle alors déjà de la suivante.
      */
-    private var enCours: Pair<MediaItem, String>? = null
+    private var enCours: Commencee? = null
 
     /**
      * Le numéro de la lecture en cours : chaque changement de piste et l'arrêt
@@ -238,8 +268,12 @@ internal class SuiviDesSignets(
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         val compte = compteOuvert()
         occurrence++
-        enCours = if (mediaItem != null && compte != null) mediaItem to compte else null
-        val (item, _) = enCours ?: return
+        enCours = if (mediaItem != null && compte != null) {
+            Commencee(mediaItem, compte, signets.epoque(compte))
+        } else {
+            null
+        }
+        val item = enCours?.item ?: return
         val demandee = occurrence
         signets.pisteCommencee(
             piste = jouee(item, player.currentPosition),
@@ -257,7 +291,7 @@ internal class SuiviDesSignets(
         newPosition: Player.PositionInfo,
         reason: Int,
     ) {
-        val (item, _) = enCours ?: return
+        val item = enCours?.item ?: return
         if (oldPosition.mediaItem?.mediaId != item.mediaId) return
         when {
             // Allée à son terme, même rejouée en boucle : écoutée.
@@ -278,7 +312,7 @@ internal class SuiviDesSignets(
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState != Player.STATE_ENDED) return
-        val (item, _) = enCours ?: return
+        val item = enCours?.item ?: return
         signets.pisteFinie(jouee(item, player.currentPosition))
     }
 
@@ -289,14 +323,15 @@ internal class SuiviDesSignets(
     }
 
     private fun laisser() {
-        val (item, _) = enCours ?: return
+        val item = enCours?.item ?: return
         if (player.currentMediaItem?.mediaId != item.mediaId) return
         signets.pisteLaissee(jouee(item, player.currentPosition))
     }
 
     private fun jouee(item: MediaItem, positionMs: Long): PisteJouee = PisteJouee(
         mediaId = item.mediaId,
-        compte = enCours?.second.orEmpty(),
+        compte = enCours?.compte.orEmpty(),
+        epoque = enCours?.epoque ?: 0,
         dureeMs = item.mediaMetadata.durationMs ?: 0L,
         positionMs = positionMs,
     )

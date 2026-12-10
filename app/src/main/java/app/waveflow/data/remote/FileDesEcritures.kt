@@ -227,69 +227,83 @@ class FileDesEcritures(
         var issue: Issue? = null
         try {
             while (issue == null) {
-                issue = when (val suite = remettreLaPremiere()) {
-                    Suite.Remise -> null.also { remises++ }
-                    Suite.Sortie -> null
-                    is Suite.Fin -> suite.issue
-                }
+                issue = (remettreLaPremiere { remises++ } as? Suite.Fin)?.issue
             }
         } finally {
-            // Même si la tournée casse ensuite : ce que le serveur a reçu doit
-            // revenir par la relève (D10).
+            // Même si la tournée casse ensuite, la marque de la remise
+            // comprise : ce que le serveur a reçu doit revenir par la relève
+            // (D10).
             if (remises > 0) apresRemise()
         }
         return issue
     }
 
     private sealed interface Suite {
-        data object Remise : Suite
-        data object Sortie : Suite
+        data object Continue : Suite
         data class Fin(val issue: Issue) : Suite
     }
 
-    private suspend fun remettreLaPremiere(): Suite {
+    /**
+     * @param recue appelé dès que le serveur a reçu l'écriture, avant de la
+     *   marquer remise : si la marque échoue, la relève est réveillée quand
+     *   même, et l'écriture repart avec son identifiant (D15).
+     */
+    private suspend fun remettreLaPremiere(recue: () -> Unit): Suite {
         val connectee = session.session.value as? ServerSession.Connected ?: return Suite.Fin(Issue.Bloquee)
         val ecriture = file.premiere(SuggestionsDuCatalogue.compteDe(connectee)) ?: return Suite.Fin(Issue.Videe)
 
         suivreLeReseau()
-        // Avant l'envoi : le serveur a pu l'appliquer même sans réponse, elle
-        // ne se remplace plus (D17). Remplacée entre sa lecture et ici, elle
-        // ne part pas : celle qui l'a remplacée vient ensuite. L'écriture de la
-        // marque est le seul point où les deux se tranchent.
-        val reservee = file.marquerEssayee(ecriture.id) > 0
-        return if (!reservee) {
-            Suite.Sortie
-        } else {
-            when (val reponse = envoyer(ecriture)) {
-                Reponse.Recue -> {
-                    file.retirer(ecriture.id)
-                    attente = ATTENTE_MIN
-                    Suite.Remise
-                }
-                is Reponse.Abandonnee -> {
-                    Log.i(TAG, "Écriture abandonnée (${reponse.raison}) : ${ecriture.cible}")
-                    file.retirer(ecriture.id)
-                    attente = ATTENTE_MIN
-                    Suite.Sortie
-                }
-                Reponse.Conflit -> {
-                    val nouvelle = UUID.randomUUID().toString()
-                    if (file.renouvelerLOperation(ecriture.id, nouvelle, plafond = ESSAIS_MAX)) {
-                        Log.w(TAG, "Écriture abandonnée après $ESSAIS_MAX essais : ${ecriture.cible}")
-                    }
-                    Suite.Fin(Issue.Echec)
-                }
-                Reponse.EnEchec -> {
-                    if (file.compterUnEchec(ecriture.id, plafond = ESSAIS_MAX)) {
-                        Log.w(TAG, "Écriture abandonnée après $ESSAIS_MAX essais : ${ecriture.cible}")
-                    }
-                    Suite.Fin(Issue.Echec)
-                }
-                Reponse.Indisponible -> Suite.Fin(Issue.Echec)
-                Reponse.Refusee -> Suite.Fin(Issue.Bloquee)
+        // Le jeton d'abord : une écriture qui ne peut pas partir (session
+        // refusée, renouvellement impossible hors ligne) n'est pas essayée, et
+        // reste remplaçable (D17).
+        val jeton = jetonPour(ecriture)
+        // Puis la marque, avant l'envoi : le serveur a pu l'appliquer même sans
+        // réponse, elle ne se remplace plus (D17). Remplacée entre sa lecture
+        // et ici, elle ne part pas : celle qui l'a remplacée vient ensuite.
+        // L'écriture de la marque est le seul point où les deux se tranchent.
+        return when (jeton) {
+            Jeton.Refuse -> Suite.Fin(Issue.Bloquee)
+            Jeton.Indisponible -> Suite.Fin(Issue.Echec)
+            is Jeton.Pret -> if (file.marquerEssayee(ecriture.id) == 0) {
+                Suite.Continue
+            } else {
+                suiteDe(ecriture, envoyer(jeton.appel, ecriture), recue)
             }
         }
     }
+
+    private suspend fun suiteDe(ecriture: EcritureEnAttenteEntity, reponse: Reponse, recue: () -> Unit): Suite =
+        when (reponse) {
+            Reponse.Recue -> {
+                recue()
+                // Elle reste sur l'affichage jusqu'à la relève qui la ramène :
+                // la projection d'ici là est d'avant elle (D16).
+                file.marquerRemise(ecriture.id)
+                attente = ATTENTE_MIN
+                Suite.Continue
+            }
+            is Reponse.Abandonnee -> {
+                Log.i(TAG, "Écriture abandonnée (${reponse.raison}) : ${ecriture.cible}")
+                file.retirer(ecriture.id)
+                attente = ATTENTE_MIN
+                Suite.Continue
+            }
+            Reponse.Conflit -> {
+                val nouvelle = UUID.randomUUID().toString()
+                if (file.renouvelerLOperation(ecriture.id, nouvelle, plafond = ESSAIS_MAX)) {
+                    Log.w(TAG, "Écriture abandonnée après $ESSAIS_MAX essais : ${ecriture.cible}")
+                }
+                Suite.Fin(Issue.Echec)
+            }
+            Reponse.EnEchec -> {
+                if (file.compterUnEchec(ecriture.id, plafond = ESSAIS_MAX)) {
+                    Log.w(TAG, "Écriture abandonnée après $ESSAIS_MAX essais : ${ecriture.cible}")
+                }
+                Suite.Fin(Issue.Echec)
+            }
+            Reponse.Indisponible -> Suite.Fin(Issue.Echec)
+            Reponse.Refusee -> Suite.Fin(Issue.Bloquee)
+        }
 
     private suspend fun tourneeGardee(): Issue = try {
         tournee()
@@ -312,8 +326,26 @@ class FileDesEcritures(
         data object Refusee : Reponse
     }
 
-    private suspend fun envoyer(ecriture: EcritureEnAttenteEntity): Reponse = try {
-        envoyerAvecUnSecondJeton(ecriture)
+    /** Le jeton d'une écriture, obtenu avant de la marquer essayée (D17, D18). */
+    private sealed interface Jeton {
+        data class Pret(val appel: AuthorizedCall) : Jeton
+
+        /** Pas de session, ou celle d'un autre compte. */
+        data object Refuse : Jeton
+
+        /** La session ne se renouvelle pas pour l'instant (hors ligne, par exemple). */
+        data object Indisponible : Jeton
+    }
+
+    private suspend fun jetonPour(ecriture: EcritureEnAttenteEntity): Jeton = try {
+        autorisePour(ecriture)?.let(Jeton::Pret) ?: Jeton.Refuse
+    } catch (indisponible: SessionIndisponible) {
+        Log.i(TAG, "Session impossible à renouveler pour l'instant", indisponible)
+        Jeton.Indisponible
+    }
+
+    private suspend fun envoyer(premier: AuthorizedCall, ecriture: EcritureEnAttenteEntity): Reponse = try {
+        envoyerAvecUnSecondJeton(premier, ecriture)
     } catch (refuse: ServerException.Unauthorized) {
         Log.i(TAG, "Session refusée : les écritures attendent la prochaine", refuse)
         Reponse.Refusee
@@ -342,16 +374,14 @@ class FileDesEcritures(
         else -> Reponse.EnEchec
     }
 
-    private suspend fun envoyerAvecUnSecondJeton(ecriture: EcritureEnAttenteEntity): Reponse {
-        val premier = autorisePour(ecriture) ?: return Reponse.Refusee
-        return try {
+    private suspend fun envoyerAvecUnSecondJeton(premier: AuthorizedCall, ecriture: EcritureEnAttenteEntity): Reponse =
+        try {
             remettre(premier, ecriture)
         } catch (refuse: ServerException.Unauthorized) {
             session.expireAccessToken(premier.accessToken)
             val renouvele = autorisePour(ecriture) ?: throw refuse
             remettre(renouvele, ecriture)
         }
-    }
 
     private suspend fun remettre(appel: AuthorizedCall, ecriture: EcritureEnAttenteEntity): Reponse {
         api.ecrire(

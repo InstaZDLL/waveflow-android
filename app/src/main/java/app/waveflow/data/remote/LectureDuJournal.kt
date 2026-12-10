@@ -94,9 +94,11 @@ private fun lireNote(brut: ChangementBrut): LectureDuJournal {
 /** Seule une écoute terminée entre dans l'historique ; le signal « en cours » passe (D7). */
 private fun lireEcoute(brut: ChangementBrut): LectureDuJournal {
     val joueLe = brut.corps.long("played_at")
+    val terminee = brut.corps.booleen("submission")
     return when {
-        brut.action != APPEND || brut.corps.booleen("submission") == false -> LectureDuJournal.Ignore
-        joueLe == null -> LectureDuJournal.Illisible
+        brut.action != APPEND || terminee == false -> LectureDuJournal.Ignore
+        // Sans `submission`, rien ne dit que l'écoute est terminée (D7).
+        terminee == null || joueLe == null -> LectureDuJournal.Illisible
         else -> LectureDuJournal.Lu(
             ChangementPerso.EcouteTerminee(brut.corps.texte("track_id") ?: brut.entiteId, joueLe),
         )

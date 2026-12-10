@@ -46,9 +46,16 @@ interface EcrituresEnAttenteDao {
     )
     suspend fun retirerAuDelaDe(plafond: Int)
 
-    /** La plus ancienne écriture de ce compte, la prochaine à partir (D19). */
-    @Query("SELECT * FROM ecritures_en_attente WHERE compte = :compte ORDER BY id LIMIT 1")
+    /** La plus ancienne écriture de ce compte pas encore remise, la prochaine à partir (D19). */
+    @Query("SELECT * FROM ecritures_en_attente WHERE compte = :compte AND remise = 0 ORDER BY id LIMIT 1")
     suspend fun premiere(compte: String): EcritureEnAttenteEntity?
+
+    /**
+     * Le serveur l'a reçue : elle ne part plus, et reste sur l'affichage
+     * jusqu'à la relève qui la ramène (D16).
+     */
+    @Query("UPDATE ecritures_en_attente SET remise = 1 WHERE id = :id")
+    suspend fun marquerRemise(id: Long)
 
     /**
      * Elle part : le serveur a pu l'appliquer, elle ne se remplace plus (D17).
@@ -95,8 +102,9 @@ interface EcrituresEnAttenteDao {
     suspend fun retirerSiEpuisee(id: Long, plafond: Int): Int
 
     /**
-     * Les écritures en attente de [compte], la plus ancienne d'abord : ce que
-     * l'affichage pose sur la projection (D16).
+     * Les écritures de [compte], en attente ou remises sans être encore
+     * revenues par la relève, la plus ancienne d'abord : ce que l'affichage
+     * pose sur la projection (D16).
      */
     @Query("SELECT * FROM ecritures_en_attente WHERE compte = :compte ORDER BY id")
     fun observer(compte: String): Flow<List<EcritureEnAttenteEntity>>

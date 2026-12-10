@@ -26,6 +26,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import java.util.concurrent.ConcurrentHashMap
 
 /** Une entité du serveur, telle qu'un favori ou une note la vise (D23). */
 data class EntiteDuServeur(val sorte: String, val id: String)
@@ -34,7 +35,8 @@ data class EntiteDuServeur(val sorte: String, val id: String)
  * Un favori tel qu'il s'affiche.
  *
  * @property enAttente posé sur le téléphone, pas encore remis : il vient en
- *   tête (D26).
+ *   tête (D26). Remis, il y reste jusqu'à la relève qui le ramène, sans être
+ *   en attente.
  */
 data class FavoriVu(val entite: EntiteDuServeur, val enAttente: Boolean)
 
@@ -101,10 +103,15 @@ private class Superposition(private val compte: String, private val projection: 
 
     fun poser(ecriture: EcritureEnAttenteEntity) {
         when (val changement = changementDe(ecriture, maintenantMs = 0L)) {
-            is ChangementPerso.FavoriPose -> favori(EntiteDuServeur(changement.sorte, changement.entiteId), pose = true)
+            is ChangementPerso.FavoriPose -> favori(
+                EntiteDuServeur(changement.sorte, changement.entiteId),
+                pose = true,
+                enAttente = !ecriture.remise,
+            )
             is ChangementPerso.FavoriRetire -> favori(
                 EntiteDuServeur(changement.sorte, changement.entiteId),
                 pose = false,
+                enAttente = false,
             )
             is ChangementPerso.NotePosee -> notes[EntiteDuServeur(changement.sorte, changement.entiteId)] =
                 changement.note
@@ -115,11 +122,11 @@ private class Superposition(private val compte: String, private val projection: 
         }
     }
 
-    private fun favori(entite: EntiteDuServeur, pose: Boolean) {
+    private fun favori(entite: EntiteDuServeur, pose: Boolean, enAttente: Boolean) {
         favorisRecus.remove(entite)
         favorisEnTete.removeAll { it.entite == entite }
         // La plus récente d'abord.
-        if (pose) favorisEnTete.addFirst(FavoriVu(entite, enAttente = true))
+        if (pose) favorisEnTete.addFirst(FavoriVu(entite, enAttente))
     }
 
     /** Pose le signet de [piste] à [position], ou l'efface sans position. */
@@ -192,11 +199,20 @@ class DonneesPersonnelles(
 ) : MagasinDeSignets {
 
     /**
-     * Sérialise la lecture de l'affichage et la mise en file d'un basculement :
-     * deux touchers rapides du cœur lisent chacun l'état que l'autre a laissé,
-     * au lieu de poser deux fois le même favori.
+     * Sérialise les mises en file et l'effacement d'un compte. Deux touchers
+     * rapides du cœur lisent chacun l'état que l'autre a laissé, au lieu de
+     * poser deux fois le même favori ; et une écriture entre en file avant
+     * l'effacement de son compte, qui la retire, ou après, qui la refuse
+     * (D8 bis).
      */
     private val bascule = Mutex()
+
+    /**
+     * Le nombre d'effacements de chaque compte depuis le démarrage : son
+     * époque. Écrit sous [bascule], lu partout. Le processus qui meurt
+     * emporte le lecteur qui l'avait lue : la mémoire suffit.
+     */
+    private val epoques = ConcurrentHashMap<String, Int>()
 
     /** Le compte ouvert, `null` sans session. */
     val compteOuvert: Flow<String?> = session.session.map(::compteDe).distinctUntilChanged()
@@ -239,32 +255,59 @@ class DonneesPersonnelles(
     }
 
     /** Pose la note [note] (0 efface) sur [entite], sous le compte ouvert (D25). */
-    suspend fun noter(entite: EntiteDuServeur, note: Int): Boolean {
-        val compte = compteDe(session.session.value) ?: return false
-        val ecriture = Ecriture.note(entite.sorte, entite.id, note) ?: return false
-        return file.mettreEnFile(compte, ecriture)
+    suspend fun noter(entite: EntiteDuServeur, note: Int): Boolean = bascule.withLock {
+        // Sous le verrou : un compte lu ouvert ne s'efface pas avant la mise en file.
+        val compte = compteDe(session.session.value) ?: return@withLock false
+        val ecriture = Ecriture.note(entite.sorte, entite.id, note) ?: return@withLock false
+        file.mettreEnFile(compte, ecriture)
     }
 
     /** Le signet de [trackId] sous [compte], tel que l'affichage le montre ; `null` sans. */
     override suspend fun signet(compte: String, trackId: String): Long? = vue(compte).first().signet(trackId)
 
-    /** Pose le signet de [trackId] sous [compte], le compte de la piste (D29). */
-    override suspend fun poserSignet(compte: String, trackId: String, positionMs: Long): Boolean =
-        Ecriture.signet(trackId, positionMs)?.let { file.mettreEnFile(compte, it) } ?: false
+    /** L'époque de [compte] : le lecteur la lit quand une piste commence, avec son compte (D29). */
+    override fun epoque(compte: String): Int = epoques[compte] ?: 0
 
-    /** Efface le signet de [trackId] sous [compte] (D29). */
-    override suspend fun effacerSignet(compte: String, trackId: String): Boolean =
-        Ecriture.sansSignet(trackId)?.let { file.mettreEnFile(compte, it) } ?: false
+    /**
+     * Pose le signet de [trackId] sous [compte], le compte de la piste, s'il
+     * n'a pas été effacé depuis [epoque] (D29).
+     */
+    override suspend fun poserSignet(compte: String, epoque: Int, trackId: String, positionMs: Long): Boolean =
+        Ecriture.signet(trackId, positionMs)?.let { mettreEnFileDepuis(compte, epoque, it) } ?: false
+
+    /** Efface le signet de [trackId] sous [compte], s'il n'a pas été effacé depuis [epoque] (D29). */
+    override suspend fun effacerSignet(compte: String, epoque: Int, trackId: String): Boolean =
+        Ecriture.sansSignet(trackId)?.let { mettreEnFileDepuis(compte, epoque, it) } ?: false
+
+    /**
+     * Met [ecriture] en file sous [compte] si ses données n'ont pas été
+     * effacées depuis [epoque] : une lecture commencée avant l'effacement ne
+     * recrée rien (D8 bis). Une simple déconnexion ne change pas l'époque :
+     * l'écriture attend la reconnexion du compte (D18).
+     */
+    private suspend fun mettreEnFileDepuis(compte: String, epoque: Int, ecriture: Ecriture): Boolean =
+        bascule.withLock {
+            if (epoque(compte) != epoque) {
+                Log.i(TAG, "Écriture d'un compte effacé depuis : ${ecriture.cible}")
+                false
+            } else {
+                file.mettreEnFile(compte, ecriture)
+            }
+        }
 
     /** Relance une relève (D10). */
     fun relever() = releve.reveiller()
 
     /**
-     * Efface tout ce que [compte] garde sur le téléphone (D8 bis), après le
-     * basculement en cours : il ne remet pas en file une écriture du compte
-     * effacé.
+     * Efface tout ce que [compte] garde sur le téléphone (D8 bis), après les
+     * mises en file en cours ; celles qui suivent, d'une lecture commencée
+     * avant, sont refusées : l'époque du compte avance d'abord, même si
+     * l'effacement échoue ensuite.
      */
-    suspend fun effacerLesDonnees(compte: String) = bascule.withLock { releve.effacerLeCompte(compte) }
+    suspend fun effacerLesDonnees(compte: String) = bascule.withLock {
+        epoques.merge(compte, 1, Int::plus)
+        releve.effacerLeCompte(compte)
+    }
 
     private fun compteDe(session: ServerSession): String? =
         (session as? ServerSession.Connected)?.let(SuggestionsDuCatalogue::compteDe)

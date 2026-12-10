@@ -1,15 +1,18 @@
 package app.waveflow.data.remote
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.data.local.EcritureEnAttenteEntity
 import app.waveflow.data.local.EcrituresEnAttenteDao
 import app.waveflow.data.local.FavoriEntity
+import app.waveflow.data.local.SignetEntity
 import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -20,6 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -81,12 +85,13 @@ class FileDesEcrituresTest {
     }
 
     @Test
-    fun `une ecriture part avec son identifiant d'operation, sans appareil, puis sort et reveille la releve`() =
+    fun `une ecriture part avec son identifiant d'operation, sans appareil, une fois, et reveille la releve`() =
         runTest {
             val file = file()
 
             file.mettreEnFile(compte(), Ecriture.note("track", PISTE, 4)!!)
 
+            assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
             assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
             val requete = recues.single()
             assertEquals("PUT", requete.method)
@@ -97,9 +102,55 @@ class FileDesEcrituresTest {
             assertEquals(operation, UUID.fromString(operation).toString())
             // D22 : un appareil révoqué ferait refuser toutes les écritures.
             assertNull(requete.getHeader("X-WaveFlow-Device-Id"))
-            assertTrue(dao.toutes().isEmpty())
+            // Remise, elle reste pour l'affichage jusqu'à la relève (D16).
+            assertEquals(listOf(true), dao.toutes().map { it.remise })
             assertEquals(1, remisesAnnoncees)
         }
+
+    @Test
+    fun `une ecriture remise reste sur l'affichage jusqu'a la releve, sans repartir`() = runTest {
+        val file = file()
+        val compte = compte()
+        // Une piste écoutée jusqu'au bout : son vieux signet à 12 min s'efface.
+        val projection = ProjectionDuCompte(signets = listOf(SignetEntity(compte, PISTE, 12 * 60_000L, null, 1L)))
+        file.mettreEnFile(compte, Ecriture.sansSignet(PISTE)!!)
+
+        file.tournee()
+
+        // La projection porte encore le signet : la répétition ne doit pas y sauter.
+        assertNull(superposer(compte, projection, dao.observer(compte).first()).signet(PISTE))
+        assertNull(dao.premiere(compte))
+    }
+
+    @Test
+    fun `une ecriture sans jeton n'est pas essayee et reste remplacable`() = runTest {
+        // Le jeton a expiré, et son renouvellement échoue hors ligne.
+        val file = file(sessionOuverte(expireLe = 0L, renouvellement = ServerException.Unreachable("hors ligne")))
+        val compte = compte()
+        file.mettreEnFile(compte, Ecriture.favori("track", PISTE, pose = true)!!)
+
+        assertEquals(FileDesEcritures.Issue.Echec, file.tournee())
+        file.mettreEnFile(compte, Ecriture.favori("track", PISTE, pose = false)!!)
+
+        assertTrue(recues.isEmpty())
+        assertEquals(listOf("DELETE"), dao.toutes().map { it.methode })
+    }
+
+    @Test
+    fun `la releve est reveillee des que le serveur a recu, meme si la marque de la remise echoue`() = runTest {
+        val vraie = dao
+        val enPanne = object : EcrituresEnAttenteDao by vraie {
+            override suspend fun marquerRemise(id: Long) = throw SQLiteException("disque plein")
+        }
+        val file = file(file = enPanne)
+        file.mettreEnFile(compte(), Ecriture.favori("track", PISTE, pose = true)!!)
+
+        assertThrows(SQLiteException::class.java) { runBlocking { file.tournee() } }
+
+        assertEquals(1, remisesAnnoncees)
+        // Elle repartira avec son identifiant : le serveur ne l'appliquera pas deux fois (D15).
+        assertEquals(false, vraie.toutes().single().remise)
+    }
 
     @Test
     fun `une ecriture renvoyee garde son identifiant d'operation et son corps`() = runTest {
@@ -223,8 +274,11 @@ class FileDesEcrituresTest {
         assertFalse(Ecriture.estUnUuid("pas-un-uuid"))
     }
 
-    private suspend fun file(session: ServerSessionRepository? = null) = FileDesEcritures(
-        file = dao,
+    private suspend fun file(
+        session: ServerSessionRepository? = null,
+        file: EcrituresEnAttenteDao = dao,
+    ) = FileDesEcritures(
+        file = file,
         api = HttpSynchroApi(),
         session = session ?: sessionOuverte(),
         reseau = object : SuiviDuReseau {
@@ -236,9 +290,13 @@ class FileDesEcrituresTest {
     private fun compte(username: String = "admin") =
         cleDuCompte(server.url("/").toString().trimEnd('/'), username)
 
-    private suspend fun sessionOuverte(username: String = "admin"): ServerSessionRepository =
+    private suspend fun sessionOuverte(
+        username: String = "admin",
+        expireLe: Long = Long.MAX_VALUE,
+        renouvellement: Throwable? = null,
+    ): ServerSessionRepository =
         ServerSessionRepository(
-            api = FakeServerApi(),
+            api = FakeServerApi(refreshFailure = renouvellement),
             store = FakeSessionStore(
                 stored = ServerSession.Connected(
                     serverUrl = server.url("/").toString().trimEnd('/'),
@@ -246,7 +304,7 @@ class FileDesEcrituresTest {
                     accessToken = "wfa_$username",
                     refreshToken = "wfr_stocke",
                     deviceId = "appareil-1",
-                    accessExpiresAtMs = Long.MAX_VALUE,
+                    accessExpiresAtMs = expireLe,
                 ),
             ),
             deviceName = "Pixel de test",

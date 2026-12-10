@@ -132,17 +132,27 @@ class ReleveDesDonnees(
         // qu'on l'obtient jette quand même la réponse (D6).
         val compte = compteDe(session.session.value) ?: return Issue.SansSession
         val effacement = verrou.withLock { effacements[compte] ?: 0 }
+        // Avant toute lecture : ce que le serveur a reçu jusque-là, cette
+        // relève le ramène (D16).
+        val remisesJusqua = dao.derniereRemise(compte)
         val premier = autorise()?.takeIf { it.compte == compte } ?: return Issue.SansSession
-        val cours = Cours(Jeton(premier), compte, effacement)
+        val cours = Cours(Jeton(premier), compte, effacement, remisesJusqua)
         val depart = dao.curseur(compte)
-        var etape: Etape = Etape.Suite(depart)
-        while (etape is Etape.Suite) {
-            val curseur = etape.curseur
-            etape = if (curseur == null) cours.instantane() else cours.page(apres = curseur)
+        val issue = try {
+            var etape: Etape = Etape.Suite(depart)
+            while (etape is Etape.Suite) {
+                val curseur = etape.curseur
+                etape = if (curseur == null) cours.instantane() else cours.page(apres = curseur)
+            }
+            (etape as Etape.Fin).issue
+        } catch (echec: ServerException) {
+            Log.i(TAG, "Relève sans suite", echec)
+            Issue.Echec
         }
-        val fin = etape as Etape.Fin
-        if (fin.issue == Issue.AJour && fin.curseur != depart) fin.curseur?.let { accuser(cours.jeton.courant, it) }
-        return fin.issue
+        // Ce qui a été écrit l'est, même si une lecture suivante a échoué :
+        // l'accusé part pour le dernier curseur écrit, une fois (D13).
+        cours.dernierEcrit?.takeIf { it != depart }?.let { accuser(cours.jeton.courant, it) }
+        return issue
     }
 
     /** Où en est une relève, d'une étape à la suivante. */
@@ -151,14 +161,27 @@ class ReleveDesDonnees(
         /** Elle continue depuis [curseur] ; `null` : par un instantané. */
         data class Suite(val curseur: Long?) : Etape
 
-        /** Elle s'arrête sur [issue], le compte au [curseur] écrit en dernier. */
-        data class Fin(val issue: Issue, val curseur: Long? = null) : Etape
+        /** Elle s'arrête sur [issue]. */
+        data class Fin(val issue: Issue) : Etape
     }
 
-    /** Une relève de [compte], commencée quand il en était à son [effacement]-ième effacement (D6). */
-    private inner class Cours(val jeton: Jeton, val compte: String, val effacement: Int) {
+    /**
+     * Une relève de [compte], commencée quand il en était à son
+     * [effacement]-ième effacement (D6), et quand le serveur avait reçu ses
+     * écritures jusqu'à [remisesJusqua] (D16).
+     */
+    private inner class Cours(
+        val jeton: Jeton,
+        val compte: String,
+        val effacement: Int,
+        val remisesJusqua: Long?,
+    ) {
 
         private var instantaneLu = false
+
+        /** Le dernier curseur écrit dans la base par cette relève ; `null` avant (D13). */
+        var dernierEcrit: Long? = null
+            private set
 
         /** L'instantané remplace toute la projection, en une transaction (D2, D5). */
         suspend fun instantane(): Etape {
@@ -167,8 +190,12 @@ class ReleveDesDonnees(
             if (instantaneLu) return Etape.Fin(Issue.Echec)
             instantaneLu = true
             val instantane = jeton.appeler { api.instantane(it.serverUrl, it.accessToken) }
-            val ecrit = ecrire(compte, effacement) { dao.remplacer(compte, instantane.pourLeCompte(compte)) }
-            return if (ecrit) Etape.Suite(instantane.curseur) else Etape.Fin(Issue.Echec)
+            val ecrit = ecrire(compte, effacement) {
+                dao.remplacer(compte, instantane.pourLeCompte(compte), remisesJusqua)
+            }
+            if (!ecrit) return Etape.Fin(Issue.Echec)
+            dernierEcrit = instantane.curseur
+            return Etape.Suite(instantane.curseur)
         }
 
         /** Une page du journal, appliquée avec son curseur en une transaction (D3, D4). */
@@ -192,10 +219,16 @@ class ReleveDesDonnees(
                 // Un curseur qui n'avance pas, avec des pages annoncées encore,
                 // relirait la même page sans fin.
                 page.encore && page.curseurSuivant <= apres -> Etape.Fin(Issue.Echec)
-                !ecrire(compte, effacement) { dao.appliquer(compte, page.curseurSuivant, changements) } ->
-                    Etape.Fin(Issue.Echec)
-                page.encore -> Etape.Suite(page.curseurSuivant)
-                else -> Etape.Fin(Issue.AJour, page.curseurSuivant)
+                // Les écritures remises quittent l'affichage avec la dernière
+                // page seulement : avant, la projection ne les porte peut-être
+                // pas encore.
+                !ecrire(compte, effacement) {
+                    dao.appliquer(compte, page.curseurSuivant, changements, remisesJusqua.takeUnless { page.encore })
+                } -> Etape.Fin(Issue.Echec)
+                else -> {
+                    dernierEcrit = page.curseurSuivant
+                    if (page.encore) Etape.Suite(page.curseurSuivant) else Etape.Fin(Issue.AJour)
+                }
             }
         }
     }
@@ -223,7 +256,8 @@ class ReleveDesDonnees(
 
     /**
      * L'accusé, au mieux (D13) : il part après la transaction qui a posé
-     * [curseur], et son échec ne défait rien.
+     * [curseur], et son échec ne défait rien. Un jeton refusé entre-temps le
+     * fait échouer comme le reste.
      */
     private suspend fun accuser(appel: AuthorizedCall, curseur: Long) {
         if (appel.deviceId.isBlank()) return

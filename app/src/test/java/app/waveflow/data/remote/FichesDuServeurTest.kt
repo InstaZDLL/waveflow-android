@@ -26,6 +26,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -142,6 +143,20 @@ class FichesDuServeurTest {
     }
 
     @Test
+    fun `une fiche en echec le dit, et se relit quand la ligne redemande`() = runBlocking {
+        val fiches = fiches()
+        catalogue.enPanne += pisteId(1)
+
+        // La ligne le dit, et propose de réessayer.
+        assertFalse(fiches.demander(COMPTE, piste(1)))
+        catalogue.enPanne -= pisteId(1)
+        catalogue.liberer(pisteId(1))
+
+        assertTrue(fiches.demander(COMPTE, piste(1)))
+        assertEquals("Piste 1", dao.fiche(COMPTE, "track", pisteId(1))?.titre)
+    }
+
+    @Test
     fun `rien ne part sous un autre compte que celui ouvert`() = runBlocking {
         val fiches = fiches()
 
@@ -187,6 +202,9 @@ class FichesDuServeurTest {
         val annulees = Channel<String>(Channel.UNLIMITED)
         val demandees: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val absentes: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /** Celles dont la requête échoue, comme un serveur en panne. */
+        val enPanne: MutableSet<String> = ConcurrentHashMap.newKeySet()
         private val portes = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
         fun liberer(id: String) {
@@ -197,6 +215,7 @@ class FichesDuServeurTest {
             appels.incrementAndGet()
             demandees += trackId
             if (trackId in absentes) return null
+            if (trackId in enPanne) throw ServerException.Unexpected("Réponse 500", httpCode = 500)
             auPlusEnVol.accumulateAndGet(enVol.incrementAndGet(), ::maxOf)
             entrees.send(trackId)
             try {

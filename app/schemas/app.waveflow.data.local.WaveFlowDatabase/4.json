@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 4,
-    "identityHash": "61aba97fc586250320b14c6fc0ef6fef",
+    "identityHash": "cc4261c54a9ad0b9a8b8c16f20a6940d",
     "entities": [
       {
         "tableName": "playlists",
@@ -465,7 +465,7 @@
       },
       {
         "tableName": "ecritures_en_attente",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `compte` TEXT NOT NULL, `operation_id` TEXT NOT NULL, `methode` TEXT NOT NULL, `chemin` TEXT NOT NULL, `corps` TEXT, `cible` TEXT NOT NULL, `essayee` INTEGER NOT NULL, `essais` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `compte` TEXT NOT NULL, `operation_id` TEXT NOT NULL, `methode` TEXT NOT NULL, `chemin` TEXT NOT NULL, `corps` TEXT, `cible` TEXT NOT NULL, `essayee` INTEGER NOT NULL, `essais` INTEGER NOT NULL, `remise` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -519,6 +519,12 @@
             "columnName": "essais",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "remise",
+            "columnName": "remise",
+            "affinity": "INTEGER",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -552,7 +558,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '61aba97fc586250320b14c6fc0ef6fef')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'cc4261c54a9ad0b9a8b8c16f20a6940d')"
     ]
   }
 }

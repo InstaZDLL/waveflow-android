@@ -12,11 +12,11 @@ import app.waveflow.model.RemoteSong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -54,7 +54,7 @@ class FichesDuServeur(
      * l'a demandée, et le nombre de lignes qui l'attendent : la dernière qui
      * s'en va l'annule. [attentes] se lit et s'écrit sous [verrou].
      */
-    private class Demande(val travail: Job) {
+    private class Demande(val travail: Deferred<Boolean>) {
         var attentes = 1
     }
 
@@ -69,19 +69,22 @@ class FichesDuServeur(
      * lignes qui l'attendent, et l'annule s'il n'en reste aucune.
      *
      * Une erreur se tait : la ligne reste en attente, et la prochaine
-     * composition redemande (D27).
+     * composition redemande (D27), ou la ligne elle-même, qu'on touche.
+     *
+     * @return faux si la fiche n'a pas pu être lue ni rangée : la ligne le
+     *   dit, et propose de réessayer.
      */
-    suspend fun demander(compte: String, entite: EntiteDuServeur) {
-        if (entite.sorte !in SORTES_D_ENTITES) return
-        if (connue(compte, entite)) return
+    suspend fun demander(compte: String, entite: EntiteDuServeur): Boolean {
+        if (entite.sorte !in SORTES_D_ENTITES) return true
+        if (connue(compte, entite)) return true
         val cle = Cle(compte, entite)
         val demande = verrou.withLock {
             enVol[cle]?.also { it.attentes++ }
                 ?: Demande(lancer(compte, entite)).also { enVol[cle] = it }
         }
         demande.travail.start()
-        try {
-            demande.travail.join()
+        return try {
+            demande.travail.await()
         } finally {
             // Même annulée, la ligne doit rendre sa place : sinon la requête
             // resterait comptée pour une ligne qui ne l'attend plus.
@@ -102,8 +105,8 @@ class FichesDuServeur(
         verrou.withLock { enVol[Cle(compte, entite)]?.attentes ?: 0 }
 
     /** La requête, prête à partir dans [portee] quand la première ligne l'attend. */
-    private fun lancer(compte: String, entite: EntiteDuServeur): Job =
-        portee.launch(start = CoroutineStart.LAZY) { places.withPermit { chercher(compte, entite) } }
+    private fun lancer(compte: String, entite: EntiteDuServeur): Deferred<Boolean> =
+        portee.async(start = CoroutineStart.LAZY) { places.withPermit { chercher(compte, entite) } }
 
     private suspend fun connue(compte: String, entite: EntiteDuServeur): Boolean = try {
         dao.fiche(compte, entite.sorte, entite.id) != null
@@ -112,25 +115,35 @@ class FichesDuServeur(
         true
     }
 
-    /** La requête elle-même, sous le compte demandé ; rien sous un autre (D1). */
-    private suspend fun chercher(compte: String, entite: EntiteDuServeur) {
-        try {
-            // Une autre demande a pu la ranger depuis que la ligne a regardé.
-            if (connue(compte, entite)) return
-            val fiche = chercherAvecUnSecondJeton(compte, entite) ?: return
-            ranger(listOf(fiche))
-        } catch (annule: CancellationException) {
-            throw annule
-        } catch (echec: ServerException) {
-            Log.i(TAG, "Fiche non reçue : ${entite.sorte} ${entite.id}", echec)
-        } catch (panne: SQLiteException) {
-            Log.w(TAG, "Fiche non rangée", panne)
-        } catch (panne: Exception) {
-            // La requête tourne dans [portee], hors de toute composition : une
-            // panne imprévue (le magasin de la session, par exemple) ne doit
-            // pas faire tomber l'application. La ligne reste en attente.
-            Log.w(TAG, "Fiche non lue", panne)
+    /**
+     * La requête elle-même, sous le compte demandé ; rien sous un autre (D1).
+     *
+     * @return vrai si la fiche est connue au retour.
+     */
+    private suspend fun chercher(compte: String, entite: EntiteDuServeur): Boolean = try {
+        // Une autre demande a pu la ranger depuis que la ligne a regardé.
+        if (connue(compte, entite)) {
+            true
+        } else {
+            // Sans jeton de ce compte, rien n'est lu.
+            val fiche = chercherAvecUnSecondJeton(compte, entite)
+            fiche?.let { ranger(listOf(it)) }
+            fiche != null
         }
+    } catch (annule: CancellationException) {
+        throw annule
+    } catch (echec: ServerException) {
+        Log.i(TAG, "Fiche non reçue : ${entite.sorte} ${entite.id}", echec)
+        false
+    } catch (panne: SQLiteException) {
+        Log.w(TAG, "Fiche non rangée", panne)
+        false
+    } catch (panne: Exception) {
+        // La requête tourne dans [portee], hors de toute composition : une
+        // panne imprévue (le magasin de la session, par exemple) ne doit
+        // pas faire tomber l'application. La ligne reste en attente.
+        Log.w(TAG, "Fiche non lue", panne)
+        false
     }
 
     private suspend fun chercherAvecUnSecondJeton(compte: String, entite: EntiteDuServeur): FicheEntity? {

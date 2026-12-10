@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,7 +64,7 @@ class SignetsDuLecteurTest {
         advanceUntilIdle()
 
         assertEquals(listOf(12 * MINUTE), sauts)
-        assertEquals(listOf(RepriseAuSignet("remote:$PISTE", PISTE, COMPTE, 12 * MINUTE)), annonces)
+        assertEquals(listOf(RepriseAuSignet("remote:$PISTE", PISTE, COMPTE, EPOQUE, 12 * MINUTE)), annonces)
         ecoute.cancel()
     }
 
@@ -106,18 +107,28 @@ class SignetsDuLecteurTest {
         signets.pisteLaissee(jouee(positionMs = 20 * MINUTE))
         signets.pisteLaissee(jouee(positionMs = 40 * MINUTE - 30_000L))
         signets.pisteFinie(jouee(positionMs = 0L))
-        signets.depuisLeDebut(RepriseAuSignet("remote:$PISTE", PISTE, AUTRE_COMPTE, 12 * MINUTE))
+        signets.depuisLeDebut(RepriseAuSignet("remote:$PISTE", PISTE, AUTRE_COMPTE, 7, 12 * MINUTE))
         advanceUntilIdle()
 
+        // Chacune avec l'époque lue quand la piste a commencé (D8 bis).
         assertEquals(
             listOf(
-                "poser $COMPTE $PISTE ${20 * MINUTE}",
-                "effacer $COMPTE $PISTE",
-                "effacer $COMPTE $PISTE",
-                "effacer $AUTRE_COMPTE $PISTE",
+                "poser $COMPTE#$EPOQUE $PISTE ${20 * MINUTE}",
+                "effacer $COMPTE#$EPOQUE $PISTE",
+                "effacer $COMPTE#$EPOQUE $PISTE",
+                "effacer $AUTRE_COMPTE#7 $PISTE",
             ),
             magasin.ecritures,
         )
+    }
+
+    @Test
+    fun `depuis le debut rend le refus de la base, pour que l'ecran le dise`() = runTest {
+        val signets = signets(FauxMagasin(refuser = true))
+
+        val efface = signets.depuisLeDebut(RepriseAuSignet("remote:$PISTE", PISTE, COMPTE, EPOQUE, 12 * MINUTE))
+
+        assertFalse(efface.await())
     }
 
     @Test
@@ -134,7 +145,7 @@ class SignetsDuLecteurTest {
         advanceUntilIdle()
 
         assertEquals(
-            listOf("poser $COMPTE $PISTE ${2 * MINUTE}", "poser $COMPTE $PISTE ${4 * MINUTE}"),
+            listOf("poser $COMPTE#$EPOQUE $PISTE ${2 * MINUTE}", "poser $COMPTE#$EPOQUE $PISTE ${4 * MINUTE}"),
             magasin.ecritures,
         )
     }
@@ -170,34 +181,40 @@ class SignetsDuLecteurTest {
         mediaId: String = "remote:$PISTE",
         compte: String = COMPTE,
         positionMs: Long = 0L,
-    ) = PisteJouee(mediaId = mediaId, compte = compte, dureeMs = 40 * MINUTE, positionMs = positionMs)
+    ) = PisteJouee(mediaId = mediaId, compte = compte, epoque = EPOQUE, dureeMs = 40 * MINUTE, positionMs = positionMs)
 
     /** Un magasin en mémoire, qui note ce qu'on lui demande. */
     private class FauxMagasin(
         signets: Map<Pair<String, String>, Long> = emptyMap(),
         private val avantDePoser: suspend (Long) -> Unit = {},
         private val avantDEffacer: suspend () -> Unit = {},
+        /** La base refuse toute écriture, comme `FileDesEcritures.mettreEnFile`. */
+        private val refuser: Boolean = false,
     ) : MagasinDeSignets {
         private val signets = signets.toMutableMap()
         var lectures = 0
         val ecritures = mutableListOf<String>()
+
+        override fun epoque(compte: String): Int = EPOQUE
 
         override suspend fun signet(compte: String, trackId: String): Long? {
             lectures++
             return signets[compte to trackId]
         }
 
-        override suspend fun poserSignet(compte: String, trackId: String, positionMs: Long): Boolean {
+        override suspend fun poserSignet(compte: String, epoque: Int, trackId: String, positionMs: Long): Boolean {
             avantDePoser(positionMs)
+            if (refuser) return false
             signets[compte to trackId] = positionMs
-            ecritures += "poser $compte $trackId $positionMs"
+            ecritures += "poser $compte#$epoque $trackId $positionMs"
             return true
         }
 
-        override suspend fun effacerSignet(compte: String, trackId: String): Boolean {
+        override suspend fun effacerSignet(compte: String, epoque: Int, trackId: String): Boolean {
             avantDEffacer()
+            if (refuser) return false
             signets.remove(compte to trackId)
-            ecritures += "effacer $compte $trackId"
+            ecritures += "effacer $compte#$epoque $trackId"
             return true
         }
     }
@@ -207,5 +224,6 @@ class SignetsDuLecteurTest {
         const val PISTE = "0b6f3c8e-1d2a-4c5b-9e7f-0a1b2c3d4e5f"
         const val COMPTE = "https://musique.example|admin"
         const val AUTRE_COMPTE = "https://musique.example|bruno"
+        const val EPOQUE = 2
     }
 }

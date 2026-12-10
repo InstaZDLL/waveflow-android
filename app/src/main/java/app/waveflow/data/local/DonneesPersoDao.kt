@@ -66,10 +66,13 @@ interface DonneesPersoDao {
     /**
      * Remplace toute la projection de [compte] par [instantane], curseur
      * compris, en une transaction (D2) : une relève interrompue ne laisse
-     * jamais une projection à moitié remplacée.
+     * jamais une projection à moitié remplacée. Les écritures remises jusqu'à
+     * [remisesJusqua] y sont : elles quittent l'affichage dans la même
+     * transaction (D16).
      */
     @Transaction
-    suspend fun remplacer(compte: String, instantane: InstantanePerso) {
+    suspend fun remplacer(compte: String, instantane: InstantanePerso, remisesJusqua: Long? = null) {
+        remisesJusqua?.let { oublierLesRemises(compte, it) }
         effacerLaProjection(compte)
         insererFavoris(instantane.favoris)
         insererNotes(instantane.notes)
@@ -83,10 +86,17 @@ interface DonneesPersoDao {
 
     /**
      * Applique une page de changements à la projection de [compte], et pose
-     * son curseur, en une transaction (D3).
+     * son curseur, en une transaction (D3). Sur la dernière page, les
+     * écritures remises jusqu'à [remisesJusqua] quittent l'affichage (D16).
      */
     @Transaction
-    suspend fun appliquer(compte: String, curseur: Long, changements: List<ChangementPerso>) {
+    suspend fun appliquer(
+        compte: String,
+        curseur: Long,
+        changements: List<ChangementPerso>,
+        remisesJusqua: Long? = null,
+    ) {
+        remisesJusqua?.let { oublierLesRemises(compte, it) }
         changements.forEach { appliquerUn(compte, it) }
         rognerHistorique(compte, HISTORIQUE_MAX)
         oublierLesAbsentes(compte)
@@ -202,6 +212,14 @@ interface DonneesPersoDao {
 
     @Query("DELETE FROM ecritures_en_attente WHERE compte = :compte")
     suspend fun effacerLesEcritures(compte: String)
+
+    /** La dernière écriture de [compte] que le serveur a reçue ; `null` sans (D16). */
+    @Query("SELECT MAX(id) FROM ecritures_en_attente WHERE compte = :compte AND remise = 1")
+    suspend fun derniereRemise(compte: String): Long?
+
+    /** Les écritures remises de [compte] jusqu'à [jusqua] : la relève les a ramenées (D16). */
+    @Query("DELETE FROM ecritures_en_attente WHERE compte = :compte AND remise = 1 AND id <= :jusqua")
+    suspend fun oublierLesRemises(compte: String, jusqua: Long)
 
     /** Les fiches absentes se redemandent après chaque relève (D27). */
     @Query("DELETE FROM fiches_du_serveur WHERE compte = :compte AND absente = 1")

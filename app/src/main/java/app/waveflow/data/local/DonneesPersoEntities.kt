@@ -129,6 +129,8 @@ data class FicheEntity(
  * @property essayee elle est partie au moins une fois : le serveur a pu
  *   l'appliquer, elle ne se remplace plus.
  * @property essais les réponses qui ont compté comme un échec (D21).
+ * @property remise le serveur l'a reçue : elle ne part plus, mais reste posée
+ *   sur l'affichage jusqu'à la relève qui la ramène (D16).
  */
 @Entity(
     tableName = "ecritures_en_attente",
@@ -147,4 +149,5 @@ data class EcritureEnAttenteEntity(
     val cible: String,
     val essayee: Boolean = false,
     val essais: Int = 0,
+    val remise: Boolean = false,
 )

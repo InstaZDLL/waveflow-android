@@ -134,7 +134,7 @@ abstract class WaveFlowDatabase : RoomDatabase() {
                         "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `compte` TEXT NOT NULL, " +
                         "`operation_id` TEXT NOT NULL, `methode` TEXT NOT NULL, `chemin` TEXT NOT NULL, " +
                         "`corps` TEXT, `cible` TEXT NOT NULL, `essayee` INTEGER NOT NULL, " +
-                        "`essais` INTEGER NOT NULL)",
+                        "`essais` INTEGER NOT NULL, `remise` INTEGER NOT NULL)",
                 )
                 db.execSQL(
                     "CREATE UNIQUE INDEX IF NOT EXISTS `index_ecritures_en_attente_operation_id` " +
