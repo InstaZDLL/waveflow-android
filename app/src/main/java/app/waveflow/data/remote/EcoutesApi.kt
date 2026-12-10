@@ -84,7 +84,8 @@ class HttpEcoutesApi(
         accessToken: String,
         trackId: String,
     ) {
-        http.post(
+        // Pas de second essai, pas même celui qu'OkHttp ferait de lui-même (N16).
+        http.postUneFois(
             serverUrl = serverUrl,
             path = SCROBBLES,
             body = http.json.encodeToString(EnCoursRequest(trackId = trackId, submission = false)),

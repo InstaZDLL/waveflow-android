@@ -222,7 +222,10 @@ pas sa session si le serveur refuse ce renouvellement.
 ni identifiant d'opération. Une requête perdue ne se rattrape pas, puisque
 l'état est périmé dès la piste suivante. Une erreur se journalise, et rien
 d'autre : injoignable, refus, panne, ou redirection. Le signal passe par le
-même client que les écoutes, qui ne suit pas les redirections (N8).
+même client que les écoutes, qui ne suit pas les redirections (N8). Son corps
+ne se rejoue pas : OkHttp ne le renvoie pas de lui-même sur un `408`, ni sur
+un `503` qui demande de reprendre sans délai, comme il le fait d'une écoute,
+que son identifiant d'opération protège d'un double compte.
 
 **N17. La reprise après une pause ne renvoie rien.** Le temps ne périme pas
 l'état : une pause, si longue soit-elle, ne l'efface pas. Ce qui l'efface,

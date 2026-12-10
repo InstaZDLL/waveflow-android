@@ -78,6 +78,10 @@ class EnvoiDesEcoutesTest {
     @Volatile
     private var redirigees = false
 
+    /** Une réponse d'erreur demande de reprendre sans délai (`Retry-After: 0`). */
+    @Volatile
+    private var reprendreSansDelai = false
+
     @Before
     fun setUp() {
         effacerLaBase()
@@ -98,6 +102,7 @@ class EnvoiDesEcoutesTest {
                     MockResponse().setResponseCode(code)
                         .setBody("""{"code":"erreur","message":"Réponse $code"}""")
                         .apply { if (corpsCoupe) setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY) }
+                        .apply { if (reprendreSansDelai) setHeader("Retry-After", "0") }
                 }
             }
         }
@@ -409,6 +414,28 @@ class EnvoiDesEcoutesTest {
         reponse = 204
         assertEquals(EnvoiDesEcoutes.Issue.Videe, envoi.tournee())
         assertEquals("aucun second essai", 1, recues.size)
+    }
+
+    @Test
+    fun `un signal en cours n'est pas rejoue par le client http`() = runTest {
+        // OkHttp reprend de lui-même un 408, et un 503 qui demande de reprendre
+        // sans délai : le signal partirait deux fois (N16).
+        reprendreSansDelai = true
+        val envoi = envoi()
+        for (code in listOf(408, 503)) {
+            recues.clear()
+            reponse = code
+
+            envoi.signalerEnCours(PISTE_DU_SERVEUR, envoi.compteOuvert())
+
+            assertEquals("un seul envoi sur un $code", 1, recues.size)
+        }
+
+        // Le corps qui ne se rejoue pas part bien : un 204 reste un succès.
+        recues.clear()
+        reponse = 204
+        HttpEcoutesApi().signalerEnCours(server.url("/").toString().trimEnd('/'), "wfa_stocke", PISTE)
+        assertEquals(PISTE, JSONObject(recues.single().body.readUtf8()).getString("track_id"))
     }
 
     @Test

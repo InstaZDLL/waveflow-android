@@ -15,8 +15,10 @@ import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import java.io.IOException
 import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration.Companion.seconds
@@ -61,6 +63,21 @@ class ServerHttp(
     ): String = execute(serverUrl, path, accessToken) {
         headers.forEach { (name, value) -> header(name, value) }
         post(body.toRequestBody(JSON_MEDIA_TYPE))
+    }
+
+    /**
+     * Un `POST` qui ne part qu'une fois. OkHttp reprend de lui-même certaines
+     * réponses, un `408`, ou un `503` qui demande de reprendre sans délai, et
+     * une connexion tombée pendant l'envoi : un corps qui ne se rejoue pas
+     * l'en empêche, et la réponse revient telle quelle à l'appelant.
+     */
+    suspend fun postUneFois(
+        serverUrl: String,
+        path: String,
+        body: String,
+        accessToken: String,
+    ): String = execute(serverUrl, path, accessToken) {
+        post(body.toRequestBody(JSON_MEDIA_TYPE).nonRejouable())
     }
 
     // `execute` prend son `method` en dernier pour la syntaxe de lambda finale ;
@@ -303,6 +320,20 @@ class ServerHttp(
             .callTimeout(CALL_TIMEOUT)
             .addInterceptor(auth)
             .build()
+    }
+}
+
+/** Le même corps, qu'OkHttp ne renverra pas de lui-même ([ServerHttp.postUneFois]). */
+private fun RequestBody.nonRejouable(): RequestBody {
+    val corps = this
+    return object : RequestBody() {
+        override fun contentType() = corps.contentType()
+
+        override fun contentLength() = corps.contentLength()
+
+        override fun writeTo(sink: BufferedSink) = corps.writeTo(sink)
+
+        override fun isOneShot() = true
     }
 }
 
