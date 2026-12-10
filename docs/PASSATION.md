@@ -4,28 +4,30 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-09**. **La vague 6 est achevée** : le lot 14
+Dernière mise à jour : **2026-12-10**. **La vague 6 est achevée** : le lot 14
 (les pastilles de Now Playing, #144) est fusionné (#149), puis le lot 13 (les
 écoutes envoyées au serveur, #142) (#151). Le lot 15 a ramené `main` à zéro
-avertissement (#152). `main` = `4f9d06e`. La revue d'avant
+avertissement (#152). Le lot 16 a fermé #150 : l'authentification ne suit plus
+les redirections (#153). `main` = `de6b18f`. La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `4f9d06e`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `de6b18f`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
   lot 3 (#132) et le lot 9 (#140)**, puis **les lots 10 (#145), 11
   (#146) et 12 (#147) de la vague 5**, puis le bump Dependabot du groupe
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
-  le lot 15, les avertissements de Kotlin 2.5.0 (#152). **Les six lots de la refonte v2 sont
+  le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
+  l'authentification sans redirection (#153). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1455 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 15
-  (`4f7a372`), rebasé sur `main` avant sa fusion, si bien que son arbre est
-  celui de `4f9d06e`. La CI
+- **1475 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 16
+  (`1214c79`), rebasé sur `main` avant sa fusion, si bien que son arbre est
+  celui de `de6b18f`. La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -159,10 +161,26 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
 - le test « replier l'en-tête ne recompose rien » de `CollectionScreenTest`
   est peut-être creux : il passerait même sans défilement réel. Relevé par le
   lot 15, non vérifié, pas encore d'issue ;
-- une déconnexion redirigée par un proxy passe pour faite, et le jeton reste
-  valide sur le serveur : le client partagé suit les redirections, et `logout`
-  ne lit pas le corps. **#150**, le 09/12. Le lot 13 a apporté
-  `ServerHttp.sansRedirection()`, sur lequel la correction peut s'appuyer.
+- `ServerHttp.parseBase` retire le « / » final de l'adresse entière, query
+  comprise : `?route=a/` part en `?route=a`. Antérieur à la vague 6, écarté
+  deux fois (#151, #153) parce que le changer touche tout le client et la clé
+  de compte. Cas rarissime, pas d'issue.
+
+**Le lot 16 (#150, fusionné le 10/12 par #153)** : `HttpServerApi` (`login`,
+`refresh`, `logout`) passe par `ServerHttp.sansRedirection()`.
+- Sur `main`, une redirection faisait tenir pour faite une déconnexion que le
+  serveur n'avait pas reçue. Pire, un 307 ou un 308 vers un autre hôte y
+  livrait le mot de passe ou le jeton de rafraîchissement, et une page de relais
+  en 401 fermait une session valide.
+- Une redirection (301, 302, 303, 307, 308) arrive en
+  `ServerException.Redirected`, une `Unexpected` qui garde son code : l'envoi
+  des écoutes et le catalogue la traitent comme avant.
+- L'écran de connexion propose l'adresse en https quand seul le schéma change
+  (même hôte, même chemin, même port ou de 80 à 443). Sinon, il demande de
+  vérifier l'adresse. L'adresse d'un autre hôte n'est jamais affichée.
+- Décisions du mainteneur : pas de message quand la révocation échoue (la
+  session est oubliée localement, comme avant) ; `streamTicket` suit encore les
+  redirections, rien n'y fuit, et un test le fixe.
 
 Le bump Dependabot du groupe `gradle-all` (#143) est fusionné le 07/12.
 
