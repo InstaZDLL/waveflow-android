@@ -102,10 +102,19 @@ class ServerViewModel(
         }
     }
 
-    fun disconnect() {
+    /**
+     * Ferme la session, puis fait [ensuite] : l'effacement des données du
+     * compte, qui ne doit venir qu'une fois la session fermée
+     * (`docs/donnees-personnelles.md`, D8 bis). Rien si la fermeture échoue.
+     */
+    fun disconnect(ensuite: suspend () -> Unit = {}) {
         viewModelScope.launch {
+            // La session fermée d'abord : sans elle, rien ne s'efface.
+            var fermee = false
             try {
                 sessionRepository.disconnect()
+                fermee = true
+                ensuite()
                 local.value = ServerUiState()
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -115,7 +124,11 @@ class ServerViewModel(
                 // `viewModelScope` et ferait tomber l'application.
                 Log.w(TAG, "Déconnexion incomplète", error)
                 local.value = local.value.copy(
-                    errorMessage = "La déconnexion n'a pas pu être enregistrée.",
+                    errorMessage = if (fermee) {
+                        "Déconnecté, mais les données du compte n'ont pas pu être effacées."
+                    } else {
+                        "La déconnexion n'a pas pu être enregistrée."
+                    },
                 )
             }
         }

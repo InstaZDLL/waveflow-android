@@ -21,8 +21,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,6 +133,7 @@ fun ServerAccountScreen(
     onDismissCacheError: () -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
+    onDisconnectAndErase: (() -> Unit)? = null,
 ) {
     val colors = WaveFlowTheme.colors
     Column(modifier.fillMaxSize()) {
@@ -162,6 +166,7 @@ fun ServerAccountScreen(
                 ConnectedAccount(
                     session = session,
                     onDisconnect = onDisconnect,
+                    onDisconnectAndErase = onDisconnectAndErase,
                     modifier = Modifier.padding(horizontal = ACCOUNT_GUTTER),
                 )
 
@@ -325,12 +330,20 @@ private fun ConnectionForm(
     }
 }
 
+/**
+ * Le compte ouvert, et ses deux sorties : se déconnecter, qui garde les
+ * données personnelles du compte pour la prochaine connexion, ou se
+ * déconnecter en les effaçant du téléphone, après confirmation
+ * (`docs/donnees-personnelles.md`, D8 bis).
+ */
 @Composable
 private fun ConnectedAccount(
     session: ServerSession.Connected,
     onDisconnect: () -> Unit,
+    onDisconnectAndErase: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    var confirmer by rememberSaveable { mutableStateOf(false) }
     val colors = WaveFlowTheme.colors
     Column(modifier) {
         Text(session.username, style = MaterialTheme.typography.titleLarge, color = colors.ink)
@@ -344,6 +357,36 @@ private fun ConnectedAccount(
         )
         Spacer(Modifier.height(16.dp))
         SonicPill(text = "Se déconnecter", icon = Icons.AutoMirrored.Rounded.Logout, onClick = onDisconnect)
+        if (onDisconnectAndErase != null) {
+            Spacer(Modifier.height(8.dp))
+            SonicPill(
+                text = "Se déconnecter et effacer ses données",
+                icon = Icons.Rounded.DeleteOutline,
+                onClick = { confirmer = true },
+            )
+        }
+    }
+    if (confirmer && onDisconnectAndErase != null) {
+        AlertDialog(
+            onDismissRequest = { confirmer = false },
+            title = { Text("Effacer les données du compte") },
+            text = {
+                Text(
+                    "Les favoris, les notes, l'historique et les signets de ${session.username} quittent " +
+                        "le téléphone, avec les changements pas encore envoyés, qui sont perdus. " +
+                        "Ce que le serveur a déjà reçu y reste.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmer = false
+                        onDisconnectAndErase()
+                    },
+                ) { Text("Effacer") }
+            },
+            dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
+        )
     }
 }
 

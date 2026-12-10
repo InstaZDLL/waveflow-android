@@ -16,8 +16,9 @@ import app.waveflow.ui.trackCountLabel
 
 /**
  * Les pastilles du sélecteur de catégorie, dans leur ordre : celui de Sonic
- * Editorial (albums, artistes, titres, playlists), puis le serveur en
- * cinquième, comme le prévoit le plan d'intégration (section 2.3).
+ * Editorial (albums, artistes, titres, playlists), les favoris du serveur
+ * après les playlists (`docs/donnees-personnelles.md`, D26), puis le serveur,
+ * comme le prévoit le plan d'intégration (section 2.3).
  *
  * Ce sont les vues de [LibraryTab], chacune sa route : une pastille ouvre la
  * route de sa vue, et la pile de navigation, que `NavHost` restaure après la
@@ -29,6 +30,7 @@ val LIBRARY_SELECTOR: List<LibraryTab> = listOf(
     LibraryTab.Artists,
     LibraryTab.Songs,
     LibraryTab.Playlists,
+    LibraryTab.Favorites,
     LibraryTab.Server,
 )
 
@@ -53,7 +55,7 @@ enum class SortOrder(val label: String) {
 fun sortOrdersFor(tab: LibraryTab): List<SortOrder> = when (tab) {
     LibraryTab.Albums, LibraryTab.Songs -> listOf(SortOrder.Titre, SortOrder.Artiste, SortOrder.Ajout)
     LibraryTab.Artists -> listOf(SortOrder.Nom, SortOrder.Pistes)
-    LibraryTab.Playlists, LibraryTab.Server -> emptyList()
+    LibraryTab.Playlists, LibraryTab.Favorites, LibraryTab.Server -> emptyList()
 }
 
 /**
@@ -113,7 +115,7 @@ fun libraryViewOf(library: Library, tab: LibraryTab, order: SortOrder?): Library
     LibraryTab.Albums -> LibraryView.Albums(order?.let(library.albums::sortedFor) ?: library.albums)
     LibraryTab.Artists -> LibraryView.Artists(order?.let(library.artists::sortedFor) ?: library.artists)
     LibraryTab.Songs -> LibraryView.Songs(order?.let(library.songs::sortedFor) ?: library.songs)
-    LibraryTab.Playlists, LibraryTab.Server -> null
+    LibraryTab.Playlists, LibraryTab.Favorites, LibraryTab.Server -> null
 }
 
 /**

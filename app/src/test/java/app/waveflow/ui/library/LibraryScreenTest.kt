@@ -135,6 +135,9 @@ class LibraryScreenTest {
     fun `toucher une pastille ouvre sa vue, le serveur compris`() {
         poser(LibraryTab.Songs)
 
+        // Six pastilles depuis les favoris : la dernière déborde de l'écran.
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
+            .performScrollToNode(hasText("Serveur") and estUnOnglet)
         compose.onNode(hasText("Serveur") and estUnOnglet).performClick()
 
         assertEquals(LibraryTab.Server, ouverte)

@@ -1,0 +1,153 @@
+package app.waveflow.ui.perso
+
+import app.waveflow.data.local.EcouteDuServeurEntity
+import app.waveflow.data.local.EcritureEnAttenteEntity
+import app.waveflow.data.local.FavoriEntity
+import app.waveflow.data.local.FicheEntity
+import app.waveflow.data.local.NoteEntity
+import app.waveflow.data.local.SignetEntity
+import app.waveflow.data.remote.EntiteDuServeur
+import app.waveflow.data.remote.FavoriVu
+import app.waveflow.data.remote.ProjectionDuCompte
+import app.waveflow.data.remote.VueDesDonnees
+import app.waveflow.data.remote.superposer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Les règles des données personnelles qui ne dessinent rien
+ * (`docs/donnees-personnelles.md`, D16, D23 à D29).
+ */
+class PersoRulesTest {
+
+    // --- L'affichage pose la file sur la projection (D16) ----------------------
+
+    @Test
+    fun `un favori en attente passe en tete, un retrait en attente cache le favori recu`() {
+        val projection = ProjectionDuCompte(
+            favoris = listOf(favori("album", "a1"), favori("track", "t1")),
+        )
+        val vue = superposer(
+            COMPTE,
+            projection,
+            listOf(
+                ecriture("PUT", "favorite:artist:r1"),
+                ecriture("DELETE", "favorite:track:t1"),
+            ),
+        )
+
+        assertEquals(
+            listOf(EntiteDuServeur("artist", "r1") to true, EntiteDuServeur("album", "a1") to false),
+            vue.favoris.map { it.entite to it.enAttente },
+        )
+    }
+
+    @Test
+    fun `la derniere ecriture d'une cible l'emporte, la note zero efface`() {
+        val projection = ProjectionDuCompte(notes = listOf(NoteEntity(COMPTE, "track", "t1", 4)))
+        val vue = superposer(
+            COMPTE,
+            projection,
+            listOf(
+                ecriture("PUT", "rating:track:t1", """{"rating":2}"""),
+                ecriture("PUT", "rating:track:t1", """{"rating":0}"""),
+                ecriture("PUT", "rating:album:a1", """{"rating":5}"""),
+            ),
+        )
+
+        assertEquals(0, vue.note(EntiteDuServeur("track", "t1")))
+        assertEquals(5, vue.note(EntiteDuServeur("album", "a1")))
+    }
+
+    @Test
+    fun `un signet en attente remplace celui recu, et passe en tete`() {
+        val projection = ProjectionDuCompte(
+            signets = listOf(signet("t1", 60_000L), signet("t2", 90_000L)),
+        )
+        val vue = superposer(
+            COMPTE,
+            projection,
+            listOf(ecriture("PUT", "bookmark:t2", """{"position_ms":120000,"comment":null}""")),
+        )
+
+        assertEquals(listOf("t2" to 120_000L, "t1" to 60_000L), vue.signets.map { it.trackId to it.positionMs })
+    }
+
+    // --- Les notes (D25) --------------------------------------------------------
+
+    @Test
+    fun `toucher l'etoile de la note en cours l'efface, une autre la pose`() {
+        assertEquals(0, noteApresToucher(courante = 3, touchee = 3))
+        assertEquals(4, noteApresToucher(courante = 3, touchee = 4))
+        assertEquals(1, noteApresToucher(courante = 0, touchee = 1))
+    }
+
+    @Test
+    fun `sans session, ni coeur ni etoiles`() {
+        assertNull(persoDe(null, EntiteDuServeur("track", "t1"), {}, { _, _ -> }))
+        // Une piste de l'appareil n'a pas de données personnelles (D23).
+        assertNull(pisteDuServeur("content://media/external/audio/media/12"))
+        assertEquals(EntiteDuServeur("track", "t1"), pisteDuServeur("remote:t1"))
+    }
+
+    // --- La page des favoris (D26 à D29) ----------------------------------------
+
+    @Test
+    fun `la page range chaque favori dans sa section et cache ce que le serveur dit absent`() {
+        val vue = VueDesDonnees(
+            compte = COMPTE,
+            favoris = listOf(
+                FavoriVu(EntiteDuServeur("track", "t1"), enAttente = true),
+                FavoriVu(EntiteDuServeur("track", "t2"), enAttente = false),
+                FavoriVu(EntiteDuServeur("album", "a1"), enAttente = false),
+                FavoriVu(EntiteDuServeur("artist", "r1"), enAttente = false),
+            ),
+            signets = listOf(signet("t3", 754_000L)),
+            historique = listOf(
+                EcouteDuServeurEntity(COMPTE, "t1", 2_000L),
+                EcouteDuServeurEntity(COMPTE, "t1", 1_000L),
+            ),
+        )
+        val fiches = mapOf(
+            EntiteDuServeur("track", "t1") to FicheEntity(COMPTE, "track", "t1", titre = "Aube"),
+            EntiteDuServeur("track", "t2") to FicheEntity(COMPTE, "track", "t2", absente = true),
+        )
+
+        val page = pageDesFavoris(vue, fiches)
+
+        assertEquals(listOf("t3"), page.reprendre.map { it.entite.id })
+        assertEquals(754_000L, page.reprendre.single().positionMs)
+        // t2 n'existe plus sur le serveur : il ne s'affiche pas.
+        assertEquals(listOf("t1"), page.titres.map { it.entite.id })
+        assertTrue(page.titres.single().enAttente)
+        assertEquals("Aube", page.titres.single().fiche?.titre)
+        assertEquals(listOf("a1"), page.albums.map { it.entite.id })
+        assertEquals(listOf("r1"), page.artistes.map { it.entite.id })
+        // La même piste deux fois dans l'historique : deux lignes, deux clés.
+        assertEquals(listOf("t1@2000", "t1@1000"), page.historique.map { it.cle })
+    }
+
+    @Test
+    fun `une page sans rien est vide`() {
+        assertTrue(pageDesFavoris(VueDesDonnees(COMPTE), emptyMap()).vide)
+    }
+
+    private fun favori(sorte: String, id: String) = FavoriEntity(COMPTE, sorte, id, 0L)
+
+    private fun signet(piste: String, positionMs: Long) = SignetEntity(COMPTE, piste, positionMs, null, 0L)
+
+    private fun ecriture(methode: String, cible: String, corps: String? = null) = EcritureEnAttenteEntity(
+        compte = COMPTE,
+        operationId = "op-$cible-$corps",
+        methode = methode,
+        chemin = "api/v2/x",
+        corps = corps,
+        cible = cible,
+    )
+
+    private companion object {
+        const val COMPTE = "https://musique.example|admin"
+    }
+}

@@ -1,0 +1,215 @@
+package app.waveflow.ui.perso
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.waveflow.data.local.FicheEntity
+import app.waveflow.data.remote.EntiteDuServeur
+import app.waveflow.data.remote.VueDesDonnees
+import app.waveflow.data.remote.versPiste
+import app.waveflow.model.RemoteSong
+import app.waveflow.model.orUnknownArtist
+import app.waveflow.playback.mediaId
+import app.waveflow.ui.components.CategorySelector
+import app.waveflow.ui.components.EmptyState
+import app.waveflow.ui.components.SectionTitle
+import app.waveflow.ui.components.TrackRow
+import app.waveflow.ui.formatDuration
+import app.waveflow.ui.library.LIBRARY_SELECTOR
+import app.waveflow.ui.library.gutterFor
+import app.waveflow.ui.navigation.LibraryTab
+import app.waveflow.ui.theme.WaveFlowTheme
+
+/**
+ * La page des favoris du serveur (`docs/donnees-personnelles.md`, D26 à D29) :
+ * « Reprendre » (les signets), les titres, les albums et les artistes favoris,
+ * puis « Écouté récemment sur le serveur ».
+ *
+ * Les données personnelles ne portent que des identifiants : chaque ligne
+ * demande sa fiche quand elle se compose, et seulement alors (D27).
+ *
+ * @param vue les données du compte ouvert ; `null` sans session, ce que la
+ *   page dit.
+ */
+@Composable
+fun FavorisScreen(
+    vue: VueDesDonnees?,
+    fiches: Map<EntiteDuServeur, FicheEntity>,
+    nowPlayingMediaId: String?,
+    actions: FavorisActions,
+    modifier: Modifier = Modifier,
+    persoDe: PersoDe = SANS_PERSO,
+    bottomPadding: Dp = 0.dp,
+) {
+    val ouvrir by rememberUpdatedState(actions.onOuvrir)
+    LaunchedEffect(Unit) { ouvrir() }
+    val page = remember(vue, fiches) { vue?.let { pageDesFavoris(it, fiches) } }
+    val notation = rememberNotationDePiste()
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val gouttiere = gutterFor(maxWidth)
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(key = "entete") { Entete(actions.onSelectTab, gouttiere) }
+            when {
+                page == null -> item(key = "message") {
+                    EmptyState(
+                        "Aucune session.",
+                        "Les favoris sont ceux du serveur : connectez-vous depuis la pastille Serveur.",
+                        horizontalPadding = gouttiere,
+                    )
+                }
+                page.vide -> item(key = "message") {
+                    EmptyState(
+                        "Aucun favori.",
+                        "Touchez le cœur d'une piste, d'un album ou d'un artiste du serveur.",
+                        horizontalPadding = gouttiere,
+                    )
+                }
+                else -> sections(page, nowPlayingMediaId, gouttiere, actions, persoDe, notation)
+            }
+        }
+    }
+    notation.Feuille(persoDe)
+}
+
+@Suppress("LongParameterList") // Les sections partagent l'état de toute la page.
+private fun LazyListScope.sections(
+    page: PageDesFavoris,
+    nowPlayingMediaId: String?,
+    gouttiere: Dp,
+    actions: FavorisActions,
+    persoDe: PersoDe,
+    notation: NotationDePiste,
+) {
+    // Une file par section, faite une fois : chaque ligne la partage.
+    val aReprendre = page.reprendre.mapNotNull { it.fiche?.versPiste() }
+    val titres = page.titres.mapNotNull { it.fiche?.versPiste() }
+    section("reprendre", "Reprendre", page.reprendre, gouttiere) { ligne ->
+        LignePiste(ligne, gouttiere, nowPlayingMediaId, actions, persoDe, notation, aReprendre)
+    }
+    section("titres", "Titres", page.titres, gouttiere) { ligne ->
+        LignePiste(ligne, gouttiere, nowPlayingMediaId, actions, persoDe, notation, titres)
+    }
+    section("albums", "Albums", page.albums, gouttiere) { ligne ->
+        LigneCollection(ligne, gouttiere, actions) { actions.onOpenAlbum(ligne.entite.id) }
+    }
+    section("artistes", "Artistes", page.artistes, gouttiere) { ligne ->
+        LigneCollection(ligne, gouttiere, actions) { actions.onOpenArtist(ligne.entite.id) }
+    }
+    section("historique", "Écouté récemment sur le serveur", page.historique, gouttiere) { ligne ->
+        // Une écoute passée se lit seule : l'historique n'est pas une file.
+        LignePiste(ligne, gouttiere, nowPlayingMediaId, actions, persoDe, notation, null)
+    }
+}
+
+private fun LazyListScope.section(
+    cle: String,
+    titre: String,
+    lignes: List<LigneDeFavori>,
+    gouttiere: Dp,
+    ligne: @Composable (LigneDeFavori) -> Unit,
+) {
+    if (lignes.isEmpty()) return
+    item(key = "titre-$cle") { SectionTitle(titre, Modifier.padding(horizontal = gouttiere, vertical = 4.dp)) }
+    items(lignes, key = { "$cle-${it.cle}" }) { ligne(it) }
+}
+
+/** Demande la fiche de [ligne] tant qu'elle est composée sans (D27). */
+@Composable
+private fun DemandeLaFiche(ligne: LigneDeFavori, actions: FavorisActions) {
+    if (ligne.fiche != null) return
+    val demander by rememberUpdatedState(actions.onDemanderFiche)
+    LaunchedEffect(ligne.entite) { demander(ligne.entite) }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun LignePiste(
+    ligne: LigneDeFavori,
+    gouttiere: Dp,
+    nowPlayingMediaId: String?,
+    actions: FavorisActions,
+    persoDe: PersoDe,
+    notation: NotationDePiste,
+    file: List<RemoteSong>?,
+) {
+    DemandeLaFiche(ligne, actions)
+    val piste = ligne.fiche?.versPiste()
+    val titre = ligne.fiche?.titre ?: EN_ATTENTE
+    TrackRow(
+        title = titre,
+        subtitle = ligne.positionMs?.let { "Reprendre à ${formatDuration(it)}" }
+            ?: ligne.fiche?.artiste.orUnknownArtist().takeIf { ligne.fiche != null },
+        durationMs = piste?.durationMs ?: 0L,
+        current = piste != null && piste.mediaId == nowPlayingMediaId,
+        artworkUri = piste?.artworkUri,
+        coverSeed = ligne.fiche?.album ?: titre,
+        showDuration = piste != null,
+        onClick = { piste?.let { actions.onPlay(file?.takeIf { piste in it } ?: listOf(piste), piste) } },
+        horizontalPadding = gouttiere,
+        menu = menuDePiste(persoDe(ligne.entite)) { notation.ouvrir(ligne.entite.id, titre) },
+    )
+}
+
+@Composable
+private fun LigneCollection(ligne: LigneDeFavori, gouttiere: Dp, actions: FavorisActions, onClick: () -> Unit) {
+    DemandeLaFiche(ligne, actions)
+    val fiche = ligne.fiche
+    TrackRow(
+        title = fiche?.titre ?: EN_ATTENTE,
+        subtitle = fiche?.artiste,
+        durationMs = 0L,
+        current = false,
+        artworkUri = fiche?.pochette?.let(android.net.Uri::parse),
+        coverSeed = fiche?.titre ?: ligne.entite.id,
+        showDuration = false,
+        onClick = onClick,
+        horizontalPadding = gouttiere,
+    )
+}
+
+/** L'en-tête de toute vue de la bibliothèque : le titre d'écran, le sélecteur, Favoris ouvert. */
+@Composable
+private fun Entete(onSelectTab: (LibraryTab) -> Unit, gouttiere: Dp) {
+    Column {
+        Text(
+            "Bibliothèque",
+            style = MaterialTheme.typography.displaySmall,
+            color = WaveFlowTheme.colors.ink,
+            modifier = Modifier
+                .padding(start = gouttiere, top = 20.dp)
+                .semantics { heading() },
+        )
+        CategorySelector(
+            entries = LIBRARY_SELECTOR,
+            selected = LibraryTab.Favorites,
+            label = { it.label },
+            onSelect = onSelectTab,
+            gutter = gouttiere,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+    }
+}
+
+/** Le titre d'une ligne dont la fiche n'est pas encore là. */
+private const val EN_ATTENTE = "Chargement…"

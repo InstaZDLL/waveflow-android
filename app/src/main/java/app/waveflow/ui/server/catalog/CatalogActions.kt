@@ -4,6 +4,7 @@ import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteArtist
 import app.waveflow.model.RemoteSong
+import app.waveflow.ui.components.RowAction
 import app.waveflow.ui.navigation.LibraryTab
 
 /**
@@ -25,4 +26,9 @@ data class CatalogActions(
     val onRetryArtists: () -> Unit,
     val onPlayRadio: (RadioStation) -> Unit,
     val onLoadRadios: () -> Unit,
+    /**
+     * Le menu ⋮ d'une piste trouvée : son favori et « Noter… »
+     * (`docs/donnees-personnelles.md`, D24). Vide sans session.
+     */
+    val menuDePiste: (RemoteSong) -> List<RowAction> = { emptyList() },
 )

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -185,6 +186,9 @@ private val LIBRARY_WAIT = CollectionNotice(
  *   page montre son retour et ce message, sans liste. Composée plus tôt, la
  *   liste perdait la position de défilement restaurée après la mort du
  *   processus.
+ * @param barActions les actions de la barre, à droite du nom replié : le
+ *   cœur et « Noter… » d'une page du serveur (`docs/donnees-personnelles.md`,
+ *   D24).
  * @param body les éléments sous l'en-tête, avec la gouttière de la page et sa
  *   largeur.
  */
@@ -201,6 +205,7 @@ internal fun CollectionPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
+    barActions: @Composable RowScope.() -> Unit = {},
     body: LazyListScope.(gutter: Dp, width: Dp) -> Unit,
 ) {
     val nappe = rememberAtmosphere(artworkUri)
@@ -266,7 +271,7 @@ internal fun CollectionPage(
             body(gouttiere, largeur)
         }
 
-        CollectionBar(title = title, progress = { barre }, large = large, onBack = onBack)
+        CollectionBar(title = title, progress = { barre }, large = large, onBack = onBack, actions = barActions)
     }
 }
 
