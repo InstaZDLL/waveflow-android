@@ -88,6 +88,9 @@ internal fun assemblerLaLecture(
     // Au même titre : une coupure se reprend avant que la session ne la voie
     // (R27).
     exoPlayer.addListener(TranscodeCutRecovery(enveloppe))
+    // Une radio reprise après une pause revient au direct (D14 de
+    // `docs/radios.md`).
+    exoPlayer.addListener(RetourAuDirect(exoPlayer))
     // L'écoute d'un disque en entier, pour le mode Automatique (G7).
     chaineAudio.suivreLEcoute(exoPlayer)
 

@@ -79,6 +79,37 @@ class HttpCatalogApiTest {
     }
 
     @Test
+    fun `les radios se lisent d'un seul tenant, adresse du flux telle quelle`() = runTest {
+        // docs/radios.md : la liste n'est pas paginée ; l'adresse du flux est
+        // celle que l'utilisateur a tapée, en clair s'il l'a voulu (D4) ; seule
+        // l'image passe par le serveur (D3).
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                [
+                  {"id": "r-1", "name": "Radio Aurore", "stream_url": "http://flux.example/aurore.mp3",
+                   "homepage_url": "https://aurore.example", "image_url": "https://aurore.example/logo.png",
+                   "artwork_hash": "hash-radio", "created_at": 1765300000000, "updated_at": 1765300000000},
+                  {"id": "r-2", "name": "Radio Nuit", "stream_url": "https://flux.example/nuit",
+                   "homepage_url": null, "image_url": null, "artwork_hash": null,
+                   "created_at": 1765300000000, "updated_at": 1765300000000}
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        val radios = api.radioStations(url(), "wfa_1")
+
+        val request = server.takeRequest()
+        assertEquals("/api/v2/radio-stations", request.path)
+        assertEquals("Bearer wfa_1", request.getHeader("Authorization"))
+        assertEquals(listOf("Radio Aurore", "Radio Nuit"), radios.map { it.name })
+        assertEquals("http://flux.example/aurore.mp3", radios[0].streamUrl)
+        assertEquals("${url()}/api/v2/artwork/hash-radio", radios[0].artworkUri.toString())
+        assertNull("sans hachage, aucune adresse d'image", radios[1].artworkUri)
+    }
+
+    @Test
     fun `le detail d'un album est aplati et ses morceaux ordonnes`() = runTest {
         server.enqueue(MockResponse().setBody(ALBUM_DETAIL_BODY))
 

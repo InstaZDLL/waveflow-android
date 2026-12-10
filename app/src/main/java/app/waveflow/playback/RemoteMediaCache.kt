@@ -55,7 +55,11 @@ class RemoteMediaCache(context: Context) : PlaybackCache {
      *   transcodage quitté en route, que le serveur ne laisserait pas compléter ;
      * - au-dessus encore, [SegmentCacheBypass] envoie un segment droit au
      *   résolveur : ses octets ne sont pas ceux du morceau, et le cache les
-     *   confondrait.
+     *   confondrait ;
+     * - tout en haut, [AiguillageDesRadios] envoie le flux d'une radio à sa
+     *   propre source, hors du cache et du résolveur (`docs/radios.md`, D5 à
+     *   D7) : un flux sans fin remplirait le cache, et la station ne doit
+     *   recevoir aucun jeton.
      */
     fun dataSourceFactory(resolver: ResolvingDataSource.Resolver): DataSource.Factory {
         val resolving = ResolvingDataSource.Factory(DefaultHttpDataSource.Factory(), resolver)
@@ -82,7 +86,12 @@ class RemoteMediaCache(context: Context) : PlaybackCache {
             )
         }
 
-        return DefaultDataSource.Factory(appContext, segmentsHorsCache)
+        val radios = fluxDesRadios()
+        val radiosAPart = DataSource.Factory {
+            AiguillageDesRadios(radio = radios.createDataSource(), serveur = segmentsHorsCache.createDataSource())
+        }
+
+        return DefaultDataSource.Factory(appContext, radiosAPart)
     }
 
     override val maxBytes: Long = MAX_BYTES

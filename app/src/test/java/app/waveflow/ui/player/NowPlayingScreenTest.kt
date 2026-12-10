@@ -12,7 +12,9 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -115,6 +117,32 @@ class NowPlayingScreenTest {
 
         compose.onAllNodesWithContentDescription("Vitesse de lecture", substring = true).assertCountEquals(1)
         compose.onAllNodesWithContentDescription("Minuterie de veille active").assertCountEquals(1)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `une radio dit en direct a la place du sillage, sous son nom le titre annonce, sans vitesse ni paroles`() {
+        // D17 de docs/radios.md. La vitesse choisie reste dans les réglages :
+        // la pastille n'a pas cours pendant le direct, joué à ×1.
+        afficher(RADIO.copy(titreDiffuse = "Groupe - Morceau", playbackSpeed = 1.5f, sleepTimerActive = true))
+
+        compose.onNodeWithText("EN DIRECT").assertIsDisplayed()
+        compose.onNodeWithText("Groupe - Morceau").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Vitesse de lecture", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Afficher les paroles").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Minuterie de veille active").assertCountEquals(1)
+        compose.onNodeWithContentDescription("Morceau suivant").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Morceau précédent").assertIsNotEnabled()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `une radio qui attend son flux le dit`() {
+        // D15 : pendant que Media3 rouvre une liaison coupée.
+        afficher(RADIO.copy(isBuffering = true, playWhenReady = true, showsPlay = false))
+
+        compose.onNodeWithText("EN ATTENTE DU FLUX").assertIsDisplayed()
+        compose.onAllNodes(hasText("EN DIRECT")).assertCountEquals(0)
     }
 
     @Test
@@ -393,6 +421,24 @@ class NowPlayingScreenTest {
             positionMs = 30_000L,
             durationMs = 200_000L,
             queue = listOf(PISTE),
+            queueIndex = 0,
+        )
+
+        val STATION = PlayingTrack(
+            mediaId = "radio:1",
+            title = "Station Une",
+            artist = "Station Une",
+            album = null,
+            artworkUri = null,
+            localSongId = null,
+            source = TrackSource.Radio,
+        )
+
+        val RADIO = PlayerUiState(
+            track = STATION,
+            isPlaying = true,
+            playWhenReady = true,
+            queue = listOf(STATION),
             queueIndex = 0,
         )
 

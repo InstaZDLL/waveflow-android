@@ -202,11 +202,24 @@ class PlaybackService : MediaLibraryService() {
      *
      * `distinctUntilChanged` sur la seule vitesse : le flux porte toutes les
      * préférences, et changer de thème n'a pas à traverser jusqu'au lecteur.
+     *
+     * Une radio se joue à ×1, quel que soit le réglage, qui reprend sur la
+     * piste suivante (D12 de `docs/radios.md`) : un direct accéléré se viderait
+     * et rechargerait sans fin.
      */
     private fun observePlaybackSpeed(preferences: PreferencesStore, player: Player) {
+        val radio = MutableStateFlow(player.currentMediaItem?.estUneRadio == true)
+        player.addListener(
+            object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    radio.value = mediaItem?.estUneRadio == true
+                }
+            },
+        )
         artworkScope.launch {
-            preferences.preferences
-                .map { it.playbackSpeed }
+            combine(preferences.preferences.map { it.playbackSpeed }, radio) { vitesse, enDirect ->
+                if (enDirect) VITESSE_DU_DIRECT else vitesse
+            }
                 .distinctUntilChanged()
                 .collect { player.setPlaybackSpeed(it) }
         }
@@ -389,6 +402,9 @@ class PlaybackService : MediaLibraryService() {
          * peu pour qu'une piste courte compte quand même.
          */
         const val DELAI_ECOUTE_MS = 20_000L
+
+        /** La vitesse d'une radio, voir [observePlaybackSpeed]. */
+        const val VITESSE_DU_DIRECT = 1f
     }
 }
 

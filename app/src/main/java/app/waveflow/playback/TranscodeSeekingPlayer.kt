@@ -5,6 +5,7 @@ import android.os.Handler
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
@@ -27,7 +28,9 @@ import com.google.common.util.concurrent.ListenableFuture
  * R1 à R30 ci-dessous y pointent.
  *
  * Parce que tout ce qui entre dans la file passe par elle, elle pose aussi
- * l'identité de chaque occurrence ([handleSetMediaItems], #137).
+ * l'identité de chaque occurrence ([handleSetMediaItems], #137). Et, pour
+ * la même raison, ce que la session montre d'une radio : aucune commande de
+ * déplacement, et le titre que diffuse le flux (`docs/radios.md`, D11, D13).
  *
  * @param coalescenceMs ce qu'une relance demandée par un saut attend avant de
  *   partir, pour qu'un saut suivant la remplace (R9).
@@ -82,6 +85,14 @@ internal class TranscodeSeekingPlayer(
      */
     private var relanceTue = false
 
+    /**
+     * Le dernier titre annoncé par le flux d'une radio, avec l'identifiant de
+     * la fenêtre qui l'a reçu : il ne vaut que pour elle (`docs/radios.md`,
+     * D13). Il ne change que les métadonnées que la session montre, jamais la
+     * file ni la lecture.
+     */
+    private var titreDiffuse: Pair<Any, String>? = null
+
     /** Sur la boucle de l'application, celle où l'enveloppe vit et où arrivent les sauts. */
     private val minuterie = Handler(player.applicationLooper)
 
@@ -117,6 +128,15 @@ internal class TranscodeSeekingPlayer(
                     if (error == null) arreteSurErreur = false
                 }
 
+                override fun onMetadata(metadata: Metadata) {
+                    // D13 : le titre d'une radio. ExoPlayer le reçoit mais le
+                    // masque derrière le nom de l'élément ; l'enveloppe le rend.
+                    val titre = titreDiffuseDe(metadata) ?: return
+                    val fenetre = radioCourante(player.currentTimeline, player.currentMediaItemIndex) ?: return
+                    titreDiffuse = fenetre.uid to titre
+                    invalidateState()
+                }
+
                 override fun onEvents(player: Player, events: Player.Events) = veillerAuxSegments()
             },
         )
@@ -132,9 +152,26 @@ internal class TranscodeSeekingPlayer(
             periodes = HashMap(periodesLogiques),
             decalages = HashMap(decalages),
         )
-        val builder = etat.buildUpon().setPlaylist(logique, etat.currentTracks, etat.currentMetadata)
+        val radio = radioCourante(brute, etat.currentMediaItemIndex)
+        val metadonnees = if (radio == null) {
+            etat.currentMetadata
+        } else {
+            // Une radio remplace la file (D10) : le titre retenu est le sien,
+            // celui d'une station quittée étant oublié avec sa fenêtre.
+            val titre = titreDiffuse?.second
+            etat.currentMetadata.duDirect(radio.mediaItem.mediaMetadata, titre)
+        }
+        val builder = etat.buildUpon().setPlaylist(logique, etat.currentTracks, metadonnees)
+        if (radio != null) builder.setAvailableCommands(etat.availableCommands.duDirect())
         if (!brute.isEmpty) corrigerLaPisteCourante(etat, logique, builder)
         return builder.build()
+    }
+
+    /** La fenêtre [index] du lecteur enveloppé, si c'est une radio ; `null` sinon. */
+    private fun radioCourante(timeline: Timeline, index: Int): Timeline.Window? {
+        if (timeline.isEmpty) return null
+        val rang = index.takeIf { it != C.INDEX_UNSET && it < timeline.windowCount } ?: 0
+        return timeline.getWindow(rang, Timeline.Window()).takeIf { it.mediaItem.estUneRadio }
     }
 
     private fun corrigerLaPisteCourante(etat: State, logique: Timeline, builder: State.Builder) {
@@ -623,6 +660,7 @@ internal class TranscodeSeekingPlayer(
         decalages.keys.retainAll(fenetres)
         rendusAvantRepli.keys.retainAll(fenetres)
         periodesLogiques.keys.retainAll(periodes)
+        if (titreDiffuse?.first !in fenetres) titreDiffuse = null
     }
 
     /** Une relance demandée, par l'identifiant brut de la fenêtre qu'elle vise. */

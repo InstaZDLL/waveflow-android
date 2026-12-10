@@ -1,0 +1,421 @@
+package app.waveflow.playback
+
+import android.content.Context
+import android.os.Looper
+import android.os.SystemClock
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.test.core.app.ApplicationProvider
+import app.waveflow.model.RadioStation
+import app.waveflow.testing.mkv
+import app.waveflow.testing.wav
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
+import java.io.File
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+
+/**
+ * Une radio sur la vraie chaîne de lecture, telle que [PlaybackService]
+ * l'assemble (`assemblerLeLecteur`), face à une station factice
+ * (`MockWebServer`). Les renvois D1 à D17 pointent vers `docs/radios.md`.
+ *
+ * La station sert du Matroska PCM sans durée ni index : Media3 n'en connaît ni
+ * la longueur ni la durée, et le tient pour un direct, comme le MP3 ou l'AAC
+ * d'une vraie station, mais le moteur audio le lit sous Robolectric sans
+ * décodeur (voir `TranscodeRelaunchChainTest`). La lecture y avance, le tampon
+ * s'y vide, et une coupure s'y joue pour de bon.
+ */
+@RunWith(RobolectricTestRunner::class)
+class RadioChainTest {
+
+    private val app: Context = ApplicationProvider.getApplicationContext()
+
+    private lateinit var server: MockWebServer
+    private lateinit var mediaCache: RemoteMediaCache
+    private lateinit var lecteur: TranscodeSeekingPlayer
+
+    /** Une demande reçue par la station : son chemin, et l'heure du lecteur à son arrivée. */
+    private data class Demande(val chemin: String, val heureMs: Long)
+
+    private val demandes: MutableList<Demande> = CopyOnWriteArrayList()
+
+    /** Ce que la station répond ; un flux sans fin par défaut. */
+    @Volatile
+    private var repondre: (Demande) -> MockResponse = { flux(LONG_FLUX_S) }
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val demande = Demande(request.requestUrl!!.encodedPath, SystemClock.uptimeMillis())
+                demandes += demande
+                return repondre(demande)
+            }
+        }
+        server.start()
+
+        File(app.cacheDir, "media-serveur").deleteRecursively()
+        mediaCache = RemoteMediaCache(app)
+        lecteur = assemblerLeLecteur(
+            context = app,
+            dataSourceFactory = mediaCache.dataSourceFactory(ResolvingDataSource.Resolver { it }),
+            liaisonNonFacturee = { false },
+            annoncerRepli = {},
+            hasard = Random(SEMENCE),
+        )
+    }
+
+    @After
+    fun tearDown() {
+        lecteur.release()
+        ecouler()
+        mediaCache.release()
+        server.shutdown()
+    }
+
+    private fun station(id: String = STATION) =
+        RadioStation(id = id, name = "Station $id", streamUrl = server.url("/radio/$id").toString(), artworkUri = null)
+
+    private fun jouer(item: MediaItem = station().toMediaItem()) {
+        lecteur.setMediaItems(listOf(item))
+        lecteur.prepare()
+        lecteur.play()
+    }
+
+    /** Un direct : ni longueur ni plages, servi en morceaux, coupé en son milieu si [coupe]. */
+    private fun flux(secondes: Int, coupe: Boolean = false): MockResponse =
+        MockResponse()
+            .setHeader("Content-Type", "audio/x-matroska")
+            .setChunkedBody(Buffer().write(mkv(secondes)), TAILLE_DES_MORCEAUX)
+            .apply { if (coupe) setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY) }
+
+    private fun demandesDe(id: String = STATION) = demandes.filter { it.chemin == "/radio/$id" }
+
+    // --- Le flux (D6, D11, D14) ---
+
+    @Test
+    fun `le flux d'une radio ne passe pas par le cache, meme quand la station annonce sa longueur`() {
+        // D6 : un flux sans fin remplirait le cache des pistes du serveur.
+        // Sans longueur, Media3 ne l'y écrit pas de lui-même
+        // (FLAG_DONT_CACHE_IF_LENGTH_UNKNOWN) ; c'est la station qui annonce
+        // un Content-Length que seul l'aiguillage tient à l'écart.
+        repondre = {
+            MockResponse()
+                .setHeader("Content-Type", "audio/x-matroska")
+                .setBody(Buffer().write(mkv(LONG_FLUX_S)))
+        }
+        jouer()
+        attendre("dix secondes chargées") { lecteur.bufferedPosition > 10_000L }
+
+        // Le cache ne compte un fragment qu'une fois fermé, à 5 Mo : pendant
+        // l'écoute, c'est le fichier en cours d'écriture qui trahirait le flux.
+        val ecrits = File(app.cacheDir, "media-serveur").walk()
+            .filter { it.isFile && it.name.endsWith(".exo") }
+            .sumOf { it.length() }
+        assertEquals("octets du flux écrits dans le cache", 0L, ecrits)
+    }
+
+    @Test
+    fun `une radio n'offre ni deplacement ni piste voisine, meme dans un format qui s'y prete`() {
+        // D11 : un WAV dit sa durée et se déplace ; une radio, jamais.
+        repondre = {
+            MockResponse().setHeader("Content-Type", "audio/wav").setBody(Buffer().write(wav(LONG_FLUX_S)))
+        }
+        jouer()
+        attendre("la radio prête") { lecteur.playbackState == Player.STATE_READY }
+
+        assertFalse(lecteur.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
+        assertFalse(lecteur.isCommandAvailable(Player.COMMAND_SEEK_FORWARD))
+        assertFalse(lecteur.isCommandAvailable(Player.COMMAND_SEEK_BACK))
+        assertFalse(lecteur.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+        assertFalse(lecteur.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+        assertTrue("la lecture reste commandable", lecteur.isCommandAvailable(Player.COMMAND_PLAY_PAUSE))
+    }
+
+    @Test
+    fun `reprendre une radio apres une pause rouvre le flux, et le premier lancement ne l'ouvre qu'une fois`() {
+        // D14 : le tampon gardé pendant la pause est du passé.
+        jouer()
+        attendre("deux secondes lues") { lecteur.currentPosition > 2_000L }
+        assertEquals("le premier lancement", 1, demandes.size)
+
+        lecteur.pause()
+        avancer(PAUSE_UTILISATEUR_MS)
+        lecteur.play()
+        attendre("le flux rouvert") { demandes.size == 2 }
+
+        attendre("la station rejouée") { lecteur.playbackState == Player.STATE_READY }
+        assertTrue(lecteur.playWhenReady)
+        assertNull(lecteur.playerError)
+    }
+
+    // --- Les coupures (D15, D16) ---
+
+    @Test
+    fun `une coupure rouvre le flux sans erreur ni changement de piste`() {
+        // D15 : la reprise native de Media3, qu'aucune règle des transcodages
+        // (R25) ne doit rendre fatale pour une radio.
+        repondre = { if (demandes.size == 1) flux(PREMIER_FLUX_S, coupe = true) else flux(LONG_FLUX_S) }
+        val erreurs = mutableListOf<PlaybackException>()
+        val transitions = mutableListOf<Int>()
+        lecteur.addListener(
+            object : Player.Listener {
+                override fun onPlayerErrorChanged(error: PlaybackException?) {
+                    error?.let(erreurs::add)
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    transitions += reason
+                }
+            },
+        )
+        jouer()
+        attendre("la station posée") { transitions.isNotEmpty() }
+        transitions.clear()
+
+        attendre("le flux rouvert") { demandes.size == 2 }
+        attendre("la station rejouée au-delà de la coupure") {
+            lecteur.playbackState == Player.STATE_READY && lecteur.currentPosition > COUPURE_MS
+        }
+        laisserPartir()
+
+        assertEquals(emptyList<PlaybackException>(), erreurs)
+        assertEquals(emptyList<Int>(), transitions)
+        assertEquals("une seule réouverture", 2, demandes.size)
+        assertTrue(lecteur.playWhenReady)
+    }
+
+    @Test
+    fun `une station muette apres une coupure finit en panne, en un temps borne`() {
+        // D15 : après la coupure, la station ferme chaque liaison sitôt la
+        // demande reçue. Media3 la rouvre sept fois (un direct progressif) :
+        // une réouverture, puis six relances à 0, 1, 2, 3, 4 et 5 s d'écart,
+        // puis la panne, quinze secondes après la première.
+        repondre = {
+            if (demandes.size == 1) {
+                flux(COURT_FLUX_S, coupe = true)
+            } else {
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            }
+        }
+        jouer()
+
+        attendre("la panne", timeoutS = LONG_TIMEOUT_S) { lecteur.playerError != null }
+        val panneMs = SystemClock.uptimeMillis()
+        val apresLaPanne = demandes.size
+        laisserPartir()
+
+        val relances = demandes.drop(1)
+        // Sept réouvertures après la coupée. La pile HTTP retente
+        // d'elle-même, une fois, un GET dont la liaison tombe avant la réponse :
+        // une tentative peut faire deux demandes, jamais plus.
+        val tentatives = REOUVERTURES_D_UN_DIRECT
+        assertTrue("${relances.size} demandes après la coupure", relances.size in tentatives..2 * tentatives)
+        assertEquals(apresLaPanne, demandes.size)
+        val delaiMs = panneMs - relances.first().heureMs
+        assertTrue("panne $delaiMs ms après la coupure", delaiMs in DELAI_AVANT_PANNE_MS..DELAI_AVANT_PANNE_MAX_MS)
+        assertEquals(PlaybackFailure.Unreachable, lecteur.playerError!!.toPlaybackFailure())
+    }
+
+    @Test
+    fun `une station qui coupe sans cesse finit en panne, au lieu d'etre rouverte sans fin`() {
+        // D15 : chaque liaison livre une seconde de son, puis tombe. Media3
+        // remet son compte à zéro dès qu'une liaison a livré du son : sans
+        // borne, il rouvrait la station chaque seconde, deux minutes durant,
+        // sans jamais rien faire entendre ni rien dire.
+        repondre = { flux(COURT_FLUX_S, coupe = true) }
+        jouer()
+
+        attendre("la panne", timeoutS = LONG_TIMEOUT_S) { lecteur.playerError != null }
+        val apresLaPanne = demandes.size
+        laisserPartir()
+
+        val tentatives = TranscodeRefusalPolicy.COUPURES_DE_RADIO_MAX + 1
+        assertTrue("${demandes.size} demandes", demandes.size in tentatives..2 * tentatives)
+        assertEquals("plus rien après la panne", apresLaPanne, demandes.size)
+        assertEquals(PlaybackFailure.Unreachable, lecteur.playerError!!.toPlaybackFailure())
+    }
+
+    @Test
+    fun `pendant une reprise, le lecteur dit qu'il attend le flux`() {
+        // D15 : le tampon vidé, la session est « en chargement », lecture
+        // demandée, sans erreur, tant que Media3 retente.
+        repondre = {
+            if (demandes.size == 1) {
+                flux(COURT_FLUX_S, coupe = true)
+            } else {
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            }
+        }
+        jouer()
+        attendre("la première relance") { demandes.size >= 2 }
+
+        attendre("le tampon vidé") { lecteur.playbackState == Player.STATE_BUFFERING }
+        assertNull(lecteur.playerError)
+        assertTrue(lecteur.playWhenReady)
+    }
+
+    @Test
+    fun `une radio arretee pendant une reprise ne se relance pas`() {
+        // D16 : l'arrêt annule les relances en cours.
+        coupeePuisMuette()
+        jouer()
+        attendre("deux relances en cours") { demandes.size >= 3 }
+
+        lecteur.stop()
+        ecouler()
+        val alArret = demandes.size
+        laisserPartir()
+
+        assertEquals(alArret, demandes.size)
+        assertEquals(Player.STATE_IDLE, lecteur.playbackState)
+    }
+
+    @Test
+    fun `une autre station pendant une reprise ne relance pas la premiere`() {
+        // D16 : la reprise suit la station courante, pas celle qu'on a quittée.
+        coupeePuisMuette()
+        jouer()
+        attendre("deux relances en cours") { demandesDe().size >= 3 }
+
+        jouer(station(AUTRE_STATION).toMediaItem())
+        ecouler()
+        val alArret = demandesDe().size
+        attendre("l'autre station jouée") { lecteur.playbackState == Player.STATE_READY }
+        laisserPartir()
+
+        assertEquals(alArret, demandesDe().size)
+        assertTrue(demandesDe(AUTRE_STATION).isNotEmpty())
+    }
+
+    @Test
+    fun `une radio mise en pause pendant une reprise ne repart pas quand le flux revient`() {
+        // D16 : la reprise rouvre le flux, jamais la lecture.
+        coupeePuisMuette()
+        jouer()
+        attendre("deux relances en cours") { demandes.size >= 3 }
+
+        lecteur.pause()
+        repondre = { flux(LONG_FLUX_S) }
+        attendre("le flux revenu", timeoutS = LONG_TIMEOUT_S) { lecteur.bufferedPosition > 5_000L }
+        laisserPartir()
+
+        assertFalse(lecteur.playWhenReady)
+        assertFalse(lecteur.isPlaying)
+        assertNull(lecteur.playerError)
+    }
+
+    /** Le premier flux se coupe vite ; la station ferme ensuite chaque liaison. */
+    private fun coupeePuisMuette() {
+        repondre = { demande ->
+            if (demandesDe(demande.chemin.substringAfterLast('/')).size == 1) {
+                flux(COURT_FLUX_S, coupe = true)
+            } else if (demande.chemin.endsWith(AUTRE_STATION)) {
+                flux(LONG_FLUX_S)
+            } else {
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            }
+        }
+    }
+
+    /**
+     * Écoule les messages de toutes les boucles encore vivantes, sans avancer
+     * l'horloge : ExoPlayer tient sa machine à états sur un fil à lui.
+     */
+    private fun ecouler() {
+        shadowOf(Looper.getMainLooper()).idle()
+        ShadowLooper.getAllLoopers()
+            .filter { it.thread.isAlive }
+            .forEach { boucle -> val _ = runCatching { shadowOf(boucle).idle() } }
+    }
+
+    /** Avance l'horloge du lecteur, puis écoule ce qu'elle a rendu dû. */
+    private fun avancer(ms: Long) {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+        ecouler()
+    }
+
+    /** Voir `TranscodeRelaunchChainTest.laisserPartir`. */
+    private fun laisserPartir() {
+        repeat(LAISSER_PARTIR_TOURS) {
+            avancer(LAISSER_PARTIR_PAS_MS)
+            Thread.sleep(LAISSER_PARTIR_PAUSE_MS)
+        }
+    }
+
+    /**
+     * Fait tourner le lecteur, son horloge par petits pas, jusqu'à [condition].
+     * Bornée en temps réel : un état qui n'arriverait plus fait échouer le test.
+     */
+    private fun attendre(quoi: String, timeoutS: Long = TIMEOUT_S, condition: () -> Boolean) {
+        val echeance = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutS)
+        while (System.nanoTime() < echeance) {
+            avancer(PAS_MS)
+            if (condition()) return
+            Thread.sleep(PAUSE_MS)
+        }
+        fail(
+            "Délai dépassé en attendant : $quoi (position ${lecteur.currentPosition}, " +
+                "chargé jusqu'à ${lecteur.bufferedPosition}, état ${lecteur.playbackState}, " +
+                "erreur ${lecteur.playerError}, demandes : ${demandes.toList()})",
+        )
+    }
+
+    private companion object {
+        const val STATION = "7"
+        const val AUTRE_STATION = "8"
+        const val SEMENCE = 19
+        const val TIMEOUT_S = 20L
+        const val LONG_TIMEOUT_S = 40L
+        const val PAS_MS = 50L
+        const val PAUSE_MS = 5L
+        const val LAISSER_PARTIR_TOURS = 40
+        const val LAISSER_PARTIR_PAS_MS = 500L
+        const val LAISSER_PARTIR_PAUSE_MS = 50L
+        const val TAILLE_DES_MORCEAUX = 4_096
+        const val PAUSE_UTILISATEUR_MS = 3_000L
+
+        /** Un flux qui ne s'épuise pas pendant un test. */
+        const val LONG_FLUX_S = 120
+
+        /** Coupé en son milieu, à 10 s. */
+        const val PREMIER_FLUX_S = 20
+        const val COUPURE_MS = PREMIER_FLUX_S * 1_000L / 2
+
+        /** Coupé en son milieu, à 1 s : le tampon se vide avant la fin des relances. */
+        const val COURT_FLUX_S = 2
+
+        /**
+         * `DefaultLoadErrorHandlingPolicy.DEFAULT_MIN_LOADABLE_RETRY_COUNT_PROGRESSIVE_LIVE`
+         * (media3 1.11.1), six, dépassé : l'erreur remonte à la septième réouverture manquée.
+         */
+        const val REOUVERTURES_D_UN_DIRECT = 7
+
+        /** 0 + 1 + 2 + 3 + 4 + 5 s : les délais de `getRetryDelayMsFor` entre les sept réouvertures. */
+        const val DELAI_AVANT_PANNE_MS = 15_000L
+        const val DELAI_AVANT_PANNE_MAX_MS = 17_000L
+    }
+}

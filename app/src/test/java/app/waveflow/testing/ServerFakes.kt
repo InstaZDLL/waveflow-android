@@ -6,6 +6,7 @@ import app.waveflow.data.remote.ServerApi
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.SessionStore
 import app.waveflow.model.Lyrics
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.RemoteArtist
@@ -226,6 +227,11 @@ class FakeCatalogApi(
         return null
     }
 
+    override suspend fun radioStations(serverUrl: String, accessToken: String): List<RadioStation> {
+        record(serverUrl, accessToken, null)
+        return emptyList()
+    }
+
     /** Le rendu demandé au dernier ticket. */
     var lastRendering: StreamRendering? = null
         private set
@@ -283,7 +289,21 @@ class PagingCatalogApi(
      * chaque album affiché.
      */
     private val albumsOf: ((serverUrl: String, accessToken: String) -> List<RemoteAlbum>)? = null,
+    /**
+     * Les radios que sert le compte qui appelle, d'après l'adresse et le jeton
+     * reçus, comme [albumsOf] ; aucune par défaut.
+     */
+    private val radiosOf: (serverUrl: String, accessToken: String) -> List<RadioStation> = { _, _ -> emptyList() },
+    /** Même rôle que [gate], pour les radios. */
+    private val radioGate: CompletableDeferred<Unit>? = null,
 ) : CatalogApi {
+
+    /** Lectures de la liste des radios : ce que coûte l'ouverture de la vue. */
+    var radioCalls = 0
+        private set
+
+    /** Si non nul, la lecture des radios échoue avec cette exception. */
+    var radioFailure: Throwable? = null
 
     var albumCalls = 0
         private set
@@ -404,6 +424,14 @@ class PagingCatalogApi(
         emptyList<RemoteSong>()
 
     override suspend fun track(serverUrl: String, accessToken: String, trackId: String): RemoteSong? = null
+
+    override suspend fun radioStations(serverUrl: String, accessToken: String): List<RadioStation> {
+        radioCalls++
+        requests += serverUrl to accessToken
+        radioGate?.await()
+        radioFailure?.let { throw it }
+        return radiosOf(serverUrl, accessToken)
+    }
 
     private fun albumsFor(serverUrl: String, accessToken: String): List<RemoteAlbum> =
         albumsOf?.invoke(serverUrl, accessToken) ?: albums

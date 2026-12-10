@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteArtist
 import app.waveflow.model.RemoteSearchResults
@@ -77,9 +78,10 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * grammaire de Sonic Editorial.
  *
  * L'en-tête de la bibliothèque (son titre, son sélecteur), le champ qui
- * cherche **sur le serveur**, puis le choix entre ses albums et ses artistes
- * et l'accès au compte ; dessous, les albums en tuiles ou les artistes en
- * lignes, page par page. Une recherche remplace la liste par ses résultats :
+ * cherche **sur le serveur**, puis le choix entre ses albums, ses artistes et
+ * ses radios, et l'accès au compte ; dessous, les albums en tuiles ou les
+ * artistes en lignes, page par page, ou les radios en lignes, d'un seul
+ * tenant (`docs/radios.md`). Une recherche remplace la liste par ses résultats :
  * titres, albums, artistes.
  *
  * Tout tient dans **une seule grille**, l'en-tête et le champ compris : passer
@@ -96,6 +98,7 @@ import app.waveflow.ui.theme.WaveFlowTheme
 fun ServerCatalogScreen(
     albums: PagedList<RemoteAlbum>,
     artists: PagedList<RemoteArtist>,
+    radios: PagedList<RadioStation>,
     search: RemoteSearchState,
     nowPlayingMediaId: String?,
     actions: CatalogActions,
@@ -105,6 +108,7 @@ fun ServerCatalogScreen(
     var vue by rememberSaveable { mutableStateOf(CatalogView.Albums) }
     val grilleAlbums = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val grilleArtistes = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val grilleRadios = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val grilleRecherche = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     // Tant que la liste n'a rien, la grille ne prend pas l'état gardé : à la
     // mort du processus, il tient une position que la grille vide ramènerait
@@ -113,12 +117,25 @@ fun ServerCatalogScreen(
     // la grille, et Réessayer aurait rendu la liste en haut.
     val grilleEnAttente = remember { LazyGridState() }
 
-    val liste: PagedList<*> = if (vue == CatalogView.Albums) albums else artists
-    val grille = when {
-        search.isActive -> grilleRecherche
-        !liste.hasContent -> grilleEnAttente
-        vue == CatalogView.Albums -> grilleAlbums
-        else -> grilleArtistes
+    val liste = listeDeLaVue(vue, albums, artists, radios)
+    val grillesDesVues = mapOf(
+        CatalogView.Albums to grilleAlbums,
+        CatalogView.Artistes to grilleArtistes,
+        CatalogView.Radios to grilleRadios,
+    )
+    val grille = grilleDeLaVue(
+        recherche = search.isActive,
+        liste = liste,
+        grilleDeLaVue = grillesDesVues.getValue(vue),
+        grilleRecherche = grilleRecherche,
+        grilleEnAttente = grilleEnAttente,
+    )
+
+    // Les radios se relisent à chaque ouverture de leur vue (`docs/radios.md`,
+    // D2) : une station ajoutée depuis le bureau apparaît sans relancer
+    // l'application. La liste déjà lue reste affichée pendant ce temps.
+    LaunchedEffect(vue) {
+        if (vue == CatalogView.Radios) actions.onLoadRadios()
     }
 
     // Une autre requête, d'autres résultats : on les lit depuis le premier. La
@@ -137,12 +154,10 @@ fun ServerCatalogScreen(
     // lue, son chargement et son échec se disent dans la liste, et rien ne la
     // redemande en douce. Sans cette garde, l'échec de la première page, qui
     // tient dans l'écran, la ferait redemander aussitôt, et sans fin.
-    if (!search.isActive && liste.hasContent) {
-        LoadMoreOnApproachingEnd(
-            gridState = grille,
-            itemCount = liste.items.size,
-            onLoadMore = if (vue == CatalogView.Albums) actions.onLoadMoreAlbums else actions.onLoadMoreArtists,
-        )
+    // Les radios viennent d'un seul tenant : pas de page suivante à demander.
+    val suivante = suiteDeLaVue(vue, actions)
+    if (!search.isActive && liste.hasContent && suivante != null) {
+        LoadMoreOnApproachingEnd(gridState = grille, itemCount = liste.items.size, onLoadMore = suivante)
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -175,10 +190,47 @@ fun ServerCatalogScreen(
                 when (vue) {
                     CatalogView.Albums -> albumTiles(albums, actions)
                     CatalogView.Artistes -> artistRows(artists, gouttiere, actions)
+                    CatalogView.Radios -> radioRows(radios, nowPlayingMediaId, gouttiere, actions)
                 }
             }
         }
     }
+}
+
+/** La liste que montre la vue. */
+private fun listeDeLaVue(
+    vue: CatalogView,
+    albums: PagedList<RemoteAlbum>,
+    artists: PagedList<RemoteArtist>,
+    radios: PagedList<RadioStation>,
+): PagedList<*> = when (vue) {
+    CatalogView.Albums -> albums
+    CatalogView.Artistes -> artists
+    CatalogView.Radios -> radios
+}
+
+/** La page suivante de la vue ; aucune pour les radios, lues d'un seul tenant. */
+private fun suiteDeLaVue(vue: CatalogView, actions: CatalogActions): (() -> Unit)? = when (vue) {
+    CatalogView.Albums -> actions.onLoadMoreAlbums
+    CatalogView.Artistes -> actions.onLoadMoreArtists
+    CatalogView.Radios -> null
+}
+
+/**
+ * La grille à montrer : celle de la recherche quand elle est ouverte, une
+ * grille neuve tant que la vue n'a rien à placer, la grille gardée de la vue
+ * sinon.
+ */
+private fun grilleDeLaVue(
+    recherche: Boolean,
+    liste: PagedList<*>,
+    grilleDeLaVue: LazyGridState,
+    grilleRecherche: LazyGridState,
+    grilleEnAttente: LazyGridState,
+): LazyGridState = when {
+    recherche -> grilleRecherche
+    !liste.hasContent -> grilleEnAttente
+    else -> grilleDeLaVue
 }
 
 /** Un élément qui prend toute la largeur de la grille. */
@@ -187,8 +239,9 @@ private fun LazyGridScope.full(key: String, content: @Composable LazyGridItemSco
 }
 
 /**
- * Le choix entre les albums et les artistes du serveur, et le compte. Deux
- * pastilles serrées sous le sélecteur : elles ne pèsent pas autant que lui.
+ * Le choix entre les albums, les artistes et les radios du serveur, et le
+ * compte. Trois pastilles serrées sous le sélecteur : elles ne pèsent pas
+ * autant que lui.
  */
 @Composable
 private fun ViewRow(selected: CatalogView, onSelect: (CatalogView) -> Unit, onOpenAccount: () -> Unit) {
@@ -256,6 +309,71 @@ private fun LazyGridScope.artistRows(state: PagedList<RemoteArtist>, gouttiere: 
         RemoteArtistRow(artist, gouttiere, onClick = { actions.onOpenArtist(artist) })
     }
     footer(state, actions.onLoadMoreArtists)
+}
+
+/**
+ * Les radios du compte, une par ligne (`docs/radios.md`, D1 à D3). Toucher une
+ * station la joue en direct, à la place de la file ; celle qui joue est
+ * surlignée. La liste vient d'un seul tenant : tant qu'aucune lecture n'a
+ * abouti, son vide se dit « en chargement » et non « aucune radio ». Une
+ * relecture qui échoue garde la liste et le dit dessous.
+ */
+private fun LazyGridScope.radioRows(
+    state: PagedList<RadioStation>,
+    nowPlayingMediaId: String?,
+    gouttiere: Dp,
+    actions: CatalogActions,
+) {
+    val erreur = state.errorMessage
+    when {
+        state.hasContent -> Unit
+        erreur != null -> full("echec") {
+            EmptyState(
+                "Les radios n'ont pas pu être lues.",
+                erreur,
+                action = retryAction(actions.onLoadRadios),
+                horizontalPadding = 0.dp,
+            )
+        }
+        state.endReached -> full("vide") {
+            EmptyState(
+                "Ce compte n'a aucune radio.",
+                "Ajoutez-en depuis le bureau ou le client web.",
+                horizontalPadding = 0.dp,
+            )
+        }
+        else -> full("attente") {
+            EmptyState("Chargement des radios…", "Le serveur envoie la liste des stations.", horizontalPadding = 0.dp)
+        }
+    }
+    items(
+        state.items,
+        key = { "radio-${it.id}" },
+        span = { GridItemSpan(maxLineSpan) },
+        contentType = { "radio" },
+    ) { station ->
+        TrackRow(
+            title = station.name,
+            subtitle = "Radio en direct",
+            durationMs = 0L,
+            showDuration = false,
+            current = station.mediaId == nowPlayingMediaId,
+            artworkUri = station.artworkUri,
+            onClick = { actions.onPlayRadio(station) },
+            horizontalPadding = gouttiere,
+            modifier = Modifier.bleed(gouttiere),
+        )
+    }
+    if (state.hasContent && erreur != null) {
+        full("pied") {
+            EmptyState(
+                "La liste n'a pas pu être relue.",
+                erreur,
+                action = retryAction(actions.onLoadRadios),
+                horizontalPadding = 0.dp,
+            )
+        }
+    }
 }
 
 private class CollectionEmpty(val title: String, val detail: String)

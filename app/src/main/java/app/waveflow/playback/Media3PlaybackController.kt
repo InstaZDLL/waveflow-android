@@ -11,6 +11,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.waveflow.data.remote.ServerException
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
 import app.waveflow.model.VoiceRequest
@@ -137,6 +138,16 @@ class Media3PlaybackController(
 
         ctrl.shuffleModeEnabled = false
         ctrl.setMediaItems(songs.map { it.toMediaItem() }, startIndex.coerceIn(songs.indices), 0L)
+        ctrl.prepare()
+        ctrl.play()
+    }
+
+    override fun playRadio(station: RadioStation) {
+        val ctrl = controller ?: return
+
+        // D10 : la station seule, rien avant ni après elle.
+        ctrl.shuffleModeEnabled = false
+        ctrl.setMediaItem(station.toMediaItem())
         ctrl.prepare()
         ctrl.play()
     }
@@ -338,6 +349,7 @@ class Media3PlaybackController(
         _state.value = PlaybackState(
             isConnected = true,
             current = player.currentMediaItem?.toPlayingTrack(),
+            titreDiffuse = player.titreDiffuse(),
             isPlaying = player.isPlaying,
             isBuffering = player.playbackState == Player.STATE_BUFFERING,
             playWhenReady = player.playWhenReady,
@@ -447,6 +459,19 @@ internal fun playOrderOf(timeline: Timeline, shuffle: Boolean): List<Int> {
  */
 internal fun ordreApresRetrait(ordre: List<Int>, index: Int): List<Int> =
     ordre.filter { it != index }.map { if (it > index) it - 1 else it }
+
+/**
+ * Le titre que diffuse la radio courante, `null` s'il n'en annonce aucun ou
+ * si ce n'est pas une radio (`docs/radios.md`, D13).
+ *
+ * La session le montre en titre, à la place du nom de la station tant que le
+ * flux n'en dit rien : un titre égal au nom n'est pas un titre diffusé.
+ */
+internal fun Player.titreDiffuse(): String? {
+    val item = currentMediaItem?.takeIf { it.estUneRadio } ?: return null
+    val station = item.mediaMetadata.title?.toString()
+    return mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() && it != station }
+}
 
 /**
  * Traduit un échec Media3 en ce que l'écran saura dire.

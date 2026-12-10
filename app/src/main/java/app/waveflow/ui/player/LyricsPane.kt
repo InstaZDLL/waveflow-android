@@ -164,6 +164,9 @@ internal fun missingLyricsDetail(source: TrackSource): String = when (source) {
     TrackSource.Local ->
         "WaveFlow les lit dans les tags du fichier, ou dans un fichier .lrc du même nom posé à côté de lui."
     TrackSource.Remote -> "Le serveur n'en connaît pas pour ce morceau."
+    // Le lecteur ne propose pas les paroles d'une radio (D17 de
+    // `docs/radios.md`) ; dit au cas où un panneau resté ouvert les montrerait.
+    TrackSource.Radio -> "Une radio en direct n'a pas de paroles."
 }
 
 /**

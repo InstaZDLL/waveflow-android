@@ -1,6 +1,7 @@
 package app.waveflow.data.remote
 
 import app.waveflow.model.Lyrics
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.RemoteArtist
@@ -13,8 +14,10 @@ import app.waveflow.model.StreamRendering
  * Le catalogue distant, muni d'une session.
  *
  * Fait le lien entre [CatalogApi], qui ne connaît que des jetons, et
- * [ServerSessionRepository], qui les détient.
+ * [ServerSessionRepository], qui les détient. Une fonction par point d'API,
+ * comme [CatalogApi].
  */
+@Suppress("TooManyFunctions")
 class CatalogRepository(
     private val api: CatalogApi,
     private val sessionRepository: ServerSessionRepository,
@@ -62,6 +65,10 @@ class CatalogRepository(
     /** Voir [CatalogApi.track]. */
     suspend fun track(trackId: String): RemoteSong? =
         authorized { url, token -> api.track(url, token, trackId) }
+
+    /** Voir [CatalogApi.radioStations]. */
+    suspend fun radioStations(): List<RadioStation> =
+        authorized { url, token -> api.radioStations(url, token) }
 
     /**
      * Exécute [call] avec un jeton valide, en réessayant une fois sur refus.

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -98,6 +99,7 @@ import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.AbLoopState
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.RepeatMode
+import app.waveflow.playback.TrackSource
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.PlayButton
 import app.waveflow.ui.components.SheetHeader
@@ -145,11 +147,22 @@ fun NowPlayingScreen(
     val colors = WaveFlowTheme.colors
     val nappe = rememberAtmosphere(track.artworkUri)
 
+    // Une radio n'a pas de paroles (`docs/radios.md`, D17) : leur zone ne
+    // s'ouvre pas, même laissée ouverte par le morceau d'avant, et la pochette
+    // ne les appelle pas. Sous son nom, le morceau qu'elle annonce.
+    val enDirect = track.source == TrackSource.Radio
+    val parolesVisibles = lyrics.shown && !enDirect
+    val sousTitre = if (enDirect) {
+        state.ligneDuDirect
+    } else {
+        listOfNotNull(track.artist.orUnknownArtist(), track.album).joinToString(" · ")
+    }
+
     // Les paroles ne se cherchent que tant que leur zone est à l'écran (P6).
     // Le signal vit ici, une fois, et non dans la zone : elle change
     // d'emplacement selon la place, et l'ancien emplacement, effacé après le
     // nouveau, aurait dit « hors de l'écran » en dernier.
-    if (lyrics.shown) {
+    if (parolesVisibles) {
         val signaler by rememberUpdatedState(actions.onLyricsOnScreen)
         DisposableEffect(Unit) {
             signaler(true)
@@ -198,7 +211,7 @@ fun NowPlayingScreen(
                         // la lecture.
                         state = if (mesure) state.copy(isPlaying = false, isBuffering = false) else state,
                         track = track,
-                        lyricsShown = lyrics.shown,
+                        lyricsShown = parolesVisibles,
                         actions = actions,
                         header = header,
                         onOpen = { feuille = it },
@@ -211,10 +224,10 @@ fun NowPlayingScreen(
                         seed = track.album ?: track.title,
                         playing = state.isPlaying,
                         glow = nappe,
-                        lyricsShown = lyrics.shown,
-                        onTap = actions.onToggleLyrics,
-                        onNext = actions.onSkipNext,
-                        onPrevious = actions.onSkipPrevious,
+                        lyricsShown = parolesVisibles,
+                        onTap = horsDirect(enDirect, actions.onToggleLyrics),
+                        onNext = horsDirect(enDirect, actions.onSkipNext),
+                        onPrevious = horsDirect(enDirect, actions.onSkipPrevious),
                         modifier = m,
                     )
                 }
@@ -227,11 +240,11 @@ fun NowPlayingScreen(
                 val fenetre = LocalWindowInfo.current.containerSize
                 val (largeur, hauteur) = with(LocalDensity.current) { fenetre.width.toDp() to fenetre.height.toDp() }
                 if (usesTwoPanes(largeur, hauteur)) {
-                    TwoPanes(maxHeight, lyrics.shown, corps, cover, paroles) {
-                        details(false, true) { TitleBlock(track) }
+                    TwoPanes(maxHeight, parolesVisibles, corps, cover, paroles) {
+                        details(false, true) { TitleBlock(track, sousTitre) }
                     }
                 } else {
-                    OnePane(lyrics.shown, gouttiere, cover, paroles) { compact, mesure ->
+                    OnePane(parolesVisibles, gouttiere, cover, paroles) { compact, mesure ->
                         // Sur une tablette, la colonne est bornée : le pont y
                         // flotte, arrondi de tous côtés, au lieu de toucher le bas.
                         details(mesure, maxWidth > DETAILS_MAX + gouttiere * 2) {
@@ -239,10 +252,10 @@ fun NowPlayingScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     cover(Modifier.size(COMPACT_COVER))
                                     Spacer(Modifier.width(16.dp))
-                                    TitleBlock(track, modifier = Modifier.weight(1f))
+                                    TitleBlock(track, sousTitre, modifier = Modifier.weight(1f))
                                 }
                             } else {
-                                TitleBlock(track)
+                                TitleBlock(track, sousTitre)
                             }
                         }
                     }
@@ -554,10 +567,14 @@ private fun CoverStage(
     )
 }
 
-/** Le titre, l'artiste et l'album, collés à la pochette. */
+/**
+ * Le titre, puis [sousTitre], collés à la pochette : l'artiste et l'album d'un
+ * morceau, ou ce qu'annonce une radio sous son nom.
+ */
 @Composable
 private fun TitleBlock(
     track: PlayingTrack,
+    sousTitre: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = WaveFlowTheme.colors
@@ -571,7 +588,7 @@ private fun TitleBlock(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = listOfNotNull(track.artist.orUnknownArtist(), track.album).joinToString(" · "),
+            text = sousTitre,
             style = MaterialTheme.typography.bodyLarge,
             color = colors.ink2,
             maxLines = 1,
@@ -731,21 +748,27 @@ private fun Details(
         Box(Modifier.padding(horizontal = gouttiere)) { header() }
         Spacer(Modifier.height(DECK_GAP))
         Deck(gouttiere = gouttiere, flottant = flottant) {
-            Sillage(
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
-                trackKey = rememberPlayingOccurrence(state, track),
-                // Au-dessus des commandes : la rangée d'état descend sur
-                // l'anneau du bouton de lecture (voir [TRANSPORT_TUCK]), et
-                // ses pastilles y répondent avant le défilement des commandes.
-                modifier = Modifier.zIndex(1f),
-                playing = state.isPlaying,
-                onSeek = actions.onSeek,
-                loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
-                loopDescription = loopBoundsDescription(loopOfTrack(state.abLoop, track.mediaId)),
-                center = { StatusPills(state = state, trackKey = track.mediaId, onOpen = onOpen) },
-                centerMinWidth = with(LocalDensity.current) { statusRowMinPx().toDp() },
-            )
+            if (track.source == TrackSource.Radio) {
+                EnDirect(state = state, onOpenSleepTimer = {
+                    onOpen(Feuille.Minuterie)
+                }, modifier = Modifier.zIndex(1f))
+            } else {
+                Sillage(
+                    positionMs = state.positionMs,
+                    durationMs = state.durationMs,
+                    trackKey = rememberPlayingOccurrence(state, track),
+                    // Au-dessus des commandes : la rangée d'état descend sur
+                    // l'anneau du bouton de lecture (voir [TRANSPORT_TUCK]), et
+                    // ses pastilles y répondent avant le défilement des commandes.
+                    modifier = Modifier.zIndex(1f),
+                    playing = state.isPlaying,
+                    onSeek = actions.onSeek,
+                    loop = loopMarks(state.abLoop, track.mediaId, state.durationMs),
+                    loopDescription = loopBoundsDescription(loopOfTrack(state.abLoop, track.mediaId)),
+                    center = { StatusPills(state = state, trackKey = track.mediaId, onOpen = onOpen) },
+                    centerMinWidth = with(LocalDensity.current) { statusRowMinPx().toDp() },
+                )
+            }
             Transport(
                 state,
                 actions,
@@ -759,6 +782,67 @@ private fun Details(
             Dock(state = state, lyricsShown = lyricsShown, onToggleLyrics = actions.onToggleLyrics, onOpenQueue = {
                 onOpen(Feuille.File)
             })
+        }
+    }
+}
+
+/**
+ * Le geste [geste], ou rien pendant une radio : la pochette d'un direct
+ * n'ouvre pas de paroles et ne change pas de piste (`docs/radios.md`, D17).
+ */
+private fun horsDirect(enDirect: Boolean, geste: () -> Unit): () -> Unit = if (enDirect) ({}) else geste
+
+/**
+ * Ce qui tient la place du sillage pendant une radio (`docs/radios.md`, D17) :
+ * « En direct », sans durée ni curseur, puisqu'un direct ne se déplace pas.
+ * La minuterie de veille garde sa pastille ; la vitesse et la boucle A-B n'ont
+ * pas cours. La rangée prend la hauteur de la ligne du sillage et de ses
+ * durées ([LIVE_ROW_HEIGHT]) : les commandes restent à peu près où elles
+ * étaient.
+ *
+ * Tant que le lecteur attend le flux (à l'ouverture, ou pendant que Media3
+ * rouvre une liaison coupée, D15), la rangée le dit au lieu d'annoncer un
+ * direct qu'on n'entend pas.
+ *
+ * @param onOpenSleepTimer ouvre la minuterie depuis sa pastille ; nul, la
+ *   pastille ne s'affiche pas (le panneau latéral n'en a aucune).
+ */
+@Composable
+internal fun EnDirect(state: PlayerUiState, modifier: Modifier = Modifier, onOpenSleepTimer: (() -> Unit)? = null) {
+    val colors = WaveFlowTheme.colors
+    val attente = state.isBuffering
+    val encre = if (attente) colors.ink2 else colors.accent
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = LIVE_ROW_HEIGHT),
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(encre),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = if (attente) "EN ATTENTE DU FLUX" else "EN DIRECT",
+            style = MaterialTheme.typography.labelLarge,
+            color = encre,
+            maxLines = 1,
+        )
+        val ouvrirVeille = onOpenSleepTimer
+        if (state.sleepTimerActive && ouvrirVeille != null) {
+            Spacer(Modifier.width(12.dp))
+            SonicPill(
+                text = "Veille",
+                icon = Icons.Rounded.Bedtime,
+                compact = true,
+                fullTouchTarget = true,
+                onClick = ouvrirVeille,
+                description = "Minuterie de veille active",
+            )
         }
     }
 }
@@ -822,6 +906,11 @@ internal fun Transport(state: PlayerUiState, actions: NowPlayingActions, modifie
 @Composable
 private fun TransportRow(state: PlayerUiState, actions: NowPlayingActions, modifier: Modifier) {
     val colors = WaveFlowTheme.colors
+    // Une radio est seule dans sa file et ne se déplace pas (`docs/radios.md`,
+    // D10, D11) : l'aléatoire, la répétition, le précédent et le suivant
+    // restent à leur place, grisés, pour que la rangée ne saute pas.
+    val libre = !state.enDirect
+    val encre = if (libre) colors.ink else colors.ink3
     Row(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -832,12 +921,13 @@ private fun TransportRow(state: PlayerUiState, actions: NowPlayingActions, modif
             label = "Lecture aléatoire",
             active = state.shuffleEnabled,
             onClick = actions.onToggleShuffle,
+            enabled = libre,
         )
-        IconButton(onClick = actions.onSkipPrevious, modifier = Modifier.size(56.dp)) {
+        IconButton(onClick = actions.onSkipPrevious, enabled = libre, modifier = Modifier.size(56.dp)) {
             Icon(
                 Icons.Rounded.SkipPrevious,
                 contentDescription = "Morceau précédent",
-                tint = colors.ink,
+                tint = encre,
                 modifier = Modifier.size(36.dp),
             )
         }
@@ -847,15 +937,16 @@ private fun TransportRow(state: PlayerUiState, actions: NowPlayingActions, modif
             onClick = actions.onTogglePlayPause,
             size = PLAY_SIZE,
         )
-        IconButton(onClick = actions.onSkipNext, modifier = Modifier.size(56.dp)) {
+        IconButton(onClick = actions.onSkipNext, enabled = libre, modifier = Modifier.size(56.dp)) {
             Icon(
                 Icons.Rounded.SkipNext,
                 contentDescription = "Morceau suivant",
-                tint = colors.ink,
+                tint = encre,
                 modifier = Modifier.size(36.dp),
             )
         }
         ToggleIcon(
+            enabled = libre,
             icon = if (state.repeatMode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
             label = when (state.repeatMode) {
                 RepeatMode.Off -> "Répétition"
@@ -882,13 +973,16 @@ private fun Dock(state: PlayerUiState, lyricsShown: Boolean, onToggleLyrics: () 
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        SonicPill(
-            text = "Paroles",
-            icon = Icons.Rounded.Lyrics,
-            selected = lyricsShown,
-            onClick = onToggleLyrics,
-            description = if (lyricsShown) "Masquer les paroles" else "Afficher les paroles",
-        )
+        // Une radio n'a pas de paroles (`docs/radios.md`, D17).
+        if (!state.enDirect) {
+            SonicPill(
+                text = "Paroles",
+                icon = Icons.Rounded.Lyrics,
+                selected = lyricsShown,
+                onClick = onToggleLyrics,
+                description = if (lyricsShown) "Masquer les paroles" else "Afficher les paroles",
+            )
+        }
         val sections = queueSections(state)
         val suite = sections.upcoming.size
         val prochain = nextUp(state, sections)?.let(state.queue::getOrNull)
@@ -942,35 +1036,42 @@ private fun Feuilles(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 SheetHeader(title = "Lecture", supporting = null)
                 Spacer(Modifier.height(8.dp))
-                SheetOption(
-                    text = "Vitesse",
-                    supporting = PlaybackSpeed.format(state.playbackSpeed),
-                    leading = Icons.Rounded.Speed,
-                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Vitesse) },
-                )
+                // Une radio se joue à ×1 et ne se déplace pas (`docs/radios.md`,
+                // D11, D12) : ni vitesse ni boucle à régler pendant le direct.
+                val enDirect = track.source == TrackSource.Radio
+                if (!enDirect) {
+                    SheetOption(
+                        text = "Vitesse",
+                        supporting = PlaybackSpeed.format(state.playbackSpeed),
+                        leading = Icons.Rounded.Speed,
+                        interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Vitesse) },
+                    )
+                }
                 SheetOption(
                     text = "Minuterie de veille",
                     supporting = if (state.sleepTimerActive) "Active" else "Arrêter la lecture plus tard",
                     leading = Icons.Rounded.Bedtime,
                     interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Minuterie) },
                 )
-                val boucle = loopOfTrack(state.abLoop, track.mediaId)
-                SheetOption(
-                    text = "Boucle A-B",
-                    supporting = when (boucle) {
-                        AbLoopState.Off -> "Poser A à la position actuelle"
-                        is AbLoopState.Started -> "Poser B à la position actuelle"
-                        is AbLoopState.Armed -> "Effacer la boucle"
-                    },
-                    leading = Icons.Rounded.Loop,
-                    interaction = Modifier
-                        .clickable(role = Role.Button) {
-                            actions.onMarkAbLoop()
-                            fermer()
-                        }
-                        // Les bornes posées, pour le lecteur d'écran : rien ne change à l'œil.
-                        .semantics { loopBoundsDescription(boucle)?.let { stateDescription = it } },
-                )
+                if (!enDirect) {
+                    val boucle = loopOfTrack(state.abLoop, track.mediaId)
+                    SheetOption(
+                        text = "Boucle A-B",
+                        supporting = when (boucle) {
+                            AbLoopState.Off -> "Poser A à la position actuelle"
+                            is AbLoopState.Started -> "Poser B à la position actuelle"
+                            is AbLoopState.Armed -> "Effacer la boucle"
+                        },
+                        leading = Icons.Rounded.Loop,
+                        interaction = Modifier
+                            .clickable(role = Role.Button) {
+                                actions.onMarkAbLoop()
+                                fermer()
+                            }
+                            // Les bornes posées, pour le lecteur d'écran : rien ne change à l'œil.
+                            .semantics { loopBoundsDescription(boucle)?.let { stateDescription = it } },
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -1032,6 +1133,9 @@ internal const val LYRICS_TAG = "paroles"
 /** La hauteur sous laquelle les paroles ne se lisent plus : quatre lignes environ. */
 internal val LYRICS_MIN = 160.dp
 private val PLAY_SIZE = 72.dp
+
+/** La rangée « En direct » : la ligne du sillage (48 dp) et ses durées (32 dp). */
+private val LIVE_ROW_HEIGHT = 80.dp
 
 /**
  * Ce que les commandes remontent sous la rangée d'état : les 6 dp que celle-ci

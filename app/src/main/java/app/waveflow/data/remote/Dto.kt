@@ -1,5 +1,6 @@
 package app.waveflow.data.remote
 
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteArtist
 import app.waveflow.model.RemoteReplayGain
@@ -173,4 +174,23 @@ internal data class ArtistDetailResponse(
 ) {
     val artist: ArtistResponse
         get() = ArtistResponse(id, name, albumCount, artworkHash)
+}
+
+/**
+ * Une station de `GET /api/v2/radio-stations`. Seuls les champs que
+ * l'application lit : elle ne modifie aucune station (`docs/radios.md`).
+ */
+@Serializable
+internal data class RadioStationResponse(
+    val id: String,
+    val name: String,
+    @SerialName("stream_url") val streamUrl: String,
+    @SerialName("artwork_hash") val artworkHash: String? = null,
+) {
+    fun toModel(artwork: ArtworkUrls) = RadioStation(
+        id = id,
+        name = name,
+        streamUrl = streamUrl,
+        artworkUri = artwork.forHash(artworkHash),
+    )
 }

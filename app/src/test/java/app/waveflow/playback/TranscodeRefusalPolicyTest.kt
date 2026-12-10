@@ -61,7 +61,9 @@ class TranscodeRefusalPolicyTest {
     }
 
     private fun echec(erreur: IOException, numero: Int) = LoadErrorInfo(
-        LoadEventInfo.Builder(0L, DataSpec.Builder().setUri("http://serveur/").build(), 0L).build(),
+        // Une piste du serveur entre dans la chaîne sous son marqueur : une
+        // adresse http(s) y serait une radio (docs/radios.md, D6).
+        LoadEventInfo.Builder(0L, DataSpec.Builder().setUri("waveflow://track/t").build(), 0L).build(),
         MediaLoadData(C.DATA_TYPE_MEDIA),
         erreur,
         numero,
@@ -267,6 +269,29 @@ class TranscodeRefusalPolicyTest {
             DefaultLoadErrorHandlingPolicy().getRetryDelayMsFor(echecSur(TRANSCODE, erreur, 2)),
             politique.getRetryDelayMsFor(echecSur(TRANSCODE, erreur, 2)),
         )
+    }
+
+    @Test
+    fun `huit coupures rapprochees d'une radio font la panne, une liaison qui a tenu remet le compte`() {
+        // D15 de docs/radios.md : Media3 remet son propre compte à zéro dès
+        // qu'une liaison a livré du son ; celui-ci tient à l'écart des coupures.
+        var maintenant = 0L
+        val radio = TranscodeRefusalPolicy(Random(SEMENCE), horloge = { maintenant })
+        val coupure = LoadErrorInfo(
+            LoadEventInfo.Builder(0L, DataSpec.Builder().setUri("http://station.test/flux").build(), 0L).build(),
+            MediaLoadData(C.DATA_TYPE_MEDIA),
+            IOException("liaison tombée"),
+            1,
+        )
+        fun couper(apresMs: Long): Long {
+            maintenant += apresMs
+            return radio.getRetryDelayMsFor(coupure)
+        }
+
+        repeat(TranscodeRefusalPolicy.COUPURES_DE_RADIO_MAX) { assertEquals(0L, couper(1_000L)) }
+        assertEquals("la liaison a tenu : le compte repart", 0L, couper(TranscodeRefusalPolicy.ECART_DES_COUPURES_MS))
+        repeat(TranscodeRefusalPolicy.COUPURES_DE_RADIO_MAX - 1) { assertEquals(0L, couper(1_000L)) }
+        assertEquals("la huitième coupure rapprochée", C.TIME_UNSET, couper(1_000L))
     }
 
     private companion object {

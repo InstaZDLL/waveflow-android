@@ -1,6 +1,7 @@
 package app.waveflow.data.remote
 
 import app.waveflow.model.Lyrics
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.RemoteArtist
@@ -15,7 +16,12 @@ import app.waveflow.model.StreamRendering
  * Chaque appel porte son jeton d'accès plutôt que d'aller le chercher : c'est
  * à [CatalogRepository] de décider quand le renouveler, et ce découpage rend
  * l'API testable sans session.
+ *
+ * Une fonction par point d'API du serveur : en écarter les radios dans une
+ * interface à part dédoublerait la session et le renouvellement du jeton pour
+ * un seul appel, d'où la règle `TooManyFunctions` tue ici.
  */
+@Suppress("TooManyFunctions")
 interface CatalogApi {
 
     /** `GET /api/v2/albums`, trié par le serveur. */
@@ -107,6 +113,12 @@ interface CatalogApi {
 
     /** `GET /api/v2/tracks/{id}` : la piste, `null` quand le serveur ne la connaît pas (404). */
     suspend fun track(serverUrl: String, accessToken: String, trackId: String): RemoteSong?
+
+    /**
+     * `GET /api/v2/radio-stations` : les radios du compte, triées par nom par
+     * le serveur, en un seul tableau (`docs/radios.md`, D2).
+     */
+    suspend fun radioStations(serverUrl: String, accessToken: String): List<RadioStation>
 }
 
 /**

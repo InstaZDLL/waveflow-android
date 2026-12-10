@@ -4,6 +4,7 @@ import app.waveflow.model.PlaybackSpeed
 import app.waveflow.playback.AbLoopState
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.RepeatMode
+import app.waveflow.playback.TrackSource
 
 /**
  * État du lecteur, partagé par le mini-player et l'écran plein écran.
@@ -41,6 +42,8 @@ import app.waveflow.playback.RepeatMode
  *   propre flux, pour la même raison que la vitesse : on pose une borne, on
  *   met en pause pour reprendre son instrument, et l'état du lecteur cesse
  *   alors d'émettre.
+ * @property titreDiffuse le morceau qu'annonce la radio courante (voir
+ *   `PlaybackState.titreDiffuse`).
  */
 data class PlayerUiState(
     val track: PlayingTrack? = null,
@@ -59,7 +62,22 @@ data class PlayerUiState(
     val sleepTimerActive: Boolean = false,
     val playbackSpeed: Float = PlaybackSpeed.NORMALE,
     val abLoop: AbLoopState = AbLoopState.Off,
+    val titreDiffuse: String? = null,
 ) {
+
+    /**
+     * Le morceau courant est une radio : ni durée, ni déplacement, ni vitesse,
+     * ni paroles (`docs/radios.md`, D17).
+     */
+    val enDirect: Boolean
+        get() = track?.source == TrackSource.Radio
+
+    /**
+     * La ligne sous le nom d'une radio : le morceau qu'elle annonce, ou « En
+     * direct » tant qu'elle n'en annonce aucun (`docs/radios.md`, D13).
+     */
+    val ligneDuDirect: String
+        get() = titreDiffuse ?: "En direct"
 
     /** Ce qui reste à jouer après le morceau courant. */
     val upNextCount: Int

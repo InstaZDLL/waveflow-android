@@ -4,6 +4,7 @@ import app.waveflow.data.remote.CATALOG_PAGE_SIZE
 import app.waveflow.data.remote.CatalogRepository
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.ServerSessionRepository
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
@@ -507,5 +508,95 @@ class CatalogViewModelTest {
             assertEquals("id-1", detail.id)
             assertNull("le détail d'un compte fermé ne reste pas", detail.value)
             assertEquals("Session fermée. Reconnectez-vous depuis la vue Serveur.", detail.errorMessage)
+        }
+
+    // --- Les radios (docs/radios.md, D2) ---
+
+    /** Les radios du compte qui appelle : leur nom dit de quel compte elles viennent. */
+    private fun radiosParCompte(nombre: Int = 2) = { serverUrl: String, accessToken: String ->
+        (1..nombre).map {
+            RadioStation("radio-$it", "Radio $it · $serverUrl $accessToken", "http://flux.test/$it", null)
+        }
+    }
+
+    @Test
+    fun `les radios ne se lisent qu'a l'ouverture de leur vue, et a chaque ouverture`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val catalog = PagingCatalogApi(radiosOf = radiosParCompte())
+            val viewModel = viewModel(catalog)
+            advanceUntilIdle()
+            assertEquals("rien avant la vue", 0, catalog.radioCalls)
+            assertFalse("jamais lue", viewModel.radios.value.endReached)
+
+            viewModel.loadRadios()
+            advanceUntilIdle()
+            assertEquals(2, viewModel.radios.value.items.size)
+            assertTrue("lue", viewModel.radios.value.endReached)
+
+            viewModel.loadRadios()
+            advanceUntilIdle()
+            assertEquals("relue à la seconde ouverture", 2, catalog.radioCalls)
+        }
+
+    @Test
+    fun `une relecture des radios qui echoue garde la liste et le dit`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val catalog = PagingCatalogApi(radiosOf = radiosParCompte())
+            val viewModel = viewModel(catalog)
+            viewModel.loadRadios()
+            advanceUntilIdle()
+
+            catalog.radioFailure = ServerException.Unreachable("coupure")
+            viewModel.loadRadios()
+            advanceUntilIdle()
+
+            val radios = viewModel.radios.value
+            assertEquals(2, radios.items.size)
+            assertFalse(radios.isLoading)
+            assertTrue(radios.errorMessage != null)
+        }
+
+    @Test
+    fun `une lecture des radios en vol n'est pas doublee`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val porte = CompletableDeferred<Unit>()
+            val catalog = PagingCatalogApi(radiosOf = radiosParCompte(), radioGate = porte)
+            val viewModel = viewModel(catalog)
+            viewModel.loadRadios()
+            runCurrent()
+
+            viewModel.loadRadios()
+            runCurrent()
+            porte.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(1, catalog.radioCalls)
+            assertEquals(2, viewModel.radios.value.items.size)
+        }
+
+    @Test
+    fun `la deconnexion vide les radios, et un autre compte relit les siennes`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val sessions = sessions()
+            val viewModel = viewModel(PagingCatalogApi(radiosOf = radiosParCompte()), sessions)
+            viewModel.loadRadios()
+            advanceUntilIdle()
+
+            sessions.disconnect()
+            advanceUntilIdle()
+            assertEquals(0, viewModel.radios.value.items.size)
+            assertFalse("de nouveau jamais lue", viewModel.radios.value.endReached)
+
+            sessions.connect("https://autre.test", "invite", password = "secret")
+            advanceUntilIdle()
+            val session = sessions.session.value as ServerSession.Connected
+            assertEquals(
+                "les radios du nouveau compte, sans rouvrir la vue",
+                listOf(
+                    "Radio 1 · https://autre.test ${session.accessToken}",
+                    "Radio 2 · https://autre.test ${session.accessToken}",
+                ),
+                viewModel.radios.value.items.map { it.name },
+            )
         }
 }

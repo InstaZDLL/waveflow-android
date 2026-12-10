@@ -491,10 +491,13 @@ private fun WaveFlowRoot(
                                 .collectAsStateWithLifecycle()
                             val remoteSearch by catalogViewModel.search
                                 .collectAsStateWithLifecycle()
+                            val radios by catalogViewModel.radios
+                                .collectAsStateWithLifecycle()
 
                             ServerCatalogScreen(
                                 albums = remoteAlbums,
                                 artists = remoteArtists,
+                                radios = radios,
                                 search = remoteSearch,
                                 nowPlayingMediaId = playerState.track?.mediaId,
                                 actions = CatalogActions(
@@ -512,6 +515,8 @@ private fun WaveFlowRoot(
                                     onLoadMoreArtists = catalogViewModel::loadMoreArtists,
                                     onRetryAlbums = catalogViewModel::retryAlbums,
                                     onRetryArtists = catalogViewModel::retryArtists,
+                                    onPlayRadio = playerViewModel::playRadio,
+                                    onLoadRadios = catalogViewModel::loadRadios,
                                 ),
                             )
                         }

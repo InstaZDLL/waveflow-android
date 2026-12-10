@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.PreferencesStore
 import app.waveflow.data.lyrics.LyricsRepository
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
 import app.waveflow.model.VoiceRequest
@@ -17,6 +18,7 @@ import app.waveflow.playback.PlaybackFailure
 import app.waveflow.playback.PlaybackNotice
 import app.waveflow.playback.PlaybackNotices
 import app.waveflow.playback.SleepTimer
+import app.waveflow.playback.TrackSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +83,7 @@ class PlayerViewModel(
             sleepTimerActive = endsAt != null,
             playbackSpeed = speed,
             abLoop = boucle,
+            titreDiffuse = playback.titreDiffuse,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -109,14 +112,19 @@ class PlayerViewModel(
      */
     val errors: Flow<String> = merge(
         playbackController.state
-            .map { it.failure }
+            .map { it.failure?.let { failure -> failure to (it.current?.source == TrackSource.Radio) } }
             .distinctUntilChanged()
             .filterNotNull()
-            .map { failure ->
-                when (failure) {
-                    PlaybackFailure.Unreachable -> "Serveur injoignable : lecture impossible."
-                    PlaybackFailure.Unplayable -> "Ce morceau n'a pas pu être lu."
-                    PlaybackFailure.Busy -> "Serveur occupé : réessayez dans un instant."
+            .map { (failure, radio) ->
+                when {
+                    // Une radio se joint sans le serveur : c'est la station qui
+                    // ne répond pas, ou son flux qui ne se lit pas (D4, et
+                    // HLS, que l'application ne lit pas).
+                    radio && failure == PlaybackFailure.Unplayable -> "Le flux de cette station n'a pas pu être lu."
+                    radio -> "La station ne répond pas."
+                    failure == PlaybackFailure.Unreachable -> "Serveur injoignable : lecture impossible."
+                    failure == PlaybackFailure.Unplayable -> "Ce morceau n'a pas pu être lu."
+                    else -> "Serveur occupé : réessayez dans un instant."
                 }
             },
         playbackNotices.notices.map { notice ->
@@ -185,6 +193,9 @@ class PlayerViewModel(
 
     fun playRemoteShuffled(queue: List<RemoteSong>) =
         playbackController.playRemoteShuffled(queue)
+
+    /** Joue [station] en direct : elle remplace la file (D10 de docs/radios.md). */
+    fun playRadio(station: RadioStation) = playbackController.playRadio(station)
 
     fun togglePlayPause() = playbackController.playPause()
 

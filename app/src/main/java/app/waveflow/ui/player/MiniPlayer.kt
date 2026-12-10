@@ -121,7 +121,8 @@ fun MiniPlayer(state: PlayerUiState, actions: MiniPlayerActions, modifier: Modif
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = track.artist.orUnknownArtist(),
+                    // Sous le nom d'une radio, le morceau qu'elle annonce (`docs/radios.md`, D13).
+                    text = if (state.enDirect) state.ligneDuDirect else track.artist.orUnknownArtist(),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.ink2,
                     maxLines = 1,
@@ -134,8 +135,13 @@ fun MiniPlayer(state: PlayerUiState, actions: MiniPlayerActions, modifier: Modif
                 onClick = actions.onTogglePlayPause,
                 size = 40.dp,
             )
-            IconButton(onClick = actions.onSkipNext) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Morceau suivant", tint = colors.ink)
+            // Une radio est seule dans sa file : rien ne la suit (D10).
+            IconButton(onClick = actions.onSkipNext, enabled = !state.enDirect) {
+                Icon(
+                    Icons.Rounded.SkipNext,
+                    contentDescription = "Morceau suivant",
+                    tint = if (state.enDirect) colors.ink3 else colors.ink,
+                )
             }
         }
     }

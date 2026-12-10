@@ -8,6 +8,8 @@ import androidx.test.core.app.ApplicationProvider
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.PreferencesStore
 import app.waveflow.model.PlaybackSpeed
+import app.waveflow.model.RadioStation
+import app.waveflow.testing.song
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -73,6 +75,21 @@ class PlaybackServiceSpeedTest {
         assertEquals(0.75f, lecteur.attendreVitesse(0.75f), 0f)
     }
 
+    @Test
+    fun `une radio se joue a x1, et la vitesse choisie revient avec la piste suivante`() {
+        // D12 de docs/radios.md : à ×1,5, un direct se viderait et
+        // rechargerait sans fin. La préférence, elle, ne bouge pas.
+        runBlocking { preferences.setPlaybackSpeed(1.5f) }
+        val lecteur = lecteurDuService()
+        lecteur.attendreVitesse(1.5f)
+
+        lecteur.setMediaItem(RADIO.toMediaItem())
+        assertEquals("pendant la radio", PlaybackSpeed.NORMALE, lecteur.attendreVitesse(PlaybackSpeed.NORMALE), 0f)
+
+        lecteur.setMediaItem(song(1L).toMediaItem())
+        assertEquals("la piste suivante", 1.5f, lecteur.attendreVitesse(1.5f), 0f)
+    }
+
     /** Le lecteur que le service tient, tel qu'Android le lui a fait construire. */
     private fun lecteurDuService(): androidx.media3.common.Player {
         val controller = Robolectric.buildService(PlaybackService::class.java).create()
@@ -116,5 +133,8 @@ class PlaybackServiceSpeedTest {
 
     private companion object {
         const val TIMEOUT_S = 5L
+
+        /** Une station injoignable : la vitesse se pose avant tout chargement. */
+        val RADIO = RadioStation(id = "1", name = "Station", streamUrl = "http://127.0.0.1:9/flux", artworkUri = null)
     }
 }

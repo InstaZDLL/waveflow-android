@@ -3,12 +3,16 @@ package app.waveflow.playback
 import android.os.Looper
 import androidx.media3.common.AdPlaybackState
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.Util
+import androidx.media3.extractor.metadata.icy.IcyInfo
+import app.waveflow.model.RadioStation
 import app.waveflow.model.StreamRendering
 import app.waveflow.testing.remoteSong
 import com.google.common.util.concurrent.Futures
@@ -662,8 +666,79 @@ class TranscodeSeekingPlayerTest {
         assertEquals(DUREE_MS, logicalPositionMs(112_400L, 133_000L, DUREE_MS))
     }
 
+    // --- Le titre diffusé d'une radio (D13 de docs/radios.md) ---
+
+    private fun radio(id: String) =
+        RadioStation(
+            id = id,
+            name = "Station $id",
+            streamUrl = "http://station.test/$id",
+            artworkUri = null,
+        ).toMediaItem()
+
+    @Test
+    fun `le titre annonce par une radio devient le titre, la station le sous-titre, sans toucher a la lecture`() {
+        // La notification et Android Auto lisent ces métadonnées-là. Celles de
+        // l'élément l'emporteraient sinon sur le titre ICY, dans ExoPlayer même.
+        val emetteur = EmetteurDeMetadonnees(faux)
+        val enveloppe = TranscodeSeekingPlayer(emetteur)
+        enveloppe.setMediaItems(listOf(radio("a")), 0, 0L)
+        ecouler()
+
+        emetteur.annoncer("Groupe - Premier morceau")
+        ecouler()
+        assertEquals("Groupe - Premier morceau", enveloppe.mediaMetadata.title?.toString())
+        assertEquals("Station a", enveloppe.mediaMetadata.artist?.toString())
+        assertEquals("Station a", enveloppe.mediaMetadata.station?.toString())
+
+        emetteur.annoncer("Groupe - Second morceau")
+        ecouler()
+        assertEquals("Groupe - Second morceau", enveloppe.mediaMetadata.title?.toString())
+        assertEquals("ni déplacement ni remplacement", emptyList<Any>(), faux.sauts + faux.remplacements)
+    }
+
+    @Test
+    fun `le titre annonce par une station ne passe pas a la suivante`() {
+        val emetteur = EmetteurDeMetadonnees(faux)
+        val enveloppe = TranscodeSeekingPlayer(emetteur)
+        enveloppe.setMediaItems(listOf(radio("a")), 0, 0L)
+        ecouler()
+        emetteur.annoncer("Groupe - Morceau de a")
+        ecouler()
+
+        enveloppe.setMediaItems(listOf(radio("b")), 0, 0L)
+        ecouler()
+
+        assertEquals("le nom, tant que b n'annonce rien", "Station b", enveloppe.mediaMetadata.title?.toString())
+    }
+
     private companion object {
         const val DUREE_MS = 245_000L
+    }
+}
+
+/**
+ * Laisse le test parler aux écouteurs de l'enveloppe comme le ferait
+ * l'ExoPlayer : un `SimpleBasePlayer` n'émet pas de métadonnées.
+ */
+private class EmetteurDeMetadonnees(lecteur: Player) : ForwardingPlayer(lecteur) {
+
+    private val ecouteurs = mutableListOf<Player.Listener>()
+
+    override fun addListener(listener: Player.Listener) {
+        ecouteurs += listener
+        super.addListener(listener)
+    }
+
+    override fun removeListener(listener: Player.Listener) {
+        ecouteurs -= listener
+        super.removeListener(listener)
+    }
+
+    /** Un bloc ICY portant [titre], comme `IcyDecoder` le rend. */
+    fun annoncer(titre: String) {
+        val bloc = Metadata(IcyInfo(ByteArray(0), titre, null))
+        ecouteurs.toList().forEach { it.onMetadata(bloc) }
     }
 }
 
