@@ -11,8 +11,11 @@ data class FavorisActions(
     val onPlay: (queue: List<RemoteSong>, song: RemoteSong) -> Unit,
     val onOpenAlbum: (String) -> Unit,
     val onOpenArtist: (String) -> Unit,
-    /** Demande la fiche d'une ligne composée ; annulée quand elle sort (D27). */
-    val onDemanderFiche: suspend (EntiteDuServeur) -> Unit,
+    /**
+     * Demande la fiche d'une ligne composée ; annulée quand elle sort (D27).
+     * Faux si elle n'a pas pu être lue : la ligne propose de réessayer.
+     */
+    val onDemanderFiche: suspend (EntiteDuServeur) -> Boolean,
     /** La page s'ouvre : une relève part (D10). */
     val onOuvrir: () -> Unit,
 )

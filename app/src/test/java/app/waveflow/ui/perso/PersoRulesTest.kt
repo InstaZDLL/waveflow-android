@@ -130,6 +130,63 @@ class PersoRulesTest {
     }
 
     @Test
+    fun `une fiche d'un autre compte ne se prend pas, meme absente`() {
+        // Le même identifiant sous deux comptes : bruno a gardé sa fiche,
+        // absente chez lui, et admin a la piste en favori (D1).
+        val vue = VueDesDonnees(compte = COMPTE, favoris = listOf(FavoriVu(EntiteDuServeur("track", "t1"), false)))
+        val fiches = mapOf(EntiteDuServeur("track", "t1") to FicheEntity(AUTRE_COMPTE, "track", "t1", absente = true))
+
+        val page = pageDesFavoris(vue, fiches)
+
+        assertEquals(listOf("t1"), page.titres.map { it.entite.id })
+        // Sans fiche du compte : la ligne demande la sienne.
+        assertNull(page.titres.single().fiche)
+    }
+
+    @Test
+    fun `une ecriture remise reste sur l'affichage sans etre en attente`() {
+        val vue = superposer(
+            COMPTE,
+            ProjectionDuCompte(signets = listOf(signet("t1", 12 * 60_000L))),
+            listOf(
+                ecriture("PUT", "favorite:track:t2").copy(remise = true),
+                ecriture("DELETE", "bookmark:t1").copy(remise = true),
+            ),
+        )
+
+        assertEquals(listOf(EntiteDuServeur("track", "t2") to false), vue.favoris.map { it.entite to it.enAttente })
+        assertNull(vue.signet("t1"))
+    }
+
+    // --- La piste en cours et son compte (N3, D24) --------------------------------
+
+    @Test
+    fun `une piste garde le compte ouvert quand elle a commence`() {
+        val commencee = pisteEtCompteApres(null, PisteEtCompte("remote:t1", COMPTE))
+        // La session passe à un autre compte : la piste reste celle d'admin.
+        val apresConnexion = pisteEtCompteApres(commencee, PisteEtCompte("remote:t1", AUTRE_COMPTE))
+        // La suivante commence sous le compte ouvert.
+        val suivante = pisteEtCompteApres(apresConnexion, PisteEtCompte("remote:t2", AUTRE_COMPTE))
+        // Commencée pendant que la session se relit, elle prend le premier compte qui s'ouvre.
+        val auDemarrage = pisteEtCompteApres(PisteEtCompte("remote:t3", null), PisteEtCompte("remote:t3", COMPTE))
+
+        assertEquals(COMPTE, apresConnexion.compte)
+        assertEquals(AUTRE_COMPTE, suivante.compte)
+        assertEquals(COMPTE, auDemarrage.compte)
+    }
+
+    @Test
+    fun `le coeur du lecteur ne s'offre que sous le compte de la piste`() {
+        val vue = VueDesDonnees(compte = COMPTE)
+        val perso: (EntiteDuServeur) -> PersoDeLEntite? = { persoDe(vue, it, {}, { _, _ -> }) }
+
+        assertEquals(false, persoDeLaPiste("remote:t1", COMPTE, vue, perso)?.favori)
+        // Commencée sous un autre compte, elle continue après la connexion à celui-ci.
+        assertNull(persoDeLaPiste("remote:t1", AUTRE_COMPTE, vue, perso))
+        assertNull(persoDeLaPiste("content://media/12", COMPTE, vue, perso))
+    }
+
+    @Test
     fun `une page sans rien est vide`() {
         assertTrue(pageDesFavoris(VueDesDonnees(COMPTE), emptyMap()).vide)
     }
@@ -149,5 +206,6 @@ class PersoRulesTest {
 
     private companion object {
         const val COMPTE = "https://musique.example|admin"
+        const val AUTRE_COMPTE = "https://musique.example|bruno"
     }
 }

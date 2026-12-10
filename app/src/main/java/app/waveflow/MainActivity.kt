@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
@@ -33,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,7 +80,7 @@ import app.waveflow.ui.perso.FavorisScreen
 import app.waveflow.ui.perso.PersoDe
 import app.waveflow.ui.perso.menuDePiste
 import app.waveflow.ui.perso.persoDe
-import app.waveflow.ui.perso.pisteDuServeur
+import app.waveflow.ui.perso.persoDeLaPiste
 import app.waveflow.ui.perso.rememberNotationDePiste
 import app.waveflow.ui.player.LyricsVisibility
 import app.waveflow.ui.player.MiniPlayerActions
@@ -243,8 +245,8 @@ private fun WaveFlowRoot(
     }
 
     // Une piste longue reprise à son signet le dit, et propose le début
-    // (`docs/donnees-personnelles.md`, D29). Le retour au début ne vaut que
-    // si la même piste joue encore.
+    // (`docs/donnees-personnelles.md`, D29). Le retour au début, et
+    // l'effacement du signet, ne valent que si la même piste joue encore.
     LaunchedEffect(Unit) {
         persoViewModel.reprises.collect { reprise ->
             val choix = snackbarHostState.showSnackbar(
@@ -252,12 +254,32 @@ private fun WaveFlowRoot(
                 actionLabel = "Depuis le début",
                 duration = SnackbarDuration.Long,
             )
-            if (choix == SnackbarResult.ActionPerformed) {
-                if (playerViewModel.state.value.track?.mediaId == reprise.mediaId) playerViewModel.seekTo(0L)
-                persoViewModel.depuisLeDebut(reprise)
+            if (choix == SnackbarResult.ActionPerformed &&
+                persoViewModel.depuisLeDebut(reprise, playerViewModel.state.value.track?.mediaId)
+            ) {
+                playerViewModel.seekTo(0L)
             }
         }
     }
+
+    // Un signet ou des données qui ne s'effacent pas le disent, d'où qu'on
+    // vienne, et se réessaient sans rouvrir la session (D8 bis, D29).
+    LaunchedEffect(Unit) {
+        persoViewModel.echecs.collect { echec ->
+            val choix = snackbarHostState.showSnackbar(
+                message = echec.message,
+                actionLabel = "Réessayer",
+                duration = SnackbarDuration.Long,
+            )
+            if (choix == SnackbarResult.ActionPerformed) persoViewModel.reessayer(echec)
+        }
+    }
+
+    // Le compte de la piste en cours se retient à son début (N3) : ses
+    // actions personnelles ne s'offrent que sous lui (D24).
+    val mediaIdEnCours = playerState.track?.mediaId
+    LaunchedEffect(mediaIdEnCours) { persoViewModel.suivreLaPiste(mediaIdEnCours) }
+    val compteDeLaPiste by persoViewModel.compteDeLaPiste.collectAsStateWithLifecycle()
 
     // Si la file se vide, il n'y a plus rien à afficher en plein écran.
     LaunchedEffect(hasTrack) {
@@ -340,8 +362,9 @@ private fun WaveFlowRoot(
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 // La page s'arrête au-dessus du dock : la Snackbar aussi.
+                // Sous le lecteur plein écran, elle passe au-dessus de lui.
                 contentWindowInsets = pageInsets,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                snackbarHost = { if (!playerExpanded) SnackbarHost(snackbarHostState) },
                 topBar = barreDuHaut@{
                     // Une page de Sonic porte son titre, son sélecteur, son champ et
                     // son retour : la barre ne s'y dessine pas. L'accueil non plus :
@@ -751,7 +774,19 @@ private fun WaveFlowRoot(
                 state = playerState,
                 lyrics = lyricsState,
                 actions = nowPlayingActions,
-                perso = pisteDuServeur(playerState.track?.mediaId)?.let(persoDesEntites),
+                perso = persoDeLaPiste(mediaIdEnCours, compteDeLaPiste, vuePerso, persoDesEntites),
+            )
+        }
+
+        // Le lecteur plein écran couvre la page et son hôte des avis : un avis
+        // (« Repris à… », une erreur) se pose alors sur lui, au-dessus de la
+        // barre de navigation du système.
+        if (playerExpanded) {
+            SnackbarHost(
+                snackbarHostState,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
             )
         }
     }

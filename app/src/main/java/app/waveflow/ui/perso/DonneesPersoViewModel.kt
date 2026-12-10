@@ -1,5 +1,6 @@
 package app.waveflow.ui.perso
 
+import android.database.sqlite.SQLiteException
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -17,15 +18,37 @@ import app.waveflow.playback.SignetsDuLecteur
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Une écriture que l'écran dit ratée, et qu'il propose de réessayer. */
+sealed interface EchecPerso {
+    val message: String
+
+    /** « Depuis le début » : la base a refusé d'effacer le signet (D29). */
+    data class SignetNonEfface(val reprise: RepriseAuSignet) : EchecPerso {
+        override val message = "Le signet n'a pas pu être effacé."
+    }
+
+    /** « Se déconnecter et effacer ses données » : déconnecté, mais rien n'est effacé (D8 bis). */
+    data class DonneesNonEffacees(val compte: String) : EchecPerso {
+        override val message = "Déconnecté, mais les données du compte n'ont pas pu être effacées."
+    }
+}
 
 /**
  * Les favoris, les notes, l'historique et les signets du compte ouvert, pour
@@ -41,14 +64,71 @@ class DonneesPersoViewModel(
     /** Les reprises au signet, que l'écran annonce (D29). */
     val reprises: SharedFlow<RepriseAuSignet> = signets.reprises
 
-    /** « Depuis le début » : le signet de [reprise] s'efface (D29). */
-    fun depuisLeDebut(reprise: RepriseAuSignet) = signets.depuisLeDebut(reprise)
+    private val _echecs = Channel<EchecPerso>(Channel.BUFFERED)
+
+    /**
+     * Ce qui n'a pas pu s'écrire et se réessaie : l'écran le dit ([reessayer]).
+     * Un échec attend qu'on le lise : l'écran qui l'a demandé a pu se fermer,
+     * ou l'activité se recréer.
+     */
+    val echecs: Flow<EchecPerso> = _echecs.receiveAsFlow()
+
+    /**
+     * « Depuis le début », touché sur l'avis de [reprise] alors que joue
+     * [pisteEnCours] : le signet s'efface (D29), si la piste reprise joue
+     * encore. Sinon rien : l'avis est d'une autre piste, qu'on ne ramène pas
+     * au début.
+     *
+     * @return vrai si la piste en cours doit revenir au début.
+     */
+    fun depuisLeDebut(reprise: RepriseAuSignet, pisteEnCours: String?): Boolean {
+        if (pisteEnCours != reprise.mediaId) return false
+        effacerLeSignet(reprise)
+        return true
+    }
+
+    private fun effacerLeSignet(reprise: RepriseAuSignet) {
+        viewModelScope.launch {
+            if (!signets.depuisLeDebut(reprise).await()) _echecs.send(EchecPerso.SignetNonEfface(reprise))
+        }
+    }
+
+    /** Réessaie [echec], sans session : il garde son compte. */
+    fun reessayer(echec: EchecPerso) {
+        when (echec) {
+            is EchecPerso.SignetNonEfface -> effacerLeSignet(echec.reprise)
+            is EchecPerso.DonneesNonEffacees -> viewModelScope.launch { effacerLesDonnees(echec.compte) }
+        }
+    }
 
     /** Ce que montrent les écrans ; `null` sans session. */
     val vue: StateFlow<VueDesDonnees?> = donnees.vueOuverte
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), null)
 
-    /** Les fiches connues du compte ouvert (D27). */
+    private val pisteEnCours = MutableStateFlow<String?>(null)
+
+    /** Le lecteur joue [mediaId] : son compte se retient (voir [compteDeLaPiste]). */
+    fun suivreLaPiste(mediaId: String?) {
+        pisteEnCours.value = mediaId
+    }
+
+    /**
+     * Le compte de la piste en cours : celui ouvert quand elle a commencé
+     * (N3), comme pour ses écoutes et son signet. Ses actions personnelles ne
+     * s'offrent que sous ce compte (D24).
+     */
+    val compteDeLaPiste: StateFlow<String?> = combine(pisteEnCours, donnees.compteOuvert) { piste, compte ->
+        PisteEtCompte(piste, compte)
+    }
+        .scan(null as PisteEtCompte?) { avant, maintenant -> pisteEtCompteApres(avant, maintenant) }
+        .map { it?.compte }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * Les fiches connues du compte ouvert (D27), avec ce compte. Arrêtée,
+     * l'observation oublie sa dernière valeur : celle d'un compte quitté ne
+     * revient pas au premier abonné suivant.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
     val fichesConnues: StateFlow<Map<EntiteDuServeur, FicheEntity>> = donnees.compteOuvert
         .flatMapLatest { compte ->
@@ -61,7 +141,11 @@ class DonneesPersoViewModel(
                     emit(emptyMap())
                 }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), emptyMap())
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(ARRET_MS, replayExpirationMillis = 0),
+            emptyMap(),
+        )
 
     fun basculerFavori(entite: EntiteDuServeur) {
         auMieux("Favori non enregistré") { donnees.basculerFavori(entite) }
@@ -87,10 +171,13 @@ class DonneesPersoViewModel(
     /**
      * Demande la fiche de [entite] pour une ligne composée, et attend : la
      * composition qui l'appelle l'annule en sortant (D27).
+     *
+     * @return faux si la fiche n'a pas pu être lue : la ligne propose de
+     *   réessayer.
      */
-    suspend fun demanderFiche(entite: EntiteDuServeur) {
-        val compte = vue.value?.compte ?: return
-        fiches.demander(compte, entite)
+    suspend fun demanderFiche(entite: EntiteDuServeur): Boolean {
+        val compte = vue.value?.compte ?: return true
+        return fiches.demander(compte, entite)
     }
 
     /** Relance une relève : la page des favoris s'ouvre (D10). */
@@ -99,10 +186,22 @@ class DonneesPersoViewModel(
     /**
      * Efface ce que [compte] garde sur le téléphone (D8 bis). Appelée une fois
      * la session fermée : une réponse partie avant ne recrée plus rien.
+     *
+     * Un échec ne lève rien : il se dit par [echecs], d'où qu'on vienne, et
+     * se réessaie sans rouvrir la session.
      */
     suspend fun effacerLesDonnees(compte: String) {
         // Commencé, il va au bout : l'écran qui l'a demandé se ferme.
-        withContext(NonCancellable) { donnees.effacerLesDonnees(compte) }
+        val efface = withContext(NonCancellable) {
+            try {
+                donnees.effacerLesDonnees(compte)
+                true
+            } catch (panne: SQLiteException) {
+                Log.w(TAG, "Données du compte non effacées", panne)
+                false
+            }
+        }
+        if (!efface) _echecs.send(EchecPerso.DonneesNonEffacees(compte))
     }
 
     companion object {

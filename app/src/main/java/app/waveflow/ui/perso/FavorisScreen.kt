@@ -13,8 +13,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -134,12 +137,30 @@ private fun LazyListScope.section(
     items(lignes, key = { "$cle-${it.cle}" }) { ligne(it) }
 }
 
-/** Demande la fiche de [ligne] tant qu'elle est composée sans (D27). */
+/**
+ * Demande la fiche de [ligne] tant qu'elle est composée sans (D27).
+ *
+ * @return ce que la ligne fait de son attente : si la demande a échoué, la
+ *   ligne le dit, et la toucher redemande.
+ */
 @Composable
-private fun DemandeLaFiche(ligne: LigneDeFavori, actions: FavorisActions) {
-    if (ligne.fiche != null) return
-    val demander by rememberUpdatedState(actions.onDemanderFiche)
-    LaunchedEffect(ligne.entite) { demander(ligne.entite) }
+private fun demandeLaFiche(ligne: LigneDeFavori, actions: FavorisActions): AttenteDeFiche {
+    var essai by remember(ligne.entite) { mutableIntStateOf(0) }
+    var echec by remember(ligne.entite) { mutableStateOf(false) }
+    if (ligne.fiche == null) {
+        val demander by rememberUpdatedState(actions.onDemanderFiche)
+        LaunchedEffect(ligne.entite, essai) {
+            echec = false
+            echec = !demander(ligne.entite)
+        }
+    }
+    return AttenteDeFiche(echec = echec && ligne.fiche == null, reessayer = { essai++ })
+}
+
+/** Une ligne sans fiche : sa demande a-t-elle échoué, et comment la relancer. */
+private class AttenteDeFiche(val echec: Boolean, val reessayer: () -> Unit) {
+    val titre: String get() = if (echec) INDISPONIBLE else EN_ATTENTE
+    val sousTitre: String? get() = REESSAYER.takeIf { echec }
 }
 
 @Suppress("LongParameterList")
@@ -153,19 +174,25 @@ private fun LignePiste(
     notation: NotationDePiste,
     file: List<RemoteSong>?,
 ) {
-    DemandeLaFiche(ligne, actions)
+    val attente = demandeLaFiche(ligne, actions)
     val piste = ligne.fiche?.versPiste()
-    val titre = ligne.fiche?.titre ?: EN_ATTENTE
+    val titre = ligne.fiche?.titre ?: attente.titre
     TrackRow(
         title = titre,
-        subtitle = ligne.positionMs?.let { "Reprendre à ${formatDuration(it)}" }
+        subtitle = attente.sousTitre
+            ?: ligne.positionMs?.let { "Reprendre à ${formatDuration(it)}" }
             ?: ligne.fiche?.artiste.orUnknownArtist().takeIf { ligne.fiche != null },
         durationMs = piste?.durationMs ?: 0L,
         current = piste != null && piste.mediaId == nowPlayingMediaId,
         artworkUri = piste?.artworkUri,
         coverSeed = ligne.fiche?.album ?: titre,
         showDuration = piste != null,
-        onClick = { piste?.let { actions.onPlay(file?.takeIf { piste in it } ?: listOf(piste), piste) } },
+        onClick = {
+            when {
+                piste != null -> actions.onPlay(file?.takeIf { piste in it } ?: listOf(piste), piste)
+                attente.echec -> attente.reessayer()
+            }
+        },
         horizontalPadding = gouttiere,
         menu = menuDePiste(persoDe(ligne.entite)) { notation.ouvrir(ligne.entite.id, titre) },
     )
@@ -173,17 +200,22 @@ private fun LignePiste(
 
 @Composable
 private fun LigneCollection(ligne: LigneDeFavori, gouttiere: Dp, actions: FavorisActions, onClick: () -> Unit) {
-    DemandeLaFiche(ligne, actions)
+    // La toucher ouvre sa page, qui se charge d'elle-même, fiche ou pas ; en
+    // échec, elle redemande aussi sa fiche, pour le retour.
+    val attente = demandeLaFiche(ligne, actions)
     val fiche = ligne.fiche
     TrackRow(
-        title = fiche?.titre ?: EN_ATTENTE,
+        title = fiche?.titre ?: attente.titre,
         subtitle = fiche?.artiste,
         durationMs = 0L,
         current = false,
         artworkUri = fiche?.pochette?.let(android.net.Uri::parse),
         coverSeed = fiche?.titre ?: ligne.entite.id,
         showDuration = false,
-        onClick = onClick,
+        onClick = {
+            if (attente.echec) attente.reessayer()
+            onClick()
+        },
         horizontalPadding = gouttiere,
     )
 }
@@ -213,3 +245,9 @@ private fun Entete(onSelectTab: (LibraryTab) -> Unit, gouttiere: Dp) {
 
 /** Le titre d'une ligne dont la fiche n'est pas encore là. */
 private const val EN_ATTENTE = "Chargement…"
+
+/** Le titre d'une ligne dont la fiche n'a pas pu être lue. */
+private const val INDISPONIBLE = "Fiche indisponible"
+
+/** Le sous-titre d'une ligne de piste dont la fiche n'a pas pu être lue. */
+private const val REESSAYER = "Touchez pour réessayer"
