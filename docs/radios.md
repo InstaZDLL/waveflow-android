@@ -42,9 +42,10 @@ la vue « Radios » s'ouvre. Pendant cette relecture, l'ancienne liste reste
 affichée, et un échec ne l'efface pas. Comme le reste du catalogue, elle se
 vide à la déconnexion et se relit quand un autre compte s'ouvre.
 
-**D3. Une station sans `artwork_hash` montre le symbole par défaut.** Aucune
-adresse d'image n'est construite pour elle. L'image d'une station n'est jamais
-demandée à son propre hôte, seulement au serveur.
+**D3. Une station sans `artwork_hash` montre la pochette par défaut de
+l'application**, tirée de son nom. Aucune adresse d'image n'est construite
+pour elle. L'image d'une station n'est jamais demandée à son propre hôte,
+seulement au serveur.
 
 ### Le flux
 
@@ -58,7 +59,11 @@ consulter aucune liste (`estUneRadio`).
 station est un hôte tiers, choisi par un utilisateur.
 
 **D6. Le flux d'une radio ne passe pas par le cache.** Un flux sans fin
-remplirait les 200 Mo et chasserait les pistes du serveur déjà lues. La chaîne
+remplirait les 200 Mo et chasserait les pistes du serveur déjà lues. Media3
+n'écrit pas de lui-même un flux progressif sans longueur
+(`FLAG_DONT_CACHE_IF_LENGTH_UNKNOWN`) ; une station qui annonce un
+`Content-Length` y entrerait pourtant, et c'est elle que l'aiguillage tient à
+l'écart. La chaîne
 de lecture reconnaît le flux d'une radio à son schéma : une adresse `http` ou
 `https` qui entre dans la chaîne ne vient jamais du serveur, dont les pistes y
 entrent sous leur marqueur.
@@ -76,8 +81,10 @@ même après vingt secondes.
 
 **D9. Jamais de signet pour une radio.** Elle n'a pas de durée : aucun seuil
 de durée ne doit la faire tomber dans les signets automatiques du lot 18
-(#155). Elle s'exclut **par son `mediaId`** (`radio:`, D4), et non par une
-durée inconnue ou nulle, qu'une piste transcodée peut avoir aussi.
+(#155). Elle s'exclut **par son `mediaId`** (`radio:`, D4, `estUneRadio`), et
+non par une durée inconnue ou nulle, qu'une piste transcodée peut avoir aussi.
+Rien ne pose de signet à ce jour : la règle attend le lot 18, qui la verra au
+rebase.
 
 ### La lecture
 
@@ -103,20 +110,59 @@ les métadonnées : ni nouvelle requête, ni changement de piste, ni pause.
 flux au lieu de rejouer un tampon vieux de plusieurs minutes. Le premier
 lancement d'une station n'ouvre le flux qu'une fois.
 
-**D15. Une coupure en cours d'écoute se reprend une fois, d'elle-même.**
-Une liaison qui cède après avoir reçu des octets (la même définition que R25
-pour un transcodage) rouvre le flux après une seconde. Une seconde coupure
-avant que la station n'ait rejoué arrête sur l'erreur.
+**D15. Une coupure se reprend d'elle-même, par la reprise de Media3, et
+finit en panne en un temps borné.** Le principe : on se sert de ce que Media3
+fait nativement quand cela suffit, et l'on n'ajoute un mécanisme WaveFlow que
+devant une limite démontrée par un test.
 
-**D16. La reprise s'annule si l'auditeur a arrêté la radio ou changé de
-station entre-temps.** Elle ne relance jamais une radio mise en pause, ni une
-station qui n'est plus la piste courante.
+- Media3 tient un flux sans longueur ni durée pour un direct : coupé, il le
+  rouvre depuis le début, sans erreur ni changement de piste. Aucune règle des
+  transcodages ne s'en mêle : R25 ne vaut que pour une adresse du serveur.
+- Pendant la reprise, le tampon vidé, le lecteur est « en chargement »,
+  lecture demandée, dans la session comme à l'écran (« En attente du flux »,
+  D17).
+- Une station muette rend la panne. Media3 rouvre un direct qui ne rend rien
+  sept fois : une réouverture, puis six relances à 0, 1, 2, 3, 4 et 5 s
+  d'écart (`DefaultLoadErrorHandlingPolicy` de media3 1.11.1 : le délai
+  `min((n − 1) × 1 s, 5 s)`, et `DEFAULT_MIN_LOADABLE_RETRY_COUNT_PROGRESSIVE_LIVE`,
+  six, dépassé). Mesuré : **la panne tombe 15 s après la première
+  réouverture** quand la station refuse aussitôt chaque liaison, ou à la fin
+  du tampon si elle est plus tardive.
+- Une station qui accepte la liaison sans jamais répondre fait en plus
+  attendre chaque tentative jusqu'aux délais de la source HTTP de Media3
+  (`DEFAULT_CONNECT_TIMEOUT_MILLIS` et `DEFAULT_READ_TIMEOUT_MILLIS`, 8 s
+  chacun). Ce cas n'est pas mesuré : par le calcul, sept tentatives de 16 s au
+  plus et les 15 s de délais, **un peu plus de deux minutes au pire**.
+- **La limite démontrée, et le seul mécanisme ajouté.** Media3 remet son
+  compte à zéro dès qu'une liaison a livré du son. Une station qui livre une
+  seconde puis coupe, sans cesse, était rouverte chaque seconde, sans fin
+  (119 ouvertures en deux minutes, rien d'entendu, aucune erreur). La
+  politique d'erreurs du lecteur compte donc les coupures rapprochées d'une
+  même station, à moins de 30 s l'une de l'autre, et rend la panne à la
+  huitième : le moment même où Media3 renonce à une station muette. Une
+  liaison qui a tenu 30 s remet le compte à un.
+
+**D16. Une reprise ne relance jamais la lecture.** Elle rouvre le flux, rien
+d'autre : une radio arrêtée pendant une reprise ne se rouvre plus, une autre
+station ne fait plus rouvrir la précédente, et une radio mise en pause reste
+en pause quand son flux revient. C'est ce que fait Media3 : l'arrêt et le
+changement de piste abandonnent le chargement en cours, et la pause ne touche
+que la lecture.
 
 ### L'écran
 
 **D17. Le lecteur dit « En direct » à la place du curseur.** Pas de durée ni
 de boucle A-B. Pas de pastille de vitesse ni de qualité, pas de paroles. La
-station en grand, le titre diffusé dessous.
+station en grand, le titre diffusé dessous, ou « En direct » tant qu'elle n'en
+annonce aucun. Tant que le lecteur attend le flux, la rangée dit « En attente
+du flux ». La minuterie de veille garde sa pastille. Le précédent, le
+suivant, l'aléatoire et la répétition restent à leur place, grisés ; le
+balayage de la pochette ne change pas de piste. Le mini-lecteur et le panneau
+latéral suivent les mêmes règles.
+
+Une panne se dit d'une station, pas du serveur : « La station ne répond
+pas. », ou « Le flux de cette station n'a pas pu être lu. » pour un format
+que l'application ne lit pas.
 
 ## Ce qui n'est pas fait
 
