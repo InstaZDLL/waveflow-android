@@ -116,6 +116,43 @@ class ServerViewModelTest {
         }
 
     @Test
+    fun `une redirection vers HTTPS propose l'adresse a saisir`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val api = FakeServerApi(
+                loginFailure = ServerException.Redirected(
+                    "Erreur 301",
+                    httpCode = 301,
+                    adresseHttps = "https://musique.test",
+                ),
+            )
+            val viewModel = viewModel(api = api)
+
+            viewModel.connect("http://musique.test", "admin", "secret")
+            advanceUntilIdle()
+
+            assertEquals(
+                "Le serveur renvoie vers https://musique.test : saisissez cette adresse.",
+                viewModel.state.value.errorMessage,
+            )
+        }
+
+    @Test
+    fun `une redirection ailleurs fait verifier l'adresse saisie`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // Sans adresse à proposer : celle d'un autre hôte viendrait du relais.
+            val api = FakeServerApi(loginFailure = ServerException.Redirected("Erreur 302", httpCode = 302))
+            val viewModel = viewModel(api = api)
+
+            viewModel.connect("https://musique.test", "admin", "secret")
+            advanceUntilIdle()
+
+            assertEquals(
+                "Le serveur renvoie vers une autre adresse. Vérifiez l'adresse saisie (https ?).",
+                viewModel.state.value.errorMessage,
+            )
+        }
+
+    @Test
     fun `un echec n'empeche pas une nouvelle tentative`() =
         runTest(mainDispatcherRule.dispatcher) {
             // Le même ViewModel : c'est justement la reprise après échec qu'on

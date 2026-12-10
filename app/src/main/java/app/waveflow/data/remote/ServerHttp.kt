@@ -41,7 +41,8 @@ class ServerHttp(
 
     /**
      * Le même tuyau, qui rend une redirection au lieu de la suivre : elle
-     * arrive en [ServerException.Unexpected] avec son code. Suivie, une
+     * arrive en [ServerException.Redirected], une [ServerException.Unexpected]
+     * qui garde son code. Suivie, une
      * redirection `301`, `302` ou `303` change un `POST` en `GET` sans
      * corps : la page d'arrivée répond `200` sans que le serveur ait rien reçu.
      */
@@ -101,7 +102,7 @@ class ServerHttp(
         return withContext(Dispatchers.IO) {
             try {
                 client.newCall(request).await().use {
-                    if (it.isSuccessful) it.body.string() else throw it.toException()
+                    if (it.isSuccessful) it.body.string() else throw it.toException(serverUrl)
                 }
             } catch (broken: IOException) {
                 // Une coupure pendant la lecture du corps lève ici, et non dans
@@ -175,7 +176,8 @@ class ServerHttp(
             .toString()
     }
 
-    private suspend fun Response.toException(): ServerException {
+    /** @param serverUrl l'adresse saisie, d'où part [adresseHttps]. */
+    private suspend fun Response.toException(serverUrl: String): ServerException {
         // Le serveur répond `{code, message}` sur ses erreurs métier, mais un
         // corps mal formé lui fait renvoyer du texte brut : lire le message
         // sans supposer du JSON.
@@ -197,6 +199,12 @@ class ServerHttp(
             ?: raw.ifBlank { "Erreur $code" }
 
         return when (code) {
+            in DEPLACEMENTS -> ServerException.Redirected(
+                message,
+                code,
+                adresseHttps(serverUrl, depart = request.url, location = header("Location")),
+                coupure,
+            )
             401, 403 -> ServerException.Unauthorized(message, coupure)
             in 400..499 -> ServerException.Rejected(message, httpCode = code, cause = coupure)
             else -> ServerException.Unexpected(message, coupure, httpCode = code)
@@ -221,6 +229,56 @@ class ServerHttp(
         }
 
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        /**
+         * Les statuts qui désignent une adresse à joindre à la place de
+         * celle-ci. Un `304` dit de reprendre une copie en cache, un `300`
+         * propose un choix et un `305` est abandonné par HTTP : ils restent
+         * des réponses inattendues.
+         */
+        private val DEPLACEMENTS = setOf(301, 302, 303, 307, 308)
+
+        /**
+         * L'adresse saisie, passée en HTTPS, quand une redirection ne fait que
+         * ce passage : de `http` vers `https`, sur le même hôte, au même chemin,
+         * avec la même requête et sur le même port. Seul le passage du port par
+         * défaut de HTTP à celui de HTTPS (de 80 à 443) est admis. C'est le cas
+         * d'une adresse saisie en `http://` devant un relais qui pousse vers
+         * HTTPS.
+         *
+         * `null` dans tout autre cas : l'adresse d'un autre hôte, d'un autre
+         * port ou d'une autre page viendrait du relais, et ne se propose pas.
+         * L'identifiant et le mot de passe qu'une adresse saisie porterait sont
+         * retirés, puisque la proposition s'affiche.
+         *
+         * @param serverUrl l'adresse saisie.
+         * @param depart l'URL de la requête redirigée.
+         * @param location l'en-tête `Location` de la réponse, relatif ou non.
+         */
+        internal fun adresseHttps(serverUrl: String, depart: HttpUrl, location: String?): String? {
+            val cible = location?.let(depart::resolve) ?: return null
+            val passageAuPortHttps =
+                depart.port == HttpUrl.defaultPort("http") && cible.port == HttpUrl.defaultPort("https")
+            val portAdmis = cible.port == depart.port || passageAuPortHttps
+            val seulementHttps = depart.scheme == "http" &&
+                cible.scheme == "https" &&
+                cible.host == depart.host &&
+                portAdmis &&
+                cible.encodedPath == depart.encodedPath &&
+                cible.encodedQuery == depart.encodedQuery
+            if (!seulementHttps) return null
+            val proposee = parseBase(serverUrl).newBuilder()
+                .scheme("https")
+                .port(cible.port)
+                .username("")
+                .password("")
+                .fragment(null)
+                .build()
+            // Le « / » final ne s'ôte que s'il termine le chemin : dans une
+            // requête saisie, il part avec chaque appel, et la proposition doit
+            // le garder.
+            return if (proposee.encodedQuery == null) proposee.toString().trimEnd('/') else proposee.toString()
+        }
 
         /**
          * Les délais par défaut d'OkHttp portent sur chaque étape prise à part ;

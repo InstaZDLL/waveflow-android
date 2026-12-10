@@ -129,8 +129,18 @@ class ServerViewModel(
         is ServerException.Unauthorized -> "Identifiant ou mot de passe refusé."
         is ServerException.Rejected -> message ?: "Requête refusée par le serveur."
         is ServerException.Unreachable -> "Serveur injoignable. Vérifiez l'adresse et le réseau."
+        is ServerException.Redirected -> conseilDAdresse()
         is ServerException.Unexpected -> "Le serveur a répondu de façon inattendue."
     }
+
+    /**
+     * Une redirection n'est pas suivie : c'est à l'utilisateur de corriger
+     * l'adresse. Seule l'adresse saisie passée en HTTPS se propose ; celle d'un
+     * autre hôte viendrait du relais.
+     */
+    private fun ServerException.Redirected.conseilDAdresse(): String =
+        adresseHttps?.let { "Le serveur renvoie vers $it : saisissez cette adresse." }
+            ?: "Le serveur renvoie vers une autre adresse. Vérifiez l'adresse saisie (https ?)."
 
     companion object {
         private const val TAG = "ServerViewModel"

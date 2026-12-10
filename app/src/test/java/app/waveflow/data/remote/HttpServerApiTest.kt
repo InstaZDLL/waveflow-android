@@ -6,6 +6,8 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -39,6 +41,13 @@ class HttpServerApiTest {
     private suspend fun echecDe(bloc: suspend () -> Unit): Throwable =
         runCatching { bloc() }.exceptionOrNull()
             ?: throw AssertionError("aucune exception levée")
+
+    /** Une redirection rendue telle quelle et classée à part, avec son code. */
+    private fun assertRedirectionRendue(error: Throwable, code: Int): ServerException.Redirected {
+        assertTrue(error.toString(), error is ServerException.Redirected)
+        assertEquals(code, (error as ServerException.Redirected).httpCode)
+        return error
+    }
 
     @Test
     fun `la connexion envoie les identifiants et lit les jetons`() = runTest {
@@ -208,6 +217,124 @@ class HttpServerApiTest {
     }
 
     @Test
+    fun `une deconnexion redirigee n'est pas tenue pour faite`() = runTest {
+        // Suivi, le `302` changerait le `POST` en `GET` sans corps vers la page
+        // de connexion du relais, dont le `200` passerait pour la révocation
+        // faite : le jeton resterait pourtant valide sur le serveur.
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", PAGE_DE_CONNEXION))
+        server.enqueue(MockResponse().setBody("<html>Connexion</html>"))
+
+        val error = echecDe { api.logout(url(), "wfa_acces") }
+
+        assertRedirectionRendue(error, 302)
+        assertEquals("la redirection n'est pas suivie", 1, server.requestCount)
+    }
+
+    @Test
+    fun `une connexion redirigee vers une page qui refuse n'est pas un refus d'identifiants`() = runTest {
+        // Suivie, la redirection ferait lire le `401` de la page d'arrivée
+        // comme un mot de passe refusé : le serveur n'a pourtant rien jugé.
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", PAGE_DE_CONNEXION))
+        server.enqueue(MockResponse().setResponseCode(401).setBody("<html>Refusé</html>"))
+
+        val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+        assertRedirectionRendue(error, 302)
+        assertEquals("la redirection n'est pas suivie", 1, server.requestCount)
+    }
+
+    @Test
+    fun `une redirection qui garde la methode n'emporte pas le mot de passe ailleurs`() = runTest {
+        // Un `307` garde le `POST` et son corps : suivi vers un autre hôte, il
+        // lui livrerait les identifiants, et sa réponse passerait pour des
+        // jetons du serveur.
+        val ailleurs = MockWebServer()
+        ailleurs.start()
+        try {
+            ailleurs.enqueue(MockResponse().setBody(AUTH_BODY))
+            server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", ailleurs.url("/capture")))
+
+            val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+            assertRedirectionRendue(error, 307)
+            assertEquals("rien n'est parti vers l'autre hôte", 0, ailleurs.requestCount)
+        } finally {
+            ailleurs.shutdown()
+        }
+    }
+
+    @Test
+    fun `une redirection qui garde la methode n'emporte pas le jeton de rafraichissement ailleurs`() = runTest {
+        val ailleurs = MockWebServer()
+        ailleurs.start()
+        try {
+            ailleurs.enqueue(MockResponse().setBody(AUTH_BODY))
+            server.enqueue(MockResponse().setResponseCode(308).setHeader("Location", ailleurs.url("/capture")))
+
+            val error = echecDe { api.refresh(url(), "wfr_ancien") }
+
+            assertRedirectionRendue(error, 308)
+            assertEquals("rien n'est parti vers l'autre hôte", 0, ailleurs.requestCount)
+        } finally {
+            ailleurs.shutdown()
+        }
+    }
+
+    @Test
+    fun `une redirection vers HTTPS sur le meme hote propose l'adresse saisie en HTTPS`() = runTest {
+        // Le cas d'une adresse saisie en `http://` devant un relais qui pousse
+        // vers HTTPS : seul le schéma change, le chemin préfixé reste.
+        val hote = server.url("/").host
+        server.enqueue(
+            MockResponse().setResponseCode(301)
+                .setHeader("Location", "https://$hote:${server.port}/musique/api/v2/auth/login"),
+        )
+
+        val error = echecDe { api.login("${url()}/musique", "admin", "secret", "Pixel") }
+
+        assertEquals("https://$hote:${server.port}/musique", assertRedirectionRendue(error, 301).adresseHttps)
+    }
+
+    @Test
+    fun `une redirection vers un autre hote ne propose aucune adresse`() = runTest {
+        // L'adresse viendrait du relais : elle ne se montre pas.
+        server.enqueue(
+            MockResponse().setResponseCode(301).setHeader("Location", "https://relais.test/api/v2/auth/login"),
+        )
+
+        val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+        assertNull(assertRedirectionRendue(error, 301).adresseHttps)
+    }
+
+    @Test
+    fun `une redirection vers une autre page du meme hote en HTTPS ne propose aucune adresse`() = runTest {
+        // Une page de connexion en HTTPS n'est pas le serveur joint autrement :
+        // proposer son adresse enverrait l'utilisateur la saisir.
+        val hote = server.url("/").host
+        server.enqueue(
+            MockResponse().setResponseCode(302).setHeader("Location", "https://$hote:${server.port}$PAGE_DE_CONNEXION"),
+        )
+
+        val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+        assertNull(assertRedirectionRendue(error, 302).adresseHttps)
+    }
+
+    @Test
+    fun `un 304 reste une reponse inattendue, pas une redirection`() = runTest {
+        // « Pas modifié » ne désigne aucune autre adresse : l'écran n'a pas à
+        // faire vérifier celle qui a été saisie.
+        server.enqueue(MockResponse().setResponseCode(304))
+
+        val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
+
+        assertTrue(error.toString(), error is ServerException.Unexpected)
+        assertFalse(error.toString(), error is ServerException.Redirected)
+        assertEquals(304, (error as ServerException.Unexpected).httpCode)
+    }
+
+    @Test
     fun `une adresse sans schema est jointe en HTTPS`() = runTest {
         // Le serveur de test parle en clair : joint en HTTPS, il ne répond pas.
         // C'est précisément ce qui prouve le schéma retenu — une adresse restée
@@ -236,6 +363,9 @@ class HttpServerApiTest {
     }
 
     private companion object {
+        /** La page de connexion d'un relais placé devant le serveur. */
+        const val PAGE_DE_CONNEXION = "/connexion"
+
         val AUTH_BODY = """
             {
               "access_token": "wfa_acces",

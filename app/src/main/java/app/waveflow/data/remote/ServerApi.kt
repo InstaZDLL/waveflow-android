@@ -5,6 +5,9 @@ package app.waveflow.data.remote
  *
  * Interface plutôt qu'implémentation directe : les tests de session doivent
  * pouvoir simuler un refus ou une panne réseau sans serveur en face.
+ *
+ * Aucun de ces appels ne suit une redirection : elle arrive en
+ * [ServerException.Redirected] avec son code (voir [HttpServerApi]).
  */
 interface ServerApi {
 
@@ -28,7 +31,8 @@ interface ServerApi {
      * `POST /api/v2/auth/logout`.
      *
      * Révoque la session côté serveur. L'échec n'est pas fatal : l'appelant
-     * oublie ses jetons de toute façon.
+     * oublie ses jetons de toute façon. Seule une réponse en `2xx` du serveur
+     * lui-même vaut révocation : une redirection est un échec.
      */
     suspend fun logout(serverUrl: String, accessToken: String)
 }
@@ -78,6 +82,26 @@ sealed class ServerException(
      *   d'un relais qui ne joint pas le serveur ne se traite pas comme un
      *   `500` du serveur lui-même.
      */
-    class Unexpected(message: String, cause: Throwable? = null, val httpCode: Int? = null) :
+    open class Unexpected(message: String, cause: Throwable? = null, val httpCode: Int? = null) :
         ServerException(message, cause)
+
+    /**
+     * Une redirection rendue telle quelle par un client qui ne les suit pas
+     * ([ServerHttp.sansRedirection]).
+     *
+     * Une panne comme une autre pour qui ne regarde que [Unexpected] : l'envoi
+     * des écoutes la traite ainsi. L'écran de connexion, lui, demande de
+     * vérifier l'adresse saisie.
+     *
+     * @property adresseHttps l'adresse saisie, passée en HTTPS, quand la
+     *   redirection ne fait que ce passage : même hôte, même chemin. `null` dans
+     *   tout autre cas. L'adresse d'un autre hôte viendrait du relais : elle ne
+     *   se montre pas.
+     */
+    class Redirected(
+        message: String,
+        httpCode: Int,
+        val adresseHttps: String? = null,
+        cause: Throwable? = null,
+    ) : Unexpected(message, cause, httpCode)
 }

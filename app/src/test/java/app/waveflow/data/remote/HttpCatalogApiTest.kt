@@ -176,6 +176,27 @@ class HttpCatalogApiTest {
     }
 
     @Test
+    fun `un ticket redirige vers une page qui repond reste un catalogue illisible`() = runTest {
+        // Le ticket suit encore les redirections, à dessein (décision du
+        // 09/12, #150) : rien n'y fuit. Le corps envoyé est `{}`, et OkHttp
+        // retire `Authorization` d'une redirection vers un autre hôte. Suivie
+        // vers la page de connexion d'un relais, la redirection rend une page
+        // qui n'est pas un ticket : l'échec se lit en catalogue illisible. Le
+        // lecteur, qui ne cherche que `Unreachable` parmi les causes, le range
+        // en piste illisible, et non en serveur injoignable.
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/connexion"))
+        server.enqueue(MockResponse().setBody("<html>Connexion</html>"))
+
+        val error = echecDe { api.streamTicket(url(), "wfa_1", "c07f8d98", StreamRendering.ORIGINAL) }
+
+        assertTrue(error.toString(), error is ServerException.Unexpected)
+        assertTrue(error.toString(), error !is ServerException.Redirected)
+        assertTrue(error.message.orEmpty(), error.message.orEmpty().startsWith("Catalogue illisible"))
+        assertEquals("POST", server.takeRequest().method)
+        assertEquals("la redirection est suivie", "/connexion", server.takeRequest().path)
+    }
+
+    @Test
     fun `le prefixe de proxy est conserve dans l'URL de diffusion`() = runTest {
         // Le serveur rend `/api/v2/stream/…` sans savoir qu'un proxy le préfixe.
         // Résoudre ce chemin contre la racine effacerait le préfixe, et l'URL
