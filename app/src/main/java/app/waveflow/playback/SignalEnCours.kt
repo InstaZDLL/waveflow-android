@@ -13,7 +13,9 @@ import kotlinx.coroutines.launch
  * la pause attend la reprise, et la reprise d'une piste déjà signalée ne
  * renvoie rien (N17). Une piste qui commence annule le signal de la
  * précédente encore en vol, et le sien n'est lancé qu'une fois cette
- * annulation faite (N18).
+ * annulation faite (N18). Il attend tous les signaux encore en vol, et non le
+ * dernier seul : un signal annulé pendant qu'il attend son prédécesseur finit
+ * aussitôt, et le suivant partirait sinon avant ce prédécesseur.
  *
  * Appelé par la boucle du lecteur, qui seule lit et écrit son état.
  *
@@ -28,8 +30,8 @@ internal class SignalEnCours(
     /** La piste commencée et pas encore signalée, avec le compte de son début. */
     private var aSignaler: PisteCommencee? = null
 
-    /** Le signal en vol, ou le dernier lancé. */
-    private var envoi: Job? = null
+    /** Les signaux lancés et pas encore finis, annulation comprise. */
+    private val envois = mutableListOf<Job>()
 
     /**
      * La piste [mediaId] commence, sous [compteDeLaPiste]. Elle est signalée
@@ -40,7 +42,7 @@ internal class SignalEnCours(
         aSignaler = mediaId?.let { PisteCommencee(it, compteDeLaPiste) }
         // Le signal de la piste quittée est périmé, même si celle-ci n'en
         // envoie pas : une piste de l'appareil ne remplace rien sur le serveur.
-        envoi?.cancel()
+        envois.forEach { it.cancel() }
         if (enLecture) signalerSiAttendu()
     }
 
@@ -52,9 +54,10 @@ internal class SignalEnCours(
     private fun signalerSiAttendu() {
         val piste = aSignaler ?: return
         aSignaler = null
-        val precedent = envoi
-        envoi = scope.launch {
-            precedent?.cancelAndJoin()
+        envois.removeAll { it.isCompleted }
+        val precedents = envois.toList()
+        envois += scope.launch {
+            precedents.forEach { it.cancelAndJoin() }
             signaler(piste.mediaId, piste.compte)
         }
     }

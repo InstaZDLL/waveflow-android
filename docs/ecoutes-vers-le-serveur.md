@@ -214,7 +214,9 @@ ni une piste dont l'identifiant n'est pas un UUID (N2).
 **N15. Le signal part sous le compte ouvert quand la piste a commencé**, le
 compte que N3 note au changement de piste. Au moment de l'envoi, ce compte est
 comparé à celui de la session. S'il a changé, ou s'il n'y a plus de session,
-rien ne part.
+rien ne part. La comparaison précède tout renouvellement du jeton : un signal
+qui ne partira pas ne renouvelle pas le jeton d'un autre compte, et ne ferme
+pas sa session si le serveur refuse ce renouvellement.
 
 **N16. Le signal part au mieux.** Il n'a ni file, ni renvoi, ni second essai,
 ni identifiant d'opération. Une requête perdue ne se rattrape pas, puisque
@@ -240,9 +242,11 @@ devra renvoyer le signal à la reprise.
 
 **N18. Un seul signal en vol.** Une piste qui commence annule le signal de la
 précédente s'il est encore en vol. Le sien ne part qu'une fois cette
-annulation faite. Une piste sautée avant d'avoir joué n'envoie rien (N14).
-Aucune temporisation n'est ajoutée : un signal attendu n'en serait que plus
-vite périmé. Un renouvellement du jeton que le signal a lancé va à son terme :
+annulation faite, et celles de tous les signaux encore en vol avec elle : un
+signal annulé pendant qu'il attend son prédécesseur finit aussitôt, et le
+suivant ne doit pas partir avant ce prédécesseur. Une piste sautée avant
+d'avoir joué n'envoie rien (N14). Aucune temporisation n'est ajoutée : un
+signal attendu n'en serait que plus vite périmé. Un renouvellement du jeton que le signal a lancé va à son terme :
 seul l'envoi s'annule. Annulé en route, ce renouvellement perdrait sa réponse,
 alors que le serveur aurait déjà remplacé le jeton de rafraîchissement, et la
 session serait perdue.
@@ -280,3 +284,8 @@ session serait perdue.
 - Le renouvellement du jeton que l'annulation d'un signal laisse aller à son
   terme (N18) n'est pas éprouvé : c'est une course entre l'annulation et la
   réponse du serveur.
+- Une annulation qui tombe pendant la lecture du corps de la réponse n'arrête
+  pas cette lecture, qui va à son terme ou au plafond de l'appel, trente
+  secondes. Le signal suivant attend jusque-là (N18). La réponse au signal,
+  un `204`, n'a pas de corps ; seul un relais qui le servirait au
+  compte-gouttes ferait attendre.

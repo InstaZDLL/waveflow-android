@@ -39,6 +39,24 @@ class SignalEnCoursTest {
     }
 
     @Test
+    fun `trois pistes de suite attendent l'annulation de la premiere`() = runTest {
+        val signal = signal()
+
+        signal.pisteCommencee("remote:a", COMPTE, enLecture = true)
+        runCurrent()
+        // b attend la fin de l'annulation de a, puis c annule b pendant cette
+        // attente : b finit aussitôt, sans rien envoyer, mais a tourne encore.
+        signal.pisteCommencee("remote:b", COMPTE, enLecture = true)
+        runCurrent()
+        signal.pisteCommencee("remote:c", COMPTE, enLecture = true)
+        runCurrent()
+        advanceTimeBy(ANNULATION_MS + 1)
+        runCurrent()
+
+        assertEquals(listOf("début remote:a", "fin remote:a", "début remote:c"), journal)
+    }
+
+    @Test
     fun `une piste sautee avant d'avoir joue n'est pas signalee`() = runTest {
         val signal = signal()
 

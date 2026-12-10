@@ -169,14 +169,23 @@ class EnvoiDesEcoutes(
     suspend fun signalerEnCours(mediaId: String, compteDeLaPiste: String?) {
         val trackId = pisteDuServeurDe(mediaId)?.takeIf(::estUnUuid) ?: return
         session.restored.first { it }
+        // Comparé avant tout renouvellement : un signal qui ne partira pas n'a
+        // pas à renouveler le jeton d'un autre compte, ni à fermer sa session
+        // si le serveur refuse ce renouvellement.
+        val compte = compteDe(session.session.value)
+        if (compte == null || (compteDeLaPiste != null && compte != compteDeLaPiste)) {
+            Log.i(TAG, PAS_AU_COMPTE_DE_LA_PISTE)
+            return
+        }
         try {
             // Le signal s'annule à chaque piste passée (N18), mais pas un
             // renouvellement du jeton en cours : le serveur a pu remplacer le
             // jeton de rafraîchissement sans que la réponse arrive, et la
             // session serait perdue. Seul le signal lui-même s'annule.
             val appel = withContext(NonCancellable) { session.authorize() }
-            if (appel == null || (compteDeLaPiste != null && appel.compte != compteDeLaPiste)) {
-                Log.i(TAG, "Piste en cours non signalée : la session n'est plus au compte de la piste")
+            // La session a pu changer entre la lecture du compte et le verrou.
+            if (appel == null || appel.compte != compte) {
+                Log.i(TAG, PAS_AU_COMPTE_DE_LA_PISTE)
                 return
             }
             api.signalerEnCours(appel.serverUrl, appel.accessToken, trackId)
@@ -428,6 +437,10 @@ class EnvoiDesEcoutes(
 
     internal companion object {
         private const val TAG = "EnvoiDesEcoutes"
+
+        /** Journalisé quand un signal ne part pas, faute du compte de sa piste (N15). */
+        internal const val PAS_AU_COMPTE_DE_LA_PISTE =
+            "Piste en cours non signalée : la session n'est plus au compte de la piste"
 
         /**
          * Aucun compte ouvert, pour [compteOuvert]. Jamais une clé de compte,

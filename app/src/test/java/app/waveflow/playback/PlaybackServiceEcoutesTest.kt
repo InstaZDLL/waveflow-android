@@ -9,6 +9,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.local.WaveFlowDatabase
+import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.testing.remoteSong
 import app.waveflow.testing.song
 import kotlinx.coroutines.flow.first
@@ -31,6 +32,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.nio.ByteBuffer
@@ -232,8 +234,11 @@ class PlaybackServiceEcoutesTest {
             container.serverSessionRepository.connect(adresse(), "bruno", "secret")
         }
         controleur.playPause()
-        attendre("la lecture sous bruno", avancerHorloge = true) { controleur.state.value.isPlaying }
-        attendreEnVain()
+        // Le signal a fini quand il a renoncé : une absence de requête attendue
+        // un temps borné ne dirait pas s'il a seulement eu le temps de partir.
+        attendre("le signal refusé, faute du compte de la piste", avancerHorloge = true) {
+            ShadowLog.getLogs().any { it.msg == EnvoiDesEcoutes.PAS_AU_COMPTE_DE_LA_PISTE }
+        }
 
         assertEquals(0, signauxRecus.size)
     }

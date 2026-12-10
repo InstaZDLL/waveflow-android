@@ -449,6 +449,37 @@ class EnvoiDesEcoutesTest {
     }
 
     @Test
+    fun `un signal sous un autre compte ne touche pas a la session de celui-ci`() = runTest {
+        // La piste a commencé sous admin ; bruno est connecté depuis, son jeton
+        // d'accès a expiré, et le serveur refusera son renouvellement. Lancé à
+        // tort par le signal, ce renouvellement fermerait la session de bruno.
+        val compteDAdmin = envoi().compteOuvert()
+        val auth = FakeServerApi(refreshFailure = ServerException.Unauthorized("Jeton révoqué"))
+        val session = ServerSessionRepository(
+            api = auth,
+            store = FakeSessionStore(
+                stored = ServerSession.Connected(
+                    serverUrl = server.url("/").toString().trimEnd('/'),
+                    username = "bruno",
+                    accessToken = "wfa_perime",
+                    refreshToken = "wfr_stocke",
+                    deviceId = "appareil-1",
+                    accessExpiresAtMs = 0L,
+                ),
+            ),
+            deviceName = "Pixel de test",
+            now = { 1_000_000L },
+        ).also { it.restore() }
+        val envoi = envoi(session = session)
+
+        envoi.signalerEnCours(PISTE_DU_SERVEUR, compteDAdmin)
+
+        assertEquals("aucun renouvellement", 0, auth.refreshCalls)
+        assertTrue(session.session.value is ServerSession.Connected)
+        assertTrue(recues.isEmpty())
+    }
+
+    @Test
     fun `une piste commencee sans session n'est pas signalee sous la session ouverte depuis`() = runTest {
         // Jouée depuis le cache, sans session (N15) : le compte ouvert ensuite
         // ne l'a pas commencée.
