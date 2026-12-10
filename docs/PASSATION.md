@@ -8,13 +8,14 @@ Dernière mise à jour : **2026-12-10**. **La vague 6 est achevée** : le lot 14
 (les pastilles de Now Playing, #144) est fusionné (#149), puis le lot 13 (les
 écoutes envoyées au serveur, #142) (#151). Le lot 15 a ramené `main` à zéro
 avertissement (#152). Le lot 16 a fermé #150 : l'authentification ne suit plus
-les redirections (#153). `main` = `de6b18f`. La revue d'avant
+les redirections (#153). Le lot 17 a fermé #148 : la piste en cours d'écoute
+remonte au serveur (#154). `main` = `47f12ab`. La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `de6b18f`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `47f12ab`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -22,12 +23,13 @@ orchestration »).
   (#146) et 12 (#147) de la vague 5**, puis le bump Dependabot du groupe
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
-  l'authentification sans redirection (#153). **Les six lots de la refonte v2 sont
+  l'authentification sans redirection (#153), puis le lot 17, la piste en
+  cours d'écoute (#154). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1475 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 16
-  (`1214c79`), rebasé sur `main` avant sa fusion, si bien que son arbre est
-  celui de `de6b18f`. La CI
+- **1488 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 17
+  (`50e5cc4`), à jour de `main` avant sa fusion, si bien que son arbre est
+  celui de `47f12ab`. La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -115,6 +117,11 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
 - **La revue CodeRabbit locale ne change pas** :
   `coderabbit review --agent --use-credits`, sur le diff exact, avant **chaque**
   push. La CLI est connectée au nouveau compte sur le PC, le Mac et le Fedora.
+  **Depuis le 10/12, elle refuse toute revue sur le PC**, avec ou sans
+  `--use-credits` (« Sign in to CodeRabbit with the account linked to this
+  organization… »), alors que `coderabbit auth status` montre le bon compte et
+  un siège attribué. Cause inconnue, pas réparé : le lot 17 est passé sans
+  revue locale, avec l'accord du mainteneur, et sa PR le dit.
   `bkt` est connecté sur le PC et le Mac, **pas sur le Fedora**. Le SSH vers
   `ssh.bitbucket.org` utilise la clé de GitHub sur le PC. S'il échoue, le
   signaler à l'utilisateur au lieu de le contourner. Le coordinateur pousse
@@ -155,12 +162,22 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
    **fusionné le 09/12 (#149)** — **faite le 09/12**, voir « La vague 6 ».
 
 **Ouvertes, hors vague** :
-- signaler au serveur la piste en cours d'écoute (`submission: false`, qui
-  alimente `now-playing`), laissé hors du lot 13 par décision du mainteneur :
-  **#148**, le 09/12 ;
-- le test « replier l'en-tête ne recompose rien » de `CollectionScreenTest`
-  est peut-être creux : il passerait même sans défilement réel. Relevé par le
-  lot 15, non vérifié, pas encore d'issue ;
+- côté serveur, l'état « en cours » ne dure qu'environ 20 s (une écoute
+  acceptée l'efface, quelle que soit la piste), et une piste quittée avant le
+  seuil y reste sans limite : **waveflow-server#506**, commentée le 10/12. Si
+  le serveur ajoute une expiration, le client devra renvoyer le signal à la
+  reprise après une pause (N17) ;
+- `ServerHttp` : une annulation pendant la lecture du corps de la réponse
+  n'arrête pas cette lecture, jusqu'au `callTimeout` de 30 s. Sans effet sur
+  le signal en cours (un `204` sans corps) ; la correction toucherait chaque
+  appel. Refusée dans le lot 17, pas d'issue ;
+- `ServerSessionRepository.authorize()` reste annulable pour ses autres
+  appelants (`viewModelScope`) ; et, pour les écoutes terminées, une course de
+  quelques millisecondes entre la lecture de la session et le verrou peut
+  encore renouveler le jeton d'un autre compte. Relevés par le lot 17, non
+  éprouvés, pas d'issue ;
+- côté serveur, `missing.rs:38` compterait les signaux « en cours » comme des
+  lectures. Relevé par le lot 17, non vérifié, pas d'issue ;
 - `ServerHttp.parseBase` retire le « / » final de l'adresse entière, query
   comprise : `?route=a/` part en `?route=a`. Antérieur à la vague 6, écarté
   deux fois (#151, #153) parce que le changer touche tout le client et la clé
@@ -181,6 +198,27 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
 - Décisions du mainteneur : pas de message quand la révocation échoue (la
   session est oubliée localement, comme avant) ; `streamTicket` suit encore les
   redirections, rien n'y fuit, et un test le fixe.
+
+**Le lot 17 (#148, fusionné le 10/12 par #154)** : une piste du serveur qui
+commence à jouer envoie `POST /api/v2/scrobbles` avec `submission: false`, qui
+alimente `now-playing`. Les règles N14 à N18 sont dans
+`docs/ecoutes-vers-le-serveur.md`.
+- Envoi au mieux : une fois par piste, sous le compte ouvert à son début ; ni
+  file, ni identifiant d'opération, ni redirection suivie. Le corps ne se
+  rejoue pas (`ServerHttp.postUneFois`), sinon OkHttp le renvoyait sur un
+  `408` ou un `503` avec `Retry-After: 0`. Rien pour une piste de l'appareil.
+- Rien à la reprise après une pause : le serveur ne périme pas l'état.
+- `SignalEnCours` : une nouvelle piste annule les signaux en vol et attend
+  **tous** ceux qui ne sont pas finis, pas seulement le dernier (trois pistes
+  rapides faisaient partir le troisième signal avant la fin du premier).
+- Le compte de la piste est comparé à celui de la session **avant**
+  `authorize()` : un signal qui ne partira pas ne renouvelle pas le jeton d'un
+  autre compte, et ne peut pas fermer sa session.
+- Le test de repli de `CollectionScreenTest` était bien creux : il exige
+  maintenant un défilement réel de 240 px.
+- Deux passes de CodeRabbit et Greptile sur la PR Bitbucket : quatre remarques
+  corrigées, les autres refusées. Décision du mainteneur : le client reste tel
+  quel sur la durée de l'état « en cours », le défaut est côté serveur (#506).
 
 Le bump Dependabot du groupe `gradle-all` (#143) est fusionné le 07/12.
 
