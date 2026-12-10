@@ -199,43 +199,16 @@ class ServerHttp(
             ?: raw.ifBlank { "Erreur $code" }
 
         return when (code) {
-            in DEPLACEMENTS -> ServerException.Redirected(message, code, adresseHttps(serverUrl), coupure)
+            in DEPLACEMENTS -> ServerException.Redirected(
+                message,
+                code,
+                adresseHttps(serverUrl, depart = request.url, location = header("Location")),
+                coupure,
+            )
             401, 403 -> ServerException.Unauthorized(message, coupure)
             in 400..499 -> ServerException.Rejected(message, httpCode = code, cause = coupure)
             else -> ServerException.Unexpected(message, coupure, httpCode = code)
         }
-    }
-
-    /**
-     * L'adresse saisie, passée en HTTPS, quand cette redirection ne fait que ce
-     * passage : de `http` vers `https`, sur le même hôte, au même chemin et
-     * avec la même requête. Seul le port peut changer (de 80 à 443). C'est le
-     * cas d'une adresse saisie en `http://` devant un relais qui pousse vers
-     * HTTPS.
-     *
-     * `null` dans tout autre cas : l'adresse d'un autre hôte, ou d'une autre
-     * page, viendrait du relais, et ne se propose pas. L'identifiant et le mot
-     * de passe qu'une adresse saisie porterait sont retirés : la proposition
-     * s'affiche.
-     */
-    private fun Response.adresseHttps(serverUrl: String): String? {
-        val depart = request.url
-        val cible = header("Location")?.let(depart::resolve) ?: return null
-        val seulementHttps = depart.scheme == "http" &&
-            cible.scheme == "https" &&
-            cible.host == depart.host &&
-            cible.encodedPath == depart.encodedPath &&
-            cible.encodedQuery == depart.encodedQuery
-        if (!seulementHttps) return null
-        return parseBase(serverUrl).newBuilder()
-            .scheme("https")
-            .port(cible.port)
-            .username("")
-            .password("")
-            .fragment(null)
-            .build()
-            .toString()
-            .trimEnd('/')
     }
 
     companion object {
@@ -258,12 +231,52 @@ class ServerHttp(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         /**
-         * Les statuts qui renvoient vers une autre adresse : ceux qu'OkHttp
-         * suivrait. Un `304` dit de reprendre une copie en cache, un `300` ou
-         * un `305` ne désignent pas une adresse à joindre : ils restent des
-         * réponses inattendues.
+         * Les statuts qui désignent une adresse à joindre à la place de
+         * celle-ci. Un `304` dit de reprendre une copie en cache, un `300`
+         * propose un choix et un `305` est abandonné par HTTP : ils restent
+         * des réponses inattendues.
          */
         private val DEPLACEMENTS = setOf(301, 302, 303, 307, 308)
+
+        /**
+         * L'adresse saisie, passée en HTTPS, quand une redirection ne fait que
+         * ce passage : de `http` vers `https`, sur le même hôte, au même chemin,
+         * avec la même requête et sur le même port. Seul le passage du port par
+         * défaut de HTTP à celui de HTTPS (de 80 à 443) est admis. C'est le cas
+         * d'une adresse saisie en `http://` devant un relais qui pousse vers
+         * HTTPS.
+         *
+         * `null` dans tout autre cas : l'adresse d'un autre hôte, d'un autre
+         * port ou d'une autre page viendrait du relais, et ne se propose pas.
+         * L'identifiant et le mot de passe qu'une adresse saisie porterait sont
+         * retirés, puisque la proposition s'affiche.
+         *
+         * @param serverUrl l'adresse saisie.
+         * @param depart l'URL de la requête redirigée.
+         * @param location l'en-tête `Location` de la réponse, relatif ou non.
+         */
+        internal fun adresseHttps(serverUrl: String, depart: HttpUrl, location: String?): String? {
+            val cible = location?.let(depart::resolve) ?: return null
+            val passageAuPortHttps =
+                depart.port == HttpUrl.defaultPort("http") && cible.port == HttpUrl.defaultPort("https")
+            val portAdmis = cible.port == depart.port || passageAuPortHttps
+            val seulementHttps = depart.scheme == "http" &&
+                cible.scheme == "https" &&
+                cible.host == depart.host &&
+                portAdmis &&
+                cible.encodedPath == depart.encodedPath &&
+                cible.encodedQuery == depart.encodedQuery
+            if (!seulementHttps) return null
+            return parseBase(serverUrl).newBuilder()
+                .scheme("https")
+                .port(cible.port)
+                .username("")
+                .password("")
+                .fragment(null)
+                .build()
+                .toString()
+                .trimEnd('/')
+        }
 
         /**
          * Les délais par défaut d'OkHttp portent sur chaque étape prise à part ;
