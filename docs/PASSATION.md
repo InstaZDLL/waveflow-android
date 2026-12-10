@@ -226,8 +226,19 @@ Le bump Dependabot du groupe `gradle-all` (#143) est fusionné le 07/12.
 
 #108 (« <unknown> » dans la file) est fermée le 07/12 : plus reproduite.
 
-Aucune vague n'est tracée après la vague 6 : la suivante se trace à la
-demande de l'utilisateur.
+**La vague 7 est tracée le 10/12** (label `vague: 7`) : les données
+personnelles et les contenus du serveur que le client n'utilisait pas,
+regroupés en quatre lots plutôt qu'une PR par route (décision du mainteneur).
+- **#155, lot A** : la synchronisation (`/sync/snapshot`, `/sync/changes`,
+  RFC-003 du serveur), puis les favoris, les notes, l'historique et les
+  signets ; écritures hors ligne en file, avec `x-waveflow-operation-id`. Il
+  porte la seule migration Room de la vague.
+- **#156, lot C** : les radios du serveur. Sans Room, en parallèle de A.
+- **#157, lot B** : les playlists du serveur, intelligentes, les partages et la
+  file synchronisée. Après A.
+- **#158, lot D** : les podcasts du serveur. Après A.
+
+Les paroles du serveur étaient déjà branchées (`HttpCatalogApi.lyrics`).
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
 
