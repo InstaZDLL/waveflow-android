@@ -17,8 +17,9 @@ Ce qui est dit du serveur a été lu dans son code, au commit `0d378edf` :
 `src/services/playback.rs`, `src/api/access.rs`, `src/api/error.rs` et
 `src/services/model/personal.rs`.
 
-**Les règles marquées « à trancher » portent la recommandation de l'ouvrier.**
-Elles seront réécrites une fois tranchées par le mainteneur, avant le code.
+Les choix de produit ont été tranchés par le mainteneur le 10/12, avant le
+code, avec quatre garde-fous : l'isolation des comptes (D1), le chargement des
+fiches (D27), les seuils des signets (D29) et l'accusé de réception (D13).
 
 ## Le problème
 
@@ -104,16 +105,19 @@ le téléphone ne pouvait en poser aucun.
 
 ### La projection
 
-**D1. Les données personnelles se rangent par compte**, sous la clé de compte
-que les écoutes emploient déjà (`cleDuCompte` : l'adresse sous sa forme
-canonique et le nom d'utilisateur). Rien de ce qu'un compte a reçu ne se
-montre sous un autre. **À trancher** — recommandation : la projection d'un
-compte **reste** à la déconnexion, comme la file des écoutes (décision du
-lot 13), et la reconnexion au même compte reprend à son curseur.
+**D1. Tout ce qui se garde se range par serveur et par compte**, sous la clé
+de compte que les écoutes emploient déjà (`cleDuCompte` : l'adresse sous sa
+forme canonique, « # », puis le nom d'utilisateur). Deux comptes d'un même
+serveur ont deux clés, comme un même nom sur deux serveurs. Le curseur, les
+favoris, les notes, l'historique, les signets, les fiches (D27) et les
+écritures en attente portent tous cette clé, et chaque lecture la filtre :
+rien de ce qu'un compte a reçu ou écrit ne se montre, ni ne part, sous un
+autre.
 
 **D2. La première relève d'un compte prend un instantané**, qui remplace en
-une transaction Room toute la projection du compte et son curseur. Une
-relève interrompue ne laisse jamais une projection à moitié remplacée.
+une transaction Room toute la projection du compte et son curseur. Un compte
+sans curseur est un compte jamais relevé. Une relève interrompue ne laisse
+jamais une projection à moitié remplacée.
 
 **D3. Ensuite, la relève demande les changements depuis le curseur**, par
 pages de 500, tant que `has_more` est vrai. Chaque page s'applique, curseur
@@ -121,20 +125,25 @@ compris, dans une seule transaction : une page interrompue ne change rien, et
 la suivante repart du dernier curseur écrit.
 
 **D4. Un changement s'applique selon son type et son action** (tableau
-ci-dessus). Un type, une action ou un champ inconnus s'ignorent, et le
-curseur avance. Un changement d'un type connu dont le corps ne se lit pas
+ci-dessus), de façon idempotente : recevoir deux fois la même page ne change
+rien à la projection. Un type, une action ou un champ inconnus s'ignorent, et
+le curseur avance. Un changement d'un type connu dont le corps ne se lit pas
 fait jeter la projection du compte et reprendre un instantané (RFC-003).
 
 **D5. Un `409` dont le code est `cursor_expired` fait jeter la projection du
 compte et reprendre un instantané**, puis les changements depuis son curseur.
 Jamais une reprise au curseur suivant le plus ancien gardé : elle sauterait
 en silence ce que la purge a retiré. Un `409` d'un autre code est un échec
-ordinaire. La file d'écritures (D11) n'est pas touchée : ce sont des
+ordinaire. La file d'écritures (D14) n'est pas touchée : ce sont des
 intentions de l'utilisateur, pas des copies du serveur.
 
 **D6. Une relève écrit sous le compte du jeton qui l'a faite**, celui que
 rend `authorize()`. Une session changée pendant la requête n'y change rien :
-la réponse reste celle de ce compte, et se range sous lui.
+la réponse reste celle de ce compte, et se range sous lui. Si les données de
+ce compte ont été effacées pendant la requête (D8 bis), la réponse se jette :
+l'effacement et l'écriture d'une réponse passent l'un après l'autre sous un
+même verrou, et l'écriture vérifie sous ce verrou qu'aucun effacement de ce
+compte n'est passé depuis le début de la relève.
 
 **D7. L'historique ne garde que les écoutes terminées** (`submission: true`,
 action `append`) ; les signaux « en cours » s'ignorent. Il garde au plus les
@@ -144,15 +153,29 @@ envoyée par ce téléphone (N1) y revient par le journal comme les autres.
 **D8. Un signet par piste et par compte** : un `upsert` le remplace, un
 `delete` l'efface, qu'il y en ait un ou non.
 
-**D9. Les playlists, les partages et la file du serveur sont rangés, pas
-affichés** : c'est #157. **À trancher** — recommandation : une table
-générique (le compte, le type, l'identifiant, le corps JSON tel que reçu),
-que #157 projettera à sa façon sans nouvelle migration (D30).
+**D8 bis. La déconnexion garde les données du compte**, comme la file des
+écoutes (décision du lot 13) : la reconnexion au même compte reprend à son
+curseur. **Effacer les données d'un compte** est une action à part, proposée
+à la déconnexion (« Se déconnecter et effacer ses données ») : elle retire,
+en une transaction, le curseur, les favoris, les notes, l'historique, les
+signets, les fiches et les écritures en attente de ce compte, et de lui
+seul. Les écoutes en attente (N5) restent : ce sont des écoutes faites, pas
+une copie du serveur, et la décision du lot 13 les garde à la déconnexion.
+
+**D9. Les playlists, les partages et la file du serveur s'ignorent** : ni
+l'instantané ni les changements n'en gardent rien (décision du mainteneur).
+#157 aura ses tables et sa migration. **Comme ce lot fait avancer le curseur
+sans garder ces types, #157 doit reprendre un instantané complet après sa
+migration**, et non les changements depuis le curseur enregistré : ceux-là ne
+redonneraient jamais les playlists créées avant. Il suffit que sa migration
+efface les curseurs (`DELETE FROM synchro_curseurs`) : un compte sans curseur
+prend un instantané à sa prochaine relève (D2), qui remplace toute sa
+projection, et la file d'écritures n'en est pas touchée. Ce lot n'a rien
+d'autre à préparer.
 
 ### Quand relever
 
-**D10. À trancher** — recommandation : **pas de socket dans ce lot**. Une
-relève part :
+**D10. Pas de socket dans ce lot.** Une relève part :
 
 - au démarrage de l'application, une fois la session relue ;
 - à l'ouverture d'une session ;
@@ -175,19 +198,21 @@ relance : rien ne presse, la projection d'avant reste affichée.
 comme le catalogue et les écoutes. Refusée encore, ou sans session, elle
 s'arrête.
 
-**D13. L'accusé de réception.** **À trancher** — recommandation : après une
+**D13. L'accusé de réception part après l'écriture durable.** Après une
 relève qui a fait avancer le curseur, `PUT /sync/ack` part une fois, au
-mieux, avec l'appareil de la session ; un échec se journalise et rien
-d'autre.
+mieux, avec l'appareil de la session et le curseur **déjà écrit** : les
+données et leur curseur ont été écrits dans Room dans une même transaction,
+validée avant l'accusé. Une relève dont l'écriture échoue n'accuse rien. Un
+échec de l'accusé se journalise, et rien d'autre.
 
 ### La file d'écritures
 
 **D14. Toute écriture entre d'abord dans une file sur disque**, la table
-Room `ecritures_en_attente`, avant le premier essai : un favori posé, retiré,
-une note, un signet posé ou effacé. Chaque ligne garde le compte qui l'a
-faite, son identifiant d'opération, la méthode, le chemin, le corps, sa
+Room `ecritures_en_attente`, avant le premier essai : un favori posé ou
+retiré, une note, un signet posé ou effacé. Chaque ligne garde le compte qui
+l'a faite, son identifiant d'opération, la méthode, le chemin, le corps, sa
 cible (par exemple `favorite:track:<id>`) et le nombre d'essais comptés. Les
-lots B et D y mettent leurs écritures.
+lots B et D y mettront leurs écritures.
 
 **D15. Chaque écriture porte son identifiant d'opération**, un UUID tiré
 quand elle entre dans la file, envoyé à chaque essai dans
@@ -207,13 +232,15 @@ Toucher dix fois le cœur hors ligne laisse donc une écriture, pas dix.
 
 **D18. Une écriture ne part que vers le compte qui l'a faite**, comme une
 écoute (N3) : une autre session la laisse en file sans compter d'essai, et
-une déconnexion explicite ne vide pas la file.
+une déconnexion ne vide pas la file (D8 bis).
 
 **D19. Le rythme est celui des écoutes** : une écriture à la fois, la plus
 ancienne d'abord ; le premier échec arrête la tournée (N10) ; l'attente qui
 suit double de 30 s à 30 min (N11) ; une écriture notée, une session ouverte,
-le démarrage et le retour du réseau relancent (N12). La file d'écritures a
-sa propre boucle, à côté de celle des écoutes, et n'y touche pas.
+le démarrage et, pendant l'attente qui suit un échec, le retour du réseau
+relancent une tournée (N12, avec le même suivi du réseau). La file
+d'écritures a sa propre boucle, à côté de celle des écoutes, et n'y touche
+pas.
 
 **D20. Ce que décide une réponse :**
 
@@ -230,8 +257,8 @@ sa propre boucle, à côté de celle des écoutes, et n'y touche pas.
 | toute autre : `500`, `400`, réponse illisible | reste | oui |
 
 Un `409` `conflict` ne vient pas d'un corps changé, que la file ne change
-jamais : il dit que l'identifiant a servi ailleurs. RFC-003 demande alors un
-nouvel identifiant. Un `422` ne changera pas en renvoyant : le client
+jamais : il dit que l'identifiant a servi ailleurs, et RFC-003 demande alors
+un nouvel identifiant. Un `422` ne changera pas en renvoyant : le client
 n'envoie ni note hors de 0 à 5, ni position négative, ni appareil (D22).
 Une écriture abandonnée quitte aussi l'affichage (D16) : le cœur revient à
 ce que dit la projection.
@@ -246,12 +273,12 @@ change rien à la projection.
 
 ### Les favoris et les notes
 
-**D23. À trancher** — recommandation : **seules les entités du serveur**
-(pistes, albums, artistes) se mettent en favori ou se notent. Une piste de
-l'appareil n'a pas d'identifiant côté serveur, et RFC-003 ne rapproche jamais
-une piste locale d'une piste du serveur.
+**D23. Seules les entités du serveur** (pistes, albums, artistes) se mettent
+en favori ou se notent. Une piste de l'appareil n'a pas d'identifiant côté
+serveur, et RFC-003 ne rapproche jamais une piste locale d'une piste du
+serveur.
 
-**D24. Le cœur. À trancher** — recommandation :
+**D24. Le cœur :**
 
 - à Now Playing, à droite du titre, pour une piste du serveur : l'en-tête du
   lecteur est plein et le reste (voir PASSATION, « L'en-tête du lecteur ») ;
@@ -260,51 +287,72 @@ une piste locale d'une piste du serveur.
 - dans le menu ⋮ d'une ligne de piste du serveur : « Ajouter aux favoris » ou
   « Retirer des favoris ». Pas de cœur sur chaque ligne.
 
-**D25. Les étoiles. À trancher** — recommandation : **dans un menu
-seulement**. « Noter… » ouvre une feuille à cinq étoiles, depuis le menu ⋮
-d'une ligne, de Now Playing et des pages d'album et d'artiste. Toucher
-l'étoile de la note en cours l'efface (`rating: 0`). Les étoiles ne
-s'affichent pas dans les listes.
+**D25. Les étoiles, dans un menu seulement.** « Noter… » ouvre une feuille à
+cinq étoiles, depuis le menu ⋮ d'une ligne de piste du serveur, depuis
+Now Playing et depuis les pages d'album et d'artiste. Toucher l'étoile de la
+note en cours l'efface (`rating: 0`). Les étoiles ne s'affichent pas dans les
+listes.
 
-**D26. La page des favoris.** **À trancher** — recommandation : une pastille
-« Favoris » dans le sélecteur de la Bibliothèque, après « Playlists ». La
-page montre les titres, les albums et les artistes favoris, le plus récent
-d'abord. Une piste s'y joue comme dans le catalogue du serveur.
+**D26. La page des favoris** s'ouvre par une pastille « Favoris » dans le
+sélecteur de la Bibliothèque, après « Playlists ». Elle montre les titres,
+les albums et les artistes favoris, le plus récent d'abord ; un favori posé
+sur le téléphone et encore en attente vient en tête. Une piste s'y joue comme
+dans le catalogue du serveur. Sans session, la page le dit.
 
-**D27. Les fiches des favoris.** Le journal et l'instantané ne donnent que
-des identifiants. **À trancher** — recommandation : une table de fiches
-(titre, artiste, album, durée, pochette) par compte, remplie à la demande
-par `GET /tracks/{id}`, `/albums/{id}` ou `/artists/{id}`, quatre requêtes
-au plus en même temps, et gardée d'une relève à l'autre. Les signets de
-l'instantané y versent leur piste. Une entité qui répond `404` ne s'affiche
-pas, sans être retirée des favoris (D16) : le serveur la cache peut-être
-seulement. Et une issue côté serveur pour une lecture groupée.
+**D27. Les fiches.** Le journal et l'instantané ne donnent que des
+identifiants. Une table de fiches (titre, artiste, album, durée, pochette),
+rangée par compte (D1), est remplie à la demande par `GET /tracks/{id}`,
+`/albums/{id}` ou `/artists/{id}`, et gardée d'une relève à l'autre. Pas de
+rafale à l'ouverture de la page :
+
+- une fiche ne se demande que pour une ligne **composée à l'écran**, et la
+  demande s'annule quand la ligne en sort avant la réponse ;
+- **quatre requêtes au plus** en même temps, pour toute l'application ; une
+  même fiche n'est jamais demandée deux fois à la fois ;
+- une fiche déjà connue ne se redemande pas : celles de la table, et celles
+  que portent les pistes des signets de l'instantané ;
+- une entité qui répond `404` ne s'affiche pas, sans être retirée des
+  favoris : le serveur la cache peut-être seulement. Une autre erreur laisse
+  la ligne en attente, et la prochaine composition redemande.
+
+Une lecture groupée côté serveur est demandée par le coordinateur.
 
 ### L'historique et les signets
 
-**D28. L'historique du serveur. À trancher** — recommandation : une section
-« Écouté récemment sur le serveur » en bas de la page des favoris, les 50
-dernières écoutes terminées, fiches résolues comme en D27. L'accueil garde
-son historique local tel quel.
+**D28. L'historique du serveur** s'affiche dans une section « Écouté
+récemment sur le serveur » en bas de la page des favoris : les 50 dernières
+écoutes terminées, fiches résolues comme en D27. L'accueil garde son
+historique local tel quel.
 
-**D29. Les signets. À trancher** — recommandation :
+**D29. Les signets.** Une **piste longue** dure 10 minutes au moins. Les
+seuils :
 
-- **la reprise** : une piste du serveur qui a un signet et qu'on lance depuis
-  son début reprend au signet, par un saut de l'enveloppe (R16 de
-  `docs/deplacement-dans-un-transcodage.md`), et un avis le dit avec
-  « Depuis le début » ;
-- **l'écriture** : le téléphone pose lui-même le signet d'une piste de plus
-  de 10 minutes, à la pause, au changement de piste et à l'arrêt, et
-  l'efface quand la piste finit (D17 fond ces écritures en une) ;
-- une section « Reprendre » sur la page des favoris liste les signets.
+- **la reprise** : une piste longue du serveur qui commence (un changement de
+  piste, à 5 s au plus de son début) reprend à son signet, s'il est placé à
+  30 s au moins du début et à plus de 60 s de la fin. Le saut passe par
+  l'enveloppe (R16 de `docs/deplacement-dans-un-transcodage.md`). Plus près
+  de la fin, la piste était écoutée : rien ne reprend ;
+- **l'avis** : la reprise le dit (« Repris à 1:23:45 »), avec l'action
+  « Depuis le début ». Cette demande explicite ramène la piste à 0:00 et
+  efface son signet : la prochaine fois, elle part du début ;
+- **l'écriture** : le téléphone pose le signet d'une piste longue du
+  serveur à la pause, quand on la quitte pour une autre et à l'arrêt du
+  lecteur, à la position atteinte, si elle est à 30 s au moins du début.
+  Plus près du début, il n'écrit rien. À 60 s de la fin ou moins, ou quand
+  la piste va à son terme, la piste est écoutée : son signet s'efface. D17
+  fond ces écritures en une ;
+- le signet part sous le compte ouvert quand la piste a commencé (N3), et la
+  reprise lit les signets de ce compte ;
+- une section « Reprendre » sur la page des favoris liste les signets ; une
+  piste s'y lance et reprend à son signet par la même règle.
 
 ### La base
 
-**D30. Une seule migration pour la vague, de la version 3 à la 4.** Elle
-ajoute des tables à côté des autres, sans toucher à ce qui existe : le
-curseur par compte, les favoris, les notes, l'historique, les signets, les
-entités rangées pour #157 (D9), les fiches (D27) et la file d'écritures. La
-base reste `waveflow.db`, que la sauvegarde emporte comme l'historique.
+**D30. Une migration, de la version 3 à la 4.** Elle ajoute des tables à
+côté des autres, sans toucher à ce qui existe : le curseur par compte, les
+favoris, les notes, l'historique, les signets, les fiches (D27) et la file
+d'écritures. #157 ajoutera la sienne (D9). La base reste `waveflow.db`, que
+la sauvegarde emporte comme l'historique.
 
 ## Ce qui n'est pas éprouvé
 
