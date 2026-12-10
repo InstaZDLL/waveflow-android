@@ -228,8 +228,15 @@ c'est l'écoute de la piste, envoyée vingt secondes après son début (N1). Une
 pause prise avant ce moment retrouve donc l'état à la reprise. Une pause prise
 après ne le retrouve pas, mais une lecture continue ne le retrouve pas non
 plus. Renvoyer le signal à la reprise ne le rétablirait que dans le second
-cas, pour le reste de la piste. Garder l'état jusqu'à la fin de la piste est
-une autre règle, qui reste à décider.
+cas, pour le reste de la piste.
+
+Limite, côté serveur : aujourd'hui, une piste ne paraît en cours que jusqu'à
+ce que son écoute soit acceptée, soit vingt secondes environ. Une écoute
+envoyée en retard depuis la file efface de même l'état de la piste qui joue
+alors. Le client reste tel quel ; le défaut est suivi par
+[waveflow-server#506](https://github.com/InstaZDLL/waveflow-server/issues/506).
+Si le serveur ajoute un jour une expiration à l'état en cours, le client
+devra renvoyer le signal à la reprise.
 
 **N18. Un seul signal en vol.** Une piste qui commence annule le signal de la
 précédente s'il est encore en vol. Le sien ne part qu'une fois cette
