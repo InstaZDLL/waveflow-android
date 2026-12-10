@@ -67,11 +67,11 @@ Une déconnexion explicite ne vide pas non plus la file : ses écoutes repartent
 Notée sans session ouverte, elle ne part pas : il n'y a personne à qui
 l'attribuer.
 
-**N4. « En cours d'écoute » (`submission: false`) ne part pas pour
-l'instant.** Le serveur l'accepte et s'en sert pour `GET /api/v2/now-playing` ;
-il ne le transfère pas aux services extérieurs et ne le met pas en file,
-puisqu'il serait périmé à la livraison. Aucun écran du client ne lit
-`now-playing`. Son envoi est un chantier à part.
+**N4. « En cours d'écoute » (`submission: false`) ne passe pas par la file.**
+Le serveur s'en sert pour `GET /api/v2/now-playing` ; il ne le transfère pas
+aux services extérieurs et ne le met pas en file, puisqu'il serait périmé à la
+livraison. Le client ne le met pas en file non plus : il suit ses propres
+règles, N14 à N18 (#148). Aucun écran du client ne lit `now-playing`.
 
 ### La file
 
@@ -166,6 +166,80 @@ l'aveugle.
 dans un `WorkManager`. Une écoute part tant que le processus vit ; ce qui reste
 en file repart au démarrage suivant (N5, N12).
 
+## « En cours d'écoute »
+
+Issue #148. Lu dans le code du serveur au même commit `0d378edf` :
+`src/services/playback.rs`, `src/api/playback.rs`, `src/api/access.rs`,
+`src/services/projections.rs`, `src/services/statistics/mod.rs`,
+`src/services/mixes/mod.rs`, `src/services/local_similar/mod.rs`,
+`src/services/library_lifecycle/missing.rs` et
+`migrations-v2/20260802020000_user_data.sql`.
+
+### Ce que le serveur fait du signal
+
+- `POST /api/v2/scrobbles` avec `submission: false` écrit une ligne de
+  `play_event` marquée `submission = 0`, puis remplace la ligne du compte dans
+  `now_playing` (une par compte) : la piste, et `started_at`, la date de
+  `played_at`, ou celle du serveur s'il manque. Réponse `204`.
+- **Il ne compte pas d'écoute.** Le nombre d'écoutes et la dernière écoute
+  d'une piste ou d'un album, les statistiques, les mixes (`never-played`,
+  `forgotten-favourites`, les plus écoutées) et les artistes proches ne lisent
+  que `submission = 1`. Il n'entre pas non plus dans la file vers ListenBrainz,
+  Maloja ou Last.fm. `GET /api/v2/history` le montre, marqué
+  `"submission": false` ; le client ne lit pas cette route. Seule la page des
+  pistes disparues, pour l'administrateur, compte toutes les lignes de
+  `play_event`.
+- **L'état n'expire pas.** `now_playing` n'a pas de durée de vie, et
+  `GET /api/v2/now-playing` le lit sans filtre de date. Il disparaît quand le
+  même compte envoie une écoute terminée (`submission: true`), quelle que soit
+  la piste, ou quand la piste ou le compte est supprimé. Or N1 envoie
+  l'écoute après vingt secondes de lecture : sur le serveur, une piste ne
+  paraît donc en cours que pendant ses vingt premières secondes environ.
+- **L'identifiant d'opération ne sert à rien ici.** Sans
+  `X-WaveFlow-Operation-Id`, le serveur en tire un lui-même, et le réserve de
+  la même façon. L'en-tête ne sert qu'à reconnaître un renvoi, et le signal
+  n'est jamais renvoyé.
+
+### Les règles
+
+**N14. Le signal part une fois par piste du serveur, quand elle commence à
+jouer.** Il part quand le son commence, et non quand la piste est seulement
+posée dans le lecteur. Une piste changée pendant la pause part donc à la
+reprise. Une piste que la répétition relance repart à chaque tour. Le corps
+est `{"track_id": "<uuid>", "submission": false}`, sans `played_at` : le
+serveur date lui-même le début, à son horloge, et une horloge du téléphone en
+avance ne peut pas le faire refuser. Une piste de l'appareil ne part jamais,
+ni une piste dont l'identifiant n'est pas un UUID (N2).
+
+**N15. Le signal part sous le compte ouvert quand la piste a commencé**, le
+compte que N3 note au changement de piste. Au moment de l'envoi, ce compte est
+comparé à celui de la session. S'il a changé, ou s'il n'y a plus de session,
+rien ne part.
+
+**N16. Le signal part au mieux.** Il n'a ni file, ni renvoi, ni second essai,
+ni identifiant d'opération. Une requête perdue ne se rattrape pas, puisque
+l'état est périmé dès la piste suivante. Une erreur se journalise, et rien
+d'autre : injoignable, refus, panne, ou redirection. Le signal passe par le
+même client que les écoutes, qui ne suit pas les redirections (N8).
+
+**N17. La reprise après une pause ne renvoie rien.** Le temps ne périme pas
+l'état : une pause, si longue soit-elle, ne l'efface pas. Ce qui l'efface,
+c'est l'écoute de la piste, envoyée vingt secondes après son début (N1). Une
+pause prise avant ce moment retrouve donc l'état à la reprise. Une pause prise
+après ne le retrouve pas, mais une lecture continue ne le retrouve pas non
+plus. Renvoyer le signal à la reprise ne le rétablirait que dans le second
+cas, pour le reste de la piste. Garder l'état jusqu'à la fin de la piste est
+une autre règle, qui reste à décider.
+
+**N18. Un seul signal en vol.** Une piste qui commence annule le signal de la
+précédente s'il est encore en vol. Le sien ne part qu'une fois cette
+annulation faite. Une piste sautée avant d'avoir joué n'envoie rien (N14).
+Aucune temporisation n'est ajoutée : un signal attendu n'en serait que plus
+vite périmé. Un renouvellement du jeton que le signal a lancé va à son terme :
+seul l'envoi s'annule. Annulé en route, ce renouvellement perdrait sa réponse,
+alors que le serveur aurait déjà remplacé le jeton de rafraîchissement, et la
+session serait perdue.
+
 ## Ce qui n'est pas éprouvé
 
 - La garde du compte entre la lecture de la session et l'envoi (N3) suit le
@@ -189,3 +263,13 @@ en file repart au démarrage suivant (N5, N12).
   qui refuse l'écriture dans la file (`SQLiteException`, disque plein) laisse
   de même l'écoute dans l'historique sans qu'elle parte : c'est journalisé, et
   la lecture continue.
+- La reprise après une pause (N17) ne s'éprouve que sur `SignalEnCours`, sans
+  le lecteur : sous Robolectric, une piste du serveur mise en pause après
+  avoir joué reste en tampon, et la reprise ne la fait jamais rejouer.
+- Un signal annulé (N18) dont la requête était déjà arrivée au serveur peut y
+  être traité après celui de la piste suivante, et la remplacer dans
+  `now_playing`. L'annulation ferme la connexion, mais ce que le serveur fait
+  d'une requête déjà lue n'est pas éprouvé.
+- Le renouvellement du jeton que l'annulation d'un signal laisse aller à son
+  terme (N18) n'est pas éprouvé : c'est une course entre l'annulation et la
+  réponse du serveur.
