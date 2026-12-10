@@ -165,6 +165,19 @@ en une transaction, le curseur, les favoris, les notes, l'historique, les
 signets, les fiches et les écritures en attente de ce compte, et de lui
 seul. Les écoutes en attente (N5) restent : ce sont des écoutes faites, pas
 une copie du serveur, et la décision du lot 13 les garde à la déconnexion.
+Une piste du compte effacé peut jouer encore : rien de ce qu'elle écrit
+ensuite (un signet à la pause, à la fin) n'entre en file. Chaque compte a
+une **époque**, le nombre de ses effacements depuis le démarrage ; le
+lecteur la lit quand une piste commence, avec son compte, et l'écriture la
+porte. Elle entre en file sous le verrou de l'effacement, si l'époque n'a
+pas bougé : avant l'effacement, qui la retire, ou jamais. L'époque avance
+avant l'effacement, même s'il échoue ensuite. Une note ou un favori, qui
+s'écrivent sous le compte ouvert, passent sous le même verrou. Une simple
+déconnexion ne change pas l'époque : les écritures de la piste en cours
+attendent la reconnexion du compte (D18). Un effacement que la base refuse
+le dit (« Déconnecté, mais les données du compte n'ont pas pu être
+effacées. »), d'où qu'on vienne, avec « Réessayer », sans rouvrir la
+session.
 
 **D9. Les playlists, les partages et la file du serveur s'ignorent** : ni
 l'instantané ni les changements n'en gardent rien (décision du mainteneur).
@@ -185,7 +198,7 @@ d'autre à préparer.
 - à l'ouverture d'une session ;
 - au retour de l'application au premier plan ;
 - après une tournée de la file d'écritures qui a remis au moins une
-  écriture (D19) ;
+  écriture (D19), même si la marque de la remise échoue ensuite ;
 - à l'ouverture de la page des favoris.
 
 Pas de minuteur, ni en arrière-plan ni au premier plan, et pas de
@@ -204,10 +217,12 @@ s'arrête.
 
 **D13. L'accusé de réception part après l'écriture durable.** Après une
 relève qui a fait avancer le curseur, `PUT /sync/ack` part une fois, au
-mieux, avec l'appareil de la session et le curseur **déjà écrit** : les
-données et leur curseur ont été écrits dans Room dans une même transaction,
-validée avant l'accusé. Une relève dont l'écriture échoue n'accuse rien. Un
-échec de l'accusé se journalise, et rien d'autre.
+mieux, avec l'appareil de la session et le dernier curseur **déjà écrit** :
+les données et leur curseur ont été écrits dans Room dans une même
+transaction, validée avant l'accusé. Une relève qui a écrit une page puis
+échoue sur la suivante accuse quand même ce qu'elle a écrit ; une relève qui
+n'a rien écrit n'accuse rien. Un échec de l'accusé se journalise, et rien
+d'autre.
 
 ### La file d'écritures
 
@@ -226,21 +241,28 @@ réponse revienne ne s'applique pas deux fois.
 **D16. L'affichage montre la projection, puis les écritures en attente du
 compte par-dessus**, dans l'ordre de la file : un cœur touché hors ligne
 reste plein. Un changement du serveur sur la même cible ne défait pas une
-écriture en attente. Une fois l'écriture remise, le journal du serveur la
-porte après l'autre, et la relève suivante converge. Entre la remise et
-cette relève (un aller-retour, D10), l'affichage revient à la projection :
-le cœur peut se vider un instant. Une remise n'écrit pas elle-même dans la
-projection : elle pourrait y rétablir ce qu'une relève, partie entre-temps,
-a déjà retiré sur l'ordre d'un autre appareil, et l'écart resterait
-jusqu'au changement suivant.
+écriture en attente. Une écriture remise ne quitte pas la file : elle y est
+marquée remise, ne part plus, et reste posée sur l'affichage jusqu'à la
+relève qui la ramène. Cette relève note, avant sa première requête, la
+dernière écriture remise du compte ; elle retire de la file les remises
+jusqu'à celle-là dans la transaction de sa dernière page (ou de son
+instantané), pas avant : une page du milieu ne les porte peut-être pas
+encore. Ainsi ni le cœur ni un signet effacé ne reviennent un instant à la
+projection d'avant — une piste répétée ne saute pas à son vieux signet. Une
+remise n'écrit pas dans la projection : elle pourrait y rétablir ce qu'une
+relève, partie entre-temps, a déjà retiré sur l'ordre d'un autre appareil,
+et l'écart resterait jusqu'au changement suivant. Les écritures remises en
+attente de leur relève comptent dans le plafond de la file (D21).
 
 **D17. Une nouvelle écriture sur une cible remplace celle qui l'attend
 encore sans avoir jamais été essayée**, qui sort de la file. Une écriture
 déjà essayée reste : le serveur a pu l'appliquer ; la nouvelle la suit.
 Toucher dix fois le cœur hors ligne laisse donc une écriture, pas dix.
-L'envoi marque l'écriture « essayée » avant de partir ; si une nouvelle
-l'a remplacée entre sa lecture et cette marque, elle ne part pas, et la
-nouvelle passe ensuite.
+L'envoi obtient d'abord un jeton du compte de l'écriture : sans lui (pas de
+session, renouvellement impossible hors ligne), elle n'est pas essayée et
+reste remplaçable. Puis il la marque « essayée » juste avant de partir ; si
+une nouvelle l'a remplacée entre sa lecture et cette marque, elle ne part
+pas, et la nouvelle passe ensuite.
 
 **D18. Une écriture ne part que vers le compte qui l'a faite**, comme une
 écoute (N3) : une autre session la laisse en file sans compter d'essai, et
@@ -293,7 +315,11 @@ serveur.
 **D24. Le cœur :**
 
 - à Now Playing, à droite du titre, pour une piste du serveur : l'en-tête du
-  lecteur est plein et le reste (voir PASSATION, « L'en-tête du lecteur ») ;
+  lecteur est plein et le reste (voir PASSATION, « L'en-tête du lecteur »).
+  Le cœur et « Noter… » ne s'y offrent que si la piste est du compte ouvert :
+  son compte est celui ouvert quand elle a commencé (N3), comme pour ses
+  écoutes et son signet. Une piste d'un autre serveur, qui continue après la
+  connexion à celui-ci, n'en a pas ;
 - dans la barre du haut d'une page d'album ou d'artiste du serveur, à côté
   du retour, avec l'étoile qui ouvre « Noter… » : la rangée de Lire et
   Aléatoire est celle de toutes les collections, et reste telle quelle ;
@@ -331,8 +357,15 @@ rafale à l'ouverture de la page :
   album et ses pistes, un artiste et ses albums, les résultats d'une
   recherche), rangées sous le compte qui les a lues ;
 - une entité qui répond `404` ne s'affiche pas, sans être retirée des
-  favoris : le serveur la cache peut-être seulement. Une autre erreur laisse
-  la ligne en attente, et la prochaine composition redemande.
+  favoris : le serveur la cache peut-être seulement. Une autre erreur fait
+  dire à la ligne « Fiche indisponible » ; une ligne de piste ajoute
+  « Touchez pour réessayer », et la toucher redemande. Une ligne d'album ou
+  d'artiste ouvre sa page, qui se charge d'elle-même et range sa fiche. La
+  prochaine composition redemande aussi ;
+- une fiche ne vaut que pour le compte qui l'a lue : la page ne pose sur une
+  ligne que les fiches du compte de sa vue, et l'observation des fiches
+  oublie sa dernière valeur quand plus rien ne la regarde, pour ne pas la
+  rendre sous le compte suivant.
 
 Une lecture groupée côté serveur est demandée :
 [InstaZDLL/waveflow-server#507](https://github.com/InstaZDLL/waveflow-server/issues/507).
@@ -355,7 +388,10 @@ seuils :
   de la fin, la piste était écoutée : rien ne reprend ;
 - **l'avis** : la reprise le dit (« Repris à 1:23:45 »), avec l'action
   « Depuis le début ». Cette demande explicite ramène la piste à 0:00 et
-  efface son signet : la prochaine fois, elle part du début ;
+  efface son signet : la prochaine fois, elle part du début. Si une autre
+  piste joue déjà quand on la touche, rien ne se fait : ni retour au début,
+  ni effacement. Si la base refuse l'effacement, un avis le dit, avec
+  « Réessayer ». Sous le lecteur plein écran, les avis se posent sur lui ;
 - **l'écriture** : le téléphone pose le signet d'une piste longue du
   serveur à la pause, quand on la quitte pour une autre et à l'arrêt du
   lecteur, à la position atteinte, si elle est à 30 s au moins du début.
@@ -394,13 +430,23 @@ la sauvegarde emporte comme l'historique.
   l'obtention du jeton, D6), la file qui relit le compte de la session
   après avoir pris un jeton (une session changée entre la lecture d'une
   écriture et son envoi, D18), une écriture remplacée entre sa lecture et sa
-  marque « essayée » (D17), un toucher du cœur pendant l'effacement de son
-  compte, et une fiche rangée par une autre demande entre le regard d'une
-  ligne et sa requête. Les gardes sont posées ; `runTest` ne les éprouve
-  pas. Sans garde : une note, ou un signet que le lecteur pose pour la piste
-  en cours, peut entrer en file sous un compte qu'on vient d'effacer ;
-  l'écriture ne part que si ce compte se reconnecte (D18). Le cas testé de D18 est celui
-  d'une session déjà ouverte sur un autre compte.
+  marque « essayée » (D17), un toucher du cœur ou une note pendant
+  l'effacement de son compte, une écriture remise pendant la lecture d'une
+  relève (elle reste pour la suivante, D16), et une fiche rangée par une
+  autre demande entre le regard d'une ligne et sa requête. Les gardes sont
+  posées ; `runTest` ne les éprouve pas. Le cas testé de D8 bis est celui
+  d'un signet écrit après l'effacement, celui de D18 d'une session déjà
+  ouverte sur un autre compte.
+- **L'effacement inachevé.** « Se déconnecter et effacer ses données »
+  ferme la session, puis efface. Si la base refuse, l'avis propose de
+  réessayer ; mais si le processus meurt entre les deux, rien ne retient la
+  demande : les données du compte restent, et l'action ne s'offre plus sans
+  session. Une demande d'effacement durable, reprise au démarrage, est
+  proposée à part.
+- **Le compte de la piste à Now Playing** se retient dans l'écran, sur le
+  même principe que le service (le compte ouvert quand la piste commence),
+  mais pas par lui : une piste restaurée au démarrage prend le premier
+  compte qui s'ouvre.
 - **Les fiches** sont éprouvées contre un faux catalogue, sur de vrais fils
   (concurrence de quatre, une requête par fiche, annulation à la dernière
   ligne) ; pas contre un vrai serveur. Elles partent une par une, en
