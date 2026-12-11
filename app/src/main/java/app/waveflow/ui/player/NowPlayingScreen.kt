@@ -1072,59 +1072,7 @@ private fun Feuilles(
     val fermer = { onChange(null) }
     when (feuille) {
         null -> Unit
-        Feuille.Plus -> WaveFlowSheet(onDismissRequest = fermer) {
-            // Elle défile : dans une fenêtre basse à police doublée, la boucle
-            // passerait sous le bord sans qu'on puisse l'atteindre.
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                SheetHeader(title = "Lecture", supporting = null)
-                Spacer(Modifier.height(8.dp))
-                // Une radio se joue à ×1 et ne se déplace pas (`docs/radios.md`,
-                // D11, D12) : ni vitesse ni boucle à régler pendant le direct.
-                val enDirect = track.source == TrackSource.Radio
-                if (!enDirect) {
-                    SheetOption(
-                        text = "Vitesse",
-                        supporting = PlaybackSpeed.format(state.playbackSpeed),
-                        leading = Icons.Rounded.Speed,
-                        interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Vitesse) },
-                    )
-                }
-                SheetOption(
-                    text = "Minuterie de veille",
-                    supporting = if (state.sleepTimerActive) "Active" else "Arrêter la lecture plus tard",
-                    leading = Icons.Rounded.Bedtime,
-                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Minuterie) },
-                )
-                if (!enDirect) {
-                    val boucle = loopOfTrack(state.abLoop, track.mediaId)
-                    SheetOption(
-                        text = "Boucle A-B",
-                        supporting = when (boucle) {
-                            AbLoopState.Off -> "Poser A à la position actuelle"
-                            is AbLoopState.Started -> "Poser B à la position actuelle"
-                            is AbLoopState.Armed -> "Effacer la boucle"
-                        },
-                        leading = Icons.Rounded.Loop,
-                        interaction = Modifier
-                            .clickable(role = Role.Button) {
-                                actions.onMarkAbLoop()
-                                fermer()
-                            }
-                            // Les bornes posées, pour le lecteur d'écran : rien ne change à l'œil.
-                            .semantics { loopBoundsDescription(boucle)?.let { stateDescription = it } },
-                    )
-                }
-                if (perso != null) {
-                    SheetOption(
-                        text = "Noter…",
-                        supporting = libelleDeLaNote(perso.note),
-                        leading = Icons.Rounded.StarBorder,
-                        interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Note) },
-                    )
-                }
-                Spacer(Modifier.height(24.dp))
-            }
-        }
+        Feuille.Plus -> FeuillePlus(state, track, actions, perso, onChange)
         Feuille.File -> QueueSheet(state, actions, onDismiss = fermer)
         // La session a pu se fermer pendant que la feuille était ouverte.
         Feuille.Note -> if (perso == null) {
@@ -1159,6 +1107,71 @@ private fun Feuilles(
 private const val PAUSED_SCALE = 0.92f
 
 /** Le balayage qui change de morceau. */
+/** La feuille « Plus » : la vitesse, la minuterie, la boucle et la note. */
+@Composable
+private fun FeuillePlus(
+    state: PlayerUiState,
+    track: PlayingTrack,
+    actions: NowPlayingActions,
+    perso: PersoDeLEntite?,
+    onChange: (Feuille?) -> Unit,
+) {
+    val fermer = { onChange(null) }
+    WaveFlowSheet(onDismissRequest = fermer) {
+        // Elle défile : dans une fenêtre basse à police doublée, la boucle
+        // passerait sous le bord sans qu'on puisse l'atteindre.
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            SheetHeader(title = "Lecture", supporting = null)
+            Spacer(Modifier.height(8.dp))
+            // Une radio se joue à ×1 et ne se déplace pas (`docs/radios.md`,
+            // D11, D12) : ni vitesse ni boucle à régler pendant le direct.
+            val enDirect = track.source == TrackSource.Radio
+            if (!enDirect) {
+                SheetOption(
+                    text = "Vitesse",
+                    supporting = PlaybackSpeed.format(state.playbackSpeed),
+                    leading = Icons.Rounded.Speed,
+                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Vitesse) },
+                )
+            }
+            SheetOption(
+                text = "Minuterie de veille",
+                supporting = if (state.sleepTimerActive) "Active" else "Arrêter la lecture plus tard",
+                leading = Icons.Rounded.Bedtime,
+                interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Minuterie) },
+            )
+            if (!enDirect) {
+                val boucle = loopOfTrack(state.abLoop, track.mediaId)
+                SheetOption(
+                    text = "Boucle A-B",
+                    supporting = when (boucle) {
+                        AbLoopState.Off -> "Poser A à la position actuelle"
+                        is AbLoopState.Started -> "Poser B à la position actuelle"
+                        is AbLoopState.Armed -> "Effacer la boucle"
+                    },
+                    leading = Icons.Rounded.Loop,
+                    interaction = Modifier
+                        .clickable(role = Role.Button) {
+                            actions.onMarkAbLoop()
+                            fermer()
+                        }
+                        // Les bornes posées, pour le lecteur d'écran : rien ne change à l'œil.
+                        .semantics { loopBoundsDescription(boucle)?.let { stateDescription = it } },
+                )
+            }
+            if (perso != null) {
+                SheetOption(
+                    text = "Noter…",
+                    supporting = libelleDeLaNote(perso.note),
+                    leading = Icons.Rounded.StarBorder,
+                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Note) },
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
 private val SWIPE_THRESHOLD = 96.dp
 
 /** La part du geste que la pochette suit : elle résiste, elle ne glisse pas. */
