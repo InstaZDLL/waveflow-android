@@ -41,3 +41,6 @@ google-services.json
 
 # Réglages et état local des agents (Claude Code)
 .claude/
+
+# État local des hooks d'outils (mimosa)
+.mimosa/
