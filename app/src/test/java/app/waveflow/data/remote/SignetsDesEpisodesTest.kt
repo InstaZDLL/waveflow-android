@@ -146,7 +146,22 @@ class SignetsDesEpisodesTest {
             ),
         )
 
-        assertEquals(setOf(EPISODE), enAttente)
+        assertEquals(mapOf(EPISODE to 1_000L), enAttente)
+    }
+
+    @Test
+    fun `apres un redemarrage, une position encore en file survit a sa remise puis a la releve`() = runTest {
+        // Écrite avant la mort du processus : la file la tient, la mémoire,
+        // neuve, ne sait rien.
+        file.lignes += ligne(EPISODE, 754_000L, remise = false)
+        val depuis = positions.marque(COMPTE)
+        val enAttente = episodesEnAttente(file.ecritures(COMPTE))
+
+        positions.lues(COMPTE, mapOf(EPISODE to 100_000L), depuis, enAttente)
+        file.remettreTout()
+        file.releve()
+
+        assertEquals(754_000L, signets.signet(COMPTE, EPISODE))
     }
 
     @Test
@@ -279,6 +294,11 @@ class SignetsDesEpisodesTest {
 
         fun remettreTout() {
             lignes.replaceAll { it.copy(essayee = true, remise = true) }
+        }
+
+        /** La relève retire les écritures remises. */
+        fun releve() {
+            lignes.removeAll { it.remise }
         }
     }
 

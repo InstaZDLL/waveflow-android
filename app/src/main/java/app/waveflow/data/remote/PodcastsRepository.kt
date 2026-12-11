@@ -16,13 +16,13 @@ import app.waveflow.model.PodcastsDuServeur
  * [positions], sous le compte du jeton qui les a lus (P10).
  *
  * @param enAttente les épisodes d'un compte dont la file tient une position
- *   pas encore remise au serveur ([episodesEnAttente]).
+ *   pas encore remise au serveur, avec cette position ([episodesEnAttente]).
  */
 class PodcastsRepository(
     private val api: PodcastsApi,
     private val session: ServerSessionRepository,
     private val positions: PositionsDesEpisodes,
-    private val enAttente: suspend (compte: String) -> Set<String> = { emptySet() },
+    private val enAttente: suspend (compte: String) -> Map<String, Long?> = { emptyMap() },
 ) {
 
     suspend fun apercu(): PodcastsDuServeur = autorise { url, jeton -> api.apercu(url, jeton) }
@@ -33,13 +33,13 @@ class PodcastsRepository(
     suspend fun abonnement(channelId: String): PodcastChannelDetail =
         avecLesPositions({ it.episodes }) { url, jeton -> api.abonnement(url, jeton, channelId) }
 
-    suspend fun sAbonner(adresse: String): PodcastChannel = autorise { url, jeton -> api.sAbonner(url, jeton, adresse) }
+    suspend fun sAbonner(adresse: String): PodcastChannel = gere { url, jeton -> api.sAbonner(url, jeton, adresse) }
 
-    suspend fun seDesabonner(channelId: String) = autorise { url, jeton -> api.seDesabonner(url, jeton, channelId) }
+    suspend fun seDesabonner(channelId: String) = gere { url, jeton -> api.seDesabonner(url, jeton, channelId) }
 
-    suspend fun actualiser() = autorise { url, jeton -> api.actualiser(url, jeton) }
+    suspend fun actualiser() = gere { url, jeton -> api.actualiser(url, jeton) }
 
-    suspend fun telecharger(episodeId: String) = autorise { url, jeton -> api.telecharger(url, jeton, episodeId) }
+    suspend fun telecharger(episodeId: String) = gere { url, jeton -> api.telecharger(url, jeton, episodeId) }
 
     /**
      * [appel], dont les épisodes ([episodesDe]) rangent leur position en
@@ -53,7 +53,7 @@ class PodcastsRepository(
         appel: suspend (String, String) -> T,
     ): T {
         var depart: PositionsDesEpisodes.Depart? = null
-        var attente = emptySet<String>()
+        var attente = emptyMap<String, Long?>()
         val (resultat, compte) = autoriseAvecLeCompte { lecteur, url, jeton ->
             depart = positions.marque(lecteur)
             attente = enAttente(lecteur)
@@ -67,13 +67,29 @@ class PodcastsRepository(
         autoriseAvecLeCompte { _, url, jeton -> appel(url, jeton) }.first
 
     /**
+     * Une écriture de gestion (P12) : elle ne part que sous le compte ouvert
+     * quand on l'a demandée, noté avant d'attendre la session. Une connexion
+     * en cours tient la session : sans cela, l'écriture partirait sous le
+     * compte qui se connecte.
+     */
+    private suspend fun <T> gere(appel: suspend (String, String) -> T): T {
+        val attendu = session.designee()?.compte ?: throw ServerException.Unauthorized(SESSION_FERMEE)
+        return autoriseAvecLeCompte(attendu) { _, url, jeton -> appel(url, jeton) }.first
+    }
+
+    /**
      * [appel] avec un jeton valide, et le compte qui a répondu ; un second
      * essai sur refus, avec un jeton renouvelé du même compte. L'adresse et
      * le jeton viennent du même appel à la session : demandés à part, ils
-     * pourraient venir de deux sessions.
+     * pourraient venir de deux sessions. Avec [attendu], rien ne part sous un
+     * autre compte que lui.
      */
-    private suspend fun <T> autoriseAvecLeCompte(appel: suspend (String, String, String) -> T): Pair<T, String> {
-        val premier = session.authorize() ?: throw ServerException.Unauthorized(SESSION_FERMEE)
+    private suspend fun <T> autoriseAvecLeCompte(
+        attendu: String? = null,
+        appel: suspend (String, String, String) -> T,
+    ): Pair<T, String> {
+        val premier = session.authorize()?.takeIf { attendu == null || it.compte == attendu }
+            ?: throw ServerException.Unauthorized(SESSION_FERMEE)
         return try {
             appel(premier.compte, premier.serverUrl, premier.accessToken) to premier.compte
         } catch (refus: ServerException.Unauthorized) {

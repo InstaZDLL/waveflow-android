@@ -67,6 +67,7 @@ data class PodcastActions(
     val onJouer: (PodcastEpisode) -> Unit = {},
     val onTelecharger: (PodcastEpisode) -> Unit = {},
     val onSAbonner: (String) -> Unit = {},
+    val onOuvrirLeFormulaire: () -> Unit = {},
     val onOublierLaDemande: () -> Unit = {},
     val onActualiser: () -> Unit = {},
     val onFermerLAvis: () -> Unit = {},

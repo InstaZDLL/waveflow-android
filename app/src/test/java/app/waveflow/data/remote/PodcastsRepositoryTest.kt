@@ -7,6 +7,10 @@ import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.FauxPodcastsApi
 import app.waveflow.testing.podcastChannel
 import app.waveflow.testing.podcastEpisode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,11 +32,13 @@ class PodcastsRepositoryTest {
     private val api = FauxPodcastsApi()
     private val positions = PositionsDesEpisodes()
 
-    private var enAttente = emptySet<String>()
+    private var enAttente = emptyMap<String, Long?>()
 
-    private suspend fun depot(): Pair<PodcastsRepository, ServerSessionRepository> {
+    private suspend fun depot(
+        serveur: FakeServerApi = FakeServerApi(),
+    ): Pair<PodcastsRepository, ServerSessionRepository> {
         val sessions = ServerSessionRepository(
-            api = FakeServerApi(),
+            api = serveur,
             store = FakeSessionStore(stored = connected),
             deviceName = "Pixel de test",
             now = { 0L },
@@ -85,13 +91,13 @@ class PodcastsRepositoryTest {
     @Test
     fun `un episode dont la position attend dans la file ne prend pas celle de la reponse`() = runTest {
         positions.ecrite(compte, "e1", 754_000L, epoque = 0)
-        enAttente = setOf("e1")
+        enAttente = mapOf("e1" to 754_000L)
         api.parusDe = { _, _ ->
             listOf(podcastEpisode(id = "e1", positionMs = 100_000L), podcastEpisode(id = "e2", positionMs = 5_000L))
         }
         // La file remet l'écriture pendant que la requête est en vol : c'est
         // l'attente au départ qui compte, la réponse ne la contient pas.
-        api.pendantLAppel = { enAttente = emptySet() }
+        api.pendantLAppel = { enAttente = emptyMap() }
         val (depot, _) = depot()
 
         val _ = depot.derniersParus()
@@ -111,6 +117,25 @@ class PodcastsRepositoryTest {
 
         assertTrue(echec is ServerException.Unauthorized)
         assertEquals(listOf("seDesabonner abonnement-1"), api.appels)
+    }
+
+    @Test
+    fun `une ecriture de gestion ne part pas sous le compte qui se connecte pendant qu'elle attend`() = runTest {
+        val serveur = FakeServerApi()
+        val (depot, sessions) = depot(serveur)
+        val porte = CompletableDeferred<Unit>()
+        serveur.loginGate = porte
+        // Une connexion tient la session pendant que l'écriture est demandée.
+        val connexion = launch { sessions.connect("https://musique.test", "invite", "secret") }
+        runCurrent()
+        val ecriture = async { runCatching { depot.actualiser() }.exceptionOrNull() }
+        runCurrent()
+
+        porte.complete(Unit)
+        connexion.join()
+
+        assertTrue(ecriture.await() is ServerException.Unauthorized)
+        assertTrue("rien n'est parti sous l'autre compte", api.appels.isEmpty())
     }
 
     @Test

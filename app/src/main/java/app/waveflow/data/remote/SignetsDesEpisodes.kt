@@ -67,17 +67,24 @@ class PositionsDesEpisodes(private val epoqueDe: (compte: String) -> Int = { 0 }
     /**
      * Le serveur a rendu [positions] sous [compte], pour une requête partie à
      * [depuis]. Rien ne se range si les données du compte ont été effacées
-     * depuis. Les épisodes de [enAttente], dont une écriture n'était pas encore
-     * remise au départ, gardent ce que le téléphone a écrit : la réponse ne
-     * peut pas la contenir, et la mémoire, préférée à l'écriture une fois
-     * remise, ramènerait la position d'avant.
+     * depuis. Pour les épisodes de [enAttente], dont une écriture n'était pas
+     * encore remise au départ, c'est la position de cette écriture qui se
+     * range : la réponse ne peut pas la contenir, et la mémoire, préférée à
+     * l'écriture une fois remise, ramènerait la position d'avant. Rangée, elle
+     * survit à la relève qui retirera l'écriture remise, même quand la mémoire
+     * ne la tenait pas encore (après un redémarrage).
      */
     @Synchronized
-    fun lues(compte: String, positions: Map<String, Long?>, depuis: Depart, enAttente: Set<String> = emptySet()) {
+    fun lues(
+        compte: String,
+        positions: Map<String, Long?>,
+        depuis: Depart,
+        enAttente: Map<String, Long?> = emptyMap(),
+    ) {
         val epoque = epoqueDe(compte)
         if (epoque != depuis.epoque) return
-        positions.forEach { (episodeId, positionMs) ->
-            if (episodeId in enAttente) return@forEach
+        positions.forEach { (episodeId, lue) ->
+            val positionMs = if (episodeId in enAttente) enAttente[episodeId] else lue
             val cle = compte to episodeId
             val actuelle = entrees[cle]?.takeIf { it.epoque == epoque }
             if (actuelle == null || actuelle.ecriteA <= depuis.horloge) {
@@ -120,9 +127,9 @@ class SignetsDesEpisodes(
     override suspend fun signet(compte: String, trackId: String): Long? {
         val cible = cibleDuSignetDEpisode(trackId)
         val siennes = ecrituresDe(compte).filter { it.cible == cible }
-        siennes.lastOrNull { !it.remise }?.let { return positionDe(it) }
+        siennes.lastOrNull { !it.remise }?.let { return positionDeLEcriture(it) }
         positions.connue(compte, trackId)?.let { return it.ms }
-        return siennes.lastOrNull()?.let(::positionDe)
+        return siennes.lastOrNull()?.let(::positionDeLEcriture)
     }
 
     override suspend fun poserSignet(compte: String, epoque: Int, trackId: String, positionMs: Long): Boolean =
@@ -143,15 +150,15 @@ class SignetsDesEpisodes(
             if (enFile) positions.ecrite(compte, episodeId, positionMs, epoque)
         }
     }
+}
 
-    /** Ce que laisse [ecriture] : sa position si elle en pose une, `null` si elle efface. */
-    private fun positionDe(ecriture: EcritureEnAttenteEntity): Long? {
-        if (ecriture.methode != MethodeDEcriture.PUT.name) return null
-        val corps = ecriture.corps ?: return null
-        return runCatching {
-            (Json.parseToJsonElement(corps) as JsonObject)["position_ms"]?.jsonPrimitive?.longOrNull
-        }.getOrNull()
-    }
+/** Ce que laisse [ecriture] : sa position si elle en pose une, `null` si elle efface. */
+private fun positionDeLEcriture(ecriture: EcritureEnAttenteEntity): Long? {
+    if (ecriture.methode != MethodeDEcriture.PUT.name) return null
+    val corps = ecriture.corps ?: return null
+    return runCatching {
+        (Json.parseToJsonElement(corps) as JsonObject)["position_ms"]?.jsonPrimitive?.longOrNull
+    }.getOrNull()
 }
 
 /**
@@ -169,9 +176,13 @@ fun Ecriture.Companion.sansSignetDEpisode(episodeId: String): Ecriture? =
 /** `podcast-bookmark:<id>` : une cible que l'affichage des données personnelles ignore (P9). */
 fun cibleDuSignetDEpisode(episodeId: String) = "$CIBLE_DES_EPISODES$episodeId"
 
-/** Les épisodes dont la file tient une écriture de position pas encore remise au serveur. */
-fun episodesEnAttente(ecritures: List<EcritureEnAttenteEntity>): Set<String> =
+/**
+ * Les épisodes dont la file tient une écriture de position pas encore remise
+ * au serveur, avec la position de la dernière ([ecritures] dans l'ordre) :
+ * posée, ou `null` si elle efface.
+ */
+fun episodesEnAttente(ecritures: List<EcritureEnAttenteEntity>): Map<String, Long?> =
     ecritures.filter { !it.remise && it.cible.startsWith(CIBLE_DES_EPISODES) }
-        .mapTo(HashSet()) { it.cible.removePrefix(CIBLE_DES_EPISODES) }
+        .associate { it.cible.removePrefix(CIBLE_DES_EPISODES) to positionDeLEcriture(it) }
 
 private const val CIBLE_DES_EPISODES = "podcast-bookmark:"

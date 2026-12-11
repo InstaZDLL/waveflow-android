@@ -161,7 +161,10 @@ Une lecture du serveur ne remplace pas une position que le serveur n'avait pas
 encore quand elle est partie : celle d'une écriture du téléphone faite
 pendant la requête, ou encore dans la file, pas remise, à son départ. Sa
 réponse porte la position d'avant ; gardée en mémoire, elle passerait devant
-l'écriture une fois remise. Des données effacées (D8 bis) emportent les
+l'écriture une fois remise. Pour une écriture encore dans la file au départ,
+c'est sa position qui se garde en mémoire à la place de la réponse : après
+un redémarrage, la mémoire est vide, et la relève retire l'écriture une fois
+remise ; sans cela, plus rien ne dirait la position. Des données effacées (D8 bis) emportent les
 positions que la mémoire tenait pour ce compte, comme la file qu'elles vident,
 et une lecture partie avant l'effacement ne range rien.
 
@@ -169,7 +172,8 @@ et une lecture partie avant l'effacement ne range rien.
 
 **P11. Seul un compte qui peut gérer voit les actions de gestion**
 (`can_manage`) ; les autres ne les voient pas, le serveur les refusant en
-`404`. Ces actions sont :
+`404`. `can_manage` vient avec la vue : la page d'un abonnement rouverte
+seule, après la mort du processus, relit aussi la vue pour le savoir. Ces actions sont :
 
 - **S'abonner**, dans la vue, en tapant l'adresse du flux. Un abonnement
   réussi relit la vue. Un refus se dit : « Déjà abonné, ou le serveur tient
@@ -178,7 +182,8 @@ et une lecture partie avant l'effacement ne range rien.
   pas reprise : elle est en anglais, et l'adresse est ce que l'on peut
   corriger. Le formulaire reste ouvert sur un refus, et se ferme sur un
   abonnement réussi. Fermé avant la réponse, il ne la garde pas pour sa
-  prochaine ouverture : un refus se dit alors dans la vue ;
+  prochaine ouverture : un refus se dit alors dans la vue. Rouvert avant la
+  réponse, il la reçoit ;
 - **Actualiser**, dans la vue : le serveur relit tous les flux en
   arrière-plan ; la vue se relit tout de suite, puis de nouveau au bout de
   10 s ;
@@ -195,7 +200,10 @@ pas des données personnelles, et l'utilisateur attend leur réponse. Elles ne
 suivent pas les redirections (comme les écritures du lot 16) et ne se
 rejouent pas d'elles-mêmes. Un jeton refusé se renouvelle, et l'écriture fait
 un second essai, comme le catalogue, mais seulement sous le même compte :
-une écriture de gestion ne part jamais sous un autre que celui qui l'a lancée.
+une écriture de gestion ne part jamais sous un autre que celui qui l'a lancée,
+même quand une connexion est en cours à sa demande. Un changement de compte
+abandonne les actions de gestion en cours : leur issue ne se dit pas sous le
+compte suivant, sans que l'écriture déjà reçue par le serveur en soit défaite.
 
 **P13. Un téléchargement se suit.** Tant qu'un épisode de la page ouverte est
 `downloading`, la page se relit toutes les 5 s, au plus 120 fois (dix
@@ -210,6 +218,3 @@ plus suivie.
   (OPML).
 - Afficher l'adresse d'un flux, même au gestionnaire.
 - Une vitesse propre aux podcasts : la vitesse est celle du lecteur (P6).
-- Les actions de gestion de la page d'un abonnement suivent `can_manage`, que
-  le serveur ne rend qu'avec la vue : une page rouverte après la mort du
-  processus, avant que la vue soit relue, ne les montre pas.

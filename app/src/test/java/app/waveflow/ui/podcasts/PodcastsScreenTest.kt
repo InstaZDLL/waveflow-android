@@ -185,6 +185,17 @@ class PodcastsScreenTest {
     }
 
     @Test
+    fun `une fonction eteinte dont la relecture echoue le dit, avec Reessayer`() {
+        afficher(vue(active = false, episodes = emptyList()).copy(erreur = "Serveur injoignable."))
+
+        compose.onNodeWithText("Les podcasts ne sont pas activés sur ce serveur.").assertIsDisplayed()
+        compose.onNodeWithText("Les podcasts n'ont pas pu être relus.").assertIsDisplayed()
+        val avant = ouvertures
+        compose.onNodeWithText("Réessayer").performClick()
+        assertEquals(avant + 1, ouvertures)
+    }
+
+    @Test
     fun `des podcasts jamais lus se disent en chargement`() {
         afficher(VueDesPodcasts())
 

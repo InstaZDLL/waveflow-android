@@ -176,6 +176,20 @@ class HttpPodcastsApiTest {
     }
 
     @Test
+    fun `un desabonnement ne se rejoue pas de lui-meme`() = runTest {
+        // OkHttp reprend de lui-même un 503 qui demande de reprendre sans
+        // délai : rejoué, le DELETE trouverait l'abonnement déjà supprimé, et
+        // un désabonnement réussi se dirait refusé (P12).
+        server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        val _ = echecDe { api.seDesabonner(url(), "wfa_1", CHANNEL_ID) }
+
+        assertEquals("DELETE", server.takeRequest().method)
+        assertEquals("un seul envoi", 1, server.requestCount)
+    }
+
+    @Test
     fun `un identifiant qui n'est pas un UUID ne part pas dans le chemin d'une ecriture`() = runTest {
         val echec = echecDe { api.telecharger(url(), "wfa_1", "../podcasts/refresh") }
 

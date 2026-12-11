@@ -180,6 +180,20 @@ class PodcastsViewModelTest {
         }
 
     @Test
+    fun `une page rouverte seule lit aussi l'apercu, d'ou viennent ses actions de gestion`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            gestionnaire()
+            val vm = viewModel()
+            advanceUntilIdle()
+
+            // Après la mort du processus, seule la page se recrée.
+            vm.ouvrirAbonnement("abonnement-1")
+            advanceUntilIdle()
+
+            assertTrue(vm.vue.value.gestion)
+        }
+
+    @Test
     fun `sans session, la page le dit`() =
         runTest(mainDispatcherRule.dispatcher) {
             val vm = viewModel()
@@ -308,6 +322,45 @@ class PodcastsViewModelTest {
                 "Déjà abonné, ou le serveur tient déjà autant d'abonnements qu'il peut.",
                 vm.vue.value.avis,
             )
+        }
+
+    @Test
+    fun `un formulaire rouvert pendant la demande en recoit l'issue`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            gestionnaire()
+            val vm = viewModel()
+            advanceUntilIdle()
+            val porte = CompletableDeferred<Unit>()
+            api.pendantLAppel = { if (it.startsWith("sAbonner")) porte.await() }
+
+            vm.sAbonner("https://flux.test/rss")
+            vm.oublierLaDemande()
+            vm.ouvrirLeFormulaire()
+            porte.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("il se referme sur la réussite", DemandeDAbonnement.Reussie, vm.vue.value.demande)
+        }
+
+    @Test
+    fun `l'issue d'une demande ne se dit pas sous le compte suivant`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            gestionnaire()
+            val vm = viewModel()
+            advanceUntilIdle()
+            vm.ouvrirLaVue()
+            advanceUntilIdle()
+            val porte = CompletableDeferred<Unit>()
+            api.pendantLAppel = { if (it.startsWith("sAbonner")) porte.await() }
+            vm.sAbonner("https://flux.test/rss")
+
+            sessions.connect(connected.serverUrl, "invite", password = "secret")
+            advanceUntilIdle()
+            porte.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(DemandeDAbonnement.Aucune, vm.vue.value.demande)
+            assertNull(vm.vue.value.avis)
         }
 
     @Test

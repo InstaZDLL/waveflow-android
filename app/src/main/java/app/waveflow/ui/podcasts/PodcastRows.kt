@@ -86,12 +86,15 @@ internal fun LazyGridScope.podcastRows(
         apercu == null -> pleine("podcasts-attente") {
             EmptyState("Chargement des podcasts…", "Le serveur envoie ses abonnements.", horizontalPadding = 0.dp)
         }
-        !apercu.active && apercu.abonnements.isEmpty() -> pleine("podcasts-eteints") {
-            EmptyState(
-                "Les podcasts ne sont pas activés sur ce serveur.",
-                "Un administrateur peut les activer depuis son administration.",
-                horizontalPadding = 0.dp,
-            )
+        !apercu.active && apercu.abonnements.isEmpty() -> {
+            pleine("podcasts-eteints") {
+                EmptyState(
+                    "Les podcasts ne sont pas activés sur ce serveur.",
+                    "Un administrateur peut les activer depuis son administration.",
+                    horizontalPadding = 0.dp,
+                )
+            }
+            echecDeRelecture(erreur, actions)
         }
         else -> podcastsLus(vue, apercu, nowPlayingMediaId, gouttiere, actions)
     }
@@ -147,15 +150,19 @@ private fun LazyGridScope.podcastsLus(
             AbonnementRow(abonnement, gouttiere, onClick = { actions.onOuvrirAbonnement(abonnement) })
         }
     }
-    vue.erreur?.let { erreur ->
-        pleine("podcasts-pied") {
-            EmptyState(
-                "Les podcasts n'ont pas pu être relus.",
-                erreur,
-                action = retryAction(actions.onOuvrirLaVue),
-                horizontalPadding = 0.dp,
-            )
-        }
+    echecDeRelecture(vue.erreur, actions)
+}
+
+/** Une relecture qui a échoué, sous ce qui reste affiché, avec « Réessayer » (P2). */
+private fun LazyGridScope.echecDeRelecture(erreur: String?, actions: PodcastActions) {
+    if (erreur == null) return
+    pleine("podcasts-pied") {
+        EmptyState(
+            "Les podcasts n'ont pas pu être relus.",
+            erreur,
+            action = retryAction(actions.onOuvrirLaVue),
+            horizontalPadding = 0.dp,
+        )
     }
 }
 
@@ -288,7 +295,14 @@ private fun RangeeDeGestion(demande: DemandeDAbonnement, actions: PodcastActions
             .fillMaxWidth()
             .heightIn(min = 48.dp),
     ) {
-        SonicPill(text = "S'abonner", onClick = { formulaire = true }, compact = true)
+        SonicPill(
+            text = "S'abonner",
+            onClick = {
+                formulaire = true
+                actions.onOuvrirLeFormulaire()
+            },
+            compact = true,
+        )
         SonicPill(text = "Actualiser", onClick = actions.onActualiser, compact = true)
     }
     if (formulaire) {

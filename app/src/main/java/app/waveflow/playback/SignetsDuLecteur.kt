@@ -208,9 +208,11 @@ class SignetsDuLecteur(
             val signet = auMieux { sien.signet(piste.compte, trackId) } ?: return@launch
             val reprise = ReglesDesSignets.repriseA(piste.dureeMs, piste.positionMs, signet) ?: return@launch
             // Vérifié et fait d'un seul tenant, sur le fil du lecteur : rien ne
-            // peut changer de piste entre les deux.
+            // peut changer de piste entre les deux. Des données effacées
+            // pendant la lecture du signet (D8 bis) l'ont emporté : on ne saute
+            // pas à une position qui n'existe plus.
             val saute = withContext(filDuLecteur) {
-                toujoursLa().also { if (it) sauter(reprise) }
+                (sien.epoque(piste.compte) == piste.epoque && toujoursLa()).also { if (it) sauter(reprise) }
             }
             if (saute) {
                 _reprises.tryEmit(RepriseAuSignet(piste.mediaId, trackId, piste.compte, piste.epoque, reprise, lecture))

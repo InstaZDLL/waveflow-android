@@ -67,11 +67,7 @@ class HttpPodcastsApi(
         ).decode<PodcastChannelResponse>().toModel(ArtworkUrls(serverUrl, http))
 
     override suspend fun seDesabonner(serverUrl: String, accessToken: String, channelId: String) {
-        val _ = ecritures.ecrire(
-            serverUrl = serverUrl,
-            requete = RequeteDEcriture(MethodeDEcriture.DELETE, "$PODCASTS/${uuid(channelId)}"),
-            accessToken = accessToken,
-        )
+        val _ = ecritures.supprimerUneFois(serverUrl, "$PODCASTS/${uuid(channelId)}", accessToken)
     }
 
     override suspend fun actualiser(serverUrl: String, accessToken: String) {

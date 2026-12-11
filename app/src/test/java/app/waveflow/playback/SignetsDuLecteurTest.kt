@@ -86,6 +86,24 @@ class SignetsDuLecteurTest {
     }
 
     @Test
+    fun `des donnees effacees pendant la lecture du signet empechent le saut`() = runTest {
+        val magasin = FauxMagasin(mapOf((COMPTE to PISTE) to 12 * MINUTE))
+        // L'effacement (D8 bis) passe entre la lecture du signet et le saut.
+        magasin.apresLecture = { magasin.epoqueCourante++ }
+        val signets = signets(magasin)
+        val annonces = mutableListOf<RepriseAuSignet>()
+        val ecoute = launchCollect(signets, annonces)
+        val sauts = mutableListOf<Long>()
+
+        signets.pisteCommencee(LECTURE, jouee(positionMs = 0L), toujoursLa = { true }, sauter = { sauts += it })
+        advanceUntilIdle()
+
+        assertTrue(sauts.isEmpty())
+        assertTrue(annonces.isEmpty())
+        ecoute.cancel()
+    }
+
+    @Test
     fun `une piste de l'appareil, ou jouee sans session, n'a pas de signet`() = runTest {
         val magasin = FauxMagasin(mapOf((COMPTE to PISTE) to 12 * MINUTE))
         val signets = signets(magasin)
@@ -282,12 +300,16 @@ class SignetsDuLecteurTest {
         private val signets = signets.toMutableMap()
         var lectures = 0
         val ecritures = mutableListOf<String>()
+        var epoqueCourante = EPOQUE
 
-        override fun epoque(compte: String): Int = EPOQUE
+        /** Ce qui se passe juste après la lecture d'un signet. */
+        var apresLecture: () -> Unit = {}
+
+        override fun epoque(compte: String): Int = epoqueCourante
 
         override suspend fun signet(compte: String, trackId: String): Long? {
             lectures++
-            return signets[compte to trackId]
+            return signets[compte to trackId].also { apresLecture() }
         }
 
         override suspend fun poserSignet(compte: String, epoque: Int, trackId: String, positionMs: Long): Boolean {
