@@ -185,7 +185,12 @@ abandonné si le compte est ouvert, ou s'est rouvert depuis — ses données
 sont de nouveau celles d'une session, avec ses écritures pas encore
 envoyées. Si le compte se rouvre pendant l'effacement même, ses écritures
 attendent qu'il finisse, sous le même verrou ; seule une relève faite
-entre-temps se perd, et la suivante repart du début.
+entre-temps se perd, et la suivante repart du début. Une déconnexion que
+l'appareil n'arrive pas à enregistrer laisse la session ouverte et n'efface
+rien : l'écran racine le dit (« La déconnexion n'a pas pu être enregistrée :
+la session reste ouverte. »), avec « Réessayer », qui refait la déconnexion
+et ce qui devait la suivre. La page du compte s'est déjà fermée, et le
+formulaire de connexion ne se montre pas tant que la session reste ouverte.
 
 **D9. Les playlists, les partages et la file du serveur s'ignorent** : ni
 l'instantané ni les changements n'en gardent rien (décision du mainteneur).
@@ -228,8 +233,9 @@ relève qui a fait avancer le curseur, `PUT /sync/ack` part une fois, au
 mieux, avec l'appareil de la session et le dernier curseur **déjà écrit** :
 les données et leur curseur ont été écrits dans Room dans une même
 transaction, validée avant l'accusé. Une relève qui a écrit une page puis
-échoue sur la suivante accuse quand même ce qu'elle a écrit ; une relève qui
-n'a rien écrit n'accuse rien. Un échec de l'accusé se journalise, et rien
+échoue sur la suivante accuse quand même ce qu'elle a écrit, quelle que soit
+la panne : une erreur du serveur, une réponse illisible ou une base qui
+refuse la page ; une relève qui n'a rien écrit n'accuse rien. Un échec de l'accusé se journalise, et rien
 d'autre.
 
 ### La file d'écritures
@@ -259,7 +265,11 @@ encore. Ainsi ni le cœur ni un signet effacé ne reviennent un instant à la
 projection d'avant — une piste répétée ne saute pas à son vieux signet. Une
 remise n'écrit pas dans la projection : elle pourrait y rétablir ce qu'une
 relève, partie entre-temps, a déjà retiré sur l'ordre d'un autre appareil,
-et l'écart resterait jusqu'au changement suivant. Les écritures remises en
+et l'écart resterait jusqu'au changement suivant. La projection et la file
+se lisent ensemble, dans une même transaction, à chaque écriture sur l'une
+d'elles : lues à part, une relève passée entre les deux lectures rendrait
+un signet effacé, pris dans la projection d'avant elle et plus masqué par
+la file d'après. Les écritures remises en
 attente de leur relève comptent dans le plafond de la file (D21).
 
 **D17. Une nouvelle écriture sur une cible remplace celle qui l'attend
@@ -280,7 +290,10 @@ une déconnexion ne vide pas la file (D8 bis).
 ancienne d'abord ; le premier échec arrête la tournée (N10) ; l'attente qui
 suit double de 30 s à 30 min (N11) ; une écriture notée, une session ouverte,
 le démarrage et, pendant l'attente qui suit un échec, le retour du réseau
-relancent une tournée (N12, avec le même suivi du réseau). La file
+relancent une tournée (N12, avec le même suivi du réseau). Après un refus de
+la session (D20), une session qui n'a plus le jeton refusé — renouvelée par
+un autre appel, ou rouverte, même sur le même compte — relance aussi une
+tournée ; le jeton refusé lui-même ne relance rien. La file
 d'écritures a sa propre boucle, à côté de celle des écoutes, et n'y touche
 pas.
 
@@ -352,7 +365,11 @@ serveur.
   session se relisait au démarrage non plus, jusqu'à la suivante ;
 - dans la barre du haut d'une page d'album ou d'artiste du serveur, à côté
   du retour, avec l'étoile qui ouvre « Noter… » : la rangée de Lire et
-  Aléatoire est celle de toutes les collections, et reste telle quelle ;
+  Aléatoire est celle de toutes les collections, et reste telle quelle. Ni
+  l'un ni l'autre tant que la page n'est pas chargée : en attente ou en
+  échec, la page ne montre que son retour et son avis, sans cette barre. Une
+  page fermée par un changement de serveur, dont l'identifiant est celui de
+  l'ancien, n'offre donc rien au compte ouvert ;
 - dans le menu ⋮ d'une ligne de piste du serveur (pages d'album et
   d'artiste, résultats d'une recherche dans le catalogue, page des favoris) :
   « Ajouter aux favoris » ou « Retirer des favoris ». Pas de cœur sur chaque
@@ -363,13 +380,21 @@ cinq étoiles, depuis le menu ⋮ d'une ligne de piste du serveur, depuis les
 options de Now Playing et depuis la barre du haut des pages d'album et
 d'artiste. Toucher l'étoile de la
 note en cours l'efface (`rating: 0`). Les étoiles ne s'affichent pas dans les
-listes.
+listes. La feuille garde le compte qui l'a ouverte : sans session, elle se
+cache, et revient avec elle ; sous un autre compte, elle se ferme, sans quoi
+ses étoiles écriraient sous lui. Elle défile : sur une fenêtre basse en
+grande police, un long titre ne pousse pas les étoiles hors d'atteinte.
 
 **D26. La page des favoris** s'ouvre par une pastille « Favoris » dans le
 sélecteur de la Bibliothèque, après « Playlists ». Elle montre les titres,
 les albums et les artistes favoris, le plus récent d'abord ; un favori posé
 sur le téléphone et encore en attente vient en tête. Une piste s'y joue comme
-dans le catalogue du serveur. Sans session, la page le dit.
+dans le catalogue du serveur. Sans session, la page le dit ; pendant que la
+session se relit au démarrage, ou que la vue se lit, elle dit qu'elle lit,
+sans composer sa liste. Une session relue dont le compte n'est pas encore
+arrivé jusqu'à la vue lit encore : « sans session » seulement si aucune n'est
+ouverte. Une base illisible le dit aussi, avec « Réessayer »,
+qui relance la lecture, comme la réouverture de la page.
 
 **D27. Les fiches.** Le journal et l'instantané ne donnent que des
 identifiants. Une table de fiches (titre, artiste, album, durée, pochette),
@@ -403,7 +428,10 @@ rafale à l'ouverture de la page :
   l'effacement de son compte (D8 bis) se jette, même si le même compte s'est
   reconnecté entre-temps : la requête lit le nombre d'effacements du compte
   avant de partir, et le rangement le compare, sous le verrou de
-  l'effacement, comme pour une page du journal.
+  l'effacement, comme pour une page du journal ;
+- une fiche lue remplace celle qui est rangée ; une absente (`404`) ne
+  remplace rien : une fiche rangée pendant que sa requête était en vol, par
+  la relève ou le catalogue, reste.
 
 Une lecture groupée côté serveur est demandée :
 [InstaZDLL/waveflow-server#507](https://github.com/InstaZDLL/waveflow-server/issues/507).
