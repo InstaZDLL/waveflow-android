@@ -113,7 +113,8 @@ fun Ecriture.Companion.retrait(playlistId: String, position: Int, trackId: Strin
 
 /** Déplace l'entrée affichée à [depuis] pour qu'elle s'affiche à [vers], gardée par [trackId] (PL10, PL11). */
 fun Ecriture.Companion.deplacement(playlistId: String, depuis: Int, vers: Int, trackId: String): Ecriture? {
-    if (!estUnUuid(playlistId) || !estUnUuid(trackId) || depuis < 0 || vers < 0 || depuis == vers) return null
+    val positionsValides = depuis >= 0 && vers >= 0 && depuis != vers
+    if (!estUnUuid(playlistId) || !estUnUuid(trackId) || !positionsValides) return null
     return Ecriture(
         cible = cibleDe(playlistId, DEPLACEMENT, unique = true),
         requete = RequeteDEcriture(

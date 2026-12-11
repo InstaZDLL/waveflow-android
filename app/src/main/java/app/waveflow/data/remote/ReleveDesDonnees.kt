@@ -231,17 +231,23 @@ class ReleveDesDonnees(
                 return Etape.Suite(null)
             }
             val lus = page.changements.map(::lireChangement)
-            if (LectureDuJournal.Illisible in lus) {
-                Log.w(TAG, "Changement illisible dans le journal : la projection se reprend d'un instantané")
-                return Etape.Suite(null)
-            }
-            // Un curseur qui n'avance pas, avec des pages annoncées encore,
-            // relirait la même page sans fin.
-            if (page.encore && page.curseurSuivant <= apres) return Etape.Fin(Issue.Echec)
-            // Avant la transaction de la page : une playlist qui ne se relit
-            // pas fait échouer la relève, et rien de la page n'est écrit (PL5).
-            val changements = changementsDe(lus)
             return when {
+                LectureDuJournal.Illisible in lus -> {
+                    Log.w(TAG, "Changement illisible dans le journal : la projection se reprend d'un instantané")
+                    Etape.Suite(null)
+                }
+                // Un curseur qui n'avance pas, avec des pages annoncées encore,
+                // relirait la même page sans fin.
+                page.encore && page.curseurSuivant <= apres -> Etape.Fin(Issue.Echec)
+                // Avant la transaction de la page : une playlist qui ne se relit
+                // pas fait échouer la relève, et rien de la page n'est écrit (PL5).
+                else -> appliquer(page, changementsDe(lus))
+            }
+        }
+
+        /** Écrit [changements] et le curseur de [page] en une transaction (D3). */
+        private suspend fun appliquer(page: PageDeChangements, changements: List<ChangementPerso>): Etape =
+            when {
                 // Les écritures remises quittent l'affichage avec la dernière
                 // page seulement : avant, la projection ne les porte peut-être
                 // pas encore.
@@ -253,7 +259,6 @@ class ReleveDesDonnees(
                     if (page.encore) Etape.Suite(page.curseurSuivant) else Etape.Fin(Issue.AJour)
                 }
             }
-        }
 
         /**
          * Les changements d'une page, dans son ordre : chaque playlist changée

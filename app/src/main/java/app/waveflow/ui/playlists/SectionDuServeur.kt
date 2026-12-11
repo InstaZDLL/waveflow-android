@@ -42,14 +42,6 @@ import app.waveflow.ui.components.WaveFlowSheet
 import app.waveflow.ui.theme.WaveFlowTheme
 import app.waveflow.ui.trackCountLabel
 
-/** Ce que la section « Sur le serveur » fait des gestes de l'utilisateur. */
-class ActionsDuServeur(
-    val onReprendreLaFile: (FileDuServeur) -> Unit,
-    val onOuvrirPlaylist: (PlaylistAffichee) -> Unit,
-    val onOuvrirIntelligente: (PlaylistIntelligente) -> Unit,
-    val onCreer: (nom: String) -> Unit,
-)
-
 /** « File laissée sur Pixel 8 » : l'appareil qui l'a laissée, s'il s'est nommé (PL22). */
 fun libelleDeLaFile(file: FileDuServeur): String = "File laissée sur ${file.client ?: "un autre appareil"}"
 

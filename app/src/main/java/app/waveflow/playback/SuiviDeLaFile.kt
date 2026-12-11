@@ -75,7 +75,7 @@ internal class SuiviDeLaFile(
         dernier = portee.launch {
             precedent?.join()
             try {
-                envoyer(compte, epoque, ecriture)
+                if (!envoyer(compte, epoque, ecriture)) Log.i(TAG, "File de lecture non mise en file")
             } catch (annule: CancellationException) {
                 throw annule
             } catch (panne: Exception) {

@@ -54,6 +54,7 @@ fun ligneDePlaylist(pistes: List<RemoteSong>): String? = pistes.takeIf { it.isNo
 private fun titreDe(piste: RemoteSong) = piste.title.ifBlank { "Titre indisponible" }
 
 /** Ce que la page d'une playlist du serveur fait des gestes de l'utilisateur (PL14). */
+@Suppress("LongParameterList") // Un rappel par geste de la page, comme ActionsDuServeur.
 class ActionsDePlaylist(
     val onPlayAt: (queue: List<RemoteSong>, index: Int) -> Unit,
     val onShuffle: (List<RemoteSong>) -> Unit,

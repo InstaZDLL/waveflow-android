@@ -269,7 +269,7 @@ class AppContainer(app: Application) {
         epoque = donneesPersonnelles::epoque,
         client = Build.MODEL ?: "Android",
         portee = applicationScope,
-        envoyer = donneesPersonnelles::ecrireDepuis,
+        envoyer = donneesPersonnelles::mettreEnFileDepuis,
     )
 
     /** Les fiches des favoris, de l'historique et des signets (D27). */

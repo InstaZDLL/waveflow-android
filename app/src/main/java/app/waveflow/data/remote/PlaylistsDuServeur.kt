@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
  * écritures ; les playlists intelligentes, la file laissée ailleurs et les
  * partages, lus en direct.
  */
+@Suppress("TooManyFunctions") // Une fonction par geste de l'écran.
 class PlaylistsDuServeur(
     private val dao: PlaylistsDuServeurDao,
     private val persoDao: DonneesPersoDao,

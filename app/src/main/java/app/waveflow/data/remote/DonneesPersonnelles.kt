@@ -210,6 +210,7 @@ private fun champ(corps: String?, cle: String): Long? = corps?.let {
  * montrent ([vue]) et ce qu'ils écrivent, mis en file (D14) sous le compte
  * qui l'a fait.
  */
+@Suppress("TooManyFunctions") // Un geste par fonction, tous sous le verrou de l'effacement (D8 bis).
 class DonneesPersonnelles(
     private val dao: DonneesPersoDao,
     private val file: FileDesEcritures,
@@ -333,14 +334,6 @@ class DonneesPersonnelles(
             file.mettreEnFile(compte, ecriture)
         }
 
-    /**
-     * Met [ecriture] en file sous [compte], le compte de la piste en cours, si
-     * ses données n'ont pas été effacées depuis [epoque] : la file de lecture
-     * (`docs/playlists-du-serveur.md`, PL26), comme les signets.
-     */
-    suspend fun ecrireDepuis(compte: String, epoque: Int, ecriture: Ecriture): Boolean =
-        mettreEnFileDepuis(compte, epoque, ecriture)
-
     /** Vrai si [compte] est encore le compte ouvert ; à lire sous [bascule]. */
     private fun estOuvert(compte: String, entite: EntiteDuServeur): Boolean =
         (compteDe(session.session.value) == compte).also {
@@ -368,9 +361,10 @@ class DonneesPersonnelles(
      * Met [ecriture] en file sous [compte] si ses données n'ont pas été
      * effacées depuis [epoque] : une lecture commencée avant l'effacement ne
      * recrée rien (D8 bis). Une simple déconnexion ne change pas l'époque :
-     * l'écriture attend la reconnexion du compte (D18).
+     * l'écriture attend la reconnexion du compte (D18). Les signets passent par
+     * là, et la file du lecteur (`docs/playlists-du-serveur.md`, PL26).
      */
-    private suspend fun mettreEnFileDepuis(compte: String, epoque: Int, ecriture: Ecriture): Boolean =
+    suspend fun mettreEnFileDepuis(compte: String, epoque: Int, ecriture: Ecriture): Boolean =
         bascule.withLock {
             if (epoque(compte) != epoque) {
                 Log.i(TAG, "Écriture d'un compte effacé depuis : ${ecriture.cible}")

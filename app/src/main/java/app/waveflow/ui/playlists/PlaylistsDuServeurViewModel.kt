@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -51,6 +50,14 @@ sealed interface EtatIntelligente {
     data class Prete(val playlist: PlaylistEvaluee) : EtatIntelligente
     data class Echec(val message: String) : EtatIntelligente
 }
+
+/** Ce que la section « Sur le serveur » fait des gestes de l'utilisateur. */
+class ActionsDuServeur(
+    val onReprendreLaFile: (FileDuServeur) -> Unit,
+    val onOuvrirPlaylist: (PlaylistAffichee) -> Unit,
+    val onOuvrirIntelligente: (PlaylistIntelligente) -> Unit,
+    val onCreer: (nom: String) -> Unit,
+)
 
 /** Un avis de l'écran, avec Réessayer s'il se réessaie. */
 data class AvisDuServeur(val message: String, val reessayer: (() -> Unit)? = null)
@@ -227,7 +234,7 @@ class PlaylistsDuServeurViewModel(
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as WaveFlowApp
                 PlaylistsDuServeurViewModel(
                     depot = app.container.playlistsDuServeur,
-                    compteOuvert = app.container.donneesPersonnelles.compteOuvert.map { it },
+                    compteOuvert = app.container.donneesPersonnelles.compteOuvert,
                 )
             }
         }
