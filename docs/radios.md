@@ -50,15 +50,15 @@ seulement au serveur.
 ### Le flux
 
 **D4. Une radio se joue depuis son adresse, sans passer par le serveur.** Son
-`mediaId` est `radio:<id>`, son URI est `stream_url` telle quelle, aux blancs
-qui l'entourent près : ni marqueur `waveflow://`, ni ticket. Le `mediaId` suffit
-à reconnaître une radio, sans consulter aucune liste (`estUneRadio`). Une
-station dont l'adresse n'est pas `http` ou `https` absolue (le schéma suivi de
-`//`) est écartée dès la lecture de la liste : le serveur n'en garde pas
-d'autres, mais une réponse altérée en route ferait lire une adresse locale ou un
-marqueur de piste par la chaîne du serveur. C'est l'adresse passée au lecteur
-qui se juge : OkHttp ignore les blancs qui l'entourent, `Uri.parse` les garderait
-dans le schéma, et l'aiguillage ne reconnaîtrait plus le flux d'une radio.
+`mediaId` est `radio:<id>`, son URI est `stream_url` telle qu'OkHttp la lit :
+ni marqueur `waveflow://`, ni ticket. Le `mediaId` suffit à reconnaître une
+radio, sans consulter aucune liste (`estUneRadio`). Une station dont l'adresse
+n'est pas `http` ou `https` absolue est écartée dès la lecture de la liste : le
+serveur n'en garde pas d'autres, mais une réponse altérée en route ferait lire
+une adresse locale ou un marqueur de piste par la chaîne du serveur. Le lecteur
+reçoit l'adresse sous la forme qu'OkHttp en écrit, et non la chaîne brute :
+OkHttp tolère des blancs autour, `https:hote` ou `https:///hote`, que le lecteur
+ne saurait pas ouvrir. L'adresse validée est ainsi celle qui est jouée.
 
 **D5. Le flux d'une radio ne reçoit aucun jeton WaveFlow** : ni en-tête
 `Authorization`, ni ticket, ni cookie. Après une redirection non plus. La
@@ -116,13 +116,22 @@ pour relancer d'un appui sur Lecture un flux que la station a terminé.
 **D12. Une radio se joue à ×1.** La vitesse choisie reste dans les réglages et
 reprend sur la piste suivante. À ×1,5, un direct se viderait et rechargerait
 sans fin. Une autre vitesse demandée par un contrôleur pendant le direct est
-ramenée à ×1. La feuille de vitesse du lecteur, ouverte quand une station
-démarre, se ferme ; celle de la minuterie reste.
+ramenée à ×1, y compris quand la préférence vaut déjà ×1 et qu'un contrôleur
+avait réglé la piste d'avant autrement. La feuille de vitesse du lecteur,
+ouverte quand une station démarre, se ferme ; celle de la minuterie reste.
+La répétition suit la même règle : suspendue pendant le direct, elle revient dès
+qu'il cesse, avec la piste suivante ou la file vidée. Sans cela, une station
+qui termine son flux se rouvrirait en boucle, le bouton de la répétition grisé.
+Un contrôleur ne la règle pas non plus pendant le direct (la commande est
+retirée, comme les déplacements) : ce qui revient est le réglage d'avant la
+radio.
 
 **D13. Le titre diffusé (ICY) s'affiche, sans jamais toucher à la lecture.**
 Dans la notification et Android Auto, le titre est le morceau annoncé par le
 flux (`StreamTitle`), ou le nom de la station tant qu'il n'en annonce aucun, et
-le sous-titre est le nom de la station. Un changement de titre ne change que
+le sous-titre est le nom de la station. Un titre vide annoncé
+(`StreamTitle=''`) rend son nom à la station ; une annonce sans `StreamTitle`
+garde le titre d'avant. Un changement de titre ne change que
 les métadonnées : ni nouvelle requête, ni changement de piste, ni pause. Le
 titre d'une station ne vaut que pour elle : celle qui la suit dans la file
 montre son nom jusqu'à son propre titre.
@@ -133,6 +142,9 @@ lancement d'une station n'ouvre le flux qu'une fois, et la reprise aussi : elle
 repart de la position par défaut. Préparé à la position de la pause, un flux
 qu'on ne peut déplacer ramène ce déplacement à zéro et relance son chargement
 (`ProgressiveMediaPeriod.seekToUs`, Media3 1.11.1) : le flux s'ouvrait deux fois.
+Seule la source mise en pause se rouvre : une autre station, ou la même posée
+de nouveau, ouvre déjà son flux, mais une station ajoutée à la file par un
+contrôleur laisse son tampon à celle en pause, qui se rouvre.
 
 **D15. Une coupure se reprend d'elle-même, par la reprise de Media3, et
 finit en panne en un temps borné.** Le principe : on se sert de ce que Media3

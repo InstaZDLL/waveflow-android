@@ -123,8 +123,7 @@ class HttpCatalogApiTest {
                   {"id": "r-2", "name": "Contenu", "stream_url": "content://media/external/audio/media/1"},
                   {"id": "r-3", "name": "Piste", "stream_url": "waveflow://track/c07f8d98"},
                   {"id": "r-4", "name": "Relative", "stream_url": "/flux/nuit"},
-                  {"id": "r-5", "name": "Sans hôte", "stream_url": "https:flux.example/nuit"},
-                  {"id": "r-6", "name": "Radio Nuit", "stream_url": "HTTPS://flux.example/nuit"}
+                  {"id": "r-5", "name": "Radio Nuit", "stream_url": "https://flux.example/nuit"}
                 ]
                 """.trimIndent(),
             ),
@@ -133,23 +132,34 @@ class HttpCatalogApiTest {
         val radios = api.radioStations(url(), "wfa_1")
 
         assertEquals(listOf("Radio Nuit"), radios.map { it.name })
-        assertEquals("l'adresse telle quelle", "HTTPS://flux.example/nuit", radios.single().streamUrl)
+        assertEquals("https://flux.example/nuit", radios.single().streamUrl)
     }
 
     @Test
-    fun `une adresse entouree de blancs part sans eux au lecteur`() = runTest {
-        // D4 : OkHttp ignore ces blancs, `Uri.parse` les garderait dans le
-        // schéma, et l'aiguillage ne reconnaîtrait pas le flux d'une radio.
+    fun `une adresse que tolere OkHttp part au lecteur telle qu'il l'a lue`() = runTest {
+        // D4 : la chaîne brute, le lecteur ne saurait pas l'ouvrir — blancs
+        // gardés dans le schéma par `Uri.parse`, hôte qui ne suit pas `//`.
         server.enqueue(
             MockResponse().setBody(
-                """[{"id": "r-1", "name": "Radio Nuit", "stream_url": " https://flux.example/nuit\t"}]""",
+                """
+                [
+                  {"id": "r-1", "name": "Blancs", "stream_url": " \u00A0https://flux.example/nuit\t"},
+                  {"id": "r-2", "name": "Sans barres", "stream_url": "https:flux.example/nuit"},
+                  {"id": "r-3", "name": "Trois barres", "stream_url": "https:///flux.example/nuit"},
+                  {"id": "r-4", "name": "Capitales", "stream_url": "HTTPS://flux.example/nuit"}
+                ]
+                """.trimIndent(),
             ),
         )
 
         val radios = api.radioStations(url(), "wfa_1")
 
-        assertEquals("https://flux.example/nuit", radios.single().streamUrl)
-        assertTrue(estUnFluxDeRadio(Uri.parse(radios.single().streamUrl)))
+        radios.forEach { radio ->
+            assertEquals(radio.name, "https://flux.example/nuit", radio.streamUrl)
+            assertTrue(radio.name, estUnFluxDeRadio(Uri.parse(radio.streamUrl)))
+            assertEquals(radio.name, "flux.example", Uri.parse(radio.streamUrl).host)
+        }
+        assertEquals(4, radios.size)
     }
 
     @Test

@@ -199,6 +199,94 @@ class RadioChainTest {
         assertNull(lecteur.playerError)
     }
 
+    @Test
+    fun `une station ajoutee a la file pendant la pause n'empeche pas le retour au direct`() {
+        // D14 : la file change, la source courante non ; son tampon est du passé.
+        jouer()
+        attendre("deux secondes lues") { lecteur.currentPosition > 2_000L }
+
+        lecteur.pause()
+        lecteur.addMediaItem(station(AUTRE_STATION).toMediaItem())
+        avancer(PAUSE_UTILISATEUR_MS)
+        lecteur.play()
+        attendre("le flux rouvert") { demandesDe().size >= 2 }
+
+        attendre("la station rejouée") { lecteur.playbackState == Player.STATE_READY }
+        laisserArriver()
+        assertEquals(2, demandesDe().size)
+        assertEquals("radio:$STATION", lecteur.currentMediaItem?.mediaId)
+    }
+
+    @Test
+    fun `la meme station posee de nouveau pendant la pause n'est pas rouverte une seconde fois`() {
+        // D14 : posée de nouveau, elle ouvre déjà son flux.
+        jouer()
+        attendre("deux secondes lues") { lecteur.currentPosition > 2_000L }
+
+        lecteur.pause()
+        lecteur.setMediaItem(station().toMediaItem())
+        avancer(PAUSE_UTILISATEUR_MS)
+        lecteur.play()
+
+        attendre("la station rejouée") { lecteur.playbackState == Player.STATE_READY && demandesDe().size >= 2 }
+        laisserArriver()
+        assertEquals("le lancement, puis la station posée de nouveau", 2, demandesDe().size)
+    }
+
+    @Test
+    fun `une radio ne se repete pas, et la repetition revient avec la piste suivante`() {
+        // D12 : son flux terminé, une station ne se rouvre pas en boucle, le
+        // bouton de la répétition grisé.
+        repondre = { flux(COURT_FLUX_S) }
+        lecteur.repeatMode = Player.REPEAT_MODE_ONE
+        ecouler()
+
+        jouer()
+        attendre("le flux terminé") { lecteur.playbackState == Player.STATE_ENDED }
+        laisserArriver()
+        assertEquals("ouverte une seule fois", 1, demandes.size)
+        assertEquals(Player.REPEAT_MODE_OFF, lecteur.repeatMode)
+        // Un contrôleur ne la règle pas pendant le direct : rien ne se perdrait
+        // à la sortie, faute d'un changement annoncé.
+        assertFalse(lecteur.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE))
+
+        lecteur.setMediaItem(MediaItem.Builder().setMediaId("piste").setUri(server.url("/piste").toString()).build())
+        ecouler()
+        assertEquals("la piste suivante", Player.REPEAT_MODE_ONE, lecteur.repeatMode)
+    }
+
+    @Test
+    fun `la repetition choisie file videe apres une radio n'est pas ecrasee par celle d'avant`() {
+        // D12 : la file vidée, la radio n'est plus courante ; la commande
+        // revient, et ce qu'on y choisit tient à l'ajout d'une piste.
+        lecteur.repeatMode = Player.REPEAT_MODE_ONE
+        jouer()
+        attendre("la radio prête") { lecteur.playbackState == Player.STATE_READY }
+
+        lecteur.clearMediaItems()
+        ecouler()
+        lecteur.repeatMode = Player.REPEAT_MODE_ALL
+        lecteur.setMediaItem(MediaItem.Builder().setMediaId("piste").setUri(server.url("/piste").toString()).build())
+        ecouler()
+
+        assertEquals(Player.REPEAT_MODE_ALL, lecteur.repeatMode)
+    }
+
+    @Test
+    fun `la repetition choisie dans la foulee de la sortie du direct n'est pas ecrasee`() {
+        // D12 : le réglage d'avant revient au moment même où la radio cesse,
+        // et non plus tard — sinon il écraserait celui choisi aussitôt après.
+        lecteur.repeatMode = Player.REPEAT_MODE_ALL
+        jouer()
+        attendre("la radio prête") { lecteur.playbackState == Player.STATE_READY }
+
+        lecteur.clearMediaItems()
+        lecteur.repeatMode = Player.REPEAT_MODE_ONE
+        ecouler()
+
+        assertEquals(Player.REPEAT_MODE_ONE, lecteur.repeatMode)
+    }
+
     // --- Les coupures (D15, D16) ---
 
     @Test

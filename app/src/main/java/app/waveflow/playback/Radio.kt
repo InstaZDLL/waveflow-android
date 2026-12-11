@@ -54,14 +54,20 @@ internal val MediaItem.estUneRadio: Boolean
     get() = estUneRadio(mediaId)
 
 /**
- * Le titre que le flux annonce (`StreamTitle`), s'il en porte un dans
- * [metadata] ; `null` sinon, ou s'il est vide.
+ * Ce que le flux annonce de son titre (`StreamTitle`) dans [metadata].
+ *
+ * - `null` : rien sur le titre — pas d'annonce ICY, ou une annonce sans
+ *   `StreamTitle` (une `StreamUrl` seule). Le titre retenu reste.
+ * - `""` : un titre vide annoncé (`StreamTitle=''`), que le décodeur de Media3
+ *   rend tel quel. Plus rien ne passe : le titre retenu s'efface, et la
+ *   station montre de nouveau son nom (D13).
+ * - le titre annoncé, sans les blancs qui l'entourent.
  */
 internal fun titreDiffuseDe(metadata: Metadata): String? =
     (0 until metadata.length())
         .map { metadata.get(it) }
         .filterIsInstance<IcyInfo>()
-        .lastOrNull { !it.title.isNullOrBlank() }
+        .lastOrNull()
         ?.title
         ?.trim()
 
@@ -94,6 +100,11 @@ internal fun MediaMetadata.duDirect(element: MediaMetadata, titreDiffuse: String
  * retour à la position par défaut, sans rang : il ne choisit aucune position,
  * et la session s'en sert pour relancer, d'un appui sur Lecture, un flux que
  * la station a terminé.
+ *
+ * La répétition non plus ne se règle pas pendant le direct (D12) : suspendue
+ * par [RepetitionHorsDuDirect], elle revient telle qu'elle était avec la piste
+ * suivante, et une demande faite entre-temps ne laisserait aucune trace — le
+ * mode valant déjà « aucune », le lecteur n'annoncerait aucun changement.
  */
 internal fun Player.Commands.duDirect(): Player.Commands =
     COMMANDES_SANS_DIRECT.fold(buildUpon()) { commandes, commande -> commandes.remove(commande) }.build()
@@ -107,6 +118,7 @@ private val COMMANDES_SANS_DIRECT = listOf(
     Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
     Player.COMMAND_SEEK_TO_NEXT,
     Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+    Player.COMMAND_SET_REPEAT_MODE,
 )
 
 internal const val RADIO_PREFIX = "radio:"

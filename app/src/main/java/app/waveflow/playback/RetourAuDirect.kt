@@ -1,8 +1,6 @@
 package app.waveflow.playback
 
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.common.Timeline
 
 /**
  * Ramène une radio au direct quand on la reprend après une pause
@@ -18,6 +16,12 @@ import androidx.media3.common.Timeline
  * lecture demandée — n'ouvre le flux qu'une fois, et un lecteur arrêté sur
  * une panne se prépare de lui-même à la reprise.
  *
+ * Et seule la source mise en pause se rouvre. Une autre station, ou la même
+ * posée de nouveau, ouvre déjà son flux : il n'y a rien à rouvrir. Une file
+ * qui change sans toucher à la source courante — une station ajoutée après
+ * elle par un contrôleur — laisse en revanche son tampon à la station en
+ * pause, qui se rouvre à la reprise.
+ *
  * **Écouté sur l'ExoPlayer, pas sur l'enveloppe**, comme les reprises d'un
  * transcodage : la réouverture se fait sous l'enveloppe, qui n'y voit qu'un
  * flux rechargé, sans changement de piste.
@@ -26,20 +30,28 @@ internal class RetourAuDirect(
     private val lecteur: Player,
 ) : Player.Listener {
 
-    /** Vrai quand la radio courante a été mise en pause, son flux ouvert. */
-    private var enPause = false
+    /**
+     * La période de la radio mise en pause, son flux ouvert ; `null` sans
+     * pause à rattraper. Une période, et non un élément : la même station
+     * posée de nouveau reçoit une nouvelle période, avec son propre flux.
+     */
+    private var periodeEnPause: Any? = null
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         if (lecteur.currentMediaItem?.estUneRadio != true) {
-            enPause = false
+            periodeEnPause = null
             return
         }
         if (!playWhenReady) {
-            enPause = lecteur.playbackState != Player.STATE_IDLE
+            periodeEnPause = periodeCourante().takeIf { lecteur.playbackState != Player.STATE_IDLE }
             return
         }
-        if (!enPause) return
-        enPause = false
+        val enPause = periodeEnPause
+        periodeEnPause = null
+        if (enPause != null && periodeCourante() == enPause) revenirAuDirect()
+    }
+
+    private fun revenirAuDirect() {
         lecteur.stop()
         // Repartir de la position par défaut, et non de celle de la pause :
         // préparé à une position non nulle, un flux qu'on ne peut déplacer
@@ -49,15 +61,9 @@ internal class RetourAuDirect(
         lecteur.prepare()
     }
 
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        // Une autre station : son flux s'ouvre de toute façon, il n'y a rien
-        // à rouvrir.
-        enPause = false
-    }
-
-    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-        // La même station posée de nouveau : ExoPlayer n'annonce aucun
-        // changement de piste pour un élément égal, mais il en ouvre le flux.
-        if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) enPause = false
+    private fun periodeCourante(): Any? {
+        val timeline = lecteur.currentTimeline
+        val index = lecteur.currentPeriodIndex
+        return if (timeline.isEmpty || index !in 0 until timeline.periodCount) null else timeline.getUidOfPeriod(index)
     }
 }

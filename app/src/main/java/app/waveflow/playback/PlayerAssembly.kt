@@ -92,6 +92,9 @@ internal fun assemblerLaLecture(
     // Une radio reprise après une pause revient au direct (D14 de
     // `docs/radios.md`).
     exoPlayer.addListener(RetourAuDirect(exoPlayer))
+    // Une radio ne se répète pas ; la répétition revient avec la piste
+    // suivante (D12 de `docs/radios.md`).
+    exoPlayer.addListener(RepetitionHorsDuDirect(exoPlayer))
     // Le compte des coupures d'une radio appartient à une lecture (D15).
     exoPlayer.addListener(politique.lectures)
     // L'écoute d'un disque en entier, pour le mode Automatique (G7).

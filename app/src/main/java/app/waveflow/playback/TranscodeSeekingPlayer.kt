@@ -134,7 +134,9 @@ internal class TranscodeSeekingPlayer(
                     // masque derrière le nom de l'élément ; l'enveloppe le rend.
                     val titre = titreDiffuseDe(metadata) ?: return
                     val fenetre = radioCourante(player.currentTimeline, player.currentMediaItemIndex) ?: return
-                    titreDiffuse = fenetre.uid to titre
+                    // Un titre vide annoncé efface celui d'avant : la station
+                    // reprend son nom, plutôt que le morceau qui a fini.
+                    titreDiffuse = titre.takeIf { it.isNotEmpty() }?.let { fenetre.uid to it }
                     invalidateState()
                 }
 

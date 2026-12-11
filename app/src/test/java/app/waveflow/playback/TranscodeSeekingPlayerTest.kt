@@ -698,6 +698,27 @@ class TranscodeSeekingPlayerTest {
     }
 
     @Test
+    fun `un titre vide annonce rend son nom a la station, une annonce sans titre ne touche a rien`() {
+        // D13 : `StreamTitle=''` dit que plus rien ne passe, et le morceau fini
+        // ne reste pas affiché. Une annonce sans `StreamTitle` (une
+        // `StreamUrl` seule) ne dit rien du titre.
+        val emetteur = EmetteurDeMetadonnees(faux)
+        val enveloppe = TranscodeSeekingPlayer(emetteur)
+        enveloppe.setMediaItems(listOf(radio("a")), 0, 0L)
+        ecouler()
+        emetteur.annoncer("Groupe - Morceau")
+        ecouler()
+
+        emetteur.annoncer(null, url = "http://station.test/page")
+        ecouler()
+        assertEquals("Groupe - Morceau", enveloppe.mediaMetadata.title?.toString())
+
+        emetteur.annoncer("")
+        ecouler()
+        assertEquals("Station a", enveloppe.mediaMetadata.title?.toString())
+    }
+
+    @Test
     fun `le titre annonce par une station ne passe pas a la suivante`() {
         val emetteur = EmetteurDeMetadonnees(faux)
         val enveloppe = TranscodeSeekingPlayer(emetteur)
@@ -763,9 +784,12 @@ private class EmetteurDeMetadonnees(lecteur: Player) : ForwardingPlayer(lecteur)
         super.removeListener(listener)
     }
 
-    /** Un bloc ICY portant [titre], comme `IcyDecoder` le rend. */
-    fun annoncer(titre: String) {
-        val bloc = Metadata(IcyInfo(ByteArray(0), titre, null))
+    /**
+     * Un bloc ICY portant [titre] et [url], comme `IcyDecoder` le rend :
+     * `StreamTitle=''` donne un titre vide, un bloc sans `StreamTitle` un titre nul.
+     */
+    fun annoncer(titre: String?, url: String? = null) {
+        val bloc = Metadata(IcyInfo(ByteArray(0), titre, url))
         ecouteurs.toList().forEach { it.onMetadata(bloc) }
     }
 }

@@ -218,11 +218,15 @@ class PlaybackService : MediaLibraryService() {
             },
         )
         artworkScope.launch {
-            combine(preferences.preferences.map { it.playbackSpeed }, radio) { vitesse, enDirect ->
-                if (enDirect) VITESSE_DU_DIRECT else vitesse
-            }
+            // Le couple, et non la vitesse qui en sort : à l'entrée en radio,
+            // ×1 se pose même si la préférence vaut déjà ×1. Un contrôleur a pu
+            // régler la piste d'avant à une autre vitesse sans toucher la
+            // préférence, et le direct la garderait.
+            combine(preferences.preferences.map { it.playbackSpeed }, radio, ::Pair)
                 .distinctUntilChanged()
-                .collect { player.setPlaybackSpeed(it) }
+                .collect { (vitesse, enDirect) ->
+                    player.setPlaybackSpeed(if (enDirect) VITESSE_DU_DIRECT else vitesse)
+                }
         }
     }
 
