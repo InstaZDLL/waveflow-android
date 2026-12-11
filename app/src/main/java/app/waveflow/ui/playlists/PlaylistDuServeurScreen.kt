@@ -73,6 +73,8 @@ class ActionsDePlaylist(
  * playlist peut porter deux fois le même titre.
  *
  * @param playlist `null` si elle n'est plus là : supprimée, ou d'un autre compte.
+ * @param sessionFermee la session est close : la feuille « Noter… » se ferme,
+ *   et ne revient pas à la reconnexion (D24, D25).
  */
 @Composable
 fun PlaylistDuServeurScreen(
@@ -83,6 +85,7 @@ fun PlaylistDuServeurScreen(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
     persoDe: PersoDe = SANS_PERSO,
+    sessionFermee: Boolean = false,
 ) {
     val pistes = playlist?.pistes.orEmpty()
     val notation = rememberNotationDePiste()
@@ -172,7 +175,7 @@ fun PlaylistDuServeurScreen(
             )
         }
     }
-    notation.Feuille(persoDe, sessionFermee = false)
+    notation.Feuille(persoDe, sessionFermee = sessionFermee)
     // Partie avec la relève, la playlist n'a plus rien à retirer : la
     // confirmation se ferme avec elle, dès cette image.
     aRetirer?.takeIf { playlist != null }?.let { (position, piste) ->
@@ -256,6 +259,9 @@ private fun MenuDePlaylist(nom: String, onRenommer: (String) -> Unit, onSupprime
 /**
  * La page d'une playlist intelligente (PL17) : évaluée à son ouverture, lue
  * et jouée, jamais modifiée ici (PL18).
+ *
+ * @param sessionFermee la session est close : la feuille « Noter… » se ferme,
+ *   et ne revient pas à la reconnexion (D24, D25).
  */
 @Composable
 fun PlaylistIntelligenteScreen(
@@ -268,6 +274,7 @@ fun PlaylistIntelligenteScreen(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
     persoDe: PersoDe = SANS_PERSO,
+    sessionFermee: Boolean = false,
 ) {
     val prete = (etat as? EtatIntelligente.Prete)?.playlist
     val pistes = prete?.pistes.orEmpty()
@@ -324,7 +331,7 @@ fun PlaylistIntelligenteScreen(
             )
         }
     }
-    notation.Feuille(persoDe, sessionFermee = false)
+    notation.Feuille(persoDe, sessionFermee = sessionFermee)
 }
 
 private val PLUS_LA = CollectionNotice(

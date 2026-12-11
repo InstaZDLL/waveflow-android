@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -92,6 +94,10 @@ class PlaylistsDuServeurViewModel(
     private val observationEnPanne = AtomicBoolean(false)
     private val relances = MutableStateFlow(0)
 
+    /** Le compte du dernier état publié : une bascule ne garde pas celui d'avant. */
+    @Volatile
+    private var comptePublie: String? = null
+
     val etat: StateFlow<EtatDuServeur> = combine(compteOuvert, relances) { compte, _ ->
         compte
     }.flatMapLatest { compte ->
@@ -115,9 +121,15 @@ class PlaylistsDuServeurViewModel(
                     intelligentes = intelligentes[compte].orEmpty(),
                     file = file[compte],
                 )
+            }.onStart {
+                // Sous un autre compte que le dernier publié, rien ne se montre
+                // avant la première lecture : ni ses playlists, ni sa file, qu'une
+                // reprise enverrait sous celui-ci. Le même compte, relu, garde son état.
+                if (comptePublie != compte) emit(EtatDuServeur())
             }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), EtatDuServeur())
+    }.onEach { comptePublie = it.compte }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), EtatDuServeur())
 
     /** La dernière playlist intelligente ouverte : son compte, son identifiant, son état. */
     private data class Ouverte(val compte: String, val id: String, val etat: EtatIntelligente)

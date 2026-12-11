@@ -823,6 +823,7 @@ private fun WaveFlowRoot(
                                 },
                             ),
                             persoDe = persoDesEntites,
+                            sessionFermee = serverState.sessionStatus == SessionStatus.Closed,
                         )
                     }
 
@@ -843,6 +844,7 @@ private fun WaveFlowRoot(
                             onShuffle = playerViewModel::playRemoteShuffled,
                             onReessayer = { compte?.let { serveurViewModel.ouvrirIntelligente(it, id) } },
                             persoDe = persoDesEntites,
+                            sessionFermee = serverState.sessionStatus == SessionStatus.Closed,
                         )
                     }
 

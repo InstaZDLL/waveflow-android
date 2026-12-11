@@ -9,10 +9,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import app.waveflow.data.remote.PlaylistAffichee
 import app.waveflow.data.remote.TITRES_MAX
 import app.waveflow.model.ThemeChoice
 import app.waveflow.testing.remoteSong
+import app.waveflow.ui.perso.PersoDeLEntite
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -110,6 +114,40 @@ class PlaylistDuServeurScreenTest {
         compose.waitForIdle()
 
         assertEquals(1, reessayer())
+    }
+
+    @Test
+    fun `la feuille de note se ferme avec la session, et ne revient pas a la reconnexion`() {
+        var fermee by mutableStateOf(false)
+        val perso = PersoDeLEntite(false, 0, {}, {}, compte = "compte")
+        compose.setContent {
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                PlaylistDuServeurScreen(
+                    playlist = PlaylistAffichee("p", "Route", pistes = listOf(remoteSong(id = "a")), majLeMs = 1L),
+                    nowPlayingMediaId = null,
+                    onBack = {},
+                    actions = actions,
+                    persoDe = { perso },
+                    sessionFermee = fermee,
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Options de Titre a").performClick()
+        compose.onNodeWithText("Noter…").performClick()
+        val etoiles = {
+            compose.onAllNodesWithContentDescription("Noter ", substring = true).fetchSemanticsNodes().size
+        }
+        assertEquals(5, etoiles())
+
+        fermee = true
+        compose.waitForIdle()
+        assertEquals(0, etoiles())
+
+        // Reconnectée, la session ne rouvre pas une note ouverte avant.
+        fermee = false
+        compose.waitForIdle()
+
+        assertEquals(0, etoiles())
     }
 
     @Test

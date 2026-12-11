@@ -25,6 +25,7 @@ import app.waveflow.testing.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -155,6 +156,27 @@ class PlaylistsDuServeurViewModelTest {
         attendre { vm.etat.first { !it.illisible && it.playlists.map(PlaylistAffichee::nom) == listOf("Route") } }
         abonnement.cancel()
     }
+
+    @Test
+    fun `a la bascule de compte, rien de l'ancien ne se montre avant la premiere lecture du suivant`() =
+        runTest(main.dispatcher) {
+            val compte = MutableStateFlow<String?>(ADMIN)
+            val vm = vm(compte) { qui ->
+                if (qui == ADMIN) {
+                    flowOf(listOf(PlaylistAffichee(PLAYLIST, "Route", listOf(piste()), majLeMs = 0L)))
+                } else {
+                    // La projection du suivant traîne : elle n'a encore rien rendu.
+                    flow { awaitCancellation() }
+                }
+            }
+            val abonnement = backgroundScope.launch { vm.etat.collect {} }
+            attendre { vm.etat.first { it.compte == ADMIN && it.playlists.isNotEmpty() } }
+
+            compte.value = AUTRE
+
+            attendre { vm.etat.first { it.compte == null && it.playlists.isEmpty() } }
+            abonnement.cancel()
+        }
 
     @Test
     fun `un 503 du partage dit le serveur indisponible, pas une evaluation`() = runTest(main.dispatcher) {
@@ -321,6 +343,7 @@ class PlaylistsDuServeurViewModelTest {
     private companion object {
         const val URL_DU_SERVEUR = "https://musique.example"
         val ADMIN = cleDuCompte(URL_DU_SERVEUR, "admin")
+        val AUTRE = cleDuCompte(URL_DU_SERVEUR, "autre")
         const val PISTE = "0b6f2c1e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
         const val INTELLIGENTE = "5d2e8f1a-7b3c-4d9e-8a1f-2c3b4d5e6f70"
         const val AUTRE_INTELLIGENTE = "6e3f9a2b-8c4d-4e0f-9b2a-3d4c5e6f7081"
