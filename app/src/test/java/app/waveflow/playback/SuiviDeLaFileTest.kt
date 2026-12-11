@@ -34,6 +34,9 @@ class SuiviDeLaFileTest {
     private var compteOuvert: String? = ADMIN
     private val epoques = mutableMapOf(ADMIN to 3)
     private val envois = mutableListOf<Triple<String, Int, Ecriture>>()
+
+    /** Ce que la file d'écritures répond : faux, comme sans marque d'installation. */
+    private var accepte = true
     private val suivi = SuiviDeLaFile(
         player = player,
         compteOuvert = { compteOuvert },
@@ -42,7 +45,7 @@ class SuiviDeLaFileTest {
         portee = portee,
         envoyer = { compte, epoque, ecriture ->
             envois += Triple(compte, epoque, ecriture)
-            true
+            accepte
         },
     )
 
@@ -144,6 +147,24 @@ class SuiviDeLaFileTest {
 
         assertEquals(listOf(ADMIN to 3, ADMIN to 3), envois.map { it.first to it.second })
         assertEquals("[]", JSONObject(envois.last().third.requete.corps!!).getJSONArray("track_ids").toString())
+    }
+
+    @Test
+    fun `une file que la file d'ecritures a refusee ne donne pas le droit d'effacer`() {
+        accepte = false
+        player.setMediaItems(listOf(distante(PISTE_A), distante(PISTE_B)))
+        suivi.onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        compteOuvert = EnvoiDesEcoutes.SANS_COMPTE
+        player.seekToNextMediaItem()
+        suivi.onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+        // La marque revient : la file d'écritures accepterait de nouveau.
+        accepte = true
+
+        player.clearMediaItems()
+        suivi.onMediaItemTransition(null, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+
+        // Seule la file refusée a été présentée : aucune file vide ne la suit.
+        assertEquals(1, envois.size)
     }
 
     // Une adresse, sans quoi ExoPlayer refuse l'item ; rien ne la lit.
