@@ -255,7 +255,7 @@ private fun WaveFlowRoot(
                 duration = SnackbarDuration.Long,
             )
             if (choix == SnackbarResult.ActionPerformed &&
-                persoViewModel.depuisLeDebut(reprise, playerViewModel.state.value.track?.mediaId)
+                persoViewModel.depuisLeDebut(reprise)
             ) {
                 playerViewModel.seekTo(0L)
             }
@@ -275,11 +275,10 @@ private fun WaveFlowRoot(
         }
     }
 
-    // Le compte de la piste en cours se retient à son début (N3) : ses
-    // actions personnelles ne s'offrent que sous lui (D24).
+    // Le compte de la piste en cours est celui de son début (N3), que tient le
+    // service : ses actions personnelles ne s'offrent que sous lui (D24).
     val mediaIdEnCours = playerState.track?.mediaId
-    LaunchedEffect(mediaIdEnCours) { persoViewModel.suivreLaPiste(mediaIdEnCours) }
-    val compteDeLaPiste by persoViewModel.compteDeLaPiste.collectAsStateWithLifecycle()
+    val lectureEnCours by persoViewModel.lecture.collectAsStateWithLifecycle()
 
     // Si la file se vide, il n'y a plus rien à afficher en plein écran.
     LaunchedEffect(hasTrack) {
@@ -774,7 +773,7 @@ private fun WaveFlowRoot(
                 state = playerState,
                 lyrics = lyricsState,
                 actions = nowPlayingActions,
-                perso = persoDeLaPiste(mediaIdEnCours, compteDeLaPiste, vuePerso, persoDesEntites),
+                perso = persoDeLaPiste(mediaIdEnCours, lectureEnCours, vuePerso, persoDesEntites),
             )
         }
 

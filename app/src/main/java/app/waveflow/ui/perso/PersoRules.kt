@@ -7,6 +7,7 @@ import app.waveflow.data.remote.SORTE_ALBUM
 import app.waveflow.data.remote.SORTE_ARTISTE
 import app.waveflow.data.remote.SORTE_PISTE
 import app.waveflow.data.remote.VueDesDonnees
+import app.waveflow.playback.LectureEnCours
 import app.waveflow.suggestion.pisteDuServeurDe
 
 /*
@@ -47,35 +48,23 @@ fun persoDe(
 fun pisteDuServeur(mediaId: String?): EntiteDuServeur? =
     mediaId?.let(::pisteDuServeurDe)?.let { EntiteDuServeur(SORTE_PISTE, it) }
 
-/** La piste [mediaId] que joue le lecteur, et le [compte] retenu pour elle. */
-data class PisteEtCompte(val mediaId: String?, val compte: String?)
-
-/**
- * Le compte de la piste en cours, après [avant], quand le lecteur joue
- * [maintenant].mediaId sous le compte ouvert [maintenant].compte : celui ouvert
- * quand elle a commencé (N3). Une nouvelle piste prend le compte ouvert ; la
- * même garde le sien, même si la session change ensuite. Une piste commencée
- * sans compte (la session se relit encore au démarrage) prend le premier qui
- * s'ouvre.
- */
-fun pisteEtCompteApres(avant: PisteEtCompte?, maintenant: PisteEtCompte): PisteEtCompte = when {
-    avant == null || avant.mediaId != maintenant.mediaId || avant.compte == null -> maintenant
-    else -> avant
-}
-
 /**
  * Le favori et la note de la piste [mediaId] qui joue, ou `null` : pour une
- * piste de l'appareil, et pour une piste d'un autre compte que celui de [vue]
- * — commencée sous un autre serveur, elle continue après la connexion à
- * celui-ci, et son identifiant ne dit rien ici (D23, D24).
+ * piste de l'appareil, et pour une piste dont la [lecture] n'a pas commencé
+ * sous le compte de [vue] — commencée sous un autre serveur, elle continue
+ * après la connexion à celui-ci, et son identifiant ne dit rien ici (D23,
+ * D24). Le compte est celui que le service a retenu au début de la lecture
+ * (N3), pas celui ouvert maintenant ; une [lecture] d'une autre piste (le
+ * service et l'écran ne se parlent pas au même instant) n'offre rien.
  */
 fun persoDeLaPiste(
     mediaId: String?,
-    compteDeLaPiste: String?,
+    lecture: LectureEnCours?,
     vue: VueDesDonnees?,
     persoDe: (EntiteDuServeur) -> PersoDeLEntite?,
-): PersoDeLEntite? =
-    pisteDuServeur(mediaId)?.takeIf { vue != null && compteDeLaPiste == vue.compte }?.let(persoDe)
+): PersoDeLEntite? = pisteDuServeur(mediaId)
+    ?.takeIf { vue != null && lecture != null && lecture.mediaId == mediaId && lecture.compte == vue.compte }
+    ?.let(persoDe)
 
 /**
  * La note que pose le toucher de l'étoile [touchee], la note en cours étant

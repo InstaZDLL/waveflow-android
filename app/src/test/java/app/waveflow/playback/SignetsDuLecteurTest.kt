@@ -60,11 +60,11 @@ class SignetsDuLecteurTest {
         val ecoute = launchCollect(signets, annonces)
         val sauts = mutableListOf<Long>()
 
-        signets.pisteCommencee(jouee(positionMs = 0L), toujoursLa = { true }, sauter = { sauts += it })
+        signets.pisteCommencee(LECTURE, jouee(positionMs = 0L), toujoursLa = { true }, sauter = { sauts += it })
         advanceUntilIdle()
 
         assertEquals(listOf(12 * MINUTE), sauts)
-        assertEquals(listOf(RepriseAuSignet("remote:$PISTE", PISTE, COMPTE, EPOQUE, 12 * MINUTE)), annonces)
+        assertEquals(listOf(RepriseAuSignet("remote:$PISTE", PISTE, COMPTE, EPOQUE, 12 * MINUTE, LECTURE)), annonces)
         ecoute.cancel()
     }
 
@@ -77,7 +77,7 @@ class SignetsDuLecteurTest {
         val ecoute = launchCollect(signets, annonces)
         val sauts = mutableListOf<Long>()
 
-        signets.pisteCommencee(jouee(positionMs = 0L), toujoursLa = { false }, sauter = { sauts += it })
+        signets.pisteCommencee(LECTURE, jouee(positionMs = 0L), toujoursLa = { false }, sauter = { sauts += it })
         advanceUntilIdle()
 
         assertTrue(sauts.isEmpty())
@@ -90,8 +90,8 @@ class SignetsDuLecteurTest {
         val magasin = FauxMagasin(mapOf((COMPTE to PISTE) to 12 * MINUTE))
         val signets = signets(magasin)
 
-        signets.pisteCommencee(jouee(mediaId = "content://media/12"), toujoursLa = { true }, sauter = {})
-        signets.pisteCommencee(jouee(compte = EnvoiDesEcoutes.SANS_COMPTE), toujoursLa = { true }, sauter = {})
+        signets.pisteCommencee(LECTURE, jouee(mediaId = "content://media/12"), toujoursLa = { true }, sauter = {})
+        signets.pisteCommencee(LECTURE, jouee(compte = EnvoiDesEcoutes.SANS_COMPTE), toujoursLa = { true }, sauter = {})
         signets.pisteLaissee(jouee(compte = EnvoiDesEcoutes.SANS_COMPTE, positionMs = 20 * MINUTE))
         advanceUntilIdle()
 
@@ -107,7 +107,7 @@ class SignetsDuLecteurTest {
         signets.pisteLaissee(jouee(positionMs = 20 * MINUTE))
         signets.pisteLaissee(jouee(positionMs = 40 * MINUTE - 30_000L))
         signets.pisteFinie(jouee(positionMs = 0L))
-        signets.depuisLeDebut(RepriseAuSignet("remote:$PISTE", PISTE, AUTRE_COMPTE, 7, 12 * MINUTE))
+        signets.depuisLeDebut(RepriseAuSignet("remote:$PISTE", PISTE, AUTRE_COMPTE, 7, 12 * MINUTE, LECTURE))
         advanceUntilIdle()
 
         // Chacune avec l'époque lue quand la piste a commencé (D8 bis).
@@ -126,7 +126,9 @@ class SignetsDuLecteurTest {
     fun `depuis le debut rend le refus de la base, pour que l'ecran le dise`() = runTest {
         val signets = signets(FauxMagasin(refuser = true))
 
-        val efface = signets.depuisLeDebut(RepriseAuSignet("remote:$PISTE", PISTE, COMPTE, EPOQUE, 12 * MINUTE))
+        val efface = signets.depuisLeDebut(
+            RepriseAuSignet("remote:$PISTE", PISTE, COMPTE, EPOQUE, 12 * MINUTE, LECTURE),
+        )
 
         assertFalse(efface.await())
     }
@@ -159,7 +161,7 @@ class SignetsDuLecteurTest {
         val sauts = mutableListOf<Long>()
 
         signets.pisteFinie(jouee(positionMs = 40 * MINUTE))
-        signets.pisteCommencee(jouee(positionMs = 0L), toujoursLa = { true }, sauter = { sauts += it })
+        signets.pisteCommencee(LECTURE, jouee(positionMs = 0L), toujoursLa = { true }, sauter = { sauts += it })
         advanceUntilIdle()
         porte.complete(Unit)
         advanceUntilIdle()
@@ -225,5 +227,6 @@ class SignetsDuLecteurTest {
         const val COMPTE = "https://musique.example|admin"
         const val AUTRE_COMPTE = "https://musique.example|bruno"
         const val EPOQUE = 2
+        const val LECTURE = 7L
     }
 }

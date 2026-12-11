@@ -14,6 +14,7 @@ import app.waveflow.data.remote.HttpSynchroApi
 import app.waveflow.data.remote.ReleveDesDonnees
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.SuiviDuReseau
+import app.waveflow.data.remote.VueDesDonnees
 import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.model.ServerSession
 import app.waveflow.playback.MagasinDeSignets
@@ -36,6 +37,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -96,16 +98,37 @@ class DonneesPersoViewModelTest {
         }
 
     @Test
-    fun `depuis le debut d'un avis dont la piste ne joue plus n'efface rien`() = runTest(main.dispatcher) {
-        val magasin = FauxMagasin()
-        val vm = vm(sessionOuverte(), magasin)
-        val reprise = RepriseAuSignet("remote:$PISTE", PISTE, ADMIN, 0, 12 * MINUTE)
+    fun `un ecran rouvert pendant la lecture garde le compte de son debut`() = runTest(main.dispatcher) {
+        val session = sessionOuverte()
+        val signets = SignetsDuLecteur(FauxMagasin(), portee = this, filDuLecteur = EmptyCoroutineContext)
+        // Le service commence la piste sous admin.
+        signets.lectureCommencee("remote:$PISTE", ADMIN)
+        // Bruno se connecte sans arrêter la lecture, puis la tâche se ferme et
+        // se rouvre : un nouveau ViewModel.
+        session.disconnect()
+        session.connect(URL_DU_SERVEUR, "bruno", "secret")
+        val vm = vm(session, signets = signets)
 
-        assertFalse(vm.depuisLeDebut(reprise, pisteEnCours = "remote:$AUTRE_PISTE"))
+        assertEquals(ADMIN, vm.lecture.value?.compte)
+        // Ni cœur ni note sous bruno pour la piste d'admin (D24).
+        val sousBruno = VueDesDonnees(compte = cleDuCompte(URL_DU_SERVEUR, "bruno"))
+        assertNull(persoDeLaPiste("remote:$PISTE", vm.lecture.value, sousBruno) { PersoDeLEntite(false, 0, {}, {}) })
+    }
+
+    @Test
+    fun `depuis le debut d'un avis dont la lecture n'est plus en cours n'efface rien`() = runTest(main.dispatcher) {
+        val magasin = FauxMagasin()
+        val signets = SignetsDuLecteur(magasin, portee = this, filDuLecteur = EmptyCoroutineContext)
+        val vm = vm(sessionOuverte(), signets = signets)
+        val reprise = repriseDe(signets.lectureCommencee("remote:$PISTE", ADMIN))
+
+        // Le même titre relancé pendant que l'avis est encore là.
+        val relance = signets.lectureCommencee("remote:$PISTE", ADMIN)
+        assertFalse(vm.depuisLeDebut(reprise))
         advanceUntilIdle()
         assertTrue(magasin.effaces.isEmpty())
 
-        assertTrue(vm.depuisLeDebut(reprise, pisteEnCours = "remote:$PISTE"))
+        assertTrue(vm.depuisLeDebut(reprise.copy(lecture = relance)))
         advanceUntilIdle()
         assertEquals(listOf(PISTE), magasin.effaces)
     }
@@ -113,13 +136,14 @@ class DonneesPersoViewModelTest {
     @Test
     fun `un signet que la base refuse d'effacer se dit, et se reessaie`() = runTest(main.dispatcher) {
         val magasin = FauxMagasin(refuser = true)
-        val vm = vm(sessionOuverte(), magasin)
+        val signets = SignetsDuLecteur(magasin, portee = this, filDuLecteur = EmptyCoroutineContext)
+        val vm = vm(sessionOuverte(), signets = signets)
         val echecs = mutableListOf<EchecPerso>()
         // Dans la portée du test : advanceUntilIdle ne fait pas tourner backgroundScope.
         val ecoute = launch { vm.echecs.collect { echecs += it } }
-        val reprise = RepriseAuSignet("remote:$PISTE", PISTE, ADMIN, 0, 12 * MINUTE)
+        val reprise = repriseDe(signets.lectureCommencee("remote:$PISTE", ADMIN))
 
-        vm.depuisLeDebut(reprise, pisteEnCours = "remote:$PISTE")
+        vm.depuisLeDebut(reprise)
         advanceUntilIdle()
         magasin.refuser = false
         vm.reessayer(echecs.single())
@@ -147,10 +171,13 @@ class DonneesPersoViewModelTest {
 
     private fun fiches(compte: String) = fichesDe.getOrPut(compte) { MutableSharedFlow() }
 
+    private fun repriseDe(lecture: Long) = RepriseAuSignet("remote:$PISTE", PISTE, ADMIN, 0, 12 * MINUTE, lecture)
+
     private fun TestScope.vm(
         session: ServerSessionRepository,
         magasin: MagasinDeSignets = FauxMagasin(),
         dao: DonneesPersoDao = base.donneesPersoDao(),
+        signets: SignetsDuLecteur = SignetsDuLecteur(magasin, portee = this, filDuLecteur = EmptyCoroutineContext),
     ): DonneesPersoViewModel {
         val observees = object : DonneesPersoDao by dao {
             override fun observerFiches(compte: String): Flow<List<FicheEntity>> = fiches(compte)
@@ -172,7 +199,7 @@ class DonneesPersoViewModelTest {
                 session = session,
             ),
             fiches = FichesDuServeur(observees, FakeCatalogApi(), session, backgroundScope),
-            signets = SignetsDuLecteur(magasin, portee = this, filDuLecteur = EmptyCoroutineContext),
+            signets = signets,
         )
     }
 
@@ -218,7 +245,6 @@ class DonneesPersoViewModelTest {
         const val URL_DU_SERVEUR = "https://musique.example"
         val ADMIN = cleDuCompte(URL_DU_SERVEUR, "admin")
         const val PISTE = "0b6f2c1e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
-        const val AUTRE_PISTE = "1c7f3d2e-4e5b-4c6d-9e0f-1a2b3c4d5e6f"
         const val MINUTE = 60_000L
 
         /** Celui du ViewModel : l'observation s'arrête 5 s après le dernier abonné. */

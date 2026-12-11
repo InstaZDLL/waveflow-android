@@ -11,6 +11,7 @@ import app.waveflow.data.remote.FavoriVu
 import app.waveflow.data.remote.ProjectionDuCompte
 import app.waveflow.data.remote.VueDesDonnees
 import app.waveflow.data.remote.superposer
+import app.waveflow.playback.LectureEnCours
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -161,29 +162,18 @@ class PersoRulesTest {
     // --- La piste en cours et son compte (N3, D24) --------------------------------
 
     @Test
-    fun `une piste garde le compte ouvert quand elle a commence`() {
-        val commencee = pisteEtCompteApres(null, PisteEtCompte("remote:t1", COMPTE))
-        // La session passe à un autre compte : la piste reste celle d'admin.
-        val apresConnexion = pisteEtCompteApres(commencee, PisteEtCompte("remote:t1", AUTRE_COMPTE))
-        // La suivante commence sous le compte ouvert.
-        val suivante = pisteEtCompteApres(apresConnexion, PisteEtCompte("remote:t2", AUTRE_COMPTE))
-        // Commencée pendant que la session se relit, elle prend le premier compte qui s'ouvre.
-        val auDemarrage = pisteEtCompteApres(PisteEtCompte("remote:t3", null), PisteEtCompte("remote:t3", COMPTE))
-
-        assertEquals(COMPTE, apresConnexion.compte)
-        assertEquals(AUTRE_COMPTE, suivante.compte)
-        assertEquals(COMPTE, auDemarrage.compte)
-    }
-
-    @Test
-    fun `le coeur du lecteur ne s'offre que sous le compte de la piste`() {
+    fun `le coeur du lecteur ne s'offre que sous le compte de la lecture`() {
         val vue = VueDesDonnees(compte = COMPTE)
         val perso: (EntiteDuServeur) -> PersoDeLEntite? = { persoDe(vue, it, {}, { _, _ -> }) }
 
-        assertEquals(false, persoDeLaPiste("remote:t1", COMPTE, vue, perso)?.favori)
+        assertEquals(false, persoDeLaPiste("remote:t1", LectureEnCours(1, "remote:t1", COMPTE), vue, perso)?.favori)
         // Commencée sous un autre compte, elle continue après la connexion à celui-ci.
-        assertNull(persoDeLaPiste("remote:t1", AUTRE_COMPTE, vue, perso))
-        assertNull(persoDeLaPiste("content://media/12", COMPTE, vue, perso))
+        assertNull(persoDeLaPiste("remote:t1", LectureEnCours(1, "remote:t1", AUTRE_COMPTE), vue, perso))
+        // Commencée pendant que la session se relisait : son compte n'est pas su.
+        assertNull(persoDeLaPiste("remote:t1", LectureEnCours(1, "remote:t1", null), vue, perso))
+        // Le service parle déjà d'une autre piste que celle que montre l'écran.
+        assertNull(persoDeLaPiste("remote:t1", LectureEnCours(2, "remote:t2", COMPTE), vue, perso))
+        assertNull(persoDeLaPiste("content://media/12", LectureEnCours(3, "content://media/12", COMPTE), vue, perso))
     }
 
     @Test

@@ -12,10 +12,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -74,6 +78,8 @@ object ReglesDesSignets {
  * @property compte le compte de la piste, sous lequel son signet s'efface si
  *   l'on demande le début.
  * @property epoque celle du compte quand la piste a commencé (D8 bis).
+ * @property lecture le numéro de la lecture reprise ([LectureEnCours]) :
+ *   « Depuis le début » ne vaut que pour elle, pas pour le même titre relancé.
  */
 data class RepriseAuSignet(
     val mediaId: String,
@@ -81,7 +87,16 @@ data class RepriseAuSignet(
     val compte: String,
     val epoque: Int,
     val positionMs: Long,
+    val lecture: Long,
 )
+
+/**
+ * La lecture en cours au lecteur, telle que le service la tient : son
+ * [numero], que chaque changement de piste, chaque répétition et l'arrêt
+ * avancent, la piste [mediaId], et le [compte] ouvert quand elle a commencé
+ * (N3) — `null` si la session n'était pas encore relue.
+ */
+data class LectureEnCours(val numero: Long, val mediaId: String, val compte: String?)
 
 /**
  * Ce que les signets demandent aux données personnelles : les lire et les
@@ -119,6 +134,17 @@ class SignetsDuLecteur(
 
     private val _reprises = MutableSharedFlow<RepriseAuSignet>(extraBufferCapacity = 1)
 
+    private val numeros = AtomicLong()
+    private val _lecture = MutableStateFlow<LectureEnCours?>(null)
+
+    /**
+     * La lecture en cours, que le service publie ici, dans le processus qu'il
+     * partage avec l'écran : celui-ci y lit le compte de la piste, même rouvert
+     * pendant la lecture (D24), et la lecture que vise un avis « Depuis le
+     * début » (D29).
+     */
+    val lecture: StateFlow<LectureEnCours?> = _lecture.asStateFlow()
+
     /**
      * La dernière écriture lancée : la suivante l'attend. Lue et écrite sur le
      * fil du lecteur, d'où viennent toutes les demandes.
@@ -132,14 +158,35 @@ class SignetsDuLecteur(
     fun epoque(compte: String): Int = magasin.epoque(compte)
 
     /**
+     * Le lecteur passe à [mediaId] (ou à rien), sous [compte], le compte ouvert
+     * à l'instant : une nouvelle lecture.
+     *
+     * @return son numéro.
+     */
+    fun lectureCommencee(mediaId: String?, compte: String?): Long {
+        val numero = numeros.incrementAndGet()
+        _lecture.value = mediaId?.let { LectureEnCours(numero, it, compte) }
+        return numero
+    }
+
+    /**
+     * Le service s'arrête : plus de lecture en cours.
+     *
+     * @return le numéro qui la remplace, qu'aucune reprise ne porte.
+     */
+    fun lectureArretee(): Long = numeros.incrementAndGet().also { _lecture.value = null }
+
+    /**
      * Une piste commence : si son signet le dit, [sauter] la ramène à lui,
      * par l'enveloppe (R16). [toujoursLa] dit, au retour du signet, si la même
      * piste est encore au début : sinon on ne saute pas — l'utilisateur est
      * passé à autre chose pendant la lecture.
      *
-     * [toujoursLa] et [sauter] sont appelés sur [filDuLecteur].
+     * [toujoursLa] et [sauter] sont appelés sur [filDuLecteur]. La reprise
+     * annoncée porte le numéro de [lecture].
      */
     fun pisteCommencee(
+        lecture: Long,
         piste: PisteJouee,
         toujoursLa: () -> Boolean,
         sauter: (Long) -> Unit,
@@ -159,7 +206,9 @@ class SignetsDuLecteur(
             val saute = withContext(filDuLecteur) {
                 toujoursLa().also { if (it) sauter(reprise) }
             }
-            if (saute) _reprises.tryEmit(RepriseAuSignet(piste.mediaId, trackId, piste.compte, piste.epoque, reprise))
+            if (saute) {
+                _reprises.tryEmit(RepriseAuSignet(piste.mediaId, trackId, piste.compte, piste.epoque, reprise, lecture))
+            }
         }
     }
 
@@ -267,7 +316,8 @@ internal class SuiviDesSignets(
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         val compte = compteOuvert()
-        occurrence++
+        // Publiée pour l'écran, avec le compte de son début (D24, D29).
+        occurrence = signets.lectureCommencee(mediaItem?.mediaId, compte)
         enCours = if (mediaItem != null && compte != null) {
             Commencee(mediaItem, compte, signets.epoque(compte))
         } else {
@@ -276,6 +326,7 @@ internal class SuiviDesSignets(
         val item = enCours?.item ?: return
         val demandee = occurrence
         signets.pisteCommencee(
+            lecture = demandee,
             piste = jouee(item, player.currentPosition),
             toujoursLa = {
                 occurrence == demandee &&
@@ -319,7 +370,7 @@ internal class SuiviDesSignets(
     /** Le service s'arrête : la piste en cours garde sa position (D29), et plus rien ne reprend. */
     fun arreter() {
         laisser()
-        occurrence++
+        occurrence = signets.lectureArretee()
     }
 
     private fun laisser() {

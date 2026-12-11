@@ -13,6 +13,7 @@ import app.waveflow.data.remote.DonneesPersonnelles
 import app.waveflow.data.remote.EntiteDuServeur
 import app.waveflow.data.remote.FichesDuServeur
 import app.waveflow.data.remote.VueDesDonnees
+import app.waveflow.playback.LectureEnCours
 import app.waveflow.playback.RepriseAuSignet
 import app.waveflow.playback.SignetsDuLecteur
 import kotlinx.coroutines.CancellationException
@@ -20,17 +21,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,15 +71,22 @@ class DonneesPersoViewModel(
     val echecs: Flow<EchecPerso> = _echecs.receiveAsFlow()
 
     /**
-     * « Depuis le début », touché sur l'avis de [reprise] alors que joue
-     * [pisteEnCours] : le signet s'efface (D29), si la piste reprise joue
-     * encore. Sinon rien : l'avis est d'une autre piste, qu'on ne ramène pas
-     * au début.
+     * La lecture en cours, que tient le service : sa piste et le compte ouvert
+     * quand elle a commencé (N3). Un écran rouvert pendant la lecture la
+     * retrouve telle quelle, même si la session a changé depuis.
+     */
+    val lecture: StateFlow<LectureEnCours?> = signets.lecture
+
+    /**
+     * « Depuis le début », touché sur l'avis de [reprise] : le signet s'efface
+     * (D29), si la lecture reprise est toujours celle en cours. Sinon rien :
+     * l'avis est d'une autre lecture — une autre piste, ou le même titre
+     * relancé —, qu'on ne ramène pas au début.
      *
      * @return vrai si la piste en cours doit revenir au début.
      */
-    fun depuisLeDebut(reprise: RepriseAuSignet, pisteEnCours: String?): Boolean {
-        if (pisteEnCours != reprise.mediaId) return false
+    fun depuisLeDebut(reprise: RepriseAuSignet): Boolean {
+        if (lecture.value?.numero != reprise.lecture) return false
         effacerLeSignet(reprise)
         return true
     }
@@ -104,25 +108,6 @@ class DonneesPersoViewModel(
     /** Ce que montrent les écrans ; `null` sans session. */
     val vue: StateFlow<VueDesDonnees?> = donnees.vueOuverte
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), null)
-
-    private val pisteEnCours = MutableStateFlow<String?>(null)
-
-    /** Le lecteur joue [mediaId] : son compte se retient (voir [compteDeLaPiste]). */
-    fun suivreLaPiste(mediaId: String?) {
-        pisteEnCours.value = mediaId
-    }
-
-    /**
-     * Le compte de la piste en cours : celui ouvert quand elle a commencé
-     * (N3), comme pour ses écoutes et son signet. Ses actions personnelles ne
-     * s'offrent que sous ce compte (D24).
-     */
-    val compteDeLaPiste: StateFlow<String?> = combine(pisteEnCours, donnees.compteOuvert) { piste, compte ->
-        PisteEtCompte(piste, compte)
-    }
-        .scan(null as PisteEtCompte?) { avant, maintenant -> pisteEtCompteApres(avant, maintenant) }
-        .map { it?.compte }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /**
      * Les fiches connues du compte ouvert (D27), avec ce compte. Arrêtée,
