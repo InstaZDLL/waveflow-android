@@ -147,9 +147,14 @@ abstract class WaveFlowDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * La base de l'application. Ouverte, elle oublie la file d'écritures
+         * d'une sauvegarde restaurée (D21 bis de `docs/donnees-personnelles.md`).
+         */
         fun build(context: Context): WaveFlowDatabase =
             Room.databaseBuilder(context.applicationContext, WaveFlowDatabase::class.java, NAME)
                 .avecLesMigrations()
+                .addCallback(OubliDeLaFileRestauree { context.applicationContext.noBackupFilesDir })
                 .build()
     }
 }
