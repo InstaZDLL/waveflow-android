@@ -22,13 +22,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -75,8 +75,9 @@ class PlaylistsDuServeurViewModel(
     compteOuvert: Flow<String?>,
 ) : ViewModel() {
 
-    private val intelligentes = MutableStateFlow<Pair<String, List<PlaylistIntelligente>>?>(null)
-    private val file = MutableStateFlow<Pair<String, FileDuServeur>?>(null)
+    // Par compte : une lecture lente d'un compte quitté n'écrase pas celle du suivant.
+    private val intelligentes = MutableStateFlow<Map<String, List<PlaylistIntelligente>>>(emptyMap())
+    private val file = MutableStateFlow<Map<String, FileDuServeur?>>(emptyMap())
 
     val etat: StateFlow<EtatDuServeur> = compteOuvert.flatMapLatest { compte ->
         if (compte == null) {
@@ -94,17 +95,26 @@ class PlaylistsDuServeurViewModel(
                     compte = compte,
                     playlists = playlists,
                     // Celles d'un autre compte, lues avant la bascule, ne se montrent pas.
-                    intelligentes = intelligentes?.takeIf { it.first == compte }?.second.orEmpty(),
-                    file = file?.takeIf { it.first == compte }?.second,
+                    intelligentes = intelligentes[compte].orEmpty(),
+                    file = file[compte],
                 )
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), EtatDuServeur())
 
-    private val _intelligente = MutableStateFlow<EtatIntelligente>(EtatIntelligente.Chargement)
+    private val _intelligente = MutableStateFlow<Pair<String, EtatIntelligente>?>(null)
 
-    /** La playlist intelligente ouverte. */
-    val intelligente: StateFlow<EtatIntelligente> = _intelligente.asStateFlow()
+    /**
+     * La playlist intelligente ouverte, sous le compte ouvert seulement : celle
+     * d'un compte quitté ne se montre plus, comme dans [etat].
+     */
+    val intelligente: StateFlow<EtatIntelligente> = combine(compteOuvert, _intelligente) { compte, ouverte ->
+        when {
+            ouverte != null && ouverte.first == compte -> ouverte.second
+            compte == null -> EtatIntelligente.Echec(SANS_COMPTE)
+            else -> EtatIntelligente.Chargement
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), EtatIntelligente.Chargement)
     private var chargementIntelligente: Job? = null
 
     private val _avis = Channel<AvisDuServeur>(Channel.BUFFERED)
@@ -123,20 +133,22 @@ class PlaylistsDuServeurViewModel(
      */
     fun ouvrir(compte: String) {
         viewModelScope.launch {
-            lireAuMieux { depot.intelligentes(compte) }?.let { intelligentes.value = compte to it }
+            val lues = lireAuMieux { depot.intelligentes(compte) }.orEmpty()
+            intelligentes.update { it + (compte to lues) }
         }
         viewModelScope.launch {
-            val lue = lireAuMieux { depot.fileLaissee(compte) } ?: return@launch
-            file.value = compte to lue
+            // Sans file sur le serveur, ou sans réponse : celle d'avant ne se propose plus.
+            val lue = lireAuMieux { depot.fileLaissee(compte) }
+            file.update { it + (compte to lue) }
         }
     }
 
     /** Ouvre la playlist intelligente [id], évaluée à l'instant (PL17). */
     fun ouvrirIntelligente(compte: String, id: String) {
         chargementIntelligente?.cancel()
-        _intelligente.value = EtatIntelligente.Chargement
+        _intelligente.value = compte to EtatIntelligente.Chargement
         chargementIntelligente = viewModelScope.launch {
-            _intelligente.value = try {
+            _intelligente.value = compte to try {
                 depot.intelligente(compte, id)?.let(EtatIntelligente::Prete)
                     ?: EtatIntelligente.Echec("Cette playlist n'existe plus sur le serveur.")
             } catch (panne: ServerException) {
@@ -224,6 +236,7 @@ class PlaylistsDuServeurViewModel(
     companion object {
         private const val TAG = "PlaylistsDuServeur"
         private const val ARRET_MS = 5_000L
+        private const val SANS_COMPTE = "Aucun serveur n'est connecté."
 
         /** Le plus de titres qu'un partage accepte (PL21). */
         const val PARTAGE_MAX = 400
