@@ -93,21 +93,9 @@ fun LazyGridScope.sectionDuServeur(etat: EtatDuServeur, gouttiere: Dp, actions: 
             horizontalPadding = gouttiere,
         )
     }
-    if (etat.intelligentes.isNotEmpty()) {
-        // Leur propre intitulé (PL2) : sans lui, elles suivraient les playlists du
-        // compte sans que rien ne les en distingue.
-        item(key = "intelligentes-entete", span = { GridItemSpan(maxLineSpan) }) {
-            Text(
-                "Playlists intelligentes",
-                style = MaterialTheme.typography.titleSmall,
-                color = WaveFlowTheme.colors.ink2,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = gouttiere, end = gouttiere, top = 16.dp, bottom = 4.dp)
-                    .semantics { heading() },
-            )
-        }
-    }
+    // Leur propre intitulé (PL2) : sans lui, elles suivraient les playlists du
+    // compte sans que rien ne les en distingue.
+    if (etat.intelligentes.isNotEmpty()) enteteDesIntelligentes(gouttiere)
     items(etat.intelligentes, key = { "intelligente-${it.id}" }, contentType = { "playlist" }) { intelligente ->
         TrackRow(
             title = intelligente.nom,
@@ -121,19 +109,38 @@ fun LazyGridScope.sectionDuServeur(etat: EtatDuServeur, gouttiere: Dp, actions: 
         )
     }
     if (etat.file == null && etat.playlists.isEmpty() && etat.intelligentes.isEmpty()) {
-        item(key = "serveur-vide", span = { GridItemSpan(maxLineSpan) }) {
-            Text(
-                // Une base illisible ne dit pas un compte vide : la prochaine ouverture la relit.
-                if (etat.illisible) {
-                    "Les playlists du serveur n'ont pas pu être lues."
-                } else {
-                    "Aucune playlist sur ce compte."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = WaveFlowTheme.colors.ink3,
-                modifier = Modifier.padding(horizontal = gouttiere, vertical = 12.dp),
-            )
-        }
+        // Une base illisible ne dit pas un compte vide : la prochaine ouverture la relit.
+        val message = if (etat.illisible) ILLISIBLES else "Aucune playlist sur ce compte."
+        sectionVide(message, gouttiere)
+    }
+}
+
+private const val ILLISIBLES = "Les playlists du serveur n'ont pas pu être lues."
+
+/** L'intitulé des playlists intelligentes, pleine largeur (PL2). */
+private fun LazyGridScope.enteteDesIntelligentes(gouttiere: Dp) {
+    item(key = "intelligentes-entete", span = { GridItemSpan(maxLineSpan) }) {
+        Text(
+            "Playlists intelligentes",
+            style = MaterialTheme.typography.titleSmall,
+            color = WaveFlowTheme.colors.ink2,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = gouttiere, end = gouttiere, top = 16.dp, bottom = 4.dp)
+                .semantics { heading() },
+        )
+    }
+}
+
+/** Ce que dit la section quand elle n'a rien à montrer. */
+private fun LazyGridScope.sectionVide(message: String, gouttiere: Dp) {
+    item(key = "serveur-vide", span = { GridItemSpan(maxLineSpan) }) {
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = WaveFlowTheme.colors.ink3,
+            modifier = Modifier.padding(horizontal = gouttiere, vertical = 12.dp),
+        )
     }
 }
 
