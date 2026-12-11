@@ -6,13 +6,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,6 +38,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Le lecteur plein écran : la pochette s'adapte à la hauteur qui reste, et les
@@ -115,6 +119,85 @@ class NowPlayingScreenTest {
 
         compose.onAllNodesWithContentDescription("Vitesse de lecture", substring = true).assertCountEquals(1)
         compose.onAllNodesWithContentDescription("Minuterie de veille active").assertCountEquals(1)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `une radio dit en direct a la place du sillage, sous son nom le titre annonce, sans vitesse ni paroles`() {
+        // D17 de docs/radios.md. La vitesse choisie reste dans les réglages :
+        // la pastille n'a pas cours pendant le direct, joué à ×1.
+        afficher(RADIO.copy(titreDiffuse = "Groupe - Morceau", playbackSpeed = 1.5f, sleepTimerActive = true))
+
+        compose.onNodeWithText("EN DIRECT").assertIsDisplayed()
+        compose.onNodeWithText("Groupe - Morceau").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Vitesse de lecture", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Afficher les paroles").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Minuterie de veille active").assertCountEquals(1)
+        compose.onNodeWithContentDescription("Morceau suivant").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Morceau précédent").assertIsNotEnabled()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `une radio qui attend son flux le dit`() {
+        // D15 : pendant que Media3 rouvre une liaison coupée.
+        afficher(RADIO.copy(isBuffering = true, playWhenReady = true, showsPlay = false))
+
+        compose.onNodeWithText("EN ATTENTE DU FLUX").assertIsDisplayed()
+        compose.onAllNodes(hasText("EN DIRECT")).assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `la pochette d'une radio n'offre ni appui ni action d'accessibilite`() {
+        // D17 : TalkBack ne propose pas ce que la pochette d'un direct ne fait pas.
+        afficher(RADIO)
+
+        compose.onNodeWithContentDescription("Pochette")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `une station lancee d'ailleurs ferme la feuille de vitesse, pas celle de la minuterie`() {
+        // D12 : un autre contrôleur lance la radio pendant que la feuille est
+        // ouverte. Un choix y changerait la vitesse du morceau d'après.
+        var etat by mutableStateOf(ETAT)
+        compose.setContent {
+            WaveFlowTheme {
+                NowPlayingScreen(state = etat, lyrics = LyricsUiState(), actions = ACTIONS)
+            }
+        }
+        compose.onNodeWithContentDescription("Plus d'options de lecture").performClick()
+        compose.onNodeWithText("Vitesse").performClick()
+        compose.onNodeWithText("Vitesse de lecture").assertIsDisplayed()
+
+        etat = RADIO
+        compose.waitForIdle()
+
+        compose.onAllNodes(hasText("Vitesse de lecture")).assertCountEquals(0)
+
+        etat = ETAT
+        compose.onNodeWithContentDescription("Plus d'options de lecture").performClick()
+        compose.onNodeWithText("Minuterie de veille").performClick()
+        compose.onAllNodes(hasText("Minuterie de veille")).assertCountEquals(1)
+
+        etat = RADIO
+        compose.waitForIdle()
+
+        compose.onAllNodes(hasText("Minuterie de veille")).assertCountEquals(1)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2f)
+    // Le texte ne prend sa vraie largeur qu'en rendu natif (voir `TexteEntier`).
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `en grande police, l'attente du flux ne rogne pas la pastille de veille`() {
+        afficher(RADIO.copy(isBuffering = true, playWhenReady = true, showsPlay = false, sleepTimerActive = true))
+
+        val pastille = compose.onNodeWithContentDescription("Minuterie de veille active").getUnclippedBoundsInRoot()
+        assertTrue("$pastille", pastille.right - pastille.left >= CIBLE_TACTILE)
     }
 
     @Test
@@ -375,6 +458,9 @@ class NowPlayingScreenTest {
     }
 
     companion object {
+        /** La cible tactile minimale d'une commande. */
+        val CIBLE_TACTILE = 48.dp
+
         val COMMANDES = listOf("Lecture aléatoire", "Morceau précédent", "Lecture", "Morceau suivant", "Répétition")
 
         val PISTE = PlayingTrack(
@@ -393,6 +479,24 @@ class NowPlayingScreenTest {
             positionMs = 30_000L,
             durationMs = 200_000L,
             queue = listOf(PISTE),
+            queueIndex = 0,
+        )
+
+        val STATION = PlayingTrack(
+            mediaId = "radio:1",
+            title = "Station Une",
+            artist = "Station Une",
+            album = null,
+            artworkUri = null,
+            localSongId = null,
+            source = TrackSource.Radio,
+        )
+
+        val RADIO = PlayerUiState(
+            track = STATION,
+            isPlaying = true,
+            playWhenReady = true,
+            queue = listOf(STATION),
             queueIndex = 0,
         )
 

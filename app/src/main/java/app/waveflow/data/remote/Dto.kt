@@ -1,11 +1,13 @@
 package app.waveflow.data.remote
 
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteArtist
 import app.waveflow.model.RemoteReplayGain
 import app.waveflow.model.RemoteSong
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Ce qui circule sur le fil, et qui ne sort pas de ce paquet.
@@ -173,4 +175,44 @@ internal data class ArtistDetailResponse(
 ) {
     val artist: ArtistResponse
         get() = ArtistResponse(id, name, albumCount, artworkHash)
+}
+
+/**
+ * Une station de `GET /api/v2/radio-stations`. Seuls les champs que
+ * l'application lit : elle ne modifie aucune station (`docs/radios.md`).
+ */
+@Serializable
+internal data class RadioStationResponse(
+    val id: String,
+    val name: String,
+    @SerialName("stream_url") val streamUrl: String,
+    @SerialName("artwork_hash") val artworkHash: String? = null,
+) {
+    /**
+     * La station, ou `null` si son adresse sort du contrat : `http` ou
+     * `https`, absolue. Le serveur ne garde que celles-là, mais la réponse
+     * peut avoir été altérée en route, et une autre adresse ne mènerait pas à
+     * la source des radios (D4 de `docs/radios.md`) : une adresse locale
+     * (`file://`, `content://`) ou un marqueur de piste (`waveflow://`) serait
+     * lu par la chaîne du serveur.
+     *
+     * Le lecteur reçoit l'adresse telle qu'OkHttp l'a lue, et non la chaîne
+     * brute : OkHttp tolère des formes que le lecteur ne saurait pas ouvrir —
+     * des blancs autour, que `Uri.parse` garderait dans le schéma ; `https:hote`
+     * ou `https:///hote`, où il trouve un hôte que la chaîne brute ne place pas
+     * après `//`. Sous sa forme écrite par OkHttp, l'adresse validée est celle
+     * qui est jouée, et [app.waveflow.playback.estUnFluxDeRadio] en reconnaît
+     * le schéma. Les blancs que Kotlin reconnaît et qu'OkHttp ne retire pas
+     * (une espace insécable) tombent avant la lecture : ils ne font pas écarter
+     * la station.
+     */
+    fun toModel(artwork: ArtworkUrls): RadioStation? {
+        val url = streamUrl.trim().toHttpUrlOrNull() ?: return null
+        return RadioStation(
+            id = id,
+            name = name,
+            streamUrl = url.toString(),
+            artworkUri = artwork.forHash(artworkHash),
+        )
+    }
 }

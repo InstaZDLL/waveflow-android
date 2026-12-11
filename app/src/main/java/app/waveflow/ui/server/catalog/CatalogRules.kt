@@ -15,10 +15,11 @@ import app.waveflow.ui.trackCountLabel
  * composer d'écran.
  */
 
-/** Ce que regarde le catalogue sous le sélecteur : ses albums ou ses artistes. */
+/** Ce que regarde le catalogue sous le sélecteur : ses albums, ses artistes ou ses radios. */
 enum class CatalogView(val label: String) {
     Albums("Albums"),
     Artistes("Artistes"),
+    Radios("Radios"),
 }
 
 /** Ce que montre la page d'un album ou d'un artiste du serveur. */

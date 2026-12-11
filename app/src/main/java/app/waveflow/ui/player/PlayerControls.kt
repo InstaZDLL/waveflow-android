@@ -28,6 +28,9 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * Une bascule du lecteur (aléatoire, répétition) : l'accent **et** un point
  * sous l'icône quand elle est allumée — l'état ne repose pas sur la couleur
  * seule. La seconde encre au repos.
+ *
+ * @param enabled faux, la bascule reste à sa place, grisée et éteinte, et ne
+ *   répond plus : une radio n'a ni aléatoire ni répétition (`docs/radios.md`).
  */
 @Composable
 fun ToggleIcon(
@@ -36,19 +39,21 @@ fun ToggleIcon(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = WaveFlowTheme.colors
     val forme = WaveFlowTheme.shapes.pill
+    val allumee = active && enabled
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(forme)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = label
-                stateDescription = if (active) "Activé" else "Désactivé"
+                stateDescription = if (allumee) "Activé" else "Désactivé"
             }
             .padding(8.dp),
     ) {
@@ -58,7 +63,11 @@ fun ToggleIcon(
         Icon(
             icon,
             contentDescription = null,
-            tint = if (active) colors.accent else colors.ink2,
+            tint = when {
+                allumee -> colors.accent
+                enabled -> colors.ink2
+                else -> colors.ink3
+            },
             modifier = Modifier.size(24.dp),
         )
         Spacer(Modifier.height(3.dp))
@@ -66,7 +75,7 @@ fun ToggleIcon(
             Modifier
                 .size(4.dp)
                 .clip(forme)
-                .background(if (active) colors.accent else Color.Transparent),
+                .background(if (allumee) colors.accent else Color.Transparent),
         )
     }
 }

@@ -10,6 +10,7 @@ import app.waveflow.WaveFlowApp
 import app.waveflow.data.remote.CATALOG_PAGE_SIZE
 import app.waveflow.data.remote.CatalogRepository
 import app.waveflow.data.remote.ServerException
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteArtist
 import app.waveflow.model.RemoteSearchResults
@@ -32,7 +33,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Parcours du catalogue distant : albums et artistes, page par page.
+ * Parcours du catalogue distant : albums et artistes, page par page, et les
+ * radios du compte, d'un seul tenant.
  *
  * Les pages ne sont pas conservées à la déconnexion : elles appartiennent à un
  * compte, et l'écran suivant pourrait être celui d'un autre. Pour la même
@@ -62,9 +64,26 @@ class CatalogViewModel(
     private val _search = MutableStateFlow(RemoteSearchState())
     val search: StateFlow<RemoteSearchState> = _search.asStateFlow()
 
+    /**
+     * Les radios du compte (`docs/radios.md`, D2). Le serveur les rend en un
+     * seul tableau : [PagedList.endReached] dit seulement qu'une lecture a
+     * abouti. Faux, la liste n'a jamais été lue, et son vide ne veut pas
+     * encore dire « aucune radio ».
+     */
+    private val _radios = MutableStateFlow(PagedList<RadioStation>())
+    val radios: StateFlow<PagedList<RadioStation>> = _radios.asStateFlow()
+
     /** Une seule page en vol par liste : deux requêtes doubleraient le contenu. */
     private var albumsJob: Job? = null
     private var artistsJob: Job? = null
+    private var radiosJob: Job? = null
+
+    /**
+     * Vrai dès que la vue des radios a été ouverte. Les radios ne se lisent
+     * qu'à la demande : une session qui s'ouvre, ou un autre compte, ne les
+     * relit que si l'auditeur les a déjà regardées.
+     */
+    private var radiosDemandees = false
 
     /**
      * Un job par sorte de détail.
@@ -222,6 +241,29 @@ class CatalogViewModel(
     }
 
     /**
+     * Relit les radios : à chaque ouverture de leur vue, et pour réessayer
+     * (`docs/radios.md`, D2). La liste déjà lue reste affichée pendant la
+     * relecture, et un échec ne l'efface pas. Une lecture déjà en vol suffit :
+     * l'auditeur qui revient sur la vue pendant qu'elle court n'en lance pas
+     * une seconde.
+     */
+    fun loadRadios() {
+        radiosDemandees = true
+        if (account == null || radiosJob?.isActive == true) return
+        val current = _radios.value
+        radiosJob = viewModelScope.launch {
+            _radios.value = current.copy(isLoading = true, errorMessage = null)
+            try {
+                _radios.value = PagedList(items = catalogRepository.radioStations(), endReached = true)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _radios.value = current.copy(isLoading = false, errorMessage = error.toMessage())
+            }
+        }
+    }
+
+    /**
      * Charge le détail de [albumId], sauf s'il est déjà là : revenir sur sa
      * page depuis une page ouverte d'elle le viderait le temps de l'appel, et
      * sa liste y perdrait sa position. Un échec, lui, se relit.
@@ -270,6 +312,7 @@ class CatalogViewModel(
     private fun loadFirstPages() {
         loadMoreAlbums()
         loadMoreArtists()
+        if (radiosDemandees) loadRadios()
     }
 
     private fun clear() {
@@ -320,14 +363,16 @@ class CatalogViewModel(
         loadFirstPages()
     }
 
-    /** Arrête tout chargement en vol et vide les deux listes. */
+    /** Arrête tout chargement en vol et vide les listes. */
     private fun dropLists() {
         albumsJob?.cancel()
         artistsJob?.cancel()
+        radiosJob?.cancel()
         albumDetailJob?.cancel()
         artistDetailJob?.cancel()
         _albums.value = PagedList()
         _artists.value = PagedList()
+        _radios.value = PagedList()
     }
 
     private fun Exception.toMessage(): String = when (this) {

@@ -31,4 +31,5 @@ data class PlayingTrack(
 enum class TrackSource(val label: String) {
     Local("Bibliothèque locale"),
     Remote("Serveur WaveFlow"),
+    Radio("Radio en direct"),
 }

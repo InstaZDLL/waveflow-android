@@ -2,6 +2,8 @@ package app.waveflow.playback
 
 import androidx.core.net.toUri
 import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
@@ -61,7 +63,9 @@ class TranscodeRefusalPolicyTest {
     }
 
     private fun echec(erreur: IOException, numero: Int) = LoadErrorInfo(
-        LoadEventInfo.Builder(0L, DataSpec.Builder().setUri("http://serveur/").build(), 0L).build(),
+        // Une piste du serveur entre dans la chaîne sous son marqueur : une
+        // adresse http(s) y serait une radio (docs/radios.md, D6).
+        LoadEventInfo.Builder(0L, DataSpec.Builder().setUri("waveflow://track/t").build(), 0L).build(),
         MediaLoadData(C.DATA_TYPE_MEDIA),
         erreur,
         numero,
@@ -268,6 +272,64 @@ class TranscodeRefusalPolicyTest {
             politique.getRetryDelayMsFor(echecSur(TRANSCODE, erreur, 2)),
         )
     }
+
+    @Test
+    fun `huit coupures rapprochees d'une radio font la panne, une liaison qui a tenu remet le compte`() {
+        // D15 de docs/radios.md : Media3 remet son propre compte à zéro dès
+        // qu'une liaison a livré du son ; celui-ci tient à l'écart des coupures.
+        var maintenant = 0L
+        val radio = TranscodeRefusalPolicy(Random(SEMENCE), horloge = { maintenant })
+        fun couper(apresMs: Long): Long {
+            maintenant += apresMs
+            return radio.getRetryDelayMsFor(coupureDeRadio())
+        }
+
+        repeat(TranscodeRefusalPolicy.COUPURES_DE_RADIO_MAX) { assertEquals(0L, couper(1_000L)) }
+        assertEquals("la liaison a tenu : le compte repart", 0L, couper(TranscodeRefusalPolicy.ECART_DES_COUPURES_MS))
+        repeat(TranscodeRefusalPolicy.COUPURES_DE_RADIO_MAX - 1) { assertEquals(0L, couper(1_000L)) }
+        assertEquals("la huitième coupure rapprochée", C.TIME_UNSET, couper(1_000L))
+    }
+
+    @Test
+    fun `le compte des coupures appartient a une lecture, et tient pendant ses reouvertures`() {
+        // D15 : la station épuisée puis choisie de nouveau aussitôt repart avec
+        // un compte neuf ; les réouvertures de Media3, elles, ne le remettent pas.
+        var maintenant = 0L
+        val radio = TranscodeRefusalPolicy(Random(SEMENCE), horloge = { maintenant })
+        val lectures = radio.lectures
+        fun couper(): Long {
+            maintenant += 1_000L
+            return radio.getRetryDelayMsFor(coupureDeRadio())
+        }
+        lectures.onPlaybackStateChanged(Player.STATE_BUFFERING)
+
+        // Media3 rouvre la liaison : le lecteur va du tampon à la lecture, et
+        // le flux se met à jour, sans arrêt ni changement de file.
+        repeat(TranscodeRefusalPolicy.COUPURES_DE_RADIO_MAX) {
+            assertEquals(0L, couper())
+            lectures.onPlaybackStateChanged(Player.STATE_READY)
+            lectures.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE)
+            lectures.onPlaybackStateChanged(Player.STATE_BUFFERING)
+        }
+        assertEquals("la huitième coupure de la même lecture", C.TIME_UNSET, couper())
+
+        // La panne arrête le lecteur ; la station touchée de nouveau le prépare.
+        lectures.onPlaybackStateChanged(Player.STATE_IDLE)
+        lectures.onPlaybackStateChanged(Player.STATE_BUFFERING)
+        repeat(TranscodeRefusalPolicy.COUPURES_DE_RADIO_MAX) { assertEquals("relancée après la panne", 0L, couper()) }
+
+        // Choisie de nouveau pendant qu'elle se reprend : la file change.
+        lectures.onTimelineChanged(Timeline.EMPTY, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
+        assertEquals("choisie de nouveau", 0L, couper())
+    }
+
+    /** Une liaison tombée sur le flux d'une radio. */
+    private fun coupureDeRadio() = LoadErrorInfo(
+        LoadEventInfo.Builder(0L, DataSpec.Builder().setUri("http://station.test/flux").build(), 0L).build(),
+        MediaLoadData(C.DATA_TYPE_MEDIA),
+        IOException("liaison tombée"),
+        1,
+    )
 
     private companion object {
         const val TRANSCODE = "waveflow://track/c07f8d98?format=opus&bitrate=96"

@@ -11,6 +11,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.waveflow.data.remote.ServerException
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
 import app.waveflow.model.VoiceRequest
@@ -53,6 +54,15 @@ class Media3PlaybackController(
 
     /** La demande vocale arrivée avant la liaison, envoyée à la connexion. */
     private var pendingVoiceRequest: VoiceRequest? = null
+
+    /**
+     * La station choisie avant la liaison, jouée à la connexion.
+     *
+     * Seuls les écrans gardés par la permission audio lient le service ;
+     * l'écran Serveur, d'où l'on choisit une radio, ne l'est pas. Sans la
+     * permission, la station lance donc elle-même la liaison, et l'attend ici.
+     */
+    private var pendingRadio: RadioStation? = null
 
     /**
      * L'ordre de lecture que la session va confirmer après un remaniement de
@@ -100,12 +110,21 @@ class Media3PlaybackController(
             .setApplicationLooper(Looper.getMainLooper())
             .buildAsync()
         controllerFuture = future
+        // Une nouvelle tentative : l'échec de la précédente est dit, et une
+        // seconde le dira de nouveau.
+        if (_state.value.failure == PlaybackFailure.ServiceUnavailable) {
+            _state.value = _state.value.copy(failure = null)
+        }
 
         future.addListener(
             {
-                // La connexion peut échouer (service arrêté, future annulé) :
-                // on reste alors simplement déconnecté.
-                val ctrl = runCatching { future.get() }.getOrNull() ?: return@addListener
+                // Relâché entre-temps ([release]) : ce n'est plus la liaison en cours.
+                if (controllerFuture !== future) return@addListener
+                val ctrl = runCatching { future.get() }.getOrNull()
+                if (ctrl == null) {
+                    echecDeLaLiaison()
+                    return@addListener
+                }
                 controller = ctrl
                 ctrl.addListener(playerListener)
                 syncFrom(ctrl)
@@ -113,9 +132,29 @@ class Media3PlaybackController(
                     pendingVoiceRequest = null
                     sendVoiceRequest(ctrl, request)
                 }
+                pendingRadio?.let { station ->
+                    pendingRadio = null
+                    jouerLaRadio(ctrl, station)
+                }
             },
             ContextCompat.getMainExecutor(context),
         )
+    }
+
+    /**
+     * La liaison a échoué (service refusé, introuvable). La tentative ratée ne
+     * verrouille pas la suivante : [connect] la refera, et une station touchée
+     * de nouveau la relance. La demande qui l'attendait est perdue, et cela se
+     * dit, plutôt qu'un appui resté sans effet. Sans demande en attente, on
+     * reste simplement déconnecté, comme avant.
+     */
+    private fun echecDeLaLiaison() {
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        val enAttente = pendingRadio != null || pendingVoiceRequest != null
+        pendingRadio = null
+        pendingVoiceRequest = null
+        if (enAttente) _state.value = _state.value.copy(failure = PlaybackFailure.ServiceUnavailable)
     }
 
     override fun play(songs: List<Song>, startIndex: Int) {
@@ -137,6 +176,27 @@ class Media3PlaybackController(
 
         ctrl.shuffleModeEnabled = false
         ctrl.setMediaItems(songs.map { it.toMediaItem() }, startIndex.coerceIn(songs.indices), 0L)
+        ctrl.prepare()
+        ctrl.play()
+    }
+
+    override fun playRadio(station: RadioStation) {
+        val ctrl = controller
+        if (ctrl == null) {
+            // La dernière demande l'emporte, vocale comprise : c'est la
+            // station que l'utilisateur vient de toucher.
+            pendingVoiceRequest = null
+            pendingRadio = station
+            connect()
+            return
+        }
+        jouerLaRadio(ctrl, station)
+    }
+
+    private fun jouerLaRadio(ctrl: MediaController, station: RadioStation) {
+        // D10 : la station seule, rien avant ni après elle.
+        ctrl.shuffleModeEnabled = false
+        ctrl.setMediaItem(station.toMediaItem())
         ctrl.prepare()
         ctrl.play()
     }
@@ -173,6 +233,7 @@ class Media3PlaybackController(
             // La dernière demande l'emporte : c'est celle que l'utilisateur
             // vient de prononcer.
             pendingVoiceRequest = request
+            pendingRadio = null
             return
         }
         sendVoiceRequest(ctrl, request)
@@ -316,6 +377,7 @@ class Media3PlaybackController(
     override fun release() {
         stopPositionUpdates()
         pendingVoiceRequest = null
+        pendingRadio = null
         ordreAttendu = null
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -338,6 +400,7 @@ class Media3PlaybackController(
         _state.value = PlaybackState(
             isConnected = true,
             current = player.currentMediaItem?.toPlayingTrack(),
+            titreDiffuse = player.titreDiffuse(),
             isPlaying = player.isPlaying,
             isBuffering = player.playbackState == Player.STATE_BUFFERING,
             playWhenReady = player.playWhenReady,
@@ -447,6 +510,19 @@ internal fun playOrderOf(timeline: Timeline, shuffle: Boolean): List<Int> {
  */
 internal fun ordreApresRetrait(ordre: List<Int>, index: Int): List<Int> =
     ordre.filter { it != index }.map { if (it > index) it - 1 else it }
+
+/**
+ * Le titre que diffuse la radio courante, `null` s'il n'en annonce aucun ou
+ * si ce n'est pas une radio (`docs/radios.md`, D13).
+ *
+ * La session le montre en titre, à la place du nom de la station tant que le
+ * flux n'en dit rien : un titre égal au nom n'est pas un titre diffusé.
+ */
+internal fun Player.titreDiffuse(): String? {
+    val item = currentMediaItem?.takeIf { it.estUneRadio } ?: return null
+    val station = item.mediaMetadata.title?.toString()
+    return mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() && it != station }
+}
 
 /**
  * Traduit un échec Media3 en ce que l'écran saura dire.

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextInput
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteArtist
 import app.waveflow.model.RemoteSearchResults
@@ -57,6 +58,8 @@ class ServerCatalogScreenTest {
     private val joues = mutableListOf<RemoteSong>()
     private val onglets = mutableListOf<LibraryTab>()
     private val requetes = mutableListOf<String>()
+    private val radiosJouees = mutableListOf<String>()
+    private var lecturesDesRadios = 0
 
     private val actions = CatalogActions(
         onSelectTab = { onglets += it },
@@ -69,6 +72,8 @@ class ServerCatalogScreenTest {
         onLoadMoreArtists = { pagesArtistes++ },
         onRetryAlbums = { reprisesAlbums++ },
         onRetryArtists = {},
+        onPlayRadio = { radiosJouees += it.id },
+        onLoadRadios = { lecturesDesRadios++ },
     )
 
     private fun album(i: Int) = RemoteAlbum(
@@ -84,14 +89,17 @@ class ServerCatalogScreenTest {
         albums: PagedList<RemoteAlbum>,
         artists: PagedList<RemoteArtist> = PagedList(),
         search: RemoteSearchState = RemoteSearchState(),
+        radios: PagedList<RadioStation> = PagedList(),
+        enLecture: String? = null,
     ) {
         compose.setContent {
             WaveFlowTheme(theme = ThemeChoice.Dark) {
                 ServerCatalogScreen(
                     albums = albums,
                     artists = artists,
+                    radios = radios,
                     search = search,
-                    nowPlayingMediaId = null,
+                    nowPlayingMediaId = enLecture,
                     actions = actions,
                 )
             }
@@ -226,6 +234,7 @@ class ServerCatalogScreenTest {
                 ServerCatalogScreen(
                     albums = PagedList(items = (1..30).map(::album)),
                     artists = PagedList(),
+                    radios = PagedList(),
                     search = recherche,
                     nowPlayingMediaId = null,
                     actions = CatalogActions(
@@ -239,6 +248,8 @@ class ServerCatalogScreenTest {
                         onLoadMoreArtists = {},
                         onRetryAlbums = {},
                         onRetryArtists = {},
+                        onPlayRadio = {},
+                        onLoadRadios = {},
                     ),
                 )
             }
@@ -282,6 +293,7 @@ class ServerCatalogScreenTest {
                 ServerCatalogScreen(
                     albums = PagedList(),
                     artists = PagedList(),
+                    radios = PagedList(),
                     search = recherche,
                     nowPlayingMediaId = null,
                     actions = actions,
@@ -319,6 +331,7 @@ class ServerCatalogScreenTest {
                 ServerCatalogScreen(
                     albums = albums,
                     artists = PagedList(),
+                    radios = PagedList(),
                     search = RemoteSearchState(),
                     nowPlayingMediaId = null,
                     actions = actions,
@@ -354,6 +367,7 @@ class ServerCatalogScreenTest {
                 ServerCatalogScreen(
                     albums = albums,
                     artists = PagedList(),
+                    radios = PagedList(),
                     search = RemoteSearchState(),
                     nowPlayingMediaId = null,
                     actions = actions.copy(onRetryAlbums = { revenue = true }),
@@ -370,5 +384,48 @@ class ServerCatalogScreenTest {
 
         compose.onNodeWithText("Album 28").assertIsDisplayed()
         assertTrue("la grille est revenue en haut", !present("Bibliothèque"))
+    }
+
+    // --- Les radios (docs/radios.md, D1 à D3) ---
+
+    private fun station(i: Int) =
+        RadioStation(id = "st-$i", name = "Station $i", streamUrl = "http://flux.test/$i", artworkUri = null)
+
+    @Test
+    fun `la pastille Radios relit les radios, et toucher une station la joue`() {
+        afficher(
+            PagedList(items = (1..4).map(::album)),
+            radios = PagedList(items = (1..2).map(::station), endReached = true),
+        )
+        assertEquals("rien avant la vue", 0, lecturesDesRadios)
+
+        compose.onNodeWithContentDescription("Radios du serveur").performClick()
+        compose.waitForIdle()
+        assertEquals("relues à l'ouverture de la vue", 1, lecturesDesRadios)
+
+        compose.onNodeWithText("Station 2").performClick()
+        assertEquals(listOf("st-2"), radiosJouees)
+    }
+
+    @Test
+    fun `des radios jamais lues se disent en chargement, et non absentes`() {
+        // La vue s'ouvre avant la réponse : « aucune radio » mentirait.
+        afficher(PagedList(items = (1..4).map(::album)), radios = PagedList())
+
+        compose.onNodeWithContentDescription("Radios du serveur").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Chargement des radios…").assertIsDisplayed()
+        assertTrue(!present("Ce compte n'a aucune radio."))
+    }
+
+    @Test
+    fun `une liste de radios lue et vide le dit`() {
+        afficher(PagedList(items = (1..4).map(::album)), radios = PagedList(endReached = true))
+
+        compose.onNodeWithContentDescription("Radios du serveur").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Ce compte n'a aucune radio.").assertIsDisplayed()
     }
 }

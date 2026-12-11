@@ -57,6 +57,7 @@ import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.components.WaveFlowSymbol
 import app.waveflow.ui.player.DECK_GLOW_ALPHA
+import app.waveflow.ui.player.EnDirect
 import app.waveflow.ui.player.LyricsPane
 import app.waveflow.ui.player.LyricsUiState
 import app.waveflow.ui.player.NowPlayingActions
@@ -109,11 +110,14 @@ fun PlaybackPanel(
     val track = state.track ?: return
     val colors = WaveFlowTheme.colors
     val nappe = rememberAtmosphere(track.artworkUri)
+    // Une radio n'a pas de paroles (`docs/radios.md`, D17) : le panneau montre
+    // la suite, même si les paroles étaient ouvertes sur le morceau d'avant.
+    val parolesVisibles = lyrics.shown && !state.enDirect
 
     // Les paroles ne se cherchent que tant qu'elles sont à l'écran (P6). Le
     // panneau n'est pas composé sous le lecteur plein écran, qui signale les
     // siennes.
-    if (lyrics.shown) {
+    if (parolesVisibles) {
         val signaler by rememberUpdatedState(actions.onLyricsOnScreen)
         DisposableEffect(Unit) {
             signaler(true)
@@ -145,7 +149,7 @@ fun PlaybackPanel(
     ) {
         val cote = panelCoverSide(maxWidth, maxHeight)
         val enTete = (maxHeight - PANEL_LYRICS_MIN).coerceAtLeast(0.dp)
-        if (lyrics.shown) {
+        if (parolesVisibles) {
             // Les paroles prennent la place de la pochette et de la suite ; ce
             // qui joue se range sur une ligne.
             Column(Modifier.fillMaxSize()) {
@@ -168,10 +172,10 @@ fun PlaybackPanel(
                             modifier = Modifier.size(56.dp),
                         )
                         Spacer(Modifier.width(12.dp))
-                        TrackTitles(track, compact = true)
+                        TrackTitles(state, track, compact = true)
                     }
                     PlaybackControls(state, track, actions)
-                    PanelTabs(lyricsShown = true, onToggleLyrics = actions.onToggleLyrics)
+                    PanelTabs(lyricsShown = true, enDirect = state.enDirect, onToggleLyrics = actions.onToggleLyrics)
                 }
                 LyricsPane(
                     state = lyrics,
@@ -216,9 +220,13 @@ fun PlaybackPanel(
                                 .semantics { contentDescription = "Pochette" },
                         )
                         Spacer(Modifier.height(16.dp))
-                        TrackTitles(track, compact = false)
+                        TrackTitles(state, track, compact = false)
                         PlaybackControls(state, track, actions)
-                        PanelTabs(lyricsShown = false, onToggleLyrics = actions.onToggleLyrics)
+                        PanelTabs(
+                            lyricsShown = false,
+                            enDirect = state.enDirect,
+                            onToggleLyrics = actions.onToggleLyrics,
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "À SUIVRE",
@@ -288,7 +296,7 @@ private fun PanelHeader(state: PlayerUiState, track: PlayingTrack, onHide: () ->
 }
 
 @Composable
-private fun TrackTitles(track: PlayingTrack, compact: Boolean) {
+private fun TrackTitles(state: PlayerUiState, track: PlayingTrack, compact: Boolean) {
     val colors = WaveFlowTheme.colors
     Column {
         Text(
@@ -299,7 +307,12 @@ private fun TrackTitles(track: PlayingTrack, compact: Boolean) {
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            listOfNotNull(track.artist.orUnknownArtist(), track.album).joinToString(" · "),
+            // Sous le nom d'une radio, le morceau qu'elle annonce (`docs/radios.md`, D13).
+            if (state.enDirect) {
+                state.ligneDuDirect
+            } else {
+                listOfNotNull(track.artist.orUnknownArtist(), track.album).joinToString(" · ")
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink2,
             maxLines = 1,
@@ -308,9 +321,18 @@ private fun TrackTitles(track: PlayingTrack, compact: Boolean) {
     }
 }
 
-/** Le sillage, où l'on se déplace, puis le transport du lecteur plein écran. */
+/**
+ * Le sillage, où l'on se déplace, puis le transport du lecteur plein écran.
+ * Une radio ne se déplace pas : « En direct » prend la place du sillage
+ * (`docs/radios.md`, D17).
+ */
 @Composable
 private fun PlaybackControls(state: PlayerUiState, track: PlayingTrack, actions: NowPlayingActions) {
+    if (state.enDirect) {
+        EnDirect(state)
+        Transport(state, actions)
+        return
+    }
     Sillage(
         positionMs = state.positionMs,
         durationMs = state.durationMs,
@@ -324,9 +346,12 @@ private fun PlaybackControls(state: PlayerUiState, track: PlayingTrack, actions:
     Transport(state, actions)
 }
 
-/** La suite ou les paroles : deux pastilles, l'ouverte à l'accent. */
+/**
+ * La suite ou les paroles : deux pastilles, l'ouverte à l'accent. Pendant une
+ * radio ([enDirect]), la suite seule : un direct n'a pas de paroles.
+ */
 @Composable
-private fun PanelTabs(lyricsShown: Boolean, onToggleLyrics: () -> Unit) {
+private fun PanelTabs(lyricsShown: Boolean, enDirect: Boolean, onToggleLyrics: () -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
@@ -337,12 +362,14 @@ private fun PanelTabs(lyricsShown: Boolean, onToggleLyrics: () -> Unit) {
             compact = true,
             onClick = { if (lyricsShown) onToggleLyrics() },
         )
-        SonicPill(
-            text = "Paroles",
-            selected = lyricsShown,
-            compact = true,
-            onClick = { if (!lyricsShown) onToggleLyrics() },
-        )
+        if (!enDirect) {
+            SonicPill(
+                text = "Paroles",
+                selected = lyricsShown,
+                compact = true,
+                onClick = { if (!lyricsShown) onToggleLyrics() },
+            )
+        }
     }
 }
 

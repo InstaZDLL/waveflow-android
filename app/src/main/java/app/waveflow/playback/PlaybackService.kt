@@ -202,13 +202,31 @@ class PlaybackService : MediaLibraryService() {
      *
      * `distinctUntilChanged` sur la seule vitesse : le flux porte toutes les
      * préférences, et changer de thème n'a pas à traverser jusqu'au lecteur.
+     *
+     * Une radio se joue à ×1, quel que soit le réglage, qui reprend sur la
+     * piste suivante (D12 de `docs/radios.md`) : un direct accéléré se viderait
+     * et rechargerait sans fin. Ce qu'un contrôleur demanderait pendant la
+     * radio, l'enveloppe le ramène à ×1 ([TranscodeSeekingPlayer]).
      */
     private fun observePlaybackSpeed(preferences: PreferencesStore, player: Player) {
+        val radio = MutableStateFlow(player.currentMediaItem?.estUneRadio == true)
+        player.addListener(
+            object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    radio.value = mediaItem?.estUneRadio == true
+                }
+            },
+        )
         artworkScope.launch {
-            preferences.preferences
-                .map { it.playbackSpeed }
+            // Le couple, et non la vitesse qui en sort : à l'entrée en radio,
+            // ×1 se pose même si la préférence vaut déjà ×1. Un contrôleur a pu
+            // régler la piste d'avant à une autre vitesse sans toucher la
+            // préférence, et le direct la garderait.
+            combine(preferences.preferences.map { it.playbackSpeed }, radio, ::Pair)
                 .distinctUntilChanged()
-                .collect { player.setPlaybackSpeed(it) }
+                .collect { (vitesse, enDirect) ->
+                    player.setPlaybackSpeed(if (enDirect) VITESSE_DU_DIRECT else vitesse)
+                }
         }
     }
 

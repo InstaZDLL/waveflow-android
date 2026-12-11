@@ -79,7 +79,11 @@ fun MediaItem.toPlayingTrack(): PlayingTrack = PlayingTrack(
     album = mediaMetadata.albumTitle?.toString(),
     artworkUri = mediaMetadata.artworkUri,
     localSongId = localSongId,
-    source = if (mediaId.startsWith(REMOTE_PREFIX)) TrackSource.Remote else TrackSource.Local,
+    source = when {
+        mediaId.startsWith(REMOTE_PREFIX) -> TrackSource.Remote
+        estUneRadio -> TrackSource.Radio
+        else -> TrackSource.Local
+    },
     occurrence = occurrence,
 )
 

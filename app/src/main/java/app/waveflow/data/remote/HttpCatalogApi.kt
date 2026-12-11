@@ -1,6 +1,7 @@
 package app.waveflow.data.remote
 
 import app.waveflow.model.Lyrics
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.RemoteArtist
@@ -10,7 +11,12 @@ import app.waveflow.model.RemoteSong
 import app.waveflow.model.StreamRendering
 import kotlinx.serialization.SerializationException
 
-/** Catalogue distant, par-dessus [ServerHttp]. */
+/**
+ * Catalogue distant, par-dessus [ServerHttp].
+ *
+ * Une fonction par point d'API, comme [CatalogApi].
+ */
+@Suppress("TooManyFunctions")
 class HttpCatalogApi(
     private val http: ServerHttp = ServerHttp(),
 ) : CatalogApi {
@@ -184,6 +190,12 @@ class HttpCatalogApi(
         }
     }
 
+    override suspend fun radioStations(serverUrl: String, accessToken: String): List<RadioStation> = http.get(
+        serverUrl = serverUrl,
+        path = RADIO_STATIONS,
+        accessToken = accessToken,
+    ).decode<List<RadioStationResponse>>().mapNotNull { it.toModel(artwork(serverUrl)) }
+
     /**
      * [appel], ou [absent] quand le serveur répond 404 : il ne connaît pas ce
      * qu'on lui demande, ce qui n'est pas une panne. Tout autre refus remonte.
@@ -230,6 +242,7 @@ class HttpCatalogApi(
         const val SEARCH = "api/v2/search"
         const val MIXES = "api/v2/mixes"
         const val SIMILAR_SONGS = "api/v2/similar-songs"
+        const val RADIO_STATIONS = "api/v2/radio-stations"
         const val HTTP_NOT_FOUND = 404
 
         /** Un UUID, ou tout identifiant fait de lettres, chiffres et tirets. */

@@ -1,6 +1,8 @@
 package app.waveflow.data.remote
 
+import android.net.Uri
 import app.waveflow.model.StreamRendering
+import app.waveflow.playback.estUnFluxDeRadio
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -76,6 +78,88 @@ class HttpCatalogApiTest {
         assertEquals("/api/v2/artists?offset=0&limit=50", server.takeRequest().path)
         assertEquals("Aurore", artists[0].name)
         assertEquals(2, artists[0].albumCount)
+    }
+
+    @Test
+    fun `les radios se lisent d'un seul tenant, adresse du flux telle quelle`() = runTest {
+        // docs/radios.md : la liste n'est pas paginée ; l'adresse du flux est
+        // celle que l'utilisateur a tapée, en clair s'il l'a voulu (D4) ; seule
+        // l'image passe par le serveur (D3).
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                [
+                  {"id": "r-1", "name": "Radio Aurore", "stream_url": "http://flux.example/aurore.mp3",
+                   "homepage_url": "https://aurore.example", "image_url": "https://aurore.example/logo.png",
+                   "artwork_hash": "hash-radio", "created_at": 1765300000000, "updated_at": 1765300000000},
+                  {"id": "r-2", "name": "Radio Nuit", "stream_url": "https://flux.example/nuit",
+                   "homepage_url": null, "image_url": null, "artwork_hash": null,
+                   "created_at": 1765300000000, "updated_at": 1765300000000}
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        val radios = api.radioStations(url(), "wfa_1")
+
+        val request = server.takeRequest()
+        assertEquals("/api/v2/radio-stations", request.path)
+        assertEquals("Bearer wfa_1", request.getHeader("Authorization"))
+        assertEquals(listOf("Radio Aurore", "Radio Nuit"), radios.map { it.name })
+        assertEquals("http://flux.example/aurore.mp3", radios[0].streamUrl)
+        assertEquals("${url()}/api/v2/artwork/hash-radio", radios[0].artworkUri.toString())
+        assertNull("sans hachage, aucune adresse d'image", radios[1].artworkUri)
+    }
+
+    @Test
+    fun `une station dont l'adresse n'est pas http ou https absolue est ecartee`() = runTest {
+        // D4 : une réponse altérée en route ne fait lire par la chaîne du
+        // serveur ni une adresse locale, ni un marqueur de piste.
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                [
+                  {"id": "r-1", "name": "Fichier", "stream_url": "file:///sdcard/Music/a.mp3"},
+                  {"id": "r-2", "name": "Contenu", "stream_url": "content://media/external/audio/media/1"},
+                  {"id": "r-3", "name": "Piste", "stream_url": "waveflow://track/c07f8d98"},
+                  {"id": "r-4", "name": "Relative", "stream_url": "/flux/nuit"},
+                  {"id": "r-5", "name": "Radio Nuit", "stream_url": "https://flux.example/nuit"}
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        val radios = api.radioStations(url(), "wfa_1")
+
+        assertEquals(listOf("Radio Nuit"), radios.map { it.name })
+        assertEquals("https://flux.example/nuit", radios.single().streamUrl)
+    }
+
+    @Test
+    fun `une adresse que tolere OkHttp part au lecteur telle qu'il l'a lue`() = runTest {
+        // D4 : la chaîne brute, le lecteur ne saurait pas l'ouvrir — blancs
+        // gardés dans le schéma par `Uri.parse`, hôte qui ne suit pas `//`.
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                [
+                  {"id": "r-1", "name": "Blancs", "stream_url": " \u00A0https://flux.example/nuit\t"},
+                  {"id": "r-2", "name": "Sans barres", "stream_url": "https:flux.example/nuit"},
+                  {"id": "r-3", "name": "Trois barres", "stream_url": "https:///flux.example/nuit"},
+                  {"id": "r-4", "name": "Capitales", "stream_url": "HTTPS://flux.example/nuit"}
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        val radios = api.radioStations(url(), "wfa_1")
+
+        radios.forEach { radio ->
+            assertEquals(radio.name, "https://flux.example/nuit", radio.streamUrl)
+            assertTrue(radio.name, estUnFluxDeRadio(Uri.parse(radio.streamUrl)))
+            assertEquals(radio.name, "flux.example", Uri.parse(radio.streamUrl).host)
+        }
+        assertEquals(4, radios.size)
     }
 
     @Test

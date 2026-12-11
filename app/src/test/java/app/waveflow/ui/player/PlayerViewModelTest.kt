@@ -246,6 +246,24 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun `une radio en panne accuse la station, pas le serveur`() = runTest {
+        // docs/radios.md, D17 : le flux d'une radio ne passe jamais par le serveur.
+        val viewModel = playerViewModel()
+        val messages = mutableListOf<String>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.errors.collect { messages += it }
+        }
+        val station = PlayingTrack("radio:1", "Station", "Station", null, null, null, TrackSource.Radio)
+
+        controller.emit(PlaybackState(current = station, failure = PlaybackFailure.Unreachable))
+        controller.emit(PlaybackState(current = station))
+        controller.emit(PlaybackState(current = station, failure = PlaybackFailure.Unplayable))
+
+        assertEquals(listOf("La station ne répond pas.", "Le flux de cette station n'a pas pu être lu."), messages)
+        job.cancel()
+    }
+
+    @Test
     fun `une piste illisible ne fait pas accuser le serveur`() = runTest {
         val viewModel = playerViewModel()
         val messages = mutableListOf<String>()
@@ -271,6 +289,21 @@ class PlayerViewModelTest {
         controller.emit(PlaybackState(failure = PlaybackFailure.Busy))
 
         assertEquals(listOf("Serveur occupé : réessayez dans un instant."), messages)
+        job.cancel()
+    }
+
+    @Test
+    fun `une liaison au lecteur ratee se dit du lecteur, ni du serveur ni de la station`() = runTest {
+        // D10 de `docs/radios.md` : la station touchée attendait la liaison.
+        val viewModel = playerViewModel()
+        val messages = mutableListOf<String>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.errors.collect { messages += it }
+        }
+
+        controller.emit(PlaybackState(failure = PlaybackFailure.ServiceUnavailable))
+
+        assertEquals(listOf("Le lecteur n'a pas pu démarrer : réessayez."), messages)
         job.cancel()
     }
 

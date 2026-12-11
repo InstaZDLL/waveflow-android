@@ -56,12 +56,13 @@ internal fun assemblerLaLecture(
     // décode y passe, piste locale ou flux du serveur. Voir
     // `docs/audio-avance.md`, C1.
     val chaineAudio = ChaineAudio()
+    val politique = TranscodeRefusalPolicy(hasard)
     val exoPlayer = ExoPlayer.Builder(context, RenderersAvecTraitements(context, chaineAudio))
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(dataSourceFactory)
                 // Un transcodage refusé se retente quand le serveur le dit, et
                 // pas avant. Voir `docs/deplacement-dans-un-transcodage.md`, R17.
-                .setLoadErrorHandlingPolicy(TranscodeRefusalPolicy(hasard)),
+                .setLoadErrorHandlingPolicy(politique),
         )
         // Route audio "musique" + gestion du focus audio (pause si un appel
         // arrive, etc.).
@@ -88,6 +89,14 @@ internal fun assemblerLaLecture(
     // Au même titre : une coupure se reprend avant que la session ne la voie
     // (R27).
     exoPlayer.addListener(TranscodeCutRecovery(enveloppe))
+    // Une radio reprise après une pause revient au direct (D14 de
+    // `docs/radios.md`).
+    exoPlayer.addListener(RetourAuDirect(exoPlayer))
+    // Une radio ne se répète pas ; la répétition revient avec la piste
+    // suivante (D12 de `docs/radios.md`).
+    exoPlayer.addListener(RepetitionHorsDuDirect(exoPlayer))
+    // Le compte des coupures d'une radio appartient à une lecture (D15).
+    exoPlayer.addListener(politique.lectures)
     // L'écoute d'un disque en entier, pour le mode Automatique (G7).
     chaineAudio.suivreLEcoute(exoPlayer)
 

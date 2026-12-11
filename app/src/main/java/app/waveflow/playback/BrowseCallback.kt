@@ -163,6 +163,30 @@ class BrowseCallback(
     ): ListenableFuture<MutableList<MediaItem>> = addMediaItems(mediaItems)
 
     /**
+     * Le nombre de files demandées à la session, par un contrôleur ou par une
+     * phrase du téléphone : de quoi savoir, une phrase résolue, si une demande
+     * plus récente est arrivée entre-temps. Tenu sur le fil de la session, le
+     * seul qui le touche.
+     */
+    private var demandes = 0
+
+    /**
+     * Une file posée par un contrôleur — une piste, une station, une liste —
+     * compte comme une demande : voir [onCustomCommand]. Le reste est celui de
+     * Media3, qui passe par [onAddMediaItems].
+     */
+    override fun onSetMediaItems(
+        mediaSession: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        mediaItems: MutableList<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        demandes++
+        return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+    }
+
+    /**
      * Ajoute la commande de la recherche vocale du téléphone (R10 de
      * `docs/recherche-vocale.md`) aux contrôleurs de confiance — dont
      * l'application elle-même. Les autres gardent les commandes par défaut de
@@ -191,6 +215,12 @@ class BrowseCallback(
      * Trois commandes envoyées à la suite par le contrôleur — `setMediaItem`,
      * `prepare`, `play` — ne le permettent pas : la première échoue quand rien
      * ne correspond (R9), et `play` relancerait la file en pause.
+     *
+     * La phrase peut attendre la bibliothèque (R11). Une file demandée
+     * entre-temps — une station touchée, une autre phrase — se joue sans
+     * l'attendre, et c'est elle que l'utilisateur a voulue en dernier : la
+     * phrase résolue ne la remplace pas. La vérification et le remplacement se
+     * font sur le fil de la session, d'un seul tenant.
      */
     override fun onCustomCommand(
         session: MediaSession,
@@ -204,9 +234,11 @@ class BrowseCallback(
 
         val player = session.player
         val playerThread = Handler(player.applicationLooper)
+        val celleCi = ++demandes
         val played = Futures.transform(
             addMediaItems(listOf(voiceRequestOf(args).toSearchItem())),
             { items ->
+                if (demandes != celleCi) return@transform SessionResult(SessionError.INFO_CANCELLED)
                 player.setMediaItems(items)
                 player.prepare()
                 player.play()

@@ -1,9 +1,14 @@
 package app.waveflow.playback
 
+import android.net.Uri
+import android.os.SystemClock
 import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 /**
@@ -26,18 +31,47 @@ import kotlin.random.Random
  * qui rejouerait ce qu'on a déjà entendu. L'erreur remonte, et
  * [TranscodeCutRecovery] le reprend où le son s'est tu.
  *
+ * Le flux d'une radio garde la reprise de Media3 (D15 de `docs/radios.md`),
+ * à une borne près : Media3 remet son compte à zéro dès qu'une liaison a
+ * livré du son, si bien qu'une station qui coupe chaque seconde serait
+ * rouverte sans fin. Les coupures rapprochées d'une même station se comptent
+ * donc ici, et la huitième rend la panne ([coupureDeRadioDeTrop]). Ce compte
+ * appartient à une lecture : la station choisie de nouveau, ou relancée après
+ * sa panne, repart avec un compte neuf ([lectures]).
+ *
  * Toute autre erreur garde le comportement de Media3, délais et abandon compris.
+ *
+ * Media3 appelle la politique depuis le fil du lecteur, un seul : le compte
+ * des coupures n'a pas besoin d'autre garde. Seul le numéro de la lecture
+ * vient d'ailleurs, du fil de l'application ([lectures]) : il est atomique.
  *
  * @param hasard la source de la gigue ; remplaçable pour qu'un test en
  *   connaisse les bornes.
+ * @param horloge l'heure, en millisecondes, qui mesure l'écart entre deux
+ *   coupures d'une radio ; celle du lecteur.
  */
 internal class TranscodeRefusalPolicy(
     private val hasard: Random = Random.Default,
+    private val horloge: () -> Long = SystemClock::elapsedRealtime,
 ) : DefaultLoadErrorHandlingPolicy() {
+
+    /** La lecture en cours, numérotée ; avancée par [lectures]. */
+    private val lecture = AtomicInteger()
+
+    /** La lecture et la station des dernières coupures, leur nombre et l'heure de la dernière. */
+    private var lectureCoupee = -1
+    private var stationCoupee: Uri? = null
+    private var coupuresRapprochees = 0
+    private var derniereCoupureMs = 0L
 
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long {
         val refus = loadErrorInfo.exception.refusDeTranscodage()
+        val uri = loadErrorInfo.loadEventInfo.dataSpec.uri
         return when {
+            // D15 : une station qui coupe sans cesse finit en panne, comme une
+            // station muette, au lieu d'être rouverte sans fin.
+            estUnFluxDeRadio(uri) && coupureDeRadioDeTrop(uri) -> C.TIME_UNSET
+
             // R25 : un transcodage coupé en route ne se reprend ni à l'octet
             // atteint — le serveur refuse la plage — ni du début, ce que Media3
             // ferait d'un flux sans longueur ni durée. L'erreur est définitive
@@ -58,7 +92,68 @@ internal class TranscodeRefusalPolicy(
         }
     }
 
+    /**
+     * Ce qui dit à la politique qu'une lecture commence, à poser sur l'ExoPlayer :
+     * le lecteur quitte l'arrêt — premier lancement, ou station relancée après
+     * sa panne —, ou sa file change — une station choisie, même celle qui
+     * jouait. Une lecture qui commence remet à zéro le compte des coupures.
+     *
+     * Les réouvertures de Media3 ne font ni l'un ni l'autre : le lecteur va du
+     * tampon à la lecture sans repasser par l'arrêt, et une mise à jour du flux
+     * n'est pas un changement de file. Le compte tient donc pendant elles.
+     */
+    val lectures: Player.Listener = object : Player.Listener {
+        private var etat = Player.STATE_IDLE
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (etat == Player.STATE_IDLE && playbackState != Player.STATE_IDLE) lecture.incrementAndGet()
+            etat = playbackState
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) lecture.incrementAndGet()
+        }
+    }
+
+    /**
+     * Compte une coupure du flux de la radio [uri], et dit si elle est de trop.
+     *
+     * Rapprochée, elle suit la précédente de la même station, dans la même
+     * lecture, de moins de [ECART_DES_COUPURES_MS] : la liaison n'a pas tenu,
+     * qu'elle ait livré une seconde de son ou rien. Une liaison qui a tenu plus
+     * longtemps, ou une nouvelle lecture, remet le compte à un. La huitième coupure rapprochée est de trop : le moment
+     * même où Media3 renonce à un direct qui ne rend rien, à sa septième réouverture
+     * manquée (`DEFAULT_MIN_LOADABLE_RETRY_COUNT_PROGRESSIVE_LIVE`, six, dépassé), si bien qu'une
+     * station muette finit au même moment qu'avant.
+     */
+    private fun coupureDeRadioDeTrop(uri: Uri): Boolean {
+        val maintenant = horloge()
+        val enCours = lecture.get()
+        val rapprochee = enCours == lectureCoupee &&
+            uri == stationCoupee &&
+            maintenant - derniereCoupureMs < ECART_DES_COUPURES_MS
+        coupuresRapprochees = if (rapprochee) coupuresRapprochees + 1 else 1
+        lectureCoupee = enCours
+        stationCoupee = uri
+        derniereCoupureMs = maintenant
+        return coupuresRapprochees > COUPURES_DE_RADIO_MAX
+    }
+
     companion object {
+        /**
+         * La coupure, puis sept réouvertures qui coupent aussitôt : huit coupures,
+         * la panne à la huitième, comme Media3 pour un direct qui ne rend rien (D15).
+         */
+        const val COUPURES_DE_RADIO_MAX =
+            DefaultLoadErrorHandlingPolicy.DEFAULT_MIN_LOADABLE_RETRY_COUNT_PROGRESSIVE_LIVE + 1
+
+        /**
+         * Trente secondes entre deux coupures : au-delà, la liaison a tenu et
+         * la station a joué. En deçà se rangent les sept réouvertures de Media3,
+         * espacées de cinq secondes au plus.
+         */
+        const val ECART_DES_COUPURES_MS = 30_000L
+
         /**
          * Trois relances, quatre demandes : de 3 à 4,5 s avec `Retry-After: 1`.
          *

@@ -1,5 +1,6 @@
 package app.waveflow.playback
 
+import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
 import app.waveflow.model.VoiceRequest
@@ -36,6 +37,15 @@ enum class PlaybackFailure {
      * portait pas l'original. Il répond : il est occupé, pas injoignable.
      */
     Busy,
+
+    /**
+     * La liaison au service de lecture a échoué alors qu'une demande
+     * l'attendait : une station touchée ou une phrase prononcée avant elle.
+     * La demande est perdue, mais la tentative ratée ne verrouille pas la
+     * suivante : une station touchée de nouveau relance la liaison, et une
+     * phrase de nouveau prononcée la relance à la reprise de l'activité.
+     */
+    ServiceUnavailable,
 }
 
 /**
@@ -79,10 +89,14 @@ enum class PlaybackFailure {
  *   l'aléatoire, l'ordre tiré avec. Il ne boucle pas : la répétition se dit à
  *   part, par [repeatMode]. Lu sur la même timeline que [queue], il en a
  *   toujours la taille.
+ * @property titreDiffuse le morceau qu'annonce la radio courante, `null` sans
+ *   radio ou tant qu'elle n'en annonce aucun (`docs/radios.md`, D13). À part
+ *   de [current] : un titre qui change ne change pas de piste.
  */
 data class PlaybackState(
     val isConnected: Boolean = false,
     val current: PlayingTrack? = null,
+    val titreDiffuse: String? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val playWhenReady: Boolean = false,
@@ -123,6 +137,12 @@ interface PlaybackController {
      * piste distante et une piste locale sont le même enregistrement.
      */
     fun playRemote(songs: List<RemoteSong>, startIndex: Int)
+
+    /**
+     * Joue une radio du serveur, seule dans la file (`docs/radios.md`, D10) :
+     * elle remplace ce qui s'y trouvait.
+     */
+    fun playRadio(station: RadioStation)
 
     /**
      * Charge [songs] en activant la lecture aléatoire et démarre sur un
