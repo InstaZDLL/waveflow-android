@@ -76,7 +76,13 @@ class PlaylistDuServeurScreenTest {
         assertEquals(1, compose.onAllNodesWithText("Annuler").fetchSemanticsNodes().size)
 
         // La relève l'a retirée : plus rien à confirmer.
+        val avant = playlist
         playlist = null
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText("Annuler").fetchSemanticsNodes().size)
+
+        // Revenue, elle ne rouvre pas la confirmation d'elle-même.
+        playlist = avant
         compose.waitForIdle()
 
         assertEquals(0, compose.onAllNodesWithText("Annuler").fetchSemanticsNodes().size)

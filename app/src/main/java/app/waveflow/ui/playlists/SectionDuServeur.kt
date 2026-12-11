@@ -113,7 +113,8 @@ fun LazyGridScope.sectionDuServeur(etat: EtatDuServeur, gouttiere: Dp, actions: 
         )
     }
     // Une base illisible ne dit pas un compte vide : son avis est déjà dit.
-    if (!etat.illisible && etat.file == null && etat.playlists.isEmpty() && etat.intelligentes.isEmpty()) {
+    val rienAMontrer = etat.file == null && etat.playlists.isEmpty() && etat.intelligentes.isEmpty()
+    if (rienAMontrer && !etat.illisible) {
         sectionVide("Aucune playlist sur ce compte.", gouttiere)
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +87,9 @@ fun PlaylistDuServeurScreen(
     val pistes = playlist?.pistes.orEmpty()
     val notation = rememberNotationDePiste()
     var aRetirer by remember { mutableStateOf<Pair<Int, RemoteSong>?>(null) }
+    // Partie, la playlist emporte la confirmation : revenue, elle ne la rouvre
+    // pas d'elle-même, avec une position peut-être dépassée.
+    LaunchedEffect(playlist == null) { if (playlist == null) aRetirer = null }
     CollectionPage(
         kind = CollectionKind.Playlist,
         title = playlist?.nom.orEmpty(),
@@ -170,7 +174,7 @@ fun PlaylistDuServeurScreen(
     }
     notation.Feuille(persoDe, sessionFermee = false)
     // Partie avec la relève, la playlist n'a plus rien à retirer : la
-    // confirmation se ferme avec elle.
+    // confirmation se ferme avec elle, dès cette image.
     aRetirer?.takeIf { playlist != null }?.let { (position, piste) ->
         AlertDialog(
             onDismissRequest = { aRetirer = null },

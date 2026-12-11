@@ -334,10 +334,11 @@ file part vide**, pour que le serveur oublie la sienne : sous le compte et
 l'époque de la dernière file non vide que la file d'écritures a acceptée
 (une file refusée, faute de marque d'installation par exemple, ne compte
 pas), et seulement si aucune file de titres de l'appareil ne l'a remplacée
-depuis. Vider une file qui n'est jamais partie
-n'efface pas celle qu'un autre appareil a laissée.
-Un vidage que la file d'écritures refuse garde ce droit : il se réessaie au
-prochain événement de la file vide (pause, arrêt du service).
+depuis. Vider une file que la file d'écritures n'a jamais acceptée n'efface
+pas celle qu'un autre appareil a laissée ; une file acceptée mais pas encore
+partie, hors ligne, est une limite (plus bas). Un vidage que la file
+d'écritures refuse garde ce droit : il se réessaie au prochain événement de
+la file vide (pause, arrêt du service).
 
 **PL26. La file part sous le compte de sa piste en cours**, celui qui était
 ouvert quand elle a commencé (N3), avec l'époque de ce compte (D8 bis) : une
@@ -368,6 +369,12 @@ données d'un compte (D8 bis) retire aussi ses playlists.
   saut par l'enveloppe après `setMediaItems` n'est vérifié que par lecture
   du code, comme le fait que ce saut précède la garde du signet (au-delà de
   5 s, le signet ne doit plus sauter).
+- **Une file acceptée hors ligne, puis vidée avant le retour du réseau** :
+  la file vide remplace la file jamais tentée (D17), et seule elle part. Elle
+  efface alors la file que le serveur garde, peut-être laissée par un autre
+  appareil. Il faudrait que la file d'écritures dise au suivi si l'écriture
+  remplacée a été tentée ; et même tentée, le `PUT` vide ne désigne aucune
+  version de la file, le contrat du serveur n'en ayant pas.
 - **Une écriture remise pendant la relecture d'une playlist** (sa réponse
   arrivée après le relevé des remises de la page, mais le serveur l'ayant
   appliquée avant la relecture) peut se montrer deux fois jusqu'à la relève
