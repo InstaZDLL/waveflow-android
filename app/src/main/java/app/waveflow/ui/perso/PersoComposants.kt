@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -65,7 +67,9 @@ fun FeuilleDeNote(
     modifier: Modifier = Modifier,
 ) {
     WaveFlowSheet(onDismissRequest = onDismiss, modifier = modifier) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        // Défilante : sur une fenêtre basse en grande police, un long titre
+        // pousserait les étoiles hors de la feuille.
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             SheetHeader(
                 title = "Noter",
                 supporting = "$titre · ${libelleDeLaNote(note)}. Toucher la note en cours l'efface.",

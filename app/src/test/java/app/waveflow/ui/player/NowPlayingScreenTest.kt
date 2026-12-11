@@ -142,7 +142,7 @@ class NowPlayingScreenTest {
     @Config(qualifiers = "w411dp-h891dp-xhdpi")
     fun `une radio n'offre ni coeur ni note, meme si l'appelant les passe`() {
         // D9 de docs/radios.md : une radio n'est pas une entité du serveur.
-        val perso = PersoDeLEntite(favori = false, note = 0, onBasculerFavori = {}, onNoter = {})
+        val perso = PersoDeLEntite(favori = false, note = 0, onBasculerFavori = {}, onNoter = {}, compte = "compte")
         var etat by mutableStateOf(ETAT)
         compose.setContent {
             WaveFlowTheme {

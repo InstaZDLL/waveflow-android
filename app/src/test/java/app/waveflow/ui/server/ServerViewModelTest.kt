@@ -7,6 +7,7 @@ import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -229,5 +230,36 @@ class ServerViewModelTest {
                 "La déconnexion n'a pas pu être enregistrée.",
                 viewModel.state.value.errorMessage,
             )
+        }
+
+    @Test
+    fun `une deconnexion ratee se dit a l'ecran racine, et se reessaie avec ce qui devait suivre`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeSessionStore(
+                stored = ServerSession.Connected(
+                    serverUrl = "https://musique.example",
+                    username = "admin",
+                    accessToken = "wfa_admin",
+                    refreshToken = "wfr_stocke",
+                    deviceId = "appareil-1",
+                    accessExpiresAtMs = Long.MAX_VALUE,
+                ),
+                writeFailure = IOException("disque plein"),
+            )
+            val viewModel = viewModel(store = store)
+            val ratees = mutableListOf<DeconnexionRatee>()
+            backgroundScope.launch { viewModel.deconnexionsRatees.collect { ratees += it } }
+            var effacements = 0
+
+            viewModel.disconnect(ensuite = { effacements++ })
+            advanceUntilIdle()
+            assertEquals(1, ratees.size)
+            assertEquals("rien n'est effacé sans la session fermée", 0, effacements)
+
+            store.writeFailure = null
+            ratees.single().reessayer()
+            advanceUntilIdle()
+            assertEquals(1, effacements)
+            assertEquals(1, ratees.size)
         }
 }

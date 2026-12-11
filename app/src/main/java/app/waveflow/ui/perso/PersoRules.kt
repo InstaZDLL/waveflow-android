@@ -24,6 +24,8 @@ data class PersoDeLEntite(
     val note: Int,
     val onBasculerFavori: () -> Unit,
     val onNoter: (Int) -> Unit,
+    /** Le compte que l'écran montre, sous lequel les actions s'écrivent (D24). */
+    val compte: String,
 )
 
 /**
@@ -43,6 +45,7 @@ fun persoDe(
         note = it.note(entite),
         onBasculerFavori = { onBasculerFavori(it.compte, entite) },
         onNoter = { note -> onNoter(it.compte, entite, note) },
+        compte = it.compte,
     )
 }
 

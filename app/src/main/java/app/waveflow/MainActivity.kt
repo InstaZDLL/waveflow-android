@@ -260,6 +260,19 @@ private fun WaveFlowRoot(
         }
     }
 
+    // Une déconnexion qui ne s'enregistre pas le dit aussi : la page du
+    // compte s'est fermée, et rien n'est effacé (D8 bis).
+    LaunchedEffect(Unit) {
+        serverViewModel.deconnexionsRatees.collect { ratee ->
+            val choix = snackbarHostState.showSnackbar(
+                message = ratee.message,
+                actionLabel = "Réessayer",
+                duration = SnackbarDuration.Long,
+            )
+            if (choix == SnackbarResult.ActionPerformed) ratee.reessayer()
+        }
+    }
+
     // Un signet ou des données qui ne s'effacent pas le disent, d'où qu'on
     // vienne, et se réessaient sans rouvrir la session (D8 bis, D29).
     LaunchedEffect(Unit) {
@@ -584,8 +597,8 @@ private fun WaveFlowRoot(
                                     onPlayRadio = playerViewModel::playRadio,
                                     onLoadRadios = catalogViewModel::loadRadios,
                                     menuDePiste = { song ->
-                                        menuDePiste(persoDesEntites(EntiteDuServeur(SORTE_PISTE, song.id))) {
-                                            notation.ouvrir(song.id, song.title)
+                                        menuDePiste(persoDesEntites(EntiteDuServeur(SORTE_PISTE, song.id))) { compte ->
+                                            notation.ouvrir(compte, song.id, song.title)
                                         }
                                     },
                                 ),
@@ -697,8 +710,9 @@ private fun WaveFlowRoot(
                     composable(Routes.FAVORITES) {
                         val fichesConnues by persoViewModel.fichesConnues.collectAsStateWithLifecycle()
                         val fichesEnPanne by persoViewModel.fichesEnPanne.collectAsStateWithLifecycle()
+                        val etatPerso by persoViewModel.etat.collectAsStateWithLifecycle()
                         FavorisScreen(
-                            vue = vuePerso,
+                            etat = etatPerso,
                             fiches = fichesConnues,
                             fichesEnPanne = fichesEnPanne,
                             nowPlayingMediaId = playerState.track?.mediaId,

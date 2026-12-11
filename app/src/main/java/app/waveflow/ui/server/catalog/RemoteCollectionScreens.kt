@@ -131,8 +131,8 @@ fun RemoteAlbumScreen(
                         showArtwork = false,
                         onClick = { onPlay(songs, song) },
                         horizontalPadding = gouttiere,
-                        menu = menuDePiste(persoDe(EntiteDuServeur(SORTE_PISTE, song.id))) {
-                            notation.ouvrir(song.id, song.title)
+                        menu = menuDePiste(persoDe(EntiteDuServeur(SORTE_PISTE, song.id))) { compte ->
+                            notation.ouvrir(compte, song.id, song.title)
                         },
                     )
                 }

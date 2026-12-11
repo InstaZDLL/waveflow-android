@@ -1,6 +1,7 @@
 package app.waveflow.ui.perso
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,34 +22,43 @@ val SANS_PERSO: PersoDe = { null }
 
 /**
  * Les entrées du menu ⋮ d'une ligne de piste du serveur (D24, D25) : poser ou
- * retirer le favori, et « Noter… » ([onNoter] ouvre la feuille). Aucune sans
- * session.
+ * retirer le favori, et « Noter… » ([onNoter] ouvre la feuille sous le compte
+ * qu'il reçoit, celui que l'écran montre). Aucune sans session.
  */
-fun menuDePiste(perso: PersoDeLEntite?, onNoter: () -> Unit): List<RowAction> = perso?.let {
+fun menuDePiste(perso: PersoDeLEntite?, onNoter: (compte: String) -> Unit): List<RowAction> = perso?.let {
     listOf(
         RowAction(if (it.favori) "Retirer des favoris" else "Ajouter aux favoris", it.onBasculerFavori),
-        RowAction("Noter…", onNoter),
+        RowAction("Noter…") { onNoter(it.compte) },
     )
 } ?: emptyList()
 
 /**
  * La piste qu'un écran fait noter, et sa feuille : [ouvrir] la désigne, la
- * feuille se compose avec [Feuille]. Gardée par identifiant, et relue de
- * [persoDe] à chaque composition : la note montrée est celle du moment.
+ * feuille se compose avec [Feuille]. Gardée par identifiant, avec le compte
+ * qui l'a ouverte, et relue de [persoDe] à chaque composition : la note
+ * montrée est celle du moment.
  */
 class NotationDePiste internal constructor(
-    private val lire: () -> Pair<String, String>?,
-    private val ecrire: (Pair<String, String>?) -> Unit,
+    private val lire: () -> Triple<String, String, String>?,
+    private val ecrire: (Triple<String, String, String>?) -> Unit,
 ) {
-    /** Ouvre la feuille pour la piste [id], de titre [titre]. */
-    fun ouvrir(id: String, titre: String) = ecrire(id to titre)
+    /** Ouvre la feuille pour la piste [id], de titre [titre], sous [compte]. */
+    fun ouvrir(compte: String, id: String, titre: String) = ecrire(Triple(compte, id, titre))
 
-    /** La feuille, si une piste est à noter et que la session est là. */
+    /**
+     * La feuille, si une piste est à noter et que son compte est celui que
+     * l'écran montre. Sans session, elle ne se montre pas, et reviendrait
+     * avec elle ; sous un autre compte, elle se ferme : ses étoiles
+     * écriraient sous celui-ci (D24).
+     */
     @Composable
     fun Feuille(persoDe: PersoDe) {
-        val (id, titre) = lire() ?: return
-        // Sans session, la feuille ne se montre pas ; elle reviendrait avec elle.
+        val (compte, id, titre) = lire() ?: return
         val perso = persoDe(EntiteDuServeur(SORTE_PISTE, id)) ?: return
+        if (perso.compte != compte) {
+            LaunchedEffect(Unit) { ecrire(null) }
+            return
+        }
         FeuilleDeNote(titre = titre, note = perso.note, onNoter = perso.onNoter, onDismiss = { ecrire(null) })
     }
 }
@@ -58,6 +68,6 @@ class NotationDePiste internal constructor(
 fun rememberNotationDePiste(): NotationDePiste {
     // Une seule instance par composition : les lignes qui la reçoivent
     // peuvent sauter une recomposition.
-    val piste = rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    val piste = rememberSaveable { mutableStateOf<Triple<String, String, String>?>(null) }
     return remember(piste) { NotationDePiste(lire = { piste.value }, ecrire = { piste.value = it }) }
 }
