@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.data.local.FicheEntity
 import app.waveflow.data.remote.EntiteDuServeur
-import app.waveflow.data.remote.VueDesDonnees
+import app.waveflow.data.remote.EtatDeLaVue
 import app.waveflow.data.remote.versPiste
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.orUnknownArtist
@@ -33,6 +33,7 @@ import app.waveflow.playback.mediaId
 import app.waveflow.ui.components.CategorySelector
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.SectionTitle
+import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.formatDuration
 import app.waveflow.ui.library.LIBRARY_SELECTOR
@@ -48,14 +49,14 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * Les données personnelles ne portent que des identifiants : chaque ligne
  * demande sa fiche quand elle se compose, et seulement alors (D27).
  *
- * @param vue les données du compte ouvert ; `null` sans session, ce que la
- *   page dit.
+ * @param etat ce que l'affichage du compte ouvert peut montrer : sa vue, ou
+ *   ce que la page dit à la place (chargement, sans session, base illisible).
  * @param fichesEnPanne l'observation des fiches est tombée : une ligne sans
  *   fiche propose de réessayer.
  */
 @Composable
 fun FavorisScreen(
-    vue: VueDesDonnees?,
+    etat: EtatDeLaVue,
     fiches: Map<EntiteDuServeur, FicheEntity>,
     nowPlayingMediaId: String?,
     actions: FavorisActions,
@@ -66,24 +67,28 @@ fun FavorisScreen(
 ) {
     val ouvrir by rememberUpdatedState(actions.onOuvrir)
     LaunchedEffect(Unit) { ouvrir() }
+    val vue = (etat as? EtatDeLaVue.Prete)?.vue
     val page = remember(vue, fiches, fichesEnPanne) { vue?.let { pageDesFavoris(it, fiches, fichesEnPanne) } }
     val notation = rememberNotationDePiste()
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gouttiere = gutterFor(maxWidth)
+        // Pas de liste tant qu'il n'y a rien à montrer, comme la
+        // bibliothèque : composée sur deux éléments, elle ramènerait en haut
+        // la position de défilement restaurée.
+        if (page == null) {
+            Column(Modifier.fillMaxSize()) {
+                Entete(actions.onSelectTab, gouttiere)
+                SansVue(etat, gouttiere, actions.onOuvrir)
+            }
+            return@BoxWithConstraints
+        }
         LazyColumn(
             contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "entete") { Entete(actions.onSelectTab, gouttiere) }
             when {
-                page == null -> item(key = "message") {
-                    EmptyState(
-                        "Aucune session.",
-                        "Les favoris sont ceux du serveur : connectez-vous depuis la pastille Serveur.",
-                        horizontalPadding = gouttiere,
-                    )
-                }
                 page.vide -> item(key = "message") {
                     EmptyState(
                         "Aucun favori.",
@@ -96,6 +101,25 @@ fun FavorisScreen(
         }
     }
     notation.Feuille(persoDe)
+}
+
+/** Ce que la page dit à la place des favoris. */
+@Composable
+private fun SansVue(etat: EtatDeLaVue, gouttiere: Dp, reessayer: () -> Unit) {
+    when (etat) {
+        EtatDeLaVue.SansSession -> EmptyState(
+            "Aucune session.",
+            "Les favoris sont ceux du serveur : connectez-vous depuis la pastille Serveur.",
+            horizontalPadding = gouttiere,
+        )
+        EtatDeLaVue.Illisible -> EmptyState(
+            "Les favoris n'ont pas pu être lus.",
+            "La base de l'appareil a refusé la lecture.",
+            action = { SonicPill(text = "Réessayer", onClick = reessayer) },
+            horizontalPadding = gouttiere,
+        )
+        else -> EmptyState("Lecture des favoris…", "Un instant.", horizontalPadding = gouttiere)
+    }
 }
 
 @Suppress("LongParameterList") // Les sections partagent l'état de toute la page.
@@ -198,7 +222,7 @@ private fun LignePiste(
             }
         },
         horizontalPadding = gouttiere,
-        menu = menuDePiste(persoDe(ligne.entite)) { notation.ouvrir(ligne.entite.id, titre) },
+        menu = menuDePiste(persoDe(ligne.entite)) { compte -> notation.ouvrir(compte, ligne.entite.id, titre) },
     )
 }
 

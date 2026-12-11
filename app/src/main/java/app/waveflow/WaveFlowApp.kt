@@ -241,7 +241,6 @@ class AppContainer(app: Application) {
     /** Les données personnelles, pour les écrans et le lecteur (D14 à D29). */
     val donneesPersonnelles = DonneesPersonnelles(
         dao = database.donneesPersoDao(),
-        ecritures = database.ecrituresEnAttenteDao(),
         file = fileDesEcritures,
         releve = releveDesDonnees,
         session = serverSessionRepository,

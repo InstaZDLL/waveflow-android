@@ -1,6 +1,5 @@
 package app.waveflow.ui.perso
 
-import android.database.sqlite.SQLiteException
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -11,6 +10,7 @@ import app.waveflow.WaveFlowApp
 import app.waveflow.data.local.FicheEntity
 import app.waveflow.data.remote.DonneesPersonnelles
 import app.waveflow.data.remote.EntiteDuServeur
+import app.waveflow.data.remote.EtatDeLaVue
 import app.waveflow.data.remote.FichesDuServeur
 import app.waveflow.data.remote.VueDesDonnees
 import app.waveflow.playback.LectureEnCours
@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -135,8 +136,13 @@ class DonneesPersoViewModel(
         }
     }
 
-    /** Ce que montrent les écrans ; `null` sans session. */
-    val vue: StateFlow<VueDesDonnees?> = donnees.vueOuverte
+    /** Ce que montre la page des favoris : chargement, sans session, base illisible ou la vue. */
+    val etat: StateFlow<EtatDeLaVue> = donnees.etatOuvert
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), EtatDeLaVue.Chargement)
+
+    /** Ce que montrent les cœurs et les notes ; `null` tant qu'il n'y a pas de vue à montrer. */
+    val vue: StateFlow<VueDesDonnees?> = etat
+        .map { (it as? EtatDeLaVue.Prete)?.vue }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), null)
 
     /** Avancée par une demande de fiche quand l'observation des fiches est tombée. */
@@ -221,7 +227,10 @@ class DonneesPersoViewModel(
         return fiches.demander(compte, entite) && !_fichesEnPanne.value
     }
 
-    /** Relance une relève : la page des favoris s'ouvre (D10). */
+    /**
+     * Relance une relève : la page des favoris s'ouvre (D10), ou propose de
+     * réessayer une base illisible, dont la lecture repart aussi.
+     */
     fun relever() = donnees.relever()
 
     /**
@@ -241,7 +250,11 @@ class DonneesPersoViewModel(
                 // Faux pour une demande abandonnée : rien à réessayer.
                 donnees.effacerLesDonnees(compte, ouvertures)
                 true
-            } catch (panne: SQLiteException) {
+            } catch (annulee: CancellationException) {
+                throw annulee
+            } catch (panne: Exception) {
+                // Pas seulement la base : rien ne doit quitter ce chemin sans
+                // que l'écran le dise et propose de réessayer.
                 Log.w(TAG, "Données du compte non effacées", panne)
                 false
             }

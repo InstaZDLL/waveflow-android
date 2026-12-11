@@ -1,12 +1,24 @@
 package app.waveflow.data.remote
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
+import app.waveflow.data.local.DonneesPersoDao
+import app.waveflow.data.local.SignetEntity
 import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Les écritures du lecteur face à l'effacement d'un compte
@@ -110,9 +123,70 @@ class DonneesPersonnellesTest {
         assertTrue(base.ecrituresEnAttenteDao().toutes().isEmpty())
     }
 
-    private fun donnees(session: ServerSessionRepository) = DonneesPersonnelles(
-        dao = base.donneesPersoDao(),
-        ecritures = base.ecrituresEnAttenteDao(),
+    @Test
+    fun `la vue se relit a chaque ecriture, meme quand le nombre de lignes ne change pas`() = runTest {
+        val donnees = donnees(sessionOuverte())
+        val dao = base.donneesPersoDao()
+        dao.insererSignets(listOf(SignetEntity(COMPTE, PISTE, 10 * MINUTE, commentaire = null, majLeMs = 1)))
+        val vue = MutableStateFlow<VueDesDonnees?>(null)
+        backgroundScope.launch(Dispatchers.Default) { donnees.vue(COMPTE).collect { vue.value = it } }
+        attendre { vue.value?.signet(PISTE) == 10 * MINUTE }
+
+        // La relève déplace le signet : la ligne remplacée, autant de lignes qu'avant.
+        dao.insererSignets(listOf(SignetEntity(COMPTE, PISTE, 20 * MINUTE, commentaire = null, majLeMs = 2)))
+
+        attendre { vue.value?.signet(PISTE) == 20 * MINUTE }
+    }
+
+    @Test
+    fun `une vue tombee sur une base illisible le dit, et repart a la releve suivante`() = runTest {
+        val pannes = AtomicInteger(1)
+        val illisibleUneFois = object : DonneesPersoDao by base.donneesPersoDao() {
+            override fun observerLaVue(compte: String): Flow<Long> = if (pannes.getAndDecrement() > 0) {
+                flow { throw SQLiteException("disque illisible") }
+            } else {
+                base.donneesPersoDao().observerLaVue(compte)
+            }
+        }
+        val donnees = donnees(sessionOuverte(), illisibleUneFois)
+        val etat = MutableStateFlow<EtatDeLaVue>(EtatDeLaVue.Chargement)
+        backgroundScope.launch(Dispatchers.Default) { donnees.etatOuvert.collect { etat.value = it } }
+        attendre { etat.value == EtatDeLaVue.Illisible }
+
+        // La page des favoris s'ouvre, ou son Réessayer est touché.
+        donnees.relever()
+
+        attendre { etat.value is EtatDeLaVue.Prete }
+    }
+
+    @Test
+    fun `pendant la relecture de la session la vue charge, puis dit l'absence de session`() = runTest {
+        val session = ServerSessionRepository(
+            api = FakeServerApi(),
+            store = FakeSessionStore(),
+            deviceName = "Pixel de test",
+            now = { 0L },
+        )
+        val donnees = donnees(session)
+
+        // Pas « sans session » au démarrage : la session n'est pas encore relue.
+        assertEquals(EtatDeLaVue.Chargement, donnees.etatOuvert.first())
+        session.restore()
+        assertEquals(EtatDeLaVue.SansSession, donnees.etatOuvert.first())
+    }
+
+    /** Attend [condition] en temps réel : Room tourne sur ses propres fils. */
+    private suspend fun attendre(condition: () -> Boolean) = withContext(Dispatchers.Default) {
+        withTimeout(5_000) {
+            while (!condition()) delay(10)
+        }
+    }
+
+    private fun donnees(
+        session: ServerSessionRepository,
+        dao: DonneesPersoDao = base.donneesPersoDao(),
+    ) = DonneesPersonnelles(
+        dao = dao,
         file = FileDesEcritures(
             file = base.ecrituresEnAttenteDao(),
             api = HttpSynchroApi(),

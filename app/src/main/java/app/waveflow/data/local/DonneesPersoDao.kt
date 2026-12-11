@@ -45,6 +45,18 @@ data class InstantanePerso(
 )
 
 /**
+ * Ce que montre l'affichage d'un compte (D16), lu d'un seul coup : sa
+ * projection et sa file d'écritures, dans une même transaction.
+ */
+data class LectureDeLaVue(
+    val favoris: List<FavoriEntity>,
+    val notes: List<NoteEntity>,
+    val signets: List<SignetEntity>,
+    val historique: List<EcouteDuServeurEntity>,
+    val ecritures: List<EcritureEnAttenteEntity>,
+)
+
+/**
  * La projection des données personnelles, par compte
  * (`docs/donnees-personnelles.md`). Chaque lecture filtre sur le compte (D1).
  *
@@ -243,6 +255,50 @@ interface DonneesPersoDao {
     @Query("SELECT * FROM signets_du_serveur WHERE compte = :compte AND track_id = :trackId")
     suspend fun signet(compte: String, trackId: String): SignetEntity?
 
+    /**
+     * Change avec ce que montre l'affichage de [compte] : Room relance la
+     * requête, et l'émet, à chaque écriture sur ces cinq tables, même si le
+     * compte reste le même. Sa valeur ne sert pas : [lireLaVue] lit le reste.
+     */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM favoris_du_serveur WHERE compte = :compte)" +
+            " + (SELECT COUNT(*) FROM notes_du_serveur WHERE compte = :compte)" +
+            " + (SELECT COUNT(*) FROM signets_du_serveur WHERE compte = :compte)" +
+            " + (SELECT COUNT(*) FROM historique_du_serveur WHERE compte = :compte)" +
+            " + (SELECT COUNT(*) FROM ecritures_en_attente WHERE compte = :compte)",
+    )
+    fun observerLaVue(compte: String): Flow<Long>
+
+    /**
+     * La projection de [compte] et sa file, lues dans une même transaction :
+     * une relève qui retire une écriture remise et pose son effet ne se voit
+     * pas à moitié (D16).
+     */
+    @Transaction
+    suspend fun lireLaVue(compte: String, historique: Int): LectureDeLaVue = LectureDeLaVue(
+        favoris = favoris(compte),
+        notes = notes(compte),
+        signets = signets(compte),
+        historique = historique(compte, historique),
+        ecritures = ecritures(compte),
+    )
+
+    @Query("SELECT * FROM favoris_du_serveur WHERE compte = :compte ORDER BY pose_le DESC, entite_id")
+    suspend fun favoris(compte: String): List<FavoriEntity>
+
+    @Query("SELECT * FROM notes_du_serveur WHERE compte = :compte")
+    suspend fun notes(compte: String): List<NoteEntity>
+
+    @Query("SELECT * FROM signets_du_serveur WHERE compte = :compte ORDER BY maj_le DESC, track_id")
+    suspend fun signets(compte: String): List<SignetEntity>
+
+    @Query("SELECT * FROM historique_du_serveur WHERE compte = :compte ORDER BY joue_le DESC LIMIT :limite")
+    suspend fun historique(compte: String, limite: Int): List<EcouteDuServeurEntity>
+
+    /** La file de [compte], dans l'ordre où elle partira. */
+    @Query("SELECT * FROM ecritures_en_attente WHERE compte = :compte ORDER BY id")
+    suspend fun ecritures(compte: String): List<EcritureEnAttenteEntity>
+
     @Query("SELECT * FROM fiches_du_serveur WHERE compte = :compte AND sorte = :sorte AND entite_id = :entiteId")
     suspend fun fiche(compte: String, sorte: String, entiteId: String): FicheEntity?
 
@@ -251,6 +307,21 @@ interface DonneesPersoDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun rangerFiches(fiches: List<FicheEntity>)
+
+    /**
+     * Range des fiches lues sur le serveur (D27) : une fiche lue remplace
+     * celle qui est rangée ; une absente (`404`) ne remplace rien. Une fiche
+     * rangée pendant que la requête était en vol, par la relève ou le
+     * catalogue, reste : le `404` arrivé après ne la masque pas.
+     */
+    @Transaction
+    suspend fun rangerLesReponses(fiches: List<FicheEntity>) {
+        rangerFiches(fiches.filterNot { it.absente })
+        rangerSansRemplacer(fiches.filter { it.absente })
+    }
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun rangerSansRemplacer(fiches: List<FicheEntity>)
 
     companion object {
         /** D7 : la borne de l'instantané lui-même. */

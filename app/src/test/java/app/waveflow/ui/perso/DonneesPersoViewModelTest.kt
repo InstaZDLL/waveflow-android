@@ -124,7 +124,11 @@ class DonneesPersoViewModelTest {
         assertEquals(ADMIN, vm.lecture.value?.compte)
         // Ni cœur ni note sous bruno pour la piste d'admin (D24).
         val sousBruno = VueDesDonnees(compte = cleDuCompte(URL_DU_SERVEUR, "bruno"))
-        assertNull(persoDeLaPiste("remote:$PISTE", vm.lecture.value, sousBruno) { PersoDeLEntite(false, 0, {}, {}) })
+        assertNull(
+            persoDeLaPiste("remote:$PISTE", vm.lecture.value, sousBruno) {
+                PersoDeLEntite(false, 0, {}, {}, ADMIN)
+            },
+        )
     }
 
     @Test
@@ -222,6 +226,20 @@ class DonneesPersoViewModelTest {
             // L'échec attend le premier qui écoute.
             assertEquals(EchecPerso.DonneesNonEffacees(ADMIN, 0), withTimeout(1_000) { vm.echecs.first() })
         }
+
+    @Test
+    fun `un effacement tombe sur une autre panne que la base le dit aussi`() = runTest(main.dispatcher) {
+        val ferme = object : DonneesPersoDao by base.donneesPersoDao() {
+            override suspend fun effacerLeCompte(compte: String) = error("base fermée")
+        }
+        val session = sessionOuverte()
+        val vm = vm(session, dao = ferme)
+        session.disconnect()
+
+        vm.effacerLesDonnees(ADMIN)
+
+        assertEquals(EchecPerso.DonneesNonEffacees(ADMIN, 0), withTimeout(1_000) { vm.echecs.first() })
+    }
 
     @Test
     fun `le reessai d'un signet d'une lecture qui n'est plus en cours n'efface rien`() = runTest(main.dispatcher) {
@@ -340,7 +358,6 @@ class DonneesPersoViewModelTest {
         return DonneesPersoViewModel(
             donnees = DonneesPersonnelles(
                 dao = observees,
-                ecritures = base.ecrituresEnAttenteDao(),
                 file = FileDesEcritures(
                     file = base.ecrituresEnAttenteDao(),
                     api = HttpSynchroApi(),

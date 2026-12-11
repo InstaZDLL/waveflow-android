@@ -5,7 +5,6 @@ import app.waveflow.data.local.ChangementPerso
 import app.waveflow.data.local.DonneesPersoDao
 import app.waveflow.data.local.EcouteDuServeurEntity
 import app.waveflow.data.local.EcritureEnAttenteEntity
-import app.waveflow.data.local.EcrituresEnAttenteDao
 import app.waveflow.data.local.FavoriEntity
 import app.waveflow.data.local.NoteEntity
 import app.waveflow.data.local.SignetEntity
@@ -13,13 +12,16 @@ import app.waveflow.model.ServerSession
 import app.waveflow.playback.MagasinDeSignets
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -27,6 +29,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Une entité du serveur, telle qu'un favori ou une note la vise (D23). */
 data class EntiteDuServeur(val sorte: String, val id: String)
@@ -64,6 +67,20 @@ data class VueDesDonnees(
 
     /** La position du signet de [trackId], ou `null` sans signet. */
     fun signet(trackId: String): Long? = signets.firstOrNull { it.trackId == trackId }?.positionMs
+}
+
+/** Ce que l'affichage du compte ouvert peut montrer. */
+sealed interface EtatDeLaVue {
+    /** La session se relit, ou la vue du compte se lit : rien à montrer encore. */
+    data object Chargement : EtatDeLaVue
+
+    /** Aucune session : rien à montrer. */
+    data object SansSession : EtatDeLaVue
+
+    /** La base n'a pas pu être lue ; [DonneesPersonnelles.relever] relance sa lecture. */
+    data object Illisible : EtatDeLaVue
+
+    data class Prete(val vue: VueDesDonnees) : EtatDeLaVue
 }
 
 /** La projection d'un compte, telle que la base la rend. */
@@ -192,7 +209,6 @@ private fun champ(corps: String?, cle: String): Long? = corps?.let {
  */
 class DonneesPersonnelles(
     private val dao: DonneesPersoDao,
-    private val ecritures: EcrituresEnAttenteDao,
     private val file: FileDesEcritures,
     private val releve: ReleveDesDonnees,
     private val session: ServerSessionRepository,
@@ -217,26 +233,56 @@ class DonneesPersonnelles(
     /** Le compte ouvert, `null` sans session. */
     val compteOuvert: Flow<String?> = session.session.map(::compteDe).distinctUntilChanged()
 
-    /** Ce que montre l'affichage pour [compte] (D16). */
-    fun vue(compte: String): Flow<VueDesDonnees> = combine(
-        dao.observerFavoris(compte),
-        dao.observerNotes(compte),
-        dao.observerSignets(compte),
-        dao.observerHistorique(compte, HISTORIQUE_AFFICHE),
-        ecritures.observer(compte),
-    ) { favoris, notes, signets, historique, enAttente ->
-        superposer(compte, ProjectionDuCompte(favoris, notes, signets, historique), enAttente)
-    }
+    /**
+     * Ce que montre l'affichage pour [compte] (D16), relu à chaque écriture
+     * sur sa projection ou sa file. Les deux se lisent ensemble : lues à
+     * part, une relève passée entre les deux rendrait un signet effacé, pris
+     * dans la projection d'avant elle et plus masqué par la file d'après.
+     */
+    fun vue(compte: String): Flow<VueDesDonnees> = dao.observerLaVue(compte)
+        .conflate()
+        .map { lireLaVue(compte) }
 
-    /** La vue du compte ouvert ; `null` sans session. */
+    private suspend fun lireLaVue(compte: String): VueDesDonnees =
+        dao.lireLaVue(compte, HISTORIQUE_AFFICHE).let {
+            superposer(compte, ProjectionDuCompte(it.favoris, it.notes, it.signets, it.historique), it.ecritures)
+        }
+
+    /** Avancée par [relever] quand la lecture de la vue est tombée. */
+    private val relanceDeLaVue = MutableStateFlow(0)
+
+    /** Vrai depuis que la lecture de la vue est tombée, jusqu'à sa relance ou au compte suivant. */
+    private val vueEnPanne = AtomicBoolean(false)
+
+    /**
+     * L'affichage du compte ouvert. Tant que la session se relit, il charge :
+     * pas « sans session » au démarrage. Tombée sur une base illisible, sa
+     * lecture repart à la relève suivante ([relever]).
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val vueOuverte: Flow<VueDesDonnees?> = compteOuvert.flatMapLatest { compte ->
-        // Des flux Room : une base illisible ne coupe pas l'observation des
-        // comptes qui suivent.
-        // Rien plutôt que la vue du compte d'avant.
-        (compte?.let(::vue) ?: flowOf(null)).catch {
-            Log.w(TAG, "Données personnelles illisibles", it)
-            emit(null)
+    val etatOuvert: Flow<EtatDeLaVue> = combine(session.restored, compteOuvert, relanceDeLaVue) { relue, compte, _ ->
+        relue to compte
+    }.flatMapLatest { (relue, compte) ->
+        when {
+            !relue -> flowOf(EtatDeLaVue.Chargement)
+            // Le drapeau et le compte se collectent à part : le drapeau peut
+            // passer avant le compte qu'il suit. Une session ouverte charge
+            // encore, son compte arrive. Course non éprouvée sous runTest.
+            compte == null && compteDe(session.session.value) != null -> flowOf(EtatDeLaVue.Chargement)
+            compte == null -> flowOf(EtatDeLaVue.SansSession)
+            // Rien plutôt que la vue du compte d'avant, et une base illisible
+            // ne coupe pas l'observation des comptes qui suivent.
+            else -> vue(compte)
+                .map<VueDesDonnees, EtatDeLaVue>(EtatDeLaVue::Prete)
+                .onStart {
+                    vueEnPanne.set(false)
+                    emit(EtatDeLaVue.Chargement)
+                }
+                .catch {
+                    Log.w(TAG, "Données personnelles illisibles", it)
+                    vueEnPanne.set(true)
+                    emit(EtatDeLaVue.Illisible)
+                }
         }
     }
 
@@ -250,7 +296,7 @@ class DonneesPersonnelles(
      */
     suspend fun basculerFavori(compte: String, entite: EntiteDuServeur): Boolean = bascule.withLock {
         if (!estOuvert(compte, entite)) return@withLock false
-        val pose = !vue(compte).first().estFavori(entite)
+        val pose = !lireLaVue(compte).estFavori(entite)
         val ecriture = Ecriture.favori(entite.sorte, entite.id, pose) ?: return@withLock false
         file.mettreEnFile(compte, ecriture)
     }
@@ -274,7 +320,7 @@ class DonneesPersonnelles(
         }
 
     /** Le signet de [trackId] sous [compte], tel que l'affichage le montre ; `null` sans. */
-    override suspend fun signet(compte: String, trackId: String): Long? = vue(compte).first().signet(trackId)
+    override suspend fun signet(compte: String, trackId: String): Long? = lireLaVue(compte).signet(trackId)
 
     /** L'époque de [compte] : le lecteur la lit quand une piste commence, avec son compte (D29). */
     override fun epoque(compte: String): Int = epoques[compte] ?: 0
@@ -306,8 +352,11 @@ class DonneesPersonnelles(
             }
         }
 
-    /** Relance une relève (D10). */
-    fun relever() = releve.reveiller()
+    /** Relance une relève (D10), et la lecture de la vue si elle est tombée. */
+    fun relever() {
+        if (vueEnPanne.compareAndSet(true, false)) relanceDeLaVue.update { it + 1 }
+        releve.reveiller()
+    }
 
     /** Le nombre d'ouvertures de [compte] : la marque d'une demande d'effacement ([effacerLesDonnees]). */
     fun ouvertures(compte: String): Int = session.ouvertures(compte)
