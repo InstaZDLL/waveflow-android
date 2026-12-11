@@ -11,13 +11,14 @@ avertissement (#152). Le lot 16 a fermé #150 : l'authentification ne suit plus
 les redirections (#153). Le lot 17 a fermé #148 : la piste en cours d'écoute
 remonte au serveur (#154). La vague 7 a commencé : le lot 19 a fermé #156,
 les radios du serveur (#159), puis le lot 18 a fermé #155, la synchronisation
-des données personnelles (#163). `main` = `f2c58af`. La revue d'avant
+des données personnelles (#163), puis le lot 20 a fermé #157, les playlists
+du serveur (#167). `main` = `e2f28a9`. La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `f2c58af`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `e2f28a9`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -26,12 +27,12 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1640 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 18
-  (`df635f99`), à jour de `main` avant sa fusion, si bien que son arbre est
-  celui de `f2c58af`. La base Room est en **version 4**. La CI
+- **1691 tests verts** au dernier `checks.sh` complet du lot 20 (`eb3dae7f`,
+  sur le VPS) ; `bad75fe9`, la tête fusionnée, n'y ajoute qu'un test de reprise.
+  La base Room est en **version 5**. La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -307,6 +308,34 @@ données personnelles. Les règles D1 à D29 sont dans
   fait par `--force-with-lease` sur la branche, avant la PR GitHub. Rien n'a été
   vu à l'écran.
 
+**Le lot 20 (#157, fusionné le 12/12 par #167)** : les playlists du serveur,
+les intelligentes, les partages et la file synchronisée. Les règles PL1 à PL28
+sont dans `docs/playlists-du-serveur.md`.
+- **Migration 4→5** : deux tables par compte, puis les curseurs vidés. Le lot 18
+  avançait le curseur en ignorant les playlists ; chaque compte reprend donc un
+  instantané complet à sa relève suivante.
+- Une playlist changée dans le journal est **relue** (`GET /playlists/{id}`), une
+  fois par page : les `track_ids` du journal comptent les pistes masquées. Elle
+  emporte, dans la transaction de sa page, ses écritures déjà remises.
+- Écritures (créer, renommer, ajouter, retirer, déplacer, supprimer) par la file
+  du lot 18. Retrait et déplacement portent la piste attendue ; un `409
+  conflict` sur une écriture gardée est abandonné et réveille la relève.
+- Intelligentes lues et jouées, sans édition. Partage par lien copié, seulement
+  sous le compte qui l'a demandé. La file du lecteur part aux événements de
+  Media3 ; une file vidée ne part vide que sous le compte et l'époque de la
+  dernière file non vide acceptée.
+- **La section « Sur le serveur » se montre sans la permission audio** (décision
+  du 12/12) : l'invite ne prend que la place des playlists de l'appareil. Les
+  lectures du serveur lancées avant la liaison au service la lancent d'elles-mêmes
+  (`pendingLecture`), depuis le catalogue et les favoris aussi : le premier point
+  de #162 est levé.
+- Quatre tours sur Bitbucket (PR 8), trois sur GitHub. Un fichier d'état de
+  hook (`.mimosa/`) est entré par un `git add -A` : sorti de l'historique avant
+  la fusion, et `main` l'ignore (`a63149e`). Rien n'a été vu à l'écran ni
+  essayé contre un vrai serveur. Limites écrites dans la note : une file
+  acceptée hors ligne puis vidée n'envoie que la file vide ; le `PUT /me/queue`
+  ne porte pas de version.
+
 **La vague 7 est tracée le 10/12** (label `vague: 7`) : les données
 personnelles et les contenus du serveur que le client n'utilisait pas,
 regroupés en quatre lots plutôt qu'une PR par route (décision du mainteneur).
@@ -314,10 +343,9 @@ regroupés en quatre lots plutôt qu'une PR par route (décision du mainteneur).
   **Fusionné le 11/12 (#163).**
 - **#156, lot C** : les radios du serveur. **Fusionné le 11/12 (#159).**
 - **#157, lot B** : les playlists du serveur, intelligentes, les partages et la
-  file synchronisée. Débloqué. Le journal de `/sync/changes` porte déjà les
-  playlists, les partages et la file, que le lot 18 ignore en avançant le
-  curseur : B doit forcer un nouvel instantané complet pour les rattraper.
-- **#158, lot D** : les podcasts du serveur. Débloqué.
+  file synchronisée. **Fusionné le 12/12 (#167).**
+- **#158, lot D** : les podcasts du serveur. En revue sur GitHub (#168), à
+  rebaser sur #167.
 
 Les paroles du serveur étaient déjà branchées (`HttpCatalogApi.lyrics`).
 
