@@ -171,13 +171,21 @@ une **époque**, le nombre de ses effacements depuis le démarrage ; le
 lecteur la lit quand une piste commence, avec son compte, et l'écriture la
 porte. Elle entre en file sous le verrou de l'effacement, si l'époque n'a
 pas bougé : avant l'effacement, qui la retire, ou jamais. L'époque avance
-avant l'effacement, même s'il échoue ensuite. Une note ou un favori, qui
-s'écrivent sous le compte ouvert, passent sous le même verrou. Une simple
+avant l'effacement, même s'il échoue ensuite. Une note ou un favori passent
+sous le même verrou, avec le compte que l'écran montrait au toucher : si ce
+n'est plus le compte ouvert quand le verrou est pris, ils sont refusés, et
+ne passent pas au compte suivant (D24). Une simple
 déconnexion ne change pas l'époque : les écritures de la piste en cours
 attendent la reconnexion du compte (D18). Un effacement que la base refuse
 le dit (« Déconnecté, mais les données du compte n'ont pas pu être
 effacées. »), d'où qu'on vienne, avec « Réessayer », sans rouvrir la
-session.
+session. La demande vaut pour la session qu'elle a fermée : elle retient le
+nombre d'ouvertures du compte depuis le démarrage, et l'effacement est
+abandonné si le compte est ouvert, ou s'est rouvert depuis — ses données
+sont de nouveau celles d'une session, avec ses écritures pas encore
+envoyées. Si le compte se rouvre pendant l'effacement même, ses écritures
+attendent qu'il finisse, sous le même verrou ; seule une relève faite
+entre-temps se perd, et la suivante repart du début.
 
 **D9. Les playlists, les partages et la file du serveur s'ignorent** : ni
 l'instantané ni les changements n'en gardent rien (décision du mainteneur).
@@ -366,7 +374,8 @@ rafale à l'ouverture de la page :
   « Fiche indisponible » ; une ligne de piste ajoute
   « Touchez pour réessayer », et la toucher redemande. Une ligne d'album ou
   d'artiste ouvre sa page, qui se charge d'elle-même et range sa fiche. La
-  prochaine composition redemande aussi ;
+  prochaine composition redemande aussi. Si l'observation des fiches tombe
+  sur une base illisible, la demande de fiche suivante la relance ;
 - une fiche ne vaut que pour le compte qui l'a lue : la page ne pose sur une
   ligne que les fiches du compte de sa vue, et l'observation des fiches
   oublie sa dernière valeur quand plus rien ne la regarde, pour ne pas la
@@ -403,7 +412,8 @@ seuils :
   Si une autre lecture est en cours quand on la touche — une autre piste, ou
   le même titre relancé —, rien ne se fait : ni retour au début, ni
   effacement. Si la base refuse l'effacement, un avis le dit, avec
-  « Réessayer ». Sous le lecteur plein écran, les avis se posent sur lui ;
+  « Réessayer » ; le réessai ne vaut, lui aussi, que tant que la lecture
+  reprise est en cours. Sous le lecteur plein écran, les avis se posent sur lui ;
 - **l'écriture** : le téléphone pose le signet d'une piste longue du
   serveur à la pause, quand on la quitte pour une autre et à l'arrêt du
   lecteur, à la position atteinte, si elle est à 30 s au moins du début.
@@ -455,6 +465,12 @@ la sauvegarde emporte comme l'historique.
   demande : les données du compte restent, et l'action ne s'offre plus sans
   session. Une demande d'effacement durable, reprise au démarrage, est
   proposée à part.
+- **Le retour à un binaire d'avant la version 4 de la base** n'est pas
+  prévu. Le binaire de version 3 (celui de `main`) ne configure aucun repli
+  destructif : devant une base plus récente que lui, Room lève une erreur à
+  l'ouverture, sans rien détruire, et un binaire de version 4 rouvre tout. Rien n'est distribué ; une distribution fera avancer
+  `versionCode`, et Android refusera alors de rétrograder sans
+  désinstallation.
 - **La lecture en cours** que publie le service est éprouvée par ses appels
   (changement de piste, répétition, arrêt) sur un ExoPlayer vide, pas pendant
   une vraie lecture. Entre la vérification de « Depuis le début » et le
