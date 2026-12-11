@@ -32,13 +32,22 @@ import kotlinx.coroutines.withContext
  * requêtes partent ensemble, pour toute l'application ; une même fiche n'est
  * jamais demandée deux fois à la fois, et une fiche connue ne se redemande
  * pas.
+ *
+ * @param effacement le nombre d'effacements d'un compte, lu avant la requête.
+ * @param ranger range les fiches lues sous un compte, s'il n'a pas été effacé
+ *   depuis la lecture d'[effacement] (D8 bis) ; vrai si elles sont rangées.
  */
 class FichesDuServeur(
     private val dao: DonneesPersoDao,
     private val api: CatalogApi,
     private val session: ServerSessionRepository,
     private val portee: CoroutineScope,
-    private val ranger: suspend (List<FicheEntity>) -> Unit = dao::rangerFiches,
+    private val effacement: suspend (compte: String) -> Int = { 0 },
+    private val ranger: suspend (compte: String, effacement: Int, fiches: List<FicheEntity>) -> Boolean =
+        { _, _, fiches ->
+            dao.rangerFiches(fiches)
+            true
+        },
 ) {
 
     private val places = Semaphore(EN_VOL)
@@ -71,12 +80,21 @@ class FichesDuServeur(
      * Une erreur se tait : la ligne reste en attente, et la prochaine
      * composition redemande (D27), ou la ligne elle-même, qu'on touche.
      *
-     * @return faux si la fiche n'a pas pu être lue ni rangée : la ligne le
-     *   dit, et propose de réessayer.
+     * @return faux si la fiche n'a pas pu être lue ni rangée, ou si la base
+     *   ne dit pas si elle est connue : la ligne le dit, et propose de
+     *   réessayer.
      */
     suspend fun demander(compte: String, entite: EntiteDuServeur): Boolean {
         if (entite.sorte !in SORTES_D_ENTITES) return true
-        if (connue(compte, entite)) return true
+        return when (connue(compte, entite)) {
+            true -> true
+            false -> attendre(compte, entite)
+            null -> false
+        }
+    }
+
+    /** Attend la requête de [entite], lancée par la première ligne qui la veut. */
+    private suspend fun attendre(compte: String, entite: EntiteDuServeur): Boolean {
         val cle = Cle(compte, entite)
         val demande = verrou.withLock {
             enVol[cle]?.also { it.attentes++ }
@@ -108,27 +126,32 @@ class FichesDuServeur(
     private fun lancer(compte: String, entite: EntiteDuServeur): Deferred<Boolean> =
         portee.async(start = CoroutineStart.LAZY) { places.withPermit { chercher(compte, entite) } }
 
-    private suspend fun connue(compte: String, entite: EntiteDuServeur): Boolean = try {
+    /** Vrai si la fiche de [entite] est rangée ; `null` si la base ne le dit pas. */
+    private suspend fun connue(compte: String, entite: EntiteDuServeur): Boolean? = try {
         dao.fiche(compte, entite.sorte, entite.id) != null
     } catch (panne: SQLiteException) {
         Log.w(TAG, "Fiche illisible", panne)
-        true
+        null
     }
 
     /**
      * La requête elle-même, sous le compte demandé ; rien sous un autre (D1).
+     * Sa réponse ne se range pas si le compte a été effacé pendant qu'elle
+     * était en vol (D8 bis).
      *
      * @return vrai si la fiche est connue au retour.
      */
     private suspend fun chercher(compte: String, entite: EntiteDuServeur): Boolean = try {
         // Une autre demande a pu la ranger depuis que la ligne a regardé.
-        if (connue(compte, entite)) {
-            true
-        } else {
-            // Sans jeton de ce compte, rien n'est lu.
-            val fiche = chercherAvecUnSecondJeton(compte, entite)
-            fiche?.let { ranger(listOf(it)) }
-            fiche != null
+        when (connue(compte, entite)) {
+            true -> true
+            null -> false
+            false -> {
+                val effacementAuDepart = effacement(compte)
+                // Sans jeton de ce compte, rien n'est lu.
+                val fiche = chercherAvecUnSecondJeton(compte, entite)
+                fiche != null && ranger(compte, effacementAuDepart, listOf(fiche))
+            }
         }
     } catch (annule: CancellationException) {
         throw annule

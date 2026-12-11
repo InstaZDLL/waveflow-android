@@ -21,6 +21,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -269,15 +270,35 @@ class ReleveDesDonneesTest {
         val bruno = compteDe("bruno")
 
         releve.rangerLesFiches(
+            admin,
+            releve.effacement(admin),
             listOf(FicheEntity(admin, "track", PISTE, titre = "Ouvert"), FicheEntity(bruno, "track", PISTE)),
         )
+        releve.rangerLesFiches(bruno, releve.effacement(bruno), listOf(FicheEntity(bruno, "album", ALBUM)))
+        val avant = releve.effacement(admin)
         session.disconnect()
         // La réponse d'une requête partie avant la déconnexion (D8 bis).
-        releve.rangerLesFiches(listOf(FicheEntity(admin, "album", ALBUM, titre = "Tardive")))
+        releve.rangerLesFiches(admin, avant, listOf(FicheEntity(admin, "album", ALBUM, titre = "Tardive")))
 
         assertEquals("Ouvert", dao.fiche(admin, "track", PISTE)?.titre)
         assertNull(dao.fiche(bruno, "track", PISTE))
+        assertNull(dao.fiche(bruno, "album", ALBUM))
         assertNull(dao.fiche(admin, "album", ALBUM))
+    }
+
+    @Test
+    fun `une fiche d'une requete partie avant l'effacement ne se range pas apres la reconnexion`() = runTest {
+        val releve = releve()
+        val admin = compteDe("admin")
+        val avant = releve.effacement(admin)
+
+        // « Se déconnecter et effacer », puis le même compte se reconnecte :
+        // la session de test reste ouverte sous lui.
+        releve.effacerLeCompte(admin)
+
+        assertFalse(releve.rangerLesFiches(admin, avant, listOf(FicheEntity(admin, "album", ALBUM, titre = "Tardive"))))
+        assertNull(dao.fiche(admin, "album", ALBUM))
+        assertTrue(releve.rangerLesFiches(admin, releve.effacement(admin), listOf(FicheEntity(admin, "album", ALBUM))))
     }
 
     @Test

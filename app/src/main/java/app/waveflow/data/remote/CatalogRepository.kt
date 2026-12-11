@@ -20,16 +20,21 @@ import app.waveflow.model.StreamRendering
  * [ServerSessionRepository], qui les détient. Une fonction par point d'API,
  * comme [CatalogApi].
  *
+ * @param effacement le nombre d'effacements d'un compte, lu avant la requête.
  * @param rangerLesFiches range les fiches des albums, artistes et pistes que
  *   le catalogue vient de rendre, sous le compte qui les a lues : les favoris
  *   et l'historique du serveur les montrent sans les redemander
- *   (`docs/donnees-personnelles.md`, D27). Un échec n'atteint pas l'appelant.
+ *   (`docs/donnees-personnelles.md`, D27). Elles se jettent si le compte a
+ *   été effacé depuis la lecture d'[effacement] (D8 bis). Un échec n'atteint
+ *   pas l'appelant.
  */
 @Suppress("TooManyFunctions")
 class CatalogRepository(
     private val api: CatalogApi,
     private val sessionRepository: ServerSessionRepository,
-    private val rangerLesFiches: suspend (List<FicheEntity>) -> Unit = {},
+    private val effacement: suspend (compte: String) -> Int = { 0 },
+    private val rangerLesFiches: suspend (compte: String, effacement: Int, fiches: List<FicheEntity>) -> Unit =
+        { _, _, _ -> },
 ) {
 
     suspend fun albums(offset: Int, limit: Int = CATALOG_PAGE_SIZE): List<RemoteAlbum> =
@@ -104,6 +109,9 @@ class CatalogRepository(
     ): T {
         val first = sessionRepository.authorize()
             ?: throw ServerException.Unauthorized(SESSION_CLOSED)
+        // Avant la requête : sa réponse ne range rien sous un compte effacé
+        // pendant qu'elle était en vol (D8 bis).
+        val effacementAuDepart = if (fiches != null) effacement(first.compte) else 0
 
         val (resultat, appel) = try {
             call(first.serverUrl, first.accessToken) to first
@@ -121,15 +129,19 @@ class CatalogRepository(
                 ?: throw refused
             call(renewed.serverUrl, renewed.accessToken) to renewed
         }
-        if (fiches != null) garder(fiches(resultat, appel.compte))
+        // Le nombre d'effacements lu est celui du premier compte : un second
+        // essai sous un autre ne range rien.
+        if (fiches != null && appel.compte == first.compte) {
+            garder(appel.compte, effacementAuDepart, fiches(resultat, appel.compte))
+        }
         return resultat
     }
 
     /** Range [fiches] ; un disque qui refuse n'empêche pas d'afficher le catalogue. */
-    private suspend fun garder(fiches: List<FicheEntity>) {
+    private suspend fun garder(compte: String, effacementAuDepart: Int, fiches: List<FicheEntity>) {
         if (fiches.isEmpty()) return
         try {
-            rangerLesFiches(fiches)
+            rangerLesFiches(compte, effacementAuDepart, fiches)
         } catch (panne: SQLiteException) {
             Log.w(TAG, "Fiches du catalogue non rangées", panne)
         }

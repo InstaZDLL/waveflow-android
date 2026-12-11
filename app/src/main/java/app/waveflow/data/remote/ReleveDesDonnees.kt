@@ -99,18 +99,28 @@ class ReleveDesDonnees(
         }
     }
 
+    /** Le nombre d'effacements de [compte], à lire avant une requête dont la réponse se range sous lui (D8 bis). */
+    suspend fun effacement(compte: String): Int = verrou.withLock { effacements[compte] ?: 0 }
+
     /**
-     * Range des fiches lues au catalogue (D27), sous [verrou] et seulement
-     * pour le compte ouvert : la réponse d'une requête partie avant la
-     * déconnexion ne recrée rien après l'effacement de ses données (D8 bis),
-     * qui ne vient qu'une fois la session fermée.
+     * Range des fiches de [compte] lues au catalogue (D27), sous [verrou],
+     * seulement s'il est le compte ouvert et n'a pas été effacé depuis
+     * [effacement], lu avant la requête : la réponse d'une requête partie
+     * avant l'effacement de ses données ne recrée rien, pas même après la
+     * reconnexion au même compte (D8 bis).
+     *
+     * @return vrai si les fiches sont rangées.
      */
-    suspend fun rangerLesFiches(fiches: List<FicheEntity>) {
+    suspend fun rangerLesFiches(compte: String, effacement: Int, fiches: List<FicheEntity>): Boolean =
         verrou.withLock {
-            val ouvert = compteDe(session.session.value) ?: return
-            dao.rangerFiches(fiches.filter { it.compte == ouvert })
+            if (compteDe(session.session.value) != compte || (effacements[compte] ?: 0) != effacement) {
+                Log.i(TAG, "Fiches d'une requête d'avant la déconnexion ou l'effacement : jetées")
+                false
+            } else {
+                dao.rangerFiches(fiches.filter { it.compte == compte })
+                true
+            }
         }
-    }
 
     /**
      * Une relève : l'instantané si le compte n'a pas de curseur (D2), sinon le

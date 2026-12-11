@@ -1,6 +1,7 @@
 package app.waveflow.data.remote
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.data.local.DonneesPersoDao
 import app.waveflow.data.local.FicheEntity
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -154,6 +156,56 @@ class FichesDuServeurTest {
 
         assertTrue(fiches.demander(COMPTE, piste(1)))
         assertEquals("Piste 1", dao.fiche(COMPTE, "track", pisteId(1))?.titre)
+    }
+
+    @Test
+    fun `une fiche que la base ne sait pas lire le dit, sans requete`() = runBlocking {
+        val illisible = object : DonneesPersoDao by dao {
+            override suspend fun fiche(compte: String, sorte: String, entiteId: String): FicheEntity? =
+                throw SQLiteException("disque illisible")
+        }
+
+        assertFalse(FichesDuServeur(illisible, catalogue, sessionOuverte(), portee).demander(COMPTE, piste(1)))
+        assertEquals(0, catalogue.appels.get())
+    }
+
+    @Test
+    fun `une fiche que la base ne sait plus lire au depart de la requete le dit aussi`() = runBlocking {
+        val lectures = AtomicInteger()
+        // La ligne lit la base, puis la requête la relit avant de partir.
+        val illisibleEnSuite = object : DonneesPersoDao by dao {
+            override suspend fun fiche(compte: String, sorte: String, entiteId: String): FicheEntity? =
+                if (lectures.incrementAndGet() == 1) null else throw SQLiteException("disque illisible")
+        }
+
+        assertFalse(FichesDuServeur(illisibleEnSuite, catalogue, sessionOuverte(), portee).demander(COMPTE, piste(1)))
+        assertEquals(0, catalogue.appels.get())
+    }
+
+    @Test
+    fun `une fiche dont le compte est efface pendant la requete ne se range pas`() = runBlocking {
+        val effacements = AtomicInteger()
+        val fiches = FichesDuServeur(
+            dao,
+            catalogue,
+            sessionOuverte(),
+            portee,
+            effacement = { effacements.get() },
+            // Comme la relève : rien sous un compte effacé depuis le départ.
+            ranger = { _, effacement, lues ->
+                (effacement == effacements.get()).also { if (it) dao.rangerFiches(lues) }
+            },
+        )
+        val ligne = async(Dispatchers.Default) { fiches.demander(COMPTE, piste(1)) }
+        attendreUneEntree()
+
+        // « Se déconnecter et effacer », puis la reconnexion au même compte,
+        // pendant que la requête est en vol.
+        effacements.incrementAndGet()
+        catalogue.liberer(pisteId(1))
+
+        assertFalse(withTimeout(ATTENTE_LONGUE_MS) { ligne.await() })
+        assertNull(dao.fiche(COMPTE, "track", pisteId(1)))
     }
 
     @Test

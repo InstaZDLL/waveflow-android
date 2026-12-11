@@ -194,9 +194,13 @@ class AppContainer(app: Application) {
     val catalogRepository = CatalogRepository(
         api = catalogApi,
         sessionRepository = serverSessionRepository,
-        // Par la relève : sous son verrou, et pour le compte ouvert seulement
-        // (D8 bis). Lue à l'appel, une fois le conteneur construit.
-        rangerLesFiches = { releveDesDonnees.rangerLesFiches(it) },
+        // Par la relève : sous son verrou, pour le compte ouvert seulement, et
+        // s'il n'a pas été effacé depuis la requête (D8 bis). Lue à l'appel,
+        // une fois le conteneur construit.
+        effacement = { compte -> releveDesDonnees.effacement(compte) },
+        rangerLesFiches = { compte, effacement, fiches ->
+            releveDesDonnees.rangerLesFiches(compte, effacement, fiches)
+        },
     )
 
     /**
@@ -251,6 +255,7 @@ class AppContainer(app: Application) {
         api = catalogApi,
         session = serverSessionRepository,
         portee = applicationScope,
+        effacement = releveDesDonnees::effacement,
         ranger = releveDesDonnees::rangerLesFiches,
     )
 
