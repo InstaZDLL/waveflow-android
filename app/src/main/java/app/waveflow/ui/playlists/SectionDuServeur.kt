@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import app.waveflow.data.remote.FileDuServeur
 import app.waveflow.data.remote.PlaylistAffichee
 import app.waveflow.data.remote.PlaylistIntelligente
+import app.waveflow.data.remote.TITRES_MAX
 import app.waveflow.ui.components.SheetOption
 import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
@@ -147,6 +148,18 @@ private fun EnteteDuServeur(gouttiere: Dp, onCreer: (String) -> Unit) {
 }
 
 /**
+ * Pourquoi [playlist] ne reçoit pas [trackId], ou `null` si elle le peut : le
+ * titre y est déjà, ou elle est pleine. Le serveur refuse au-delà de
+ * [TITRES_MAX] titres ; ses titres masqués, que la liste affichée ne compte
+ * pas, restent à son contrôle.
+ */
+internal fun refusDAjout(playlist: PlaylistAffichee, trackId: String): String? = when {
+    playlist.pistes.any { it.id == trackId } -> "Déjà dans la playlist"
+    playlist.pistes.size >= TITRES_MAX -> "Pleine : 10 000 titres au plus"
+    else -> null
+}
+
+/**
  * La feuille « Ajouter à une playlist du serveur » (PL15) : les playlists du
  * compte, sauf les créations en attente, et « Nouvelle playlist », qui la
  * crée avec le titre. Une playlist qui a déjà le titre le dit, et ne se
@@ -183,10 +196,10 @@ fun FeuilleDAjoutAuServeur(
             val cibles = playlists.filterNot { it.enAttente }
             if (cibles.isNotEmpty()) HorizontalDivider()
             cibles.forEach { playlist ->
-                val deja = playlist.pistes.any { it.id == trackId }
+                val refus = refusDAjout(playlist, trackId)
                 SheetOption(
                     text = playlist.nom,
-                    interaction = if (deja) {
+                    interaction = if (refus != null) {
                         Modifier
                     } else {
                         Modifier.clickable {
@@ -194,7 +207,7 @@ fun FeuilleDAjoutAuServeur(
                             onDismiss()
                         }
                     },
-                    supporting = if (deja) "Déjà dans la playlist" else trackCountLabel(playlist.pistes.size),
+                    supporting = refus ?: trackCountLabel(playlist.pistes.size),
                     leading = Icons.AutoMirrored.Filled.PlaylistAdd,
                 )
             }

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,6 +29,7 @@ import app.waveflow.model.RemoteSong
 import app.waveflow.model.ThemeChoice
 import app.waveflow.playback.mediaId
 import app.waveflow.testing.remoteSong
+import app.waveflow.ui.perso.PersoDeLEntite
 import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
@@ -180,6 +182,37 @@ class RemoteCollectionScreensTest {
 
         assertTrue(!present("Lire") && !present("Aléatoire"))
         compose.onNodeWithText("Rien à écouter ici.", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `le partage d'un album attend ses titres`() {
+        var etat by mutableStateOf(AlbumDetailState(id = "album-1", isLoading = true))
+        val perso = PersoDeLEntite(false, 0, {}, {}, compte = "compte", onPartager = {})
+        compose.setContent {
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                RemoteAlbumScreen(
+                    albumId = "album-1",
+                    state = etat,
+                    session = SessionStatus.Connected,
+                    nowPlayingMediaId = null,
+                    onBack = {},
+                    onPlay = { _, _ -> },
+                    onShuffle = {},
+                    onLoad = {},
+                    persoDe = { perso },
+                )
+            }
+        }
+        val partage = { compose.onAllNodesWithContentDescription("Partager le lien").fetchSemanticsNodes().size }
+        assertEquals(0, partage())
+
+        etat = AlbumDetailState(id = "album-1", value = nuit.copy(songs = emptyList()))
+        compose.waitForIdle()
+        assertEquals(0, partage())
+
+        etat = AlbumDetailState(id = "album-1", value = nuit)
+        compose.waitForIdle()
+        assertEquals(1, partage())
     }
 
     @Test

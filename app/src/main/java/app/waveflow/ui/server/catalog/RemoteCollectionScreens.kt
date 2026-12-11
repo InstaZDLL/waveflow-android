@@ -108,7 +108,12 @@ fun RemoteAlbumScreen(
         onBack = onBack,
         modifier = modifier,
         bottomPadding = bottomPadding,
-        barActions = { ActionsPerso(detail?.album?.title.orEmpty(), persoDe(EntiteDuServeur(SORTE_ALBUM, albumId))) },
+        barActions = {
+            // Le partage attend les titres de l'album : chargé et non vide (PL21).
+            val perso = persoDe(EntiteDuServeur(SORTE_ALBUM, albumId))
+                ?.let { if (songs.isEmpty()) it.copy(onPartager = null) else it }
+            ActionsPerso(detail?.album?.title.orEmpty(), perso)
+        },
     ) { gouttiere, _ ->
         when (page) {
             // Rendues par la page, sans liste.

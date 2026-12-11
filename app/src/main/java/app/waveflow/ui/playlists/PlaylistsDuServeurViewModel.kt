@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -72,7 +73,7 @@ data class AvisDuServeur(val message: String, val reessayer: (() -> Unit)? = nul
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaylistsDuServeurViewModel(
     private val depot: PlaylistsDuServeur,
-    compteOuvert: Flow<String?>,
+    private val compteOuvert: Flow<String?>,
 ) : ViewModel() {
 
     // Par compte : une lecture lente d'un compte quitté n'écrase pas celle du suivant.
@@ -117,6 +118,9 @@ class PlaylistsDuServeurViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), EtatIntelligente.Chargement)
     private var chargementIntelligente: Job? = null
 
+    /** Les lectures de la dernière ouverture : la suivante les annule. */
+    private var ouverture: List<Job> = emptyList()
+
     private val _avis = Channel<AvisDuServeur>(Channel.BUFFERED)
 
     /** Ce que l'écran dit en passant : une écriture refusée, un partage raté. */
@@ -132,15 +136,20 @@ class PlaylistsDuServeurViewModel(
      * laissée ailleurs se relisent (PL17, PL22). Un échec ne montre rien.
      */
     fun ouvrir(compte: String) {
-        viewModelScope.launch {
-            val lues = lireAuMieux { depot.intelligentes(compte) }.orEmpty()
-            intelligentes.update { it + (compte to lues) }
-        }
-        viewModelScope.launch {
-            // Sans file sur le serveur, ou sans réponse : celle d'avant ne se propose plus.
-            val lue = lireAuMieux { depot.fileLaissee(compte) }
-            file.update { it + (compte to lue) }
-        }
+        // Une ouverture plus récente remplace la précédente : la réponse lente
+        // d'avant ne remet pas une file que celle-ci a vue partie.
+        ouverture.forEach(Job::cancel)
+        ouverture = listOf(
+            viewModelScope.launch {
+                val lues = lireAuMieux { depot.intelligentes(compte) }.orEmpty()
+                intelligentes.update { it + (compte to lues) }
+            },
+            viewModelScope.launch {
+                // Sans file sur le serveur, ou sans réponse : celle d'avant ne se propose plus.
+                val lue = lireAuMieux { depot.fileLaissee(compte) }
+                file.update { it + (compte to lue) }
+            },
+        )
     }
 
     /** Ouvre la playlist intelligente [id], évaluée à l'instant (PL17). */
@@ -190,7 +199,10 @@ class PlaylistsDuServeurViewModel(
         }
         viewModelScope.launch {
             try {
-                _liens.send(depot.partager(compte, operationId, trackIds, description))
+                val lien = depot.partager(compte, operationId, trackIds, description)
+                // Revenu après une bascule de compte, le lien ne se copie plus : il
+                // ne quitte pas le compte qui l'a demandé.
+                if (compteOuvert.first() == compte) _liens.send(lien)
             } catch (_: PartageSansAdresse) {
                 _avis.send(AvisDuServeur("Le serveur n'a pas d'adresse publique : impossible de partager."))
             } catch (panne: ServerException) {

@@ -100,8 +100,15 @@ fun PlaylistDuServeurScreen(
         bottomPadding = bottomPadding,
         barActions = {
             if (playlist != null) {
-                IconButton(onClick = actions.onPartager) {
-                    Icon(Icons.Rounded.Share, contentDescription = "Partager le lien", tint = WaveFlowTheme.colors.ink)
+                // Sans titre, rien à partager (PL21).
+                if (pistes.isNotEmpty()) {
+                    IconButton(onClick = actions.onPartager) {
+                        Icon(
+                            Icons.Rounded.Share,
+                            contentDescription = "Partager le lien",
+                            tint = WaveFlowTheme.colors.ink,
+                        )
+                    }
                 }
                 MenuDePlaylist(playlist.nom, actions.onRenommer, actions.onSupprimer)
             }
