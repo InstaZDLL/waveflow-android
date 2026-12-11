@@ -188,7 +188,9 @@ remplace jamais celui d'avant : chacun a sa propre cible.
 **PL10. Le retrait passe par `/remove`, jamais par `remove_indexes`** : il
 porte la piste attendue (`track_id`), et le serveur refuse au lieu de
 retirer une autre piste quand la liste a changé ailleurs. Le déplacement
-porte la même garde.
+porte la même garde. Elle porte sur la piste, pas sur l'entrée : avec des
+doublons, une autre occurrence du même titre peut occuper la place attendue,
+et le serveur la retire ou la déplace. La liste qui en résulte est la même.
 
 **PL11. Une écriture gardée refusée par un `409` `conflict` est
 abandonnée.** Un retrait ou un déplacement refusé ainsi a été décidé sur une
@@ -340,7 +342,10 @@ données d'un compte (D8 bis) retire aussi ses playlists.
 - **Une relève de plusieurs pages** peut montrer un retrait ou un déplacement
   remis appliqué deux fois entre deux pages : la playlist relue l'a déjà, et
   l'écriture remise ne quitte l'affichage qu'avec la dernière page (D16).
-  C'est passager, et la garde (PL13) l'empêche le plus souvent.
+  C'est passager, et la garde (PL13) l'empêche le plus souvent. De même, un
+  ajout remis pendant la relève, après le relevé des remises, peut se montrer
+  deux fois (la playlist relue l'a déjà) jusqu'à la relève suivante ; l'ajout
+  n'a pas de garde, les doublons étant permis.
 - **La section est derrière la permission audio** de la vue Playlists, comme
   les playlists de l'appareil : sans elle, les playlists du serveur ne se
   montrent pas non plus.
