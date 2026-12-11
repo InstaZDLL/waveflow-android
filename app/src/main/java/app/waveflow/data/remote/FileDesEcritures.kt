@@ -7,10 +7,12 @@ import app.waveflow.data.local.EcrituresEnAttenteDao
 import app.waveflow.model.ServerSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -117,6 +119,13 @@ class FileDesEcritures(
     /** L'attente après le prochain échec. Lue et écrite par la seule boucle. */
     private var attente = ATTENTE_MIN
 
+    /**
+     * Le jeton que le serveur a refusé à la dernière tournée, après son
+     * renouvellement ; `null` si elle n'a pas fini sur un refus. Lu et écrit
+     * par la seule boucle.
+     */
+    private var jetonRefuse: String? = null
+
     /** Comment finit une tournée. */
     enum class Issue {
         /** Plus rien à remettre pour le compte ouvert. */
@@ -196,12 +205,33 @@ class FileDesEcritures(
                         attente = (attente * 2).coerceAtMost(ATTENTE_MAX)
                     } else {
                         arreterDeSuivreLeReseau()
-                        reveil.receive()
+                        attendreUnReveil(jetonRefuse)
                     }
                 }
             } finally {
                 arreterDeSuivreLeReseau()
             }
+        }
+    }
+
+    /**
+     * Attend une écriture notée, un autre compte ou, après un refus du
+     * serveur, une session qui n'a plus le jeton refusé : renouvelée par un
+     * autre appel, ou rouverte (D20). Le jeton refusé lui-même ne relance
+     * rien : la file ne tourne pas en boucle sur lui.
+     */
+    private suspend fun attendreUnReveil(refuse: String?) {
+        if (refuse == null) {
+            reveil.receive()
+            return
+        }
+        coroutineScope {
+            val autreJeton = async { session.session.first { jetonDe(it).let { j -> j != null && j != refuse } } }
+            select {
+                reveil.onReceive {}
+                autreJeton.onAwait {}
+            }
+            autreJeton.cancel()
         }
     }
 
@@ -222,6 +252,8 @@ class FileDesEcritures(
         suivi = null
     }
 
+    private fun jetonDe(session: ServerSession): String? = (session as? ServerSession.Connected)?.accessToken
+
     private fun compteDe(session: ServerSession): String? =
         (session as? ServerSession.Connected)?.let(SuggestionsDuCatalogue::compteDe)
 
@@ -233,6 +265,7 @@ class FileDesEcritures(
      * Interne : seule la boucle de [tourner] l'appelle, une tournée à la fois.
      */
     internal suspend fun tournee(): Issue {
+        jetonRefuse = null
         var remises = 0
         var issue: Issue? = null
         try {
@@ -396,14 +429,23 @@ class FileDesEcritures(
             remettre(premier, ecriture)
         } catch (refuse: ServerException.Unauthorized) {
             session.expireAccessToken(premier.accessToken)
-            val renouvele = autorisePour(ecriture) ?: throw refuse
+            val renouvele = autorisePour(ecriture)
+            if (renouvele == null) {
+                jetonRefuse = premier.accessToken
+                throw refuse
+            }
             // Le second envoi se garde comme le premier : la ligne doit être
             // encore là. L'effacement du compte a pu la retirer pendant le
             // premier, et ce qu'il abandonne ne part plus (D8 bis).
             if (file.marquerEssayee(ecriture.id) == 0) {
                 Reponse.Retiree
             } else {
-                remettre(renouvele, ecriture)
+                try {
+                    remettre(renouvele, ecriture)
+                } catch (encore: ServerException.Unauthorized) {
+                    jetonRefuse = renouvele.accessToken
+                    throw encore
+                }
             }
         }
 

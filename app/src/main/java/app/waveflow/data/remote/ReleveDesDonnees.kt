@@ -117,7 +117,7 @@ class ReleveDesDonnees(
                 Log.i(TAG, "Fiches d'une requête d'avant la déconnexion ou l'effacement : jetées")
                 false
             } else {
-                dao.rangerFiches(fiches.filter { it.compte == compte })
+                dao.rangerLesReponses(fiches.filter { it.compte == compte })
                 true
             }
         }
@@ -148,6 +148,9 @@ class ReleveDesDonnees(
         val premier = autorise()?.takeIf { it.compte == compte } ?: return Issue.SansSession
         val cours = Cours(Jeton(premier), compte, effacement, remisesJusqua)
         val depart = dao.curseur(compte)
+        // Une panne d'ailleurs que du serveur (une réponse illisible, la base)
+        // repart vers l'appelant, mais après l'accusé.
+        var panne: Exception? = null
         val issue = try {
             var etape: Etape = Etape.Suite(depart)
             while (etape is Etape.Suite) {
@@ -158,10 +161,17 @@ class ReleveDesDonnees(
         } catch (echec: ServerException) {
             Log.i(TAG, "Relève sans suite", echec)
             Issue.Echec
+        } catch (annule: CancellationException) {
+            throw annule
+        } catch (autre: Exception) {
+            panne = autre
+            Issue.Echec
         }
-        // Ce qui a été écrit l'est, même si une lecture suivante a échoué :
-        // l'accusé part pour le dernier curseur écrit, une fois (D13).
+        // Ce qui a été écrit l'est, quelle que soit la panne d'une lecture
+        // suivante : l'accusé part pour le dernier curseur écrit, une fois
+        // (D13).
         cours.dernierEcrit?.takeIf { it != depart }?.let { accuser(cours.jeton.courant, it) }
+        panne?.let { throw it }
         return issue
     }
 

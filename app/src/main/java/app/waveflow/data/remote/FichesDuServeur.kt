@@ -45,7 +45,7 @@ class FichesDuServeur(
     private val effacement: suspend (compte: String) -> Int = { 0 },
     private val ranger: suspend (compte: String, effacement: Int, fiches: List<FicheEntity>) -> Boolean =
         { _, _, fiches ->
-            dao.rangerFiches(fiches)
+            dao.rangerLesReponses(fiches)
             true
         },
 ) {

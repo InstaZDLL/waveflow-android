@@ -11,9 +11,14 @@ import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -297,6 +302,42 @@ class FileDesEcrituresTest {
         assertEquals(1, recues.size)
         assertTrue(dao.toutes().isEmpty())
         assertEquals(0, remisesAnnoncees)
+    }
+
+    @Test
+    fun `une file refusee repart quand un autre appel renouvelle la session, pas sur le jeton refuse`() = runTest {
+        val session = sessionOuverte()
+        val file = file(session)
+        reponse = 401 to "unauthorized"
+        file.mettreEnFile(compte(), Ecriture.note("track", PISTE, 4)!!)
+        // La boucle tourne sur un vrai fil : Room et OkHttp aussi.
+        backgroundScope.launch(Dispatchers.Default) { file.tourner() }
+
+        // Le jeton d'origine, puis le renouvelé : refusés tous les deux.
+        attendre { recues.size >= 2 }
+        // En temps réel : une boucle relancée par son propre renouvellement aurait renvoyé.
+        withContext(Dispatchers.Default) { delay(300) }
+        assertEquals("le jeton refusé ne relance rien", 2, recues.size)
+
+        // Un autre appel renouvelle la session du même compte.
+        reponse = 204 to ""
+        val refuse = (session.session.value as ServerSession.Connected).accessToken
+        session.expireAccessToken(refuse)
+        val neuf = session.authorize()!!.accessToken
+        assertNotEquals(refuse, neuf)
+
+        attendre { recues.size >= 3 }
+        assertEquals("Bearer $neuf", recues[2].getHeader("Authorization"))
+        // Reçue : marquée remise, elle attend la relève qui la ramène (D16).
+        attendre { dao.toutes().single().remise }
+        assertEquals(3, recues.size)
+    }
+
+    /** Attend [condition] en temps réel : la boucle ne suit pas l'horloge du test. */
+    private suspend fun attendre(condition: suspend () -> Boolean) = withContext(Dispatchers.Default) {
+        withTimeout(5_000) {
+            while (!condition()) delay(10)
+        }
     }
 
     @Test

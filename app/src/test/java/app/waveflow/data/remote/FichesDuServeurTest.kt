@@ -145,6 +145,23 @@ class FichesDuServeurTest {
     }
 
     @Test
+    fun `un 404 tardif ne remplace pas une fiche rangee pendant la requete`() = runBlocking {
+        val fiches = fiches()
+        catalogue.absentesApresAttente += pisteId(1)
+        val ligne = async(Dispatchers.Default) { fiches.demander(COMPTE, piste(1)) }
+        attendreUneEntree()
+
+        // La relève, ou le catalogue, range la fiche pendant que la requête est en vol.
+        dao.rangerFiches(listOf(FicheEntity(COMPTE, "track", pisteId(1), titre = "Rangée")))
+        catalogue.liberer(pisteId(1))
+        withTimeout(ATTENTE_LONGUE_MS) { ligne.await() }
+
+        val fiche = dao.fiche(COMPTE, "track", pisteId(1))!!
+        assertEquals("Rangée", fiche.titre)
+        assertFalse(fiche.absente)
+    }
+
+    @Test
     fun `une fiche en echec le dit, et se relit quand la ligne redemande`() = runBlocking {
         val fiches = fiches()
         catalogue.enPanne += pisteId(1)
@@ -255,6 +272,9 @@ class FichesDuServeurTest {
         val demandees: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val absentes: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+        /** Celles qui répondent `404`, mais seulement une fois libérées. */
+        val absentesApresAttente: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
         /** Celles dont la requête échoue, comme un serveur en panne. */
         val enPanne: MutableSet<String> = ConcurrentHashMap.newKeySet()
         private val portes = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
@@ -278,6 +298,7 @@ class FichesDuServeurTest {
             } finally {
                 enVol.decrementAndGet()
             }
+            if (trackId in absentesApresAttente) return null
             return RemoteSong(
                 id = trackId,
                 title = "Piste ${trackId.takeLast(1).toInt()}",

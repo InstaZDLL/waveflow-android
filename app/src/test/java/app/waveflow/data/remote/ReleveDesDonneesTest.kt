@@ -185,6 +185,25 @@ class ReleveDesDonneesTest {
     }
 
     @Test
+    fun `l'accuse part aussi quand la page suivante est illisible`() = runTest {
+        val releve = releve()
+        val compte = compteDe("admin")
+        compteAccuse = compte
+        repondre = { _, requete ->
+            // L'instantané s'écrit, puis le journal répond un corps illisible.
+            if (requete.path!!.contains("changes")) json("{pas du json") else null
+        }
+
+        // La panne repart vers l'appelant, qui la tait (releveGardee)…
+        assertTrue(runCatching { releve.releve() }.isFailure)
+        // … mais l'instantané écrit a été accusé, une fois.
+        repondre = { _, _ -> null }
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+        assertEquals(listOf<Pair<Long?, Long>>(0L to 0L), accuses.toList())
+    }
+
+    @Test
     fun `les ecritures remises quittent l'affichage avec la derniere page de la releve qui les ramene`() = runTest {
         val releve = releve()
         val compte = compteDe("admin")
