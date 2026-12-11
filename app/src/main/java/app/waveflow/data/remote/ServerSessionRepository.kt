@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Une adresse de serveur et un jeton d'accès **de la même session**.
@@ -105,6 +106,17 @@ class ServerSessionRepository(
      */
     private val mutex = Mutex()
 
+    /** Les ouvertures de chaque compte depuis le démarrage ([ouvertures]). */
+    private val ouverturesDesComptes = ConcurrentHashMap<String, Int>()
+
+    /**
+     * Le nombre de fois que [compte] a été ouvert par [connect] depuis le
+     * démarrage : une demande faite pendant qu'il était fermé, qui le lit,
+     * sait ensuite s'il a été rouvert depuis (`docs/donnees-personnelles.md`,
+     * D8 bis).
+     */
+    fun ouvertures(compte: String): Int = ouverturesDesComptes[compte] ?: 0
+
     /**
      * Relit la session persistée. À appeler au démarrage.
      *
@@ -129,7 +141,12 @@ class ServerSessionRepository(
      */
     suspend fun connect(serverUrl: String, username: String, password: String) = mutex.withLock {
         val tokens = api.login(serverUrl, username, password, deviceName)
-        persist(tokens.toSession(serverUrl))
+        val ouverte = tokens.toSession(serverUrl)
+        persist(ouverte) {
+            // Écrite, mais pas encore publiée : qui la voit ouverte voit aussi
+            // cette ouverture comptée, et une écriture refusée ne compte pas.
+            ouverturesDesComptes.merge(cleDuCompte(ouverte.serverUrl, ouverte.username), 1, Int::plus)
+        }
     }
 
     /**
@@ -206,10 +223,11 @@ class ServerSessionRepository(
     }
 
     /** À n'appeler que sous [mutex]. */
-    private suspend fun persist(session: ServerSession) {
+    private suspend fun persist(session: ServerSession, avantDePublier: () -> Unit = {}) {
         // Le disque d'abord : l'état en mémoire ne doit jamais annoncer une
         // session que le prochain démarrage ne retrouverait pas.
         store.write(session)
+        avantDePublier()
         _session.value = session
         _restored.value = true
     }

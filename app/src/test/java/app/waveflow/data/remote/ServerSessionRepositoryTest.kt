@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.IOException
 
 /**
  * La vie d'une session serveur.
@@ -342,6 +343,25 @@ class ServerSessionRepositoryTest {
         } finally {
             server.shutdown()
         }
+    }
+
+    @Test
+    fun `seule une connexion ecrite sur le disque compte comme une ouverture du compte`() = runTest {
+        // Le disque refuse : la session ne s'ouvre pas, et ne compte pas.
+        val refusee = repository(store = FakeSessionStore(writeFailure = IOException("disque plein")))
+        val compte = cleDuCompte("https://musique.test", "admin")
+
+        val refus = runCatching { refusee.connect("https://musique.test", "admin", "secret") }.exceptionOrNull()
+
+        assertTrue(refus is IOException)
+        assertEquals(ServerSession.Disconnected, refusee.session.value)
+        assertEquals(0, refusee.ouvertures(compte))
+        // Une connexion écrite compte, une par ouverture.
+        val acceptee = repository()
+        acceptee.connect("https://musique.test", "admin", "secret")
+        acceptee.disconnect()
+        acceptee.connect("https://musique.test", "admin", "secret")
+        assertEquals(2, acceptee.ouvertures(compte))
     }
 
     @Test
