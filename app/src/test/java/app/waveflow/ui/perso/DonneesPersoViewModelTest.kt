@@ -49,6 +49,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.EmptyCoroutineContext
 
 /**
@@ -67,15 +68,16 @@ class DonneesPersoViewModelTest {
 
     /**
      * Les fiches de chaque compte, comme Room les rendrait : sans valeur à
-     * l'abonnement, elles arrivent après.
+     * l'abonnement, elles arrivent après. Le ViewModel s'y abonne parfois
+     * sur un autre fil que celui du test : la table est partagée.
      */
-    private val fichesDe = mutableMapOf<String, MutableSharedFlow<List<FicheEntity>>>()
+    private val fichesDe = ConcurrentHashMap<String, MutableSharedFlow<List<FicheEntity>>>()
 
     /** Les comptes dont la prochaine observation des fiches tombe, comme sur une base illisible. */
-    private val observationsEnPanne = mutableSetOf<String>()
+    private val observationsEnPanne: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Les comptes dont la prochaine observation des fiches tombe, mais au signal seulement. */
-    private val pannesDifferees = mutableMapOf<String, CompletableDeferred<Unit>>()
+    private val pannesDifferees = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
     @Before
     fun setUp() {
@@ -254,7 +256,10 @@ class DonneesPersoViewModelTest {
         withContext(Dispatchers.Default) { withTimeout(5_000) { vm.vue.first { it != null } } }
 
         assertTrue(vm.demanderFiche(EntiteDuServeur("track", PISTE)))
-        advanceUntilIdle()
+        // Revenu de Room, le test tourne sur un fil de Room, et la relance sur
+        // un autre : advanceUntilIdle() ne l'attend pas. Sans abonné, la fiche
+        // émise se perdrait ; Room, lui, la rendrait à l'abonnement.
+        withContext(Dispatchers.Default) { withTimeout(5_000) { fiches(ADMIN).subscriptionCount.first { it > 0 } } }
         fiches(ADMIN).emit(listOf(FicheEntity(ADMIN, "track", PISTE, titre = "Aube")))
 
         // L'observation a pu passer sur un fil de Room en attendant la vue : on l'attend en temps réel.
