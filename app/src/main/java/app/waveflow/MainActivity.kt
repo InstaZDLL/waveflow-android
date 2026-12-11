@@ -698,9 +698,11 @@ private fun WaveFlowRoot(
 
                     composable(Routes.FAVORITES) {
                         val fichesConnues by persoViewModel.fichesConnues.collectAsStateWithLifecycle()
+                        val fichesEnPanne by persoViewModel.fichesEnPanne.collectAsStateWithLifecycle()
                         FavorisScreen(
                             vue = vuePerso,
                             fiches = fichesConnues,
+                            fichesEnPanne = fichesEnPanne,
                             nowPlayingMediaId = playerState.track?.mediaId,
                             actions = FavorisActions(
                                 onSelectTab = navController::selectLibraryTab,

@@ -24,6 +24,7 @@ import app.waveflow.testing.FakeCatalogApi
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.MainDispatcherRule
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -72,6 +73,9 @@ class DonneesPersoViewModelTest {
 
     /** Les comptes dont la prochaine observation des fiches tombe, comme sur une base illisible. */
     private val observationsEnPanne = mutableSetOf<String>()
+
+    /** Les comptes dont la prochaine observation des fiches tombe, mais au signal seulement. */
+    private val pannesDifferees = mutableMapOf<String, CompletableDeferred<Unit>>()
 
     @Before
     fun setUp() {
@@ -218,6 +222,49 @@ class DonneesPersoViewModelTest {
         val vues =
             withContext(Dispatchers.Default) { withTimeout(5_000) { vm.fichesConnues.first { it.isNotEmpty() } } }
         assertEquals("Aube", vues[EntiteDuServeur("track", PISTE)]?.titre)
+        assertFalse(vm.fichesEnPanne.value)
+        abonne.cancel()
+        abonneVue.cancel()
+    }
+
+    @Test
+    fun `la panne de l'observation des fiches ne passe pas au compte suivant`() = runTest(main.dispatcher) {
+        observationsEnPanne += ADMIN
+        val session = sessionOuverte()
+        val vm = vm(session)
+        val abonne = launch { vm.fichesConnues.collect {} }
+        advanceUntilIdle()
+        assertTrue(vm.fichesEnPanne.value)
+
+        session.disconnect()
+        session.connect(URL_DU_SERVEUR, "bruno", "secret")
+        advanceUntilIdle()
+
+        assertFalse(vm.fichesEnPanne.value)
+        abonne.cancel()
+    }
+
+    @Test
+    fun `une observation relancee qui retombe apres la reponse le dit a la ligne`() = runTest(main.dispatcher) {
+        observationsEnPanne += ADMIN
+        val vm = vm(sessionOuverte())
+        val abonne = launch { vm.fichesConnues.collect {} }
+        val abonneVue = launch { vm.vue.collect {} }
+        base.donneesPersoDao().rangerFiches(listOf(FicheEntity(ADMIN, "track", PISTE, titre = "Aube")))
+        withContext(Dispatchers.Default) { withTimeout(5_000) { vm.vue.first { it != null } } }
+        advanceUntilIdle()
+        assertTrue(vm.fichesEnPanne.value)
+
+        // La relance retombera, mais après que la demande a répondu.
+        val panne = CompletableDeferred<Unit>()
+        pannesDifferees[ADMIN] = panne
+        assertTrue(vm.demanderFiche(EntiteDuServeur("track", PISTE)))
+        advanceUntilIdle()
+        assertFalse(vm.fichesEnPanne.value)
+        panne.complete(Unit)
+
+        // L'observation tourne sur un fil de Room : on attend sa chute en temps réel.
+        withContext(Dispatchers.Default) { withTimeout(5_000) { vm.fichesEnPanne.first { it } } }
         abonne.cancel()
         abonneVue.cancel()
     }
@@ -233,14 +280,17 @@ class DonneesPersoViewModelTest {
         signets: SignetsDuLecteur = SignetsDuLecteur(magasin, portee = this, filDuLecteur = EmptyCoroutineContext),
     ): DonneesPersoViewModel {
         val observees = object : DonneesPersoDao by dao {
-            override fun observerFiches(compte: String): Flow<List<FicheEntity>> =
-                if (observationsEnPanne.remove(compte)) {
-                    flow {
+            override fun observerFiches(compte: String): Flow<List<FicheEntity>> {
+                val signal = pannesDifferees.remove(compte)
+                return when {
+                    observationsEnPanne.remove(compte) -> flow { throw SQLiteException("disque illisible") }
+                    signal != null -> flow {
+                        signal.await()
                         throw SQLiteException("disque illisible")
                     }
-                } else {
-                    fiches(compte)
+                    else -> fiches(compte)
                 }
+            }
         }
         val releve = ReleveDesDonnees(observees, HttpSynchroApi(), session)
         return DonneesPersoViewModel(

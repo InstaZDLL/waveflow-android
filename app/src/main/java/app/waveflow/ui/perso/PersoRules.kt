@@ -98,6 +98,8 @@ data class LigneDeFavori(
     val cle: String,
     val enAttente: Boolean = false,
     val positionMs: Long? = null,
+    /** Sans fiche, et l'observation des fiches est tombée : la ligne propose de réessayer (D27). */
+    val ficheIndisponible: Boolean = false,
 )
 
 /** Les sections de la page des favoris (D26, D28, D29), dans leur ordre. */
@@ -117,12 +119,18 @@ data class PageDesFavoris(
  * La page des favoris de [vue], fiches de [fiches] posées sur chaque ligne.
  * Une entité dont le serveur a répondu `404` ne s'affiche pas (D27) ; elle
  * reste en favori. Une fiche d'un autre compte que celui de [vue] ne se prend
- * pas : la ligne attend la sienne (D1).
+ * pas : la ligne attend la sienne (D1). Si l'observation des fiches est
+ * tombée ([fichesEnPanne]), une ligne sans fiche est indisponible.
  */
-fun pageDesFavoris(vue: VueDesDonnees, fiches: Map<EntiteDuServeur, FicheEntity>): PageDesFavoris {
+fun pageDesFavoris(
+    vue: VueDesDonnees,
+    fiches: Map<EntiteDuServeur, FicheEntity>,
+    fichesEnPanne: Boolean = false,
+): PageDesFavoris {
     fun ligne(entite: EntiteDuServeur, cle: String, enAttente: Boolean = false, positionMs: Long? = null) =
         fiches[entite]?.takeIf { it.compte == vue.compte }.let { fiche ->
-            LigneDeFavori(entite, fiche, cle, enAttente, positionMs).takeUnless { fiche?.absente == true }
+            LigneDeFavori(entite, fiche, cle, enAttente, positionMs, ficheIndisponible = fiche == null && fichesEnPanne)
+                .takeUnless { fiche?.absente == true }
         }
     fun favorisDe(sorte: String) = vue.favoris
         .filter { it.entite.sorte == sorte }

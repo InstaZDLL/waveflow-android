@@ -50,6 +50,8 @@ import app.waveflow.ui.theme.WaveFlowTheme
  *
  * @param vue les données du compte ouvert ; `null` sans session, ce que la
  *   page dit.
+ * @param fichesEnPanne l'observation des fiches est tombée : une ligne sans
+ *   fiche propose de réessayer.
  */
 @Composable
 fun FavorisScreen(
@@ -58,12 +60,13 @@ fun FavorisScreen(
     nowPlayingMediaId: String?,
     actions: FavorisActions,
     modifier: Modifier = Modifier,
+    fichesEnPanne: Boolean = false,
     persoDe: PersoDe = SANS_PERSO,
     bottomPadding: Dp = 0.dp,
 ) {
     val ouvrir by rememberUpdatedState(actions.onOuvrir)
     LaunchedEffect(Unit) { ouvrir() }
-    val page = remember(vue, fiches) { vue?.let { pageDesFavoris(it, fiches) } }
+    val page = remember(vue, fiches, fichesEnPanne) { vue?.let { pageDesFavoris(it, fiches, fichesEnPanne) } }
     val notation = rememberNotationDePiste()
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -140,8 +143,9 @@ private fun LazyListScope.section(
 /**
  * Demande la fiche de [ligne] tant qu'elle est composée sans (D27).
  *
- * @return ce que la ligne fait de son attente : si la demande a échoué, la
- *   ligne le dit, et la toucher redemande.
+ * @return ce que la ligne fait de son attente : si la demande a échoué, ou
+ *   si l'observation des fiches est tombée depuis, la ligne le dit, et la
+ *   toucher redemande.
  */
 @Composable
 private fun demandeLaFiche(ligne: LigneDeFavori, actions: FavorisActions): AttenteDeFiche {
@@ -154,7 +158,7 @@ private fun demandeLaFiche(ligne: LigneDeFavori, actions: FavorisActions): Atten
             echec = !demander(ligne.entite)
         }
     }
-    return AttenteDeFiche(echec = echec && ligne.fiche == null, reessayer = { essai++ })
+    return AttenteDeFiche(echec = (echec || ligne.ficheIndisponible) && ligne.fiche == null, reessayer = { essai++ })
 }
 
 /** Une ligne sans fiche : sa demande a-t-elle échoué, et comment la relancer. */

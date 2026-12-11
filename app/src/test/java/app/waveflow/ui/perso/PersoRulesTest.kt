@@ -193,6 +193,20 @@ class PersoRulesTest {
     }
 
     @Test
+    fun `une ligne sans fiche est indisponible tant que l'observation des fiches est tombee`() {
+        val avecFiche = EntiteDuServeur("track", "t1")
+        val sansFiche = EntiteDuServeur("track", "t2")
+        val vue = VueDesDonnees(compte = COMPTE, favoris = listOf(avecFiche, sansFiche).map { FavoriVu(it, false) })
+        val fiches = mapOf(avecFiche to FicheEntity(COMPTE, "track", "t1", titre = "Aube"))
+
+        val enPanne = pageDesFavoris(vue, fiches, fichesEnPanne = true).titres
+        val saine = pageDesFavoris(vue, fiches).titres
+
+        assertEquals(listOf(false, true), enPanne.map { it.ficheIndisponible })
+        assertEquals(listOf(false, false), saine.map { it.ficheIndisponible })
+    }
+
+    @Test
     fun `une page sans rien est vide`() {
         assertTrue(pageDesFavoris(VueDesDonnees(COMPTE), emptyMap()).vide)
     }

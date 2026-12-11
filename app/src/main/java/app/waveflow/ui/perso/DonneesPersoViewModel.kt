@@ -25,10 +25,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -130,9 +132,15 @@ class DonneesPersoViewModel(
     /** Avancée par une demande de fiche quand l'observation des fiches est tombée. */
     private val relanceDesFiches = MutableStateFlow(0)
 
-    /** Vrai depuis que l'observation des fiches est tombée, jusqu'à sa relance. */
-    @Volatile
-    private var fichesEnPanne = false
+    private val _fichesEnPanne = MutableStateFlow(false)
+
+    /**
+     * Vrai depuis que l'observation des fiches est tombée, jusqu'à sa relance
+     * ou au compte suivant. Une ligne sans fiche le lit : elle dit « Fiche
+     * indisponible » et propose de réessayer, même si sa demande avait abouti
+     * (D27).
+     */
+    val fichesEnPanne: StateFlow<Boolean> = _fichesEnPanne.asStateFlow()
 
     /**
      * Les fiches connues du compte ouvert (D27), avec ce compte. Arrêtée,
@@ -148,9 +156,12 @@ class DonneesPersoViewModel(
             // celles du compte d'avant), sans couper l'observation des
             // comptes qui suivent.
             (compte?.let(fiches::fiches) ?: flowOf(emptyMap()))
+                // Une observation qui commence n'est pas en panne : celle d'un
+                // compte quitté ne passe pas au suivant.
+                .onStart { _fichesEnPanne.value = false }
                 .catch {
                     Log.w(TAG, "Fiches illisibles", it)
-                    fichesEnPanne = true
+                    _fichesEnPanne.value = true
                     emit(emptyMap())
                 }
         }
@@ -191,15 +202,13 @@ class DonneesPersoViewModel(
      * fiche rangée doit se voir sans quitter la page.
      *
      * @return faux si la fiche n'a pas pu être lue, ou si l'observation est
-     *   retombée : la ligne propose de réessayer.
+     *   déjà retombée : la ligne propose de réessayer. Si elle retombe plus
+     *   tard, [fichesEnPanne] le dit à la ligne.
      */
     suspend fun demanderFiche(entite: EntiteDuServeur): Boolean {
         val compte = vue.value?.compte ?: return true
-        if (fichesEnPanne) {
-            fichesEnPanne = false
-            relanceDesFiches.update { it + 1 }
-        }
-        return fiches.demander(compte, entite) && !fichesEnPanne
+        if (_fichesEnPanne.compareAndSet(expect = true, update = false)) relanceDesFiches.update { it + 1 }
+        return fiches.demander(compte, entite) && !_fichesEnPanne.value
     }
 
     /** Relance une relève : la page des favoris s'ouvre (D10). */
