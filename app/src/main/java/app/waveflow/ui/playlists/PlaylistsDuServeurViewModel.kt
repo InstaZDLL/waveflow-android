@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Ce que la section « Sur le serveur » des playlists montre
@@ -45,13 +46,17 @@ data class EtatDuServeur(
     val playlists: List<PlaylistAffichee> = emptyList(),
     val intelligentes: List<PlaylistIntelligente> = emptyList(),
     val file: FileDuServeur? = null,
+    /** La projection n'a pas pu se lire : la section le dit, sans se croire vide. */
+    val illisible: Boolean = false,
 )
 
 /** Une playlist intelligente ouverte (PL17). */
 sealed interface EtatIntelligente {
     data object Chargement : EtatIntelligente
     data class Prete(val playlist: PlaylistEvaluee) : EtatIntelligente
-    data class Echec(val message: String) : EtatIntelligente
+
+    /** Réessayer ne s'offre que si [reessayable] : sans compte, rien ne se relance. */
+    data class Echec(val message: String, val reessayable: Boolean = true) : EtatIntelligente
 }
 
 /** Ce que la section « Sur le serveur » fait des gestes de l'utilisateur. */
@@ -76,27 +81,36 @@ data class AvisDuServeur(val message: String, val reessayer: (() -> Unit)? = nul
 class PlaylistsDuServeurViewModel(
     private val depot: PlaylistsDuServeur,
     private val compteOuvert: Flow<String?>,
+    private val playlistsDe: (String) -> Flow<List<PlaylistAffichee>> = depot::playlists,
 ) : ViewModel() {
 
     // Par compte : une lecture lente d'un compte quitté n'écrase pas celle du suivant.
     private val intelligentes = MutableStateFlow<Map<String, List<PlaylistIntelligente>>>(emptyMap())
     private val file = MutableStateFlow<Map<String, FileDuServeur?>>(emptyMap())
 
-    val etat: StateFlow<EtatDuServeur> = compteOuvert.flatMapLatest { compte ->
+    /** Une observation de la projection en panne : la prochaine ouverture la relance. */
+    private val observationEnPanne = AtomicBoolean(false)
+    private val relances = MutableStateFlow(0)
+
+    val etat: StateFlow<EtatDuServeur> = combine(compteOuvert, relances) { compte, _ ->
+        compte
+    }.flatMapLatest { compte ->
         if (compte == null) {
             flowOf(EtatDuServeur())
         } else {
             combine(
-                depot.playlists(compte).catch {
+                playlistsDe(compte).map<List<PlaylistAffichee>, List<PlaylistAffichee>?> { it }.catch {
                     Log.w(TAG, "Playlists du serveur illisibles", it)
-                    emit(emptyList())
+                    observationEnPanne.set(true)
+                    emit(null)
                 },
                 intelligentes,
                 file,
             ) { playlists, intelligentes, file ->
                 EtatDuServeur(
                     compte = compte,
-                    playlists = playlists,
+                    playlists = playlists.orEmpty(),
+                    illisible = playlists == null,
                     // Celles d'un autre compte, lues avant la bascule, ne se montrent pas.
                     intelligentes = intelligentes[compte].orEmpty(),
                     file = file[compte],
@@ -105,19 +119,23 @@ class PlaylistsDuServeurViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), EtatDuServeur())
 
-    private val _intelligente = MutableStateFlow<Pair<String, EtatIntelligente>?>(null)
+    /** La dernière playlist intelligente ouverte : son compte, son identifiant, son état. */
+    private data class Ouverte(val compte: String, val id: String, val etat: EtatIntelligente)
+
+    private val derniereOuverte = MutableStateFlow<Ouverte?>(null)
 
     /**
-     * La playlist intelligente ouverte, sous le compte ouvert seulement : celle
-     * d'un compte quitté ne se montre plus, comme dans [etat].
+     * La playlist intelligente [id], sous le compte ouvert seulement : celle
+     * d'un compte quitté ne se montre plus, comme dans [etat], et celle
+     * ouverte avant, sous un autre identifiant, ne se montre pas sous [id].
      */
-    val intelligente: StateFlow<EtatIntelligente> = combine(compteOuvert, _intelligente) { compte, ouverte ->
+    fun intelligenteDe(id: String): Flow<EtatIntelligente> = combine(compteOuvert, derniereOuverte) { compte, ouverte ->
         when {
-            ouverte != null && ouverte.first == compte -> ouverte.second
-            compte == null -> EtatIntelligente.Echec(SANS_COMPTE)
+            compte == null -> EtatIntelligente.Echec(SANS_COMPTE, reessayable = false)
+            ouverte != null && ouverte.compte == compte && ouverte.id == id -> ouverte.etat
             else -> EtatIntelligente.Chargement
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), EtatIntelligente.Chargement)
+    }
     private var chargementIntelligente: Job? = null
 
     /** Les lectures de la dernière ouverture : la suivante les annule. */
@@ -146,9 +164,13 @@ class PlaylistsDuServeurViewModel(
      * laissée ailleurs se relisent (PL17, PL22). Un échec ne montre rien.
      */
     fun ouvrir(compte: String) {
+        if (observationEnPanne.compareAndSet(true, false)) relances.update { it + 1 }
         // Une ouverture plus récente remplace la précédente : la réponse lente
         // d'avant ne remet pas une file que celle-ci a vue partie.
         ouverture.forEach(Job::cancel)
+        // Pendant la relecture, la file d'avant ne se propose plus : un autre
+        // appareil l'a peut-être vidée, et la reprendre remplacerait la file locale.
+        file.update { it - compte }
         ouverture = listOf(
             viewModelScope.launch {
                 val lues = lireAuMieux { depot.intelligentes(compte) }.orEmpty()
@@ -165,14 +187,15 @@ class PlaylistsDuServeurViewModel(
     /** Ouvre la playlist intelligente [id], évaluée à l'instant (PL17). */
     fun ouvrirIntelligente(compte: String, id: String) {
         chargementIntelligente?.cancel()
-        _intelligente.value = compte to EtatIntelligente.Chargement
+        derniereOuverte.value = Ouverte(compte, id, EtatIntelligente.Chargement)
         chargementIntelligente = viewModelScope.launch {
-            _intelligente.value = compte to try {
+            val etat = try {
                 depot.intelligente(compte, id)?.let(EtatIntelligente::Prete)
                     ?: EtatIntelligente.Echec("Cette playlist n'existe plus sur le serveur.")
             } catch (panne: ServerException) {
-                EtatIntelligente.Echec(messageDe(panne))
+                EtatIntelligente.Echec(messageDe(panne, EVALUATION_TARDIVE))
             }
+            derniereOuverte.value = Ouverte(compte, id, etat)
         }
     }
 
@@ -214,7 +237,7 @@ class PlaylistsDuServeurViewModel(
                 _avis.send(AvisDuServeur("Le serveur n'a pas d'adresse publique : impossible de partager."))
             } catch (panne: ServerException) {
                 _avis.send(
-                    AvisDuServeur("Le lien n'a pas pu être créé. ${messageDe(panne)}") {
+                    AvisDuServeur("Le lien n'a pas pu être créé. ${messageDe(panne, INDISPONIBLE)}") {
                         partagerSous(operationId, compte, trackIds, description)
                     },
                 )
@@ -237,15 +260,16 @@ class PlaylistsDuServeurViewModel(
         null
     }
 
-    private fun messageDe(panne: ServerException): String = when (panne) {
+    /** Ce que dit [panne] ; un `503` dit [sur503] : l'évaluation tardive, ou le serveur indisponible. */
+    private fun messageDe(panne: ServerException, sur503: String): String = when (panne) {
         is ServerException.Unreachable -> "Le serveur est injoignable."
         is ServerException.Rejected -> if (panne.httpCode == HTTP_INDISPONIBLE) {
-            "Le serveur n'a pas pu l'évaluer à temps."
+            sur503
         } else {
             "Le serveur a refusé la demande."
         }
         is ServerException.Unexpected -> if (panne.httpCode == HTTP_INDISPONIBLE) {
-            "Le serveur n'a pas pu l'évaluer à temps."
+            sur503
         } else {
             "Le serveur a répondu de façon inattendue."
         }
@@ -256,6 +280,8 @@ class PlaylistsDuServeurViewModel(
         private const val TAG = "PlaylistsDuServeur"
         private const val ARRET_MS = 5_000L
         private const val SANS_COMPTE = "Aucun serveur n'est connecté."
+        private const val EVALUATION_TARDIVE = "Le serveur n'a pas pu l'évaluer à temps."
+        private const val INDISPONIBLE = "Le serveur est momentanément indisponible."
 
         /** Le plus de titres qu'un partage accepte (PL21). */
         const val PARTAGE_MAX = 400

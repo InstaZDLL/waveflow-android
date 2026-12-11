@@ -7,11 +7,13 @@ import app.waveflow.data.remote.DonneesPersonnelles
 import app.waveflow.data.remote.FileDesEcritures
 import app.waveflow.data.remote.FileDuServeur
 import app.waveflow.data.remote.HttpSynchroApi
+import app.waveflow.data.remote.PlaylistAffichee
 import app.waveflow.data.remote.PlaylistEvaluee
 import app.waveflow.data.remote.PlaylistIntelligente
 import app.waveflow.data.remote.PlaylistsApi
 import app.waveflow.data.remote.PlaylistsDuServeur
 import app.waveflow.data.remote.ReleveDesDonnees
+import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.SuiviDuReseau
 import app.waveflow.data.remote.cleDuCompte
@@ -24,8 +26,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -88,11 +94,77 @@ class PlaylistsDuServeurViewModelTest {
         val vm = vm(compte)
         api.intelligente = PlaylistEvaluee(INTELLIGENTE, "Récentes", listOf(piste()))
         vm.ouvrirIntelligente(ADMIN, INTELLIGENTE)
-        attendre { vm.intelligente.first { it is EtatIntelligente.Prete } }
+        attendre { vm.intelligenteDe(INTELLIGENTE).first { it is EtatIntelligente.Prete } }
 
         compte.value = null
 
-        attendre { vm.intelligente.first { it !is EtatIntelligente.Prete } }
+        attendre { vm.intelligenteDe(INTELLIGENTE).first { it !is EtatIntelligente.Prete } }
+    }
+
+    @Test
+    fun `le resultat d'une autre playlist intelligente ne se montre pas sous la suivante`() = runTest(main.dispatcher) {
+        val vm = vm(MutableStateFlow(ADMIN))
+        api.intelligente = PlaylistEvaluee(INTELLIGENTE, "Récentes", listOf(piste()))
+        vm.ouvrirIntelligente(ADMIN, INTELLIGENTE)
+        attendre { vm.intelligenteDe(INTELLIGENTE).first { it is EtatIntelligente.Prete } }
+
+        // La page de l'autre s'ouvre, avant que son évaluation parte.
+        assertEquals(EtatIntelligente.Chargement, vm.intelligenteDe(AUTRE_INTELLIGENTE).first())
+    }
+
+    @Test
+    fun `sans compte, une playlist intelligente ne propose pas de reessayer`() = runTest(main.dispatcher) {
+        val vm = vm(MutableStateFlow(null))
+
+        val etat = vm.intelligenteDe(INTELLIGENTE).first()
+
+        assertEquals(false, (etat as EtatIntelligente.Echec).reessayable)
+    }
+
+    @Test
+    fun `pendant la relecture, la file d'avant ne se propose plus`() = runTest(main.dispatcher) {
+        val vm = vm(MutableStateFlow(ADMIN))
+        api.file = FileDuServeur(listOf(piste()), courante = PISTE, positionMs = 61_000, client = "Bureau")
+        vm.ouvrir(ADMIN)
+        attendre { vm.etat.first { it.file != null } }
+
+        // La seconde lecture traîne : la file d'avant ne doit plus se reprendre.
+        val lente = CompletableDeferred<Unit>()
+        api.porte = lente
+        vm.ouvrir(ADMIN)
+
+        attendre { vm.etat.first { it.compte == ADMIN && it.file == null } }
+        lente.complete(Unit)
+    }
+
+    @Test
+    fun `une projection illisible le dit, et la prochaine ouverture la relit`() = runTest(main.dispatcher) {
+        val lectures = AtomicInteger()
+        val vm = vm(MutableStateFlow(ADMIN)) { _ ->
+            if (lectures.getAndIncrement() == 0) {
+                flow { throw android.database.sqlite.SQLiteException("base illisible") }
+            } else {
+                flowOf(listOf(PlaylistAffichee(PLAYLIST, "Route", listOf(piste()), majLeMs = 0L)))
+            }
+        }
+        val abonnement = backgroundScope.launch { vm.etat.collect {} }
+        attendre { vm.etat.first { it.illisible } }
+
+        vm.ouvrir(ADMIN)
+
+        attendre { vm.etat.first { !it.illisible && it.playlists.map(PlaylistAffichee::nom) == listOf("Route") } }
+        abonnement.cancel()
+    }
+
+    @Test
+    fun `un 503 du partage dit le serveur indisponible, pas une evaluation`() = runTest(main.dispatcher) {
+        val vm = vm(MutableStateFlow(ADMIN))
+        api.refusDuPartage = ServerException.Unexpected("indisponible", httpCode = 503)
+
+        vm.partager(ADMIN, listOf(PISTE), null)
+
+        val avis = attendre { vm.avis.first() }
+        assertEquals("Le lien n'a pas pu être créé. Le serveur est momentanément indisponible.", avis.message)
     }
 
     @Test
@@ -150,7 +222,10 @@ class PlaylistsDuServeurViewModelTest {
     private suspend fun <T> attendre(lire: suspend () -> T): T =
         withContext(Dispatchers.Default) { withTimeout(5_000) { lire() } }
 
-    private suspend fun vm(compteOuvert: MutableStateFlow<String?>): PlaylistsDuServeurViewModel {
+    private suspend fun vm(
+        compteOuvert: MutableStateFlow<String?>,
+        playlistsDe: ((String) -> Flow<List<PlaylistAffichee>>)? = null,
+    ): PlaylistsDuServeurViewModel {
         val session = ServerSessionRepository(
             api = FakeServerApi(),
             store = FakeSessionStore(
@@ -182,7 +257,11 @@ class PlaylistsDuServeurViewModelTest {
             session = session,
         )
         val depot = PlaylistsDuServeur(base.playlistsDuServeurDao(), dao, donnees, api, session)
-        return PlaylistsDuServeurViewModel(depot, compteOuvert)
+        return if (playlistsDe == null) {
+            PlaylistsDuServeurViewModel(depot, compteOuvert)
+        } else {
+            PlaylistsDuServeurViewModel(depot, compteOuvert, playlistsDe)
+        }
     }
 
     private fun effacerLaBase() {
@@ -198,6 +277,9 @@ class PlaylistsDuServeurViewModelTest {
 
         /** Posée, la file et le partage attendent qu'on l'ouvre : la réponse traîne. */
         @Volatile var porte: CompletableDeferred<Unit>? = null
+
+        /** Posé, le partage échoue ainsi. */
+        @Volatile var refusDuPartage: ServerException? = null
 
         /** Les partages créés. */
         val partages = AtomicInteger()
@@ -230,6 +312,7 @@ class PlaylistsDuServeurViewModelTest {
             description: String?,
         ): String {
             porte?.await()
+            refusDuPartage?.let { throw it }
             partages.incrementAndGet()
             return LIEN
         }
@@ -240,6 +323,8 @@ class PlaylistsDuServeurViewModelTest {
         val ADMIN = cleDuCompte(URL_DU_SERVEUR, "admin")
         const val PISTE = "0b6f2c1e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
         const val INTELLIGENTE = "5d2e8f1a-7b3c-4d9e-8a1f-2c3b4d5e6f70"
+        const val AUTRE_INTELLIGENTE = "6e3f9a2b-8c4d-4e0f-9b2a-3d4c5e6f7081"
+        const val PLAYLIST = "4fa06051-7b8e-4f90-8b22-4d5e6f708192"
         const val LIEN = "https://musique.example/share/jeton"
 
         fun piste() = RemoteSong(

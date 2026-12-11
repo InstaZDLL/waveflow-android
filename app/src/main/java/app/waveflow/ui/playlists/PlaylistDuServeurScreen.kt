@@ -169,7 +169,9 @@ fun PlaylistDuServeurScreen(
         }
     }
     notation.Feuille(persoDe, sessionFermee = false)
-    aRetirer?.let { (position, piste) ->
+    // Partie avec la relève, la playlist n'a plus rien à retirer : la
+    // confirmation se ferme avec elle.
+    aRetirer?.takeIf { playlist != null }?.let { (position, piste) ->
         AlertDialog(
             onDismissRequest = { aRetirer = null },
             title = { Text("Retirer de la playlist") },
@@ -279,7 +281,13 @@ fun PlaylistIntelligenteScreen(
             is EtatIntelligente.Echec -> CollectionNotice(
                 "Cette playlist n'a pas pu être évaluée.",
                 etat.message,
-            ) { TextButton(onClick = onReessayer) { Text("Réessayer") } }
+                // Sans compte, Réessayer ne relancerait rien.
+                if (etat.reessayable) {
+                    { TextButton(onClick = onReessayer) { Text("Réessayer") } }
+                } else {
+                    null
+                },
+            )
             is EtatIntelligente.Prete -> null
         },
         onBack = onBack,

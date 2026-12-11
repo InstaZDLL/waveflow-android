@@ -3,8 +3,12 @@ package app.waveflow.ui.playlists
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import app.waveflow.data.remote.PlaylistAffichee
 import app.waveflow.data.remote.TITRES_MAX
 import app.waveflow.model.ThemeChoice
@@ -53,6 +57,53 @@ class PlaylistDuServeurScreenTest {
         compose.waitForIdle()
 
         assertEquals(1, partage())
+    }
+
+    @Test
+    fun `la confirmation d'un retrait se ferme avec la playlist partie`() {
+        var playlist by mutableStateOf<PlaylistAffichee?>(
+            PlaylistAffichee("p", "Route", pistes = listOf(remoteSong(id = "a")), majLeMs = 1L),
+        )
+        compose.setContent {
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                PlaylistDuServeurScreen(playlist = playlist, nowPlayingMediaId = null, onBack = {}, actions = actions)
+            }
+        }
+        val retirer = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).onFirst()
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            .first { it.label == "Retirer de la playlist" }
+        compose.runOnIdle { retirer.action() }
+        assertEquals(1, compose.onAllNodesWithText("Annuler").fetchSemanticsNodes().size)
+
+        // La relève l'a retirée : plus rien à confirmer.
+        playlist = null
+        compose.waitForIdle()
+
+        assertEquals(0, compose.onAllNodesWithText("Annuler").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `sans compte, une playlist intelligente en echec ne propose pas de reessayer`() {
+        var etat by mutableStateOf<EtatIntelligente>(EtatIntelligente.Echec("Aucun serveur n'est connecté.", false))
+        compose.setContent {
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                PlaylistIntelligenteScreen(
+                    etat = etat,
+                    nowPlayingMediaId = null,
+                    onBack = {},
+                    onPlayAt = { _, _ -> },
+                    onShuffle = {},
+                    onReessayer = {},
+                )
+            }
+        }
+        val reessayer = { compose.onAllNodesWithText("Réessayer").fetchSemanticsNodes().size }
+        assertEquals(0, reessayer())
+
+        etat = EtatIntelligente.Echec("Le serveur est injoignable.")
+        compose.waitForIdle()
+
+        assertEquals(1, reessayer())
     }
 
     @Test

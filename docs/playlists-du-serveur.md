@@ -119,7 +119,9 @@ change pas.
 les playlists du compte, la plus récemment modifiée d'abord, puis ses
 playlists intelligentes (PL17), sous leur propre intitulé. Les playlists
 publiques des autres comptes ne s'y montrent pas : elles ne sont pas dans le
-journal, et ne se modifient pas.
+journal, et ne se modifient pas. Une projection illisible se dit (« Les
+playlists du serveur n'ont pas pu être lues. »), sans passer pour un compte
+vide, et se relit à la prochaine ouverture de la vue.
 
 ### La projection
 
@@ -253,7 +255,9 @@ modifier.** La liste se relit à chaque ouverture de la vue Playlists, en
 mémoire, sans Room : elles ne sont pas dans le journal. Leur page demande
 `GET /smart-playlists/{id}` à chaque ouverture, qui l'évalue, et montre ses
 titres (1 000 au plus) avec Lire et Aléatoire. Hors ligne, ou sur un `503`,
-la page le dit, avec « Réessayer ».
+la page le dit, avec « Réessayer » ; sans compte, sans lui, puisqu'il ne
+relancerait rien. La page d'une intelligente ne montre que le résultat de
+la sienne : celui d'une autre, ouverte avant, n'y paraît pas.
 
 **PL18. Leur édition n'est pas faite**, pour trois raisons : leurs routes
 n'honorent pas l'identifiant d'opération, si bien qu'une création ne peut
@@ -284,9 +288,11 @@ partage ne se garde sur le téléphone.
   pas d'adresse publique : impossible de partager. » ;
 - plus de 400 pistes : refusé avant tout envoi, « Trop de titres pour un
   partage (400 au plus). » ; aucune piste : rien ne s'offre ;
+- un `503` : « Le lien n'a pas pu être créé. Le serveur est momentanément
+  indisponible. », avec « Réessayer » ;
 - copié : « Lien copié », sauf à partir d'Android 13, qui le dit lui-même ;
   le compte se vérifie au moment de la copie : un lien revenu ou resté en
-  attente après une bascule de compte ne se copie pas.
+  attente sous un autre compte que celui qui l'a demandé ne se copie pas.
 
 ### La file
 
@@ -294,7 +300,9 @@ partage ne se garde sur le téléphone.
 la vue Playlists, `GET /api/v2/queue` ; une file non vide se montre en tête
 de la section : « File laissée sur {client} », avec son nombre de titres.
 Sans file, ou vide, rien ne se montre ; en échec, rien non plus (la vue ne
-dépend pas d'elle). La toucher **la reprend** : elle remplace la file du
+dépend pas d'elle). Pendant la lecture, la file d'avant ne se propose plus :
+un autre appareil l'a peut-être vidée. La toucher **la reprend** : elle
+remplace la file du
 téléphone, commence à sa piste en cours (sa première occurrence, ou la
 première piste si elle n'en a pas) et y saute à sa position.
 
@@ -325,7 +333,10 @@ file part vide**, pour que le serveur oublie la sienne : sous le compte et
 l'époque de la dernière file non vide que la file d'écritures a acceptée
 (une file refusée, faute de marque d'installation par exemple, ne compte
 pas), et seulement si aucune file de titres de l'appareil ne l'a remplacée
-depuis. Vider une file qui n'est jamais partie n'efface pas celle qu'un autre appareil a laissée.
+depuis. Vider une file qui n'est jamais partie
+n'efface pas celle qu'un autre appareil a laissée.
+Un vidage que la file d'écritures refuse garde ce droit : il se réessaie au
+prochain événement de la file vide (pause, arrêt du service).
 
 **PL26. La file part sous le compte de sa piste en cours**, celui qui était
 ouvert quand elle a commencé (N3), avec l'époque de ce compte (D8 bis) : une

@@ -123,7 +123,12 @@ fun LazyGridScope.sectionDuServeur(etat: EtatDuServeur, gouttiere: Dp, actions: 
     if (etat.file == null && etat.playlists.isEmpty() && etat.intelligentes.isEmpty()) {
         item(key = "serveur-vide", span = { GridItemSpan(maxLineSpan) }) {
             Text(
-                "Aucune playlist sur ce compte.",
+                // Une base illisible ne dit pas un compte vide : la prochaine ouverture la relit.
+                if (etat.illisible) {
+                    "Les playlists du serveur n'ont pas pu être lues."
+                } else {
+                    "Aucune playlist sur ce compte."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = WaveFlowTheme.colors.ink3,
                 modifier = Modifier.padding(horizontal = gouttiere, vertical = 12.dp),

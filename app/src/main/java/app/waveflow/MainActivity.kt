@@ -91,6 +91,7 @@ import app.waveflow.ui.playlists.ActionsDePlaylist
 import app.waveflow.ui.playlists.ActionsDuServeur
 import app.waveflow.ui.playlists.AddToPlaylistSheet
 import app.waveflow.ui.playlists.EffetsDuServeur
+import app.waveflow.ui.playlists.EtatIntelligente
 import app.waveflow.ui.playlists.FeuilleDAjoutAuServeur
 import app.waveflow.ui.playlists.PlaylistDetailScreen
 import app.waveflow.ui.playlists.PlaylistDuServeurScreen
@@ -831,7 +832,8 @@ private fun WaveFlowRoot(
                     ) { entry ->
                         val id = entry.arguments?.getString(Routes.ARG_PLAYLIST_SERVEUR) ?: return@composable
                         val compte = etatDuServeur.compte
-                        val intelligente by serveurViewModel.intelligente.collectAsStateWithLifecycle()
+                        val intelligente by remember(id) { serveurViewModel.intelligenteDe(id) }
+                            .collectAsStateWithLifecycle(EtatIntelligente.Chargement)
                         LaunchedEffect(id, compte) { compte?.let { serveurViewModel.ouvrirIntelligente(it, id) } }
                         PlaylistIntelligenteScreen(
                             etat = intelligente,
