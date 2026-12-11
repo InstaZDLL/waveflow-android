@@ -114,6 +114,9 @@ interface DonneesPersoDao {
      * Applique une page de changements à la projection de [compte], et pose
      * son curseur, en une transaction (D3). Sur la dernière page, les
      * écritures remises jusqu'à [remisesJusqua] quittent l'affichage (D16).
+     * Chaque playlist relue emporte, elle, ses propres écritures remises
+     * jusqu'à [remisesRelues], lu avant la page : relue après leur remise, elle
+     * les porte déjà, et la superposition ne les rejoue pas (PL5).
      */
     @Transaction
     suspend fun appliquer(
@@ -121,9 +124,15 @@ interface DonneesPersoDao {
         curseur: Long,
         changements: List<ChangementPerso>,
         remisesJusqua: Long? = null,
+        remisesRelues: Long? = null,
     ) {
         remisesJusqua?.let { oublierLesRemises(compte, it) }
-        changements.forEach { appliquerUn(compte, it) }
+        changements.forEach { changement ->
+            appliquerUn(compte, changement)
+            if (changement is ChangementPerso.PlaylistRemplacee && remisesRelues != null) {
+                oublierLesRemisesDe(compte, "playlist:${changement.recue.playlist.id}:", remisesRelues)
+            }
+        }
         rognerHistorique(compte, HISTORIQUE_MAX)
         oublierLesAbsentes(compte)
         poserCurseur(CurseurDeSynchroEntity(compte, curseur))
@@ -288,6 +297,13 @@ interface DonneesPersoDao {
     /** Les écritures remises de [compte] jusqu'à [jusqua] : la relève les a ramenées (D16). */
     @Query("DELETE FROM ecritures_en_attente WHERE compte = :compte AND remise = 1 AND id <= :jusqua")
     suspend fun oublierLesRemises(compte: String, jusqua: Long)
+
+    /** Les écritures remises de [compte] jusqu'à [jusqua] dont la cible commence par [prefixe] (PL5). */
+    @Query(
+        "DELETE FROM ecritures_en_attente WHERE compte = :compte AND remise = 1 AND id <= :jusqua " +
+            "AND substr(cible, 1, length(:prefixe)) = :prefixe",
+    )
+    suspend fun oublierLesRemisesDe(compte: String, prefixe: String, jusqua: Long)
 
     /** Les fiches absentes se redemandent après chaque relève (D27). */
     @Query("DELETE FROM fiches_du_serveur WHERE compte = :compte AND absente = 1")

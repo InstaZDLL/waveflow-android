@@ -221,6 +221,9 @@ class ReleveDesDonnees(
 
         /** Une page du journal, appliquée avec son curseur en une transaction (D3, D4). */
         suspend fun page(apres: Long): Etape {
+            // Avant la requête : ce que le serveur avait déjà reçu, les playlists que
+            // cette page relit le portent (PL5).
+            val remisesAvant = dao.derniereRemise(compte)
             val page = try {
                 jeton.appeler { api.changements(it.serverUrl, it.accessToken, apres, PAGE) }
             } catch (rejet: ServerException.Rejected) {
@@ -241,18 +244,28 @@ class ReleveDesDonnees(
                 page.encore && page.curseurSuivant <= apres -> Etape.Fin(Issue.Echec)
                 // Avant la transaction de la page : une playlist qui ne se relit
                 // pas fait échouer la relève, et rien de la page n'est écrit (PL5).
-                else -> appliquer(page, changementsDe(lus))
+                else -> appliquer(page, changementsDe(lus), remisesAvant)
             }
         }
 
         /** Écrit [changements] et le curseur de [page] en une transaction (D3). */
-        private suspend fun appliquer(page: PageDeChangements, changements: List<ChangementPerso>): Etape =
+        private suspend fun appliquer(
+            page: PageDeChangements,
+            changements: List<ChangementPerso>,
+            remisesAvant: Long?,
+        ): Etape =
             when {
                 // Les écritures remises quittent l'affichage avec la dernière
                 // page seulement : avant, la projection ne les porte peut-être
                 // pas encore.
                 !ecrire(compte, effacement) {
-                    dao.appliquer(compte, page.curseurSuivant, changements, remisesJusqua.takeUnless { page.encore })
+                    dao.appliquer(
+                        compte,
+                        page.curseurSuivant,
+                        changements,
+                        remisesJusqua = remisesJusqua.takeUnless { page.encore },
+                        remisesRelues = remisesAvant,
+                    )
                 } -> Etape.Fin(Issue.Echec)
                 else -> {
                     dernierEcrit = page.curseurSuivant

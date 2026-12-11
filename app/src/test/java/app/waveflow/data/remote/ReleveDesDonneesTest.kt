@@ -235,6 +235,35 @@ class ReleveDesDonneesTest {
     }
 
     @Test
+    fun `une playlist relue emporte ses ecritures remises, meme si la page suivante echoue`() = runTest {
+        val releve = releve()
+        val compte = compteDe("admin")
+        val ecritures = base.ecrituresEnAttenteDao()
+        dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+        // Un retrait remis : la playlist relue le porte déjà, la superposition ne le rejoue pas.
+        ecritures.ajouter(ecritureDe(compte, cible = "playlist:$PLAYLIST:retrait:1"), plafond = 10)
+        ecritures.marquerRemise(ecritures.toutes().last().id)
+        // Remise aussi, mais d'une autre cible : elle attend la dernière page.
+        ecritures.ajouter(ecritureDe(compte, cible = "bookmark:$PISTE"), plafond = 10)
+        ecritures.marquerRemise(ecritures.toutes().last().id)
+        repondre = { _, requete ->
+            when (requete.path) {
+                "/api/v2/sync/changes?after=3&limit=500" -> json(
+                    """{"changes":[${changementDePlaylist()}],"next_cursor":5,"has_more":true}""",
+                )
+                "/api/v2/playlists/$PLAYLIST" -> json(PLAYLIST_RELUE)
+                "/api/v2/sync/changes?after=5&limit=500" -> erreur(500, "internal")
+                else -> null
+            }
+        }
+
+        assertEquals(ReleveDesDonnees.Issue.Echec, releve.releve())
+
+        assertEquals(5L, dao.curseur(compte))
+        assertEquals(listOf("bookmark:$PISTE"), ecritures.toutes().map { it.cible })
+    }
+
+    @Test
     fun `une ecoute du journal sans submission est illisible`() = runTest {
         val releve = releve()
         val compte = compteDe("admin")

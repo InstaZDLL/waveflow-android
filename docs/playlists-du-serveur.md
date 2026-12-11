@@ -221,7 +221,10 @@ attente du compte par-dessus** (D16), dans l'ordre de la file :
   trouve est celle qu'il attend, et se saute sinon : le serveur le
   refuserait de même (PL11).
 
-Une écriture remise reste posée jusqu'à la relève qui la ramène (D16).
+Une écriture remise reste posée jusqu'à la relève qui la ramène (D16). Une
+playlist relue par une page du journal emporte ses écritures remises avant
+la lecture de cette page, dans la même transaction : elle les porte déjà,
+et la superposition ne les rejoue pas, même si la page suivante échoue.
 
 **PL14. Une playlist se modifie depuis sa page** : « Partager le lien » en
 bouton de sa barre, « Renommer » et « Supprimer » dans son menu ; « Monter »,
@@ -353,13 +356,11 @@ données d'un compte (D8 bis) retire aussi ses playlists.
   saut par l'enveloppe après `setMediaItems` n'est vérifié que par lecture
   du code, comme le fait que ce saut précède la garde du signet (au-delà de
   5 s, le signet ne doit plus sauter).
-- **Une relève de plusieurs pages** peut montrer un retrait ou un déplacement
-  remis appliqué deux fois entre deux pages : la playlist relue l'a déjà, et
-  l'écriture remise ne quitte l'affichage qu'avec la dernière page (D16).
-  C'est passager, et la garde (PL13) l'empêche le plus souvent. De même, un
-  ajout remis pendant la relève, après le relevé des remises, peut se montrer
-  deux fois (la playlist relue l'a déjà) jusqu'à la relève suivante ; l'ajout
-  n'a pas de garde, les doublons étant permis.
+- **Une écriture remise pendant la relecture d'une playlist** (sa réponse
+  arrivée après le relevé des remises de la page, mais le serveur l'ayant
+  appliquée avant la relecture) peut se montrer deux fois jusqu'à la relève
+  suivante, que sa remise réveille. Seule une course entre deux requêtes en
+  vol l'ouvre.
 - **La section est derrière la permission audio** de la vue Playlists, comme
   les playlists de l'appareil : sans elle, les playlists du serveur ne se
   montrent pas non plus.
