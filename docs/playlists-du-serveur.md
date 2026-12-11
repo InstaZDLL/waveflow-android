@@ -120,8 +120,9 @@ les playlists du compte, la plus récemment modifiée d'abord, puis ses
 playlists intelligentes (PL17), sous leur propre intitulé. Les playlists
 publiques des autres comptes ne s'y montrent pas : elles ne sont pas dans le
 journal, et ne se modifient pas. Une projection illisible se dit (« Les
-playlists du serveur n'ont pas pu être lues. »), sans passer pour un compte
-vide, et se relit à la prochaine ouverture de la vue.
+playlists du serveur n'ont pas pu être lues. ») à la place des playlists du
+compte, même quand la file ou les intelligentes se montrent, sans passer
+pour un compte vide, et se relit à la prochaine ouverture de la vue.
 
 ### La projection
 

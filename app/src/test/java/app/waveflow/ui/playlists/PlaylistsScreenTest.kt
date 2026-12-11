@@ -147,6 +147,20 @@ class PlaylistsScreenTest {
     }
 
     @Test
+    fun `des playlists illisibles le disent, meme quand la file et les intelligentes se montrent`() {
+        afficher(
+            serveur = EtatDuServeur(
+                compte = "admin",
+                intelligentes = listOf(PlaylistIntelligente("i1", "Les plus jouees", nombreDeTitres = 3)),
+                illisible = true,
+            ),
+        )
+
+        compose.onNodeWithText("Les playlists du serveur n'ont pas pu être lues.").assertExists()
+        compose.onAllNodesWithText("Aucune playlist sur ce compte.").assertCountEquals(0)
+    }
+
+    @Test
     fun `sans playlist intelligente, pas d'intitule vide`() {
         afficher(serveur = EtatDuServeur(compte = "admin"))
 

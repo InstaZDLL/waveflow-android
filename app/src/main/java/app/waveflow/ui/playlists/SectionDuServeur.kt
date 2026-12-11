@@ -79,6 +79,10 @@ fun LazyGridScope.sectionDuServeur(etat: EtatDuServeur, gouttiere: Dp, actions: 
             )
         }
     }
+    // À la place des playlists du compte, dès qu'elles n'ont pas pu se lire :
+    // la file ou les intelligentes, lues à part, ne les font pas disparaître
+    // sans un mot. La prochaine ouverture les relit.
+    if (etat.illisible) sectionVide(ILLISIBLES, gouttiere)
     items(etat.playlists, key = { "serveur-${it.id}" }, contentType = { "playlist" }) { playlist ->
         TrackRow(
             title = playlist.nom,
@@ -108,10 +112,9 @@ fun LazyGridScope.sectionDuServeur(etat: EtatDuServeur, gouttiere: Dp, actions: 
             horizontalPadding = gouttiere,
         )
     }
-    if (etat.file == null && etat.playlists.isEmpty() && etat.intelligentes.isEmpty()) {
-        // Une base illisible ne dit pas un compte vide : la prochaine ouverture la relit.
-        val message = if (etat.illisible) ILLISIBLES else "Aucune playlist sur ce compte."
-        sectionVide(message, gouttiere)
+    // Une base illisible ne dit pas un compte vide : son avis est déjà dit.
+    if (!etat.illisible && etat.file == null && etat.playlists.isEmpty() && etat.intelligentes.isEmpty()) {
+        sectionVide("Aucune playlist sur ce compte.", gouttiere)
     }
 }
 
@@ -132,9 +135,9 @@ private fun LazyGridScope.enteteDesIntelligentes(gouttiere: Dp) {
     }
 }
 
-/** Ce que dit la section quand elle n'a rien à montrer. */
+/** Ce que dit la section à la place de ce qu'elle ne montre pas ; [message] fait la clé. */
 private fun LazyGridScope.sectionVide(message: String, gouttiere: Dp) {
-    item(key = "serveur-vide", span = { GridItemSpan(maxLineSpan) }) {
+    item(key = "serveur-avis-$message", span = { GridItemSpan(maxLineSpan) }) {
         Text(
             message,
             style = MaterialTheme.typography.bodyMedium,
