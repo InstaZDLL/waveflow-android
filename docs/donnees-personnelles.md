@@ -318,8 +318,12 @@ serveur.
   lecteur est plein et le reste (voir PASSATION, « L'en-tête du lecteur »).
   Le cœur et « Noter… » ne s'y offrent que si la piste est du compte ouvert :
   son compte est celui ouvert quand elle a commencé (N3), comme pour ses
-  écoutes et son signet. Une piste d'un autre serveur, qui continue après la
-  connexion à celui-ci, n'en a pas ;
+  écoutes et son signet. Le service le retient au début de chaque lecture
+  et le publie, dans le processus qu'il partage avec l'écran : un écran
+  rouvert pendant la lecture le retrouve tel quel, même si la session a
+  changé depuis. Une piste d'un autre serveur, qui continue après la
+  connexion à celui-ci, n'en a pas ; une piste commencée pendant que la
+  session se relisait au démarrage non plus, jusqu'à la suivante ;
 - dans la barre du haut d'une page d'album ou d'artiste du serveur, à côté
   du retour, avec l'étoile qui ouvre « Noter… » : la rangée de Lire et
   Aléatoire est celle de toutes les collections, et reste telle quelle ;
@@ -357,15 +361,20 @@ rafale à l'ouverture de la page :
   album et ses pistes, un artiste et ses albums, les résultats d'une
   recherche), rangées sous le compte qui les a lues ;
 - une entité qui répond `404` ne s'affiche pas, sans être retirée des
-  favoris : le serveur la cache peut-être seulement. Une autre erreur fait
-  dire à la ligne « Fiche indisponible » ; une ligne de piste ajoute
+  favoris : le serveur la cache peut-être seulement. Une autre erreur, ou
+  une base qui ne dit pas si la fiche est connue, fait dire à la ligne
+  « Fiche indisponible » ; une ligne de piste ajoute
   « Touchez pour réessayer », et la toucher redemande. Une ligne d'album ou
   d'artiste ouvre sa page, qui se charge d'elle-même et range sa fiche. La
   prochaine composition redemande aussi ;
 - une fiche ne vaut que pour le compte qui l'a lue : la page ne pose sur une
   ligne que les fiches du compte de sa vue, et l'observation des fiches
   oublie sa dernière valeur quand plus rien ne la regarde, pour ne pas la
-  rendre sous le compte suivant.
+  rendre sous le compte suivant. La réponse d'une requête partie avant
+  l'effacement de son compte (D8 bis) se jette, même si le même compte s'est
+  reconnecté entre-temps : la requête lit le nombre d'effacements du compte
+  avant de partir, et le rangement le compare, sous le verrou de
+  l'effacement, comme pour une page du journal.
 
 Une lecture groupée côté serveur est demandée :
 [InstaZDLL/waveflow-server#507](https://github.com/InstaZDLL/waveflow-server/issues/507).
@@ -388,9 +397,12 @@ seuils :
   de la fin, la piste était écoutée : rien ne reprend ;
 - **l'avis** : la reprise le dit (« Repris à 1:23:45 »), avec l'action
   « Depuis le début ». Cette demande explicite ramène la piste à 0:00 et
-  efface son signet : la prochaine fois, elle part du début. Si une autre
-  piste joue déjà quand on la touche, rien ne se fait : ni retour au début,
-  ni effacement. Si la base refuse l'effacement, un avis le dit, avec
+  efface son signet : la prochaine fois, elle part du début. Elle ne vaut
+  que pour la lecture reprise : chaque changement de piste, chaque
+  répétition et l'arrêt en commencent une autre, numérotée par le service.
+  Si une autre lecture est en cours quand on la touche — une autre piste, ou
+  le même titre relancé —, rien ne se fait : ni retour au début, ni
+  effacement. Si la base refuse l'effacement, un avis le dit, avec
   « Réessayer ». Sous le lecteur plein écran, les avis se posent sur lui ;
 - **l'écriture** : le téléphone pose le signet d'une piste longue du
   serveur à la pause, quand on la quitte pour une autre et à l'arrêt du
@@ -443,10 +455,11 @@ la sauvegarde emporte comme l'historique.
   demande : les données du compte restent, et l'action ne s'offre plus sans
   session. Une demande d'effacement durable, reprise au démarrage, est
   proposée à part.
-- **Le compte de la piste à Now Playing** se retient dans l'écran, sur le
-  même principe que le service (le compte ouvert quand la piste commence),
-  mais pas par lui : une piste restaurée au démarrage prend le premier
-  compte qui s'ouvre.
+- **La lecture en cours** que publie le service est éprouvée par ses appels
+  (changement de piste, répétition, arrêt) sur un ExoPlayer vide, pas pendant
+  une vraie lecture. Entre la vérification de « Depuis le début » et le
+  retour à 0:00, que le contrôleur transmet au service, un changement de
+  piste reste possible ; la fenêtre n'est pas éprouvée.
 - **Les fiches** sont éprouvées contre un faux catalogue, sur de vrais fils
   (concurrence de quatre, une requête par fiche, annulation à la dernière
   ligne) ; pas contre un vrai serveur. Elles partent une par une, en
