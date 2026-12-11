@@ -12,6 +12,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.waveflow.data.remote.PlaylistAffichee
+import app.waveflow.data.remote.PlaylistIntelligente
 import app.waveflow.model.Playlist
 import app.waveflow.model.ThemeChoice
 import app.waveflow.testing.song
@@ -54,7 +56,7 @@ class PlaylistsScreenTest {
 
     private val estUnOnglet = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
-    private fun afficher(state: PlaylistsUiState = lue) {
+    private fun afficher(state: PlaylistsUiState = lue, serveur: EtatDuServeur? = null) {
         compose.setContent {
             WaveFlowTheme(theme = ThemeChoice.Dark) {
                 PlaylistsScreen(
@@ -62,6 +64,9 @@ class PlaylistsScreenTest {
                     onSelectTab = { vues += it },
                     onPlaylistClick = { ouvertes += it },
                     onCreatePlaylist = { creees += it },
+                    sectionDuServeur = { gouttiere ->
+                        serveur?.let { sectionDuServeur(it, gouttiere, ActionsDuServeur({}, {}, {}, {})) }
+                    },
                 )
             }
         }
@@ -126,6 +131,27 @@ class PlaylistsScreenTest {
 
         compose.onNodeWithText("Les playlists n'ont pas pu être lues.").assertExists()
         compose.onAllNodesWithText("Nouvelle playlist").assertCountEquals(0)
+    }
+
+    @Test
+    fun `les playlists intelligentes ont leur propre intitule, sous celles du compte`() {
+        afficher(
+            serveur = EtatDuServeur(
+                compte = "admin",
+                playlists = listOf(PlaylistAffichee("p1", "Du compte", emptyList(), majLeMs = 0L)),
+                intelligentes = listOf(PlaylistIntelligente("i1", "Les plus jouees", nombreDeTitres = 3)),
+            ),
+        )
+
+        compose.onNode(hasText("Playlists intelligentes") and isHeading()).assertExists()
+    }
+
+    @Test
+    fun `sans playlist intelligente, pas d'intitule vide`() {
+        afficher(serveur = EtatDuServeur(compte = "admin"))
+
+        compose.onNode(hasText("Sur le serveur") and isHeading()).assertExists()
+        compose.onAllNodesWithText("Playlists intelligentes").assertCountEquals(0)
     }
 
     @Test

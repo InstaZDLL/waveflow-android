@@ -219,6 +219,18 @@ class SonicPagesShellTest {
             .forEach { assertTrue("$it", showsAppBar(it)) }
     }
 
+    @Test
+    fun `toute route hors de l'accueil est une page de Sonic, sans seconde barre`() {
+        // Les constantes de Routes, sauf les noms d'argument : chaque page oubliée
+        // dans SONIC_PAGE_ROUTES dessinerait la barre au-dessus de son en-tête.
+        val routes = Routes::class.java.declaredFields
+            .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == String::class.java }
+            .filterNot { it.name.startsWith("ARG_") || java.lang.reflect.Modifier.isPrivate(it.modifiers) }
+            .map { it.get(null) as String }
+        assertTrue(routes.contains(Routes.SERVER_PLAYLIST_DETAIL))
+        assertEquals(emptyList<String>(), routes.filter { it != Routes.HOME && showsAppBar(it) })
+    }
+
     private companion object {
         const val TIMEOUT_MS = 10_000L
     }

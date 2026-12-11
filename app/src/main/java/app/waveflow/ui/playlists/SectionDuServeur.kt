@@ -93,6 +93,21 @@ fun LazyGridScope.sectionDuServeur(etat: EtatDuServeur, gouttiere: Dp, actions: 
             horizontalPadding = gouttiere,
         )
     }
+    if (etat.intelligentes.isNotEmpty()) {
+        // Leur propre intitulé (PL2) : sans lui, elles suivraient les playlists du
+        // compte sans que rien ne les en distingue.
+        item(key = "intelligentes-entete", span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                "Playlists intelligentes",
+                style = MaterialTheme.typography.titleSmall,
+                color = WaveFlowTheme.colors.ink2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = gouttiere, end = gouttiere, top = 16.dp, bottom = 4.dp)
+                    .semantics { heading() },
+            )
+        }
+    }
     items(etat.intelligentes, key = { "intelligente-${it.id}" }, contentType = { "playlist" }) { intelligente ->
         TrackRow(
             title = intelligente.nom,
