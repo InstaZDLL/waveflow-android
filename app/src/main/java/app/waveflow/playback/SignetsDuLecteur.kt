@@ -125,11 +125,16 @@ interface MagasinDeSignets {
  *
  * @param filDuLecteur où le saut se fait : le lecteur ne se touche que de son
  *   fil.
+ * @param magasinDesEpisodes celui des épisodes de podcast, aux mêmes seuils
+ *   (P8 de `docs/podcasts.md`) : le serveur garde leur position à part, et
+ *   ne la rend pas avec les signets des pistes. Sans lui, un épisode n'a
+ *   pas de signet.
  */
 class SignetsDuLecteur(
     private val magasin: MagasinDeSignets,
     private val portee: CoroutineScope,
     private val filDuLecteur: CoroutineContext = Dispatchers.Main.immediate,
+    private val magasinDesEpisodes: MagasinDeSignets? = null,
 ) {
 
     private val _reprises = MutableSharedFlow<RepriseAuSignet>(extraBufferCapacity = 1)
@@ -192,6 +197,7 @@ class SignetsDuLecteur(
         sauter: (Long) -> Unit,
     ) {
         val trackId = piste.trackId ?: return
+        val sien = magasinDe(piste.mediaId) ?: return
         if (!ReglesDesSignets.estLongue(piste.dureeMs) || piste.positionMs > ReglesDesSignets.DEBUT_MS) return
         // Les écritures déjà demandées passent d'abord : une piste finie puis
         // reprise aussitôt (répétition d'un titre) ne relit pas le signet
@@ -199,7 +205,7 @@ class SignetsDuLecteur(
         val enCours = derniere
         portee.launch {
             enCours?.join()
-            val signet = auMieux { magasin.signet(piste.compte, trackId) } ?: return@launch
+            val signet = auMieux { sien.signet(piste.compte, trackId) } ?: return@launch
             val reprise = ReglesDesSignets.repriseA(piste.dureeMs, piste.positionMs, signet) ?: return@launch
             // Vérifié et fait d'un seul tenant, sur le fil du lecteur : rien ne
             // peut changer de piste entre les deux.
@@ -215,9 +221,10 @@ class SignetsDuLecteur(
     /** La piste est mise en pause, quittée ou arrêtée à la position de [piste]. */
     fun pisteLaissee(piste: PisteJouee) {
         val trackId = piste.trackId ?: return
+        val sien = magasinDe(piste.mediaId) ?: return
         when (val ecriture = ReglesDesSignets.aLaPosition(piste.dureeMs, piste.positionMs)) {
             is ReglesDesSignets.Ecriture.Poser -> apres {
-                magasin.poserSignet(piste.compte, piste.epoque, trackId, ecriture.positionMs)
+                sien.poserSignet(piste.compte, piste.epoque, trackId, ecriture.positionMs)
             }
             ReglesDesSignets.Ecriture.Effacer -> pisteFinie(piste)
             ReglesDesSignets.Ecriture.Rien -> Unit
@@ -227,8 +234,9 @@ class SignetsDuLecteur(
     /** La piste est allée à son terme : elle est écoutée, son signet s'efface. */
     fun pisteFinie(piste: PisteJouee) {
         val trackId = piste.trackId ?: return
+        val sien = magasinDe(piste.mediaId) ?: return
         if (!ReglesDesSignets.estLongue(piste.dureeMs)) return
-        apres { magasin.effacerSignet(piste.compte, piste.epoque, trackId) }
+        apres { sien.effacerSignet(piste.compte, piste.epoque, trackId) }
     }
 
     /**
@@ -238,7 +246,14 @@ class SignetsDuLecteur(
      *   et le signet reste : l'écran le dit et propose de réessayer.
      */
     fun depuisLeDebut(reprise: RepriseAuSignet): Deferred<Boolean> =
-        apres { magasin.effacerSignet(reprise.compte, reprise.epoque, reprise.trackId) }
+        apres { magasinDe(reprise.mediaId)?.effacerSignet(reprise.compte, reprise.epoque, reprise.trackId) ?: false }
+
+    /**
+     * Le magasin des signets de [mediaId] : celui des épisodes pour un épisode
+     * de podcast (P9 de `docs/podcasts.md`), celui des pistes sinon.
+     */
+    private fun magasinDe(mediaId: String): MagasinDeSignets? =
+        if (estUnEpisode(mediaId)) magasinDesEpisodes else magasin
 
     /** Lance [ecriture] une fois la précédente finie ; faux si elle a échoué. */
     private fun apres(ecriture: suspend () -> Boolean): Deferred<Boolean> {
@@ -277,8 +292,13 @@ data class PisteJouee(
     val positionMs: Long,
 ) {
 
-    /** La piste du serveur, ou `null` : une piste de l'appareil n'a pas de signet (D23). */
-    val trackId: String? = pisteDuServeurDe(mediaId)?.takeIf { compte != EnvoiDesEcoutes.SANS_COMPTE }
+    /**
+     * La piste ou l'épisode du serveur, ou `null` : une piste de l'appareil n'a
+     * pas de signet (D23). Un épisode garde sa position par la même porte du
+     * serveur (P8 de `docs/podcasts.md`).
+     */
+    val trackId: String? = (pisteDuServeurDe(mediaId) ?: episodeDe(mediaId))
+        ?.takeIf { compte != EnvoiDesEcoutes.SANS_COMPTE }
 }
 
 /**

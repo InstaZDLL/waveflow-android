@@ -33,6 +33,8 @@ val SONIC_PAGE_ROUTES: Set<String> = setOf(
     // Les playlists du serveur et les intelligentes, depuis le lot 20.
     Routes.SERVER_PLAYLIST_DETAIL,
     Routes.SMART_PLAYLIST_DETAIL,
+    // La page d'un abonnement aux podcasts, depuis le lot 21.
+    Routes.SERVER_PODCAST_DETAIL,
 )
 
 /** Faux sur une page de Sonic, qui porte son en-tête ([SONIC_PAGE_ROUTES]). */

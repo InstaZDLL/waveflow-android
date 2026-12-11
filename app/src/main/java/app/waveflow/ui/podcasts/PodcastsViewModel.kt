@@ -1,0 +1,387 @@
+package app.waveflow.ui.podcasts
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.waveflow.WaveFlowApp
+import app.waveflow.data.remote.PodcastsRepository
+import app.waveflow.data.remote.ServerException
+import app.waveflow.model.EtatDEpisode
+import app.waveflow.model.PodcastChannel
+import app.waveflow.model.PodcastChannelDetail
+import app.waveflow.model.PodcastEpisode
+import app.waveflow.model.ServerSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Les podcasts du serveur : la vue de l'écran Serveur et la page d'un
+ * abonnement (`docs/podcasts.md`).
+ *
+ * Tout vit en mémoire (P2) : rien ne reste d'un compte à l'autre. Une session
+ * qui se ferme vide tout ; un autre compte relit la vue si elle a été ouverte,
+ * et la page tenue si elle vient du même serveur. Un jeton renouvelé ne
+ * change pas de compte et ne relit rien.
+ */
+class PodcastsViewModel(
+    private val podcasts: PodcastsRepository,
+    session: StateFlow<ServerSession>,
+) : ViewModel() {
+
+    private val _vue = MutableStateFlow(VueDesPodcasts())
+    val vue: StateFlow<VueDesPodcasts> = _vue.asStateFlow()
+
+    private val _page = MutableStateFlow(PageDAbonnement())
+    val page: StateFlow<PageDAbonnement> = _page.asStateFlow()
+
+    /** Une lecture de la vue à la fois : la suivante attend qu'elle finisse. */
+    private var vueJob: Job? = null
+    private var pageJob: Job? = null
+
+    /** La vue a été ouverte : un autre compte la relit sans attendre qu'on y revienne. */
+    private var vueDemandee = false
+
+    /** Le compte ouvert, nul sans session. */
+    private var compte: Compte? = null
+
+    private val relecture = Mutex()
+
+    /** Le formulaire s'est fermé pendant la demande d'abonnement en cours. */
+    private var demandeLaissee = false
+
+    /** Le serveur d'où vient l'abonnement de la page, fixé à son chargement. */
+    private var serveurDeLaPage: String? = null
+
+    init {
+        session
+            .map(::compteDe)
+            .distinctUntilChanged()
+            .onEach(::changerDeCompte)
+            .launchIn(viewModelScope)
+    }
+
+    /**
+     * Relit la vue : à chaque ouverture, et pour réessayer (P2). Ce qui était
+     * affiché reste pendant la relecture, et un échec ne l'efface pas.
+     */
+    fun ouvrirLaVue() {
+        vueDemandee = true
+        if (compte == null || vueJob?.isActive == true) return
+        vueJob = viewModelScope.launch { lireLaVue() }
+    }
+
+    private suspend fun lireLaVue() {
+        _vue.update { it.copy(chargement = true, erreur = null) }
+        try {
+            // Les deux ensemble, et l'une qui échoue arrête l'autre : la vue
+            // ne montre jamais un aperçu d'une lecture et les parus d'une autre.
+            val (apercu, parus) = coroutineScope {
+                val derniers = async { podcasts.derniersParus() }
+                podcasts.apercu() to derniers.await()
+            }
+            _vue.update { it.copy(apercu = apercu, derniersParus = parus, chargement = false) }
+        } catch (annule: CancellationException) {
+            throw annule
+        } catch (echec: Exception) {
+            _vue.update { it.copy(chargement = false, erreur = messageDe(echec)) }
+        }
+    }
+
+    /**
+     * Ouvre la page de [channelId] : elle se relit à chaque ouverture (P2).
+     * Ce qu'elle montrait reste pendant la relecture, s'il s'agit du même
+     * abonnement.
+     */
+    fun ouvrirAbonnement(channelId: String) {
+        if (_page.value.id != channelId) {
+            _page.value = PageDAbonnement(id = channelId)
+            serveurDeLaPage = null
+        }
+        lireLaPage(channelId)
+    }
+
+    /**
+     * Relit la page de [channelId], sauf si elle vient d'un autre serveur que
+     * celui de la session : l'écran la rouvre à chaque retour et à chaque
+     * reconnexion, et ne doit pas demander à un serveur l'abonnement d'un autre.
+     */
+    private fun lireLaPage(channelId: String) {
+        val ouvert = compte
+        if (ouvert == null) {
+            _page.value = PageDAbonnement(id = channelId, sansSession = true)
+            return
+        }
+        if (serveurDeLaPage?.let { it != ouvert.serveur } == true) {
+            pageJob?.cancel()
+            _page.value = PageDAbonnement(id = channelId, autreServeur = true)
+            return
+        }
+        serveurDeLaPage = ouvert.serveur
+        pageJob?.cancel()
+        _page.update { it.copy(chargement = true, erreur = null, sansSession = false, autreServeur = false) }
+        pageJob = viewModelScope.launch {
+            try {
+                val detail = podcasts.abonnement(channelId)
+                _page.update { if (it.id == channelId) it.copy(detail = detail, chargement = false) else it }
+            } catch (annule: CancellationException) {
+                throw annule
+            } catch (echec: Exception) {
+                _page.update { if (it.id == channelId) it.copy(chargement = false, erreur = messageDe(echec)) else it }
+            }
+        }
+    }
+
+    /**
+     * Suit les téléchargements de la page [channelId] tant qu'elle est
+     * montrée : à lancer depuis elle, qui annule en partant (P13). Toutes les
+     * [SUIVI_MS], tant qu'un de ses épisodes se télécharge, la page se relit,
+     * [SUIVI_TOURS] fois au plus.
+     */
+    suspend fun suivreLesTelechargements(channelId: String) {
+        repeat(SUIVI_TOURS) {
+            delay(SUIVI_MS)
+            val page = _page.value
+            if (page.id != channelId || !page.detail.seTelecharge() || compte == null) return
+            if (pageJob?.isActive != true) lireLaPage(channelId)
+        }
+    }
+
+    /** Ferme l'avis de la vue et celui de la page. */
+    fun fermerLAvis() {
+        _vue.update { it.copy(avis = null) }
+        _page.update { it.copy(avis = null) }
+    }
+
+    /** S'abonne au flux [adresse] (P11) ; la vue se relit après un abonnement réussi. */
+    fun sAbonner(adresse: String) {
+        if (adresse.isBlank() || _vue.value.demande == DemandeDAbonnement.EnCours) return
+        demandeLaissee = false
+        direLaDemande(DemandeDAbonnement.EnCours)
+        viewModelScope.launch {
+            val issue = try {
+                podcasts.sAbonner(adresse)
+                relireLaVue()
+                DemandeDAbonnement.Reussie
+            } catch (annule: CancellationException) {
+                throw annule
+            } catch (echec: Exception) {
+                DemandeDAbonnement.Refusee(messageDAbonnement(echec))
+            }
+            when {
+                !demandeLaissee -> direLaDemande(issue)
+                // Le formulaire fermé, un refus se dit dans la vue ; une
+                // réussite se voit dans la vue relue.
+                issue is DemandeDAbonnement.Refusee -> _vue.update {
+                    it.copy(demande = DemandeDAbonnement.Aucune, avis = issue.message)
+                }
+                else -> direLaDemande(DemandeDAbonnement.Aucune)
+            }
+        }
+    }
+
+    private fun direLaDemande(demande: DemandeDAbonnement) = _vue.update { it.copy(demande = demande) }
+
+    /**
+     * Le formulaire se ferme, son issue lue ou non. Fermé pendant la demande,
+     * il ne la lira pas : son issue ne doit pas attendre la prochaine
+     * ouverture, qu'une réussite refermerait aussitôt.
+     */
+    fun oublierLaDemande() {
+        if (_vue.value.demande == DemandeDAbonnement.EnCours) {
+            demandeLaissee = true
+        } else {
+            direLaDemande(DemandeDAbonnement.Aucune)
+        }
+    }
+
+    /**
+     * Demande au serveur de relire tous les flux (P11), puis relit la vue
+     * tout de suite et au bout de [RELECTURE_APRES_ACTUALISATION_MS] : le
+     * serveur les relit en arrière-plan.
+     */
+    fun actualiser() {
+        viewModelScope.launch {
+            if (!gerer(::direDansLaVue) { podcasts.actualiser() }) return@launch
+            relireLaVue()
+            delay(RELECTURE_APRES_ACTUALISATION_MS)
+            relireLaVue()
+        }
+    }
+
+    /** Se désabonne de [channelId] pour toute l'instance (P11) : la page se ferme, la vue se relit. */
+    fun seDesabonner(channelId: String) {
+        viewModelScope.launch {
+            if (!gerer(::direDansLaPage) { podcasts.seDesabonner(channelId) }) return@launch
+            _page.update { if (it.id == channelId) it.copy(desabonne = true) else it }
+            relireLaVue()
+        }
+    }
+
+    /**
+     * Demande au serveur de télécharger [episode] (P11). Touché dans la page
+     * ([depuisLaPage]), celle-ci se relit pour montrer son état, et un échec
+     * s'y dit ; touché dans la vue, c'est la vue.
+     */
+    fun telecharger(episode: PodcastEpisode, depuisLaPage: Boolean = false) {
+        viewModelScope.launch {
+            // L'échec se dit là où l'on a touché : la dernière page ouverte
+            // reste en mémoire, mais n'est peut-être plus à l'écran.
+            val dire: (String) -> Unit = if (depuisLaPage) ::direDansLaPage else ::direDansLaVue
+            if (!gerer(dire) { podcasts.telecharger(episode.id) }) return@launch
+            if (depuisLaPage && _page.value.id == episode.channelId) lireLaPage(episode.channelId)
+            if (vueDemandee) relireLaVue()
+        }
+    }
+
+    /**
+     * [action] de gestion ; son échec se [dire].
+     *
+     * @return vrai si elle a abouti.
+     */
+    private suspend fun gerer(dire: (String) -> Unit, action: suspend () -> Unit): Boolean = try {
+        action()
+        true
+    } catch (annule: CancellationException) {
+        throw annule
+    } catch (echec: Exception) {
+        dire(messageDeGestion(echec))
+        false
+    }
+
+    private fun direDansLaVue(message: String) = _vue.update { it.copy(avis = message) }
+
+    private fun direDansLaPage(message: String) = _page.update { it.copy(avis = message) }
+
+    /**
+     * Relit la vue après une écriture, quand la lecture en cours est peut-être
+     * déjà partie avant elle. Une relecture à la fois : deux écritures proches
+     * ne lancent pas deux lectures dont la plus ancienne finirait la dernière.
+     */
+    private suspend fun relireLaVue() = relecture.withLock {
+        if (compte == null) return@withLock
+        vueJob?.join()
+        // Le compte a pu changer pendant l'attente : fermé, rien à relire ;
+        // rouvert, sa lecture est déjà partie, après l'écriture.
+        if (compte == null) return@withLock
+        if (vueJob?.isActive == true) {
+            vueJob?.join()
+            return@withLock
+        }
+        vueJob = viewModelScope.launch { lireLaVue() }
+        vueJob?.join()
+    }
+
+    private fun changerDeCompte(suivant: Compte?) {
+        val precedent = compte
+        compte = suivant
+        if (precedent == suivant) return
+        vueJob?.cancel()
+        pageJob?.cancel()
+        _vue.value = VueDesPodcasts()
+        val id = _page.value.id
+        when {
+            id == null -> Unit
+            suivant == null -> _page.value = PageDAbonnement(id = id, sansSession = true)
+            serveurDeLaPage == null || serveurDeLaPage == suivant.serveur -> {
+                _page.value = PageDAbonnement(id = id)
+                lireLaPage(id)
+            }
+            else -> _page.value = PageDAbonnement(id = id, autreServeur = true)
+        }
+        if (suivant != null && vueDemandee) ouvrirLaVue()
+    }
+
+    private fun PodcastChannelDetail?.seTelecharge(): Boolean =
+        this?.episodes?.any { it.etat == EtatDEpisode.EnTelechargement } == true
+
+    private fun messageDe(echec: Exception): String = when (echec) {
+        is ServerException.Unauthorized -> "Session expirée. Reconnectez-vous."
+        is ServerException.Unreachable -> "Serveur injoignable."
+        is ServerException -> "Le serveur n'a pas pu répondre."
+        else -> {
+            Log.w(TAG, "Échec inattendu des podcasts", echec)
+            "Une erreur inattendue est survenue."
+        }
+    }
+
+    private fun messageDeGestion(echec: Exception): String =
+        if ((echec as? ServerException.Rejected)?.httpCode == HTTP_NOT_FOUND) {
+            "Le serveur a refusé : ce compte ne peut pas gérer les podcasts, ou ce qu'il visait n'existe plus."
+        } else {
+            messageDe(echec)
+        }
+
+    private fun messageDAbonnement(echec: Exception): String = when ((echec as? ServerException.Rejected)?.httpCode) {
+        HTTP_CONFLICT -> "Déjà abonné, ou le serveur tient déjà autant d'abonnements qu'il peut."
+        HTTP_UNPROCESSABLE -> "Ce flux n'a pas pu être lu : vérifiez l'adresse."
+        else -> messageDeGestion(echec)
+    }
+
+    /** Un compte : le serveur et l'utilisateur. Le jeton n'en est pas. */
+    private data class Compte(val serveur: String, val utilisateur: String)
+
+    companion object {
+        private const val TAG = "PodcastsViewModel"
+
+        /** P13 : toutes les 5 s, dix minutes au plus. */
+        const val SUIVI_MS = 5_000L
+        const val SUIVI_TOURS = 120
+
+        /** P11 : le serveur relit les flux en arrière-plan ; la vue se relit encore après ce délai. */
+        const val RELECTURE_APRES_ACTUALISATION_MS = 10_000L
+
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_CONFLICT = 409
+        private const val HTTP_UNPROCESSABLE = 422
+
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as WaveFlowApp
+                PodcastsViewModel(
+                    podcasts = app.container.podcastsRepository,
+                    session = app.container.serverSessionRepository.session,
+                )
+            }
+        }
+
+        private fun compteDe(session: ServerSession): Compte? =
+            (session as? ServerSession.Connected)?.let { Compte(it.serverUrl, it.username) }
+    }
+}
+
+/**
+ * Les actions des podcasts, branchées sur [podcasts] ; [onJouer] lance un
+ * épisode (P5), [onOuvrirAbonnement] mène à la page d'un abonnement.
+ */
+fun podcastActions(
+    podcasts: PodcastsViewModel,
+    onJouer: (PodcastEpisode) -> Unit,
+    depuisLaPage: Boolean = false,
+    onOuvrirAbonnement: (PodcastChannel) -> Unit,
+) = PodcastActions(
+    onOuvrirLaVue = podcasts::ouvrirLaVue,
+    onOuvrirAbonnement = onOuvrirAbonnement,
+    onJouer = onJouer,
+    onTelecharger = { podcasts.telecharger(it, depuisLaPage) },
+    onSAbonner = podcasts::sAbonner,
+    onOublierLaDemande = podcasts::oublierLaDemande,
+    onActualiser = podcasts::actualiser,
+    onFermerLAvis = podcasts::fermerLAvis,
+)

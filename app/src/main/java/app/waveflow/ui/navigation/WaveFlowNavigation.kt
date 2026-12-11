@@ -37,6 +37,7 @@ object Routes {
     const val ARG_ALBUM_ID = "albumId"
     const val ARG_ARTIST_ID = "artistId"
     const val ARG_PLAYLIST_ID = "playlistId"
+    const val ARG_CHANNEL_ID = "channelId"
 
     const val ALBUM_DETAIL = "$ALBUMS/{$ARG_ALBUM_ID}"
     const val ARTIST_DETAIL = "$ARTISTS/{$ARG_ARTIST_ID}"
@@ -45,9 +46,13 @@ object Routes {
     /** Détails distants, sous la section Serveur : leurs clés sont des UUID. */
     private const val SERVER_ALBUMS = "$SERVER/albums"
     private const val SERVER_ARTISTS = "$SERVER/artists"
+    private const val SERVER_PODCASTS = "$SERVER/podcasts"
 
     const val SERVER_ALBUM_DETAIL = "$SERVER_ALBUMS/{$ARG_ALBUM_ID}"
     const val SERVER_ARTIST_DETAIL = "$SERVER_ARTISTS/{$ARG_ARTIST_ID}"
+
+    /** La page d'un abonnement aux podcasts du serveur (`docs/podcasts.md`, P1). */
+    const val SERVER_PODCAST_DETAIL = "$SERVER_PODCASTS/{$ARG_CHANNEL_ID}"
 
     /**
      * Les playlists du serveur et les intelligentes, sous les playlists
@@ -88,6 +93,8 @@ object Routes {
     fun serverPlaylistDetail(id: String): String = "$PLAYLISTS_DU_SERVEUR/${Uri.encode(id)}"
 
     fun smartPlaylistDetail(id: String): String = "$PLAYLISTS_INTELLIGENTES/${Uri.encode(id)}"
+
+    fun serverPodcastDetail(channelId: String): String = "$SERVER_PODCASTS/${Uri.encode(channelId)}"
 }
 
 /**

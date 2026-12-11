@@ -189,6 +189,72 @@ class SignetsDuLecteurTest {
         assertTrue(sauts.isEmpty())
     }
 
+    // --- Les épisodes de podcast (docs/podcasts.md, P8 et P9) --------------------
+
+    @Test
+    fun `un episode reprend et s'ecrit par le magasin des episodes, pas par celui des pistes`() = runTest {
+        val pistes = FauxMagasin(mapOf((COMPTE to PISTE) to 20 * MINUTE))
+        val episodes = FauxMagasin(mapOf((COMPTE to PISTE) to 12 * MINUTE))
+        val signets = SignetsDuLecteur(
+            pistes,
+            portee = this,
+            filDuLecteur = EmptyCoroutineContext,
+            magasinDesEpisodes = episodes,
+        )
+        val sauts = mutableListOf<Long>()
+        val episode = jouee(mediaId = "episode:$PISTE")
+
+        signets.pisteCommencee(LECTURE, episode, toujoursLa = { true }, sauter = { sauts += it })
+        signets.pisteLaissee(episode.copy(positionMs = 15 * MINUTE))
+        signets.pisteFinie(episode.copy(positionMs = 40 * MINUTE))
+        advanceUntilIdle()
+
+        assertEquals("la position de l'épisode, pas celle de la piste", listOf(12 * MINUTE), sauts)
+        assertEquals(
+            listOf("poser $COMPTE#$EPOQUE $PISTE ${15 * MINUTE}", "effacer $COMPTE#$EPOQUE $PISTE"),
+            episodes.ecritures,
+        )
+        assertEquals(0, pistes.lectures)
+        assertTrue(pistes.ecritures.isEmpty())
+    }
+
+    @Test
+    fun `sans magasin des episodes, un episode n'a pas de signet`() = runTest {
+        val pistes = FauxMagasin(mapOf((COMPTE to PISTE) to 12 * MINUTE))
+        val signets = signets(pistes)
+        val sauts = mutableListOf<Long>()
+        val episode = jouee(mediaId = "episode:$PISTE")
+
+        signets.pisteCommencee(LECTURE, episode, toujoursLa = { true }, sauter = { sauts += it })
+        signets.pisteLaissee(episode.copy(positionMs = 15 * MINUTE))
+        advanceUntilIdle()
+
+        assertTrue(sauts.isEmpty())
+        assertEquals(0, pistes.lectures)
+        assertTrue(pistes.ecritures.isEmpty())
+    }
+
+    @Test
+    fun `depuis le debut efface la position de l'episode dans son magasin`() = runTest {
+        val pistes = FauxMagasin()
+        val episodes = FauxMagasin(mapOf((COMPTE to PISTE) to 12 * MINUTE))
+        val signets = SignetsDuLecteur(
+            pistes,
+            portee = this,
+            filDuLecteur = EmptyCoroutineContext,
+            magasinDesEpisodes = episodes,
+        )
+
+        val efface = signets.depuisLeDebut(
+            RepriseAuSignet("episode:$PISTE", PISTE, COMPTE, EPOQUE, 12 * MINUTE, LECTURE),
+        )
+        advanceUntilIdle()
+
+        assertTrue(efface.await())
+        assertEquals(listOf("effacer $COMPTE#$EPOQUE $PISTE"), episodes.ecritures)
+        assertTrue(pistes.ecritures.isEmpty())
+    }
+
     private fun TestScope.signets(magasin: MagasinDeSignets) =
         SignetsDuLecteur(magasin, portee = this, filDuLecteur = EmptyCoroutineContext)
 

@@ -1,5 +1,6 @@
 package app.waveflow.playback
 
+import app.waveflow.model.PodcastEpisode
 import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
@@ -151,6 +152,13 @@ interface PlaybackController {
      * elle remplace ce qui s'y trouvait.
      */
     fun playRadio(station: RadioStation)
+
+    /**
+     * Joue un épisode de podcast du serveur, seul dans la file
+     * (`docs/podcasts.md`, P5) : il remplace ce qui s'y trouvait. Comme une
+     * station, il lance lui-même la liaison au service si rien ne l'a faite.
+     */
+    fun playEpisode(episode: PodcastEpisode)
 
     /**
      * Charge [songs] en activant la lecture aléatoire et démarre sur un

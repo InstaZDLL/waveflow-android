@@ -82,6 +82,7 @@ fun MediaItem.toPlayingTrack(): PlayingTrack = PlayingTrack(
     source = when {
         mediaId.startsWith(REMOTE_PREFIX) -> TrackSource.Remote
         estUneRadio -> TrackSource.Radio
+        estUnEpisode(mediaId) -> TrackSource.Episode
         else -> TrackSource.Local
     },
     occurrence = occurrence,

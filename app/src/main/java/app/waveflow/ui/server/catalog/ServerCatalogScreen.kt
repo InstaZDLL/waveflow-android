@@ -2,6 +2,7 @@ package app.waveflow.ui.server.catalog
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -70,6 +72,9 @@ import app.waveflow.ui.components.carouselTileWidth
 import app.waveflow.ui.library.bleed
 import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.library.retryAction
+import app.waveflow.ui.podcasts.PodcastActions
+import app.waveflow.ui.podcasts.VueDesPodcasts
+import app.waveflow.ui.podcasts.podcastRows
 import app.waveflow.ui.server.ServerLibraryHeader
 import app.waveflow.ui.theme.WaveFlowTheme
 
@@ -78,11 +83,11 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * grammaire de Sonic Editorial.
  *
  * L'en-tête de la bibliothèque (son titre, son sélecteur), le champ qui
- * cherche **sur le serveur**, puis le choix entre ses albums, ses artistes et
- * ses radios, et l'accès au compte ; dessous, les albums en tuiles ou les
- * artistes en lignes, page par page, ou les radios en lignes, d'un seul
- * tenant (`docs/radios.md`). Une recherche remplace la liste par ses résultats :
- * titres, albums, artistes.
+ * cherche **sur le serveur**, puis le choix entre ses albums, ses artistes,
+ * ses radios et ses podcasts, et l'accès au compte ; dessous, les albums en
+ * tuiles ou les artistes en lignes, page par page, les radios en lignes, d'un
+ * seul tenant (`docs/radios.md`), ou les podcasts (`docs/podcasts.md`). Une
+ * recherche remplace la liste par ses résultats : titres, albums, artistes.
  *
  * Tout tient dans **une seule grille**, l'en-tête et le champ compris : passer
  * de la liste aux résultats en tapant la première lettre ne recompose pas le
@@ -104,11 +109,14 @@ fun ServerCatalogScreen(
     actions: CatalogActions,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
+    podcasts: VueDesPodcasts = VueDesPodcasts(),
+    podcastActions: PodcastActions = PodcastActions(),
 ) {
     var vue by rememberSaveable { mutableStateOf(CatalogView.Albums) }
     val grilleAlbums = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val grilleArtistes = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val grilleRadios = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val grillePodcasts = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val grilleRecherche = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     // Tant que la liste n'a rien, la grille ne prend pas l'état gardé : à la
     // mort du processus, il tient une position que la grille vide ramènerait
@@ -117,15 +125,19 @@ fun ServerCatalogScreen(
     // la grille, et Réessayer aurait rendu la liste en haut.
     val grilleEnAttente = remember { LazyGridState() }
 
+    // Les podcasts ne sont pas une liste paginée : ils ont du contenu dès
+    // qu'une lecture a abouti.
     val liste = listeDeLaVue(vue, albums, artists, radios)
+    val contenu = liste?.hasContent ?: (podcasts.apercu != null)
     val grillesDesVues = mapOf(
         CatalogView.Albums to grilleAlbums,
         CatalogView.Artistes to grilleArtistes,
         CatalogView.Radios to grilleRadios,
+        CatalogView.Podcasts to grillePodcasts,
     )
     val grille = grilleDeLaVue(
         recherche = search.isActive,
-        liste = liste,
+        contenu = contenu,
         grilleDeLaVue = grillesDesVues.getValue(vue),
         grilleRecherche = grilleRecherche,
         grilleEnAttente = grilleEnAttente,
@@ -134,8 +146,10 @@ fun ServerCatalogScreen(
     // Les radios se relisent à chaque ouverture de leur vue (`docs/radios.md`,
     // D2) : une station ajoutée depuis le bureau apparaît sans relancer
     // l'application. La liste déjà lue reste affichée pendant ce temps.
+    // Les podcasts de même (`docs/podcasts.md`, P2).
     LaunchedEffect(vue) {
         if (vue == CatalogView.Radios) actions.onLoadRadios()
+        if (vue == CatalogView.Podcasts) podcastActions.onOuvrirLaVue()
     }
 
     // Une autre requête, d'autres résultats : on les lit depuis le premier. La
@@ -156,7 +170,7 @@ fun ServerCatalogScreen(
     // tient dans l'écran, la ferait redemander aussitôt, et sans fin.
     // Les radios viennent d'un seul tenant : pas de page suivante à demander.
     val suivante = suiteDeLaVue(vue, actions)
-    if (!search.isActive && liste.hasContent && suivante != null) {
+    if (!search.isActive && liste?.hasContent == true && suivante != null) {
         LoadMoreOnApproachingEnd(gridState = grille, itemCount = liste.items.size, onLoadMore = suivante)
     }
 
@@ -191,29 +205,31 @@ fun ServerCatalogScreen(
                     CatalogView.Albums -> albumTiles(albums, actions)
                     CatalogView.Artistes -> artistRows(artists, gouttiere, actions)
                     CatalogView.Radios -> radioRows(radios, nowPlayingMediaId, gouttiere, actions)
+                    CatalogView.Podcasts -> podcastRows(podcasts, nowPlayingMediaId, gouttiere, podcastActions)
                 }
             }
         }
     }
 }
 
-/** La liste que montre la vue. */
+/** La liste que montre la vue ; aucune pour les podcasts, qui ne se paginent pas. */
 private fun listeDeLaVue(
     vue: CatalogView,
     albums: PagedList<RemoteAlbum>,
     artists: PagedList<RemoteArtist>,
     radios: PagedList<RadioStation>,
-): PagedList<*> = when (vue) {
+): PagedList<*>? = when (vue) {
     CatalogView.Albums -> albums
     CatalogView.Artistes -> artists
     CatalogView.Radios -> radios
+    CatalogView.Podcasts -> null
 }
 
-/** La page suivante de la vue ; aucune pour les radios, lues d'un seul tenant. */
+/** La page suivante de la vue ; aucune pour les radios et les podcasts, lus d'un seul tenant. */
 private fun suiteDeLaVue(vue: CatalogView, actions: CatalogActions): (() -> Unit)? = when (vue) {
     CatalogView.Albums -> actions.onLoadMoreAlbums
     CatalogView.Artistes -> actions.onLoadMoreArtists
-    CatalogView.Radios -> null
+    CatalogView.Radios, CatalogView.Podcasts -> null
 }
 
 /**
@@ -223,13 +239,13 @@ private fun suiteDeLaVue(vue: CatalogView, actions: CatalogActions): (() -> Unit
  */
 private fun grilleDeLaVue(
     recherche: Boolean,
-    liste: PagedList<*>,
+    contenu: Boolean,
     grilleDeLaVue: LazyGridState,
     grilleRecherche: LazyGridState,
     grilleEnAttente: LazyGridState,
 ): LazyGridState = when {
     recherche -> grilleRecherche
-    !liste.hasContent -> grilleEnAttente
+    !contenu -> grilleEnAttente
     else -> grilleDeLaVue
 }
 
@@ -239,9 +255,9 @@ private fun LazyGridScope.full(key: String, content: @Composable LazyGridItemSco
 }
 
 /**
- * Le choix entre les albums, les artistes et les radios du serveur, et le
- * compte. Trois pastilles serrées sous le sélecteur : elles ne pèsent pas
- * autant que lui.
+ * Le choix entre les albums, les artistes, les radios et les podcasts du
+ * serveur, et le compte. Quatre pastilles serrées sous le sélecteur : elles ne
+ * pèsent pas autant que lui.
  */
 @Composable
 private fun ViewRow(selected: CatalogView, onSelect: (CatalogView) -> Unit, onOpenAccount: () -> Unit) {
@@ -252,18 +268,27 @@ private fun ViewRow(selected: CatalogView, onSelect: (CatalogView) -> Unit, onOp
             .fillMaxWidth()
             .heightIn(min = 48.dp),
     ) {
-        CatalogView.entries.forEach { entree ->
-            SonicPill(
-                text = entree.label,
-                onClick = { onSelect(entree) },
-                selected = entree == selected,
-                compact = true,
-                // Le sélecteur de la bibliothèque, juste au-dessus, a aussi ses
-                // « Albums » et « Artistes » : ceux de l'appareil.
-                description = "${entree.label} du serveur",
-            )
+        // Les pastilles défilent quand elles ne tiennent pas (320 dp, police
+        // agrandie) : le bouton du compte garde sa place et sa taille.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            CatalogView.entries.forEach { entree ->
+                SonicPill(
+                    text = entree.label,
+                    onClick = { onSelect(entree) },
+                    selected = entree == selected,
+                    compact = true,
+                    // Le sélecteur de la bibliothèque, juste au-dessus, a aussi ses
+                    // « Albums » et « Artistes » : ceux de l'appareil.
+                    description = "${entree.label} du serveur",
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
         IconButton(onClick = onOpenAccount) {
             Icon(
                 Icons.Rounded.AccountCircle,

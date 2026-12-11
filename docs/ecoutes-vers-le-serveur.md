@@ -48,7 +48,9 @@ seule fois, et l'historique comme l'envoi le reçoivent. `submission` vaut
 
 **N2. Une piste de l'appareil ne part jamais.** Elle n'a pas d'identifiant côté
 serveur. Une piste du serveur dont l'identifiant n'est pas un UUID ne part pas
-non plus : le serveur la refuserait à chaque essai.
+non plus : le serveur la refuserait à chaque essai. Ni une radio, ni un
+épisode de podcast, qui ne sont pas des pistes du serveur et n'entrent pas
+dans l'historique local (D8 de `docs/radios.md`, P7 de `docs/podcasts.md`).
 
 **N3. Une écoute appartient au compte ouvert quand elle est notée** — l'adresse
 et le nom d'utilisateur, la clé que la suggestion du jour emploie déjà.

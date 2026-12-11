@@ -101,6 +101,9 @@ import app.waveflow.ui.playlists.PlaylistsScreen
 import app.waveflow.ui.playlists.PlaylistsViewModel
 import app.waveflow.ui.playlists.avecLeServeur
 import app.waveflow.ui.playlists.sectionDuServeur
+import app.waveflow.ui.podcasts.PodcastChannelScreen
+import app.waveflow.ui.podcasts.PodcastsViewModel
+import app.waveflow.ui.podcasts.podcastActions
 import app.waveflow.ui.quality.StreamQualityViewModel
 import app.waveflow.ui.search.SearchScreen
 import app.waveflow.ui.search.SearchViewModel
@@ -204,6 +207,7 @@ private fun WaveFlowRoot(
     val searchViewModel: SearchViewModel = viewModel(factory = SearchViewModel.Factory)
     val serverViewModel: ServerViewModel = viewModel(factory = ServerViewModel.Factory)
     val catalogViewModel: CatalogViewModel = viewModel(factory = CatalogViewModel.Factory)
+    val podcastsViewModel: PodcastsViewModel = viewModel(factory = PodcastsViewModel.Factory)
     val cacheViewModel: CacheViewModel = viewModel(factory = CacheViewModel.Factory)
     val qualityViewModel: StreamQualityViewModel = viewModel(factory = StreamQualityViewModel.Factory)
     // La même instance que celle qui habille le thème : demandée ici, au-dessus
@@ -605,6 +609,7 @@ private fun WaveFlowRoot(
                                 .collectAsStateWithLifecycle()
                             val radios by catalogViewModel.radios
                                 .collectAsStateWithLifecycle()
+                            val podcasts by podcastsViewModel.vue.collectAsStateWithLifecycle()
                             val notation = rememberNotationDePiste()
 
                             ServerCatalogScreen(
@@ -636,6 +641,10 @@ private fun WaveFlowRoot(
                                         }
                                     },
                                 ),
+                                podcasts = podcasts,
+                                podcastActions = podcastActions(podcastsViewModel, playerViewModel::playEpisode) {
+                                    navController.navigate(Routes.serverPodcastDetail(it.id))
+                                },
                             )
                             notation.Feuille(
                                 persoDesEntites,
@@ -740,6 +749,33 @@ private fun WaveFlowRoot(
                             onOpenAlbum = { navController.navigate(Routes.serverAlbumDetail(it.id)) },
                             onLoad = { catalogViewModel.openArtist(artistId) },
                             persoDe = persoDesEntites,
+                        )
+                    }
+
+                    composable(
+                        route = Routes.SERVER_PODCAST_DETAIL,
+                        arguments = listOf(navArgument(Routes.ARG_CHANNEL_ID) { type = NavType.StringType }),
+                    ) { entry ->
+                        val channelId = entry.arguments?.getString(Routes.ARG_CHANNEL_ID)
+                            ?: return@composable
+                        val page by podcastsViewModel.page.collectAsStateWithLifecycle()
+                        val vue by podcastsViewModel.vue.collectAsStateWithLifecycle()
+                        PodcastChannelScreen(
+                            channelId = channelId,
+                            page = page,
+                            session = serverState.sessionStatus,
+                            gestion = vue.gestion,
+                            nowPlayingMediaId = playerState.track?.mediaId,
+                            actions = podcastActions(
+                                podcastsViewModel,
+                                playerViewModel::playEpisode,
+                                depuisLaPage = true,
+                            ) {
+                            },
+                            onBack = { navController.popBackStack() },
+                            onLoad = { podcastsViewModel.ouvrirAbonnement(channelId) },
+                            onSuivre = podcastsViewModel::suivreLesTelechargements,
+                            onSeDesabonner = podcastsViewModel::seDesabonner,
                         )
                     }
 

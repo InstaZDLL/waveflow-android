@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -12,6 +13,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import app.waveflow.data.remote.ServerException
+import app.waveflow.model.PodcastEpisode
 import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
@@ -61,13 +63,13 @@ class Media3PlaybackController(
 
     /**
      * La lecture choisie avant la liaison, lancée à la connexion : une radio,
-     * ou une file du serveur.
+     * un épisode de podcast, ou une file du serveur.
      *
      * Seuls les écrans gardés par la permission audio lient le service ;
-     * l'écran Serveur, d'où l'on choisit une radio, ne l'est pas, ni la
-     * section du serveur des playlists (`docs/playlists-du-serveur.md`, PL1).
-     * Sans la permission, la lecture lance donc elle-même la liaison, et
-     * l'attend ici ([jouerOuAttendre]).
+     * l'écran Serveur, d'où l'on choisit une radio ou un épisode, ne l'est
+     * pas, ni la section du serveur des playlists
+     * (`docs/playlists-du-serveur.md`, PL1). Sans la permission, la lecture
+     * lance donc elle-même la liaison, et l'attend ici ([jouerOuAttendre]).
      */
     private var pendingLecture: ((MediaController) -> Unit)? = null
 
@@ -150,8 +152,8 @@ class Media3PlaybackController(
 
     /**
      * La liaison a échoué (service refusé, introuvable). La tentative ratée ne
-     * verrouille pas la suivante : [connect] la refera, et une station touchée
-     * de nouveau la relance. La demande qui l'attendait est perdue, et cela se
+     * verrouille pas la suivante : [connect] la refera, et une station ou un
+     * épisode touché de nouveau la relance. La demande qui l'attendait est perdue, et cela se
      * dit, plutôt qu'un appui resté sans effet. Sans demande en attente, on
      * reste simplement déconnecté, comme avant.
      */
@@ -204,7 +206,16 @@ class Media3PlaybackController(
         }
     }
 
-    override fun playRadio(station: RadioStation) = jouerOuAttendre { jouerLaRadio(it, station) }
+    override fun playRadio(station: RadioStation) = jouerSeul(station.toMediaItem())
+
+    override fun playEpisode(episode: PodcastEpisode) = jouerSeul(episode.toMediaItem())
+
+    /**
+     * Une station (D10 de `docs/radios.md`) ou un épisode (P5 de
+     * `docs/podcasts.md`), seul dans la file ; sans liaison, il l'attend
+     * comme toute lecture ([jouerOuAttendre]).
+     */
+    private fun jouerSeul(item: MediaItem) = jouerOuAttendre { jouerLeSeul(it, item) }
 
     /**
      * Lance [lecture] sur le service lié ; sans liaison, la garde pour la
@@ -222,10 +233,10 @@ class Media3PlaybackController(
         lecture(ctrl)
     }
 
-    private fun jouerLaRadio(ctrl: MediaController, station: RadioStation) {
-        // D10 : la station seule, rien avant ni après elle.
+    private fun jouerLeSeul(ctrl: MediaController, item: MediaItem) {
+        // Rien avant ni après lui.
         ctrl.shuffleModeEnabled = false
-        ctrl.setMediaItem(station.toMediaItem())
+        ctrl.setMediaItem(item)
         ctrl.prepare()
         ctrl.play()
     }

@@ -14,6 +14,7 @@ import app.waveflow.data.PreferencesStore
 import app.waveflow.data.RoomPlayHistoryRepository
 import app.waveflow.data.RoomPlaylistRepository
 import app.waveflow.data.TirageStore
+import app.waveflow.data.local.EcritureEnAttenteEntity
 import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.data.lyrics.EmbeddedLyricsReader
 import app.waveflow.data.lyrics.LyricsRepository
@@ -28,13 +29,18 @@ import app.waveflow.data.remote.FileDesEcritures
 import app.waveflow.data.remote.HttpCatalogApi
 import app.waveflow.data.remote.HttpEcoutesApi
 import app.waveflow.data.remote.HttpPlaylistsApi
+import app.waveflow.data.remote.HttpPodcastsApi
 import app.waveflow.data.remote.HttpServerApi
 import app.waveflow.data.remote.HttpSynchroApi
 import app.waveflow.data.remote.PlaylistsDuServeur
+import app.waveflow.data.remote.PodcastsRepository
+import app.waveflow.data.remote.PositionsDesEpisodes
 import app.waveflow.data.remote.ReleveDesDonnees
 import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerImageAuthInterceptor
 import app.waveflow.data.remote.ServerSessionRepository
+import app.waveflow.data.remote.SignetsDesEpisodes
+import app.waveflow.data.remote.episodesEnAttente
 import app.waveflow.data.tirageStoreOf
 import app.waveflow.playback.AbLoop
 import app.waveflow.playback.Media3PlaybackController
@@ -50,6 +56,7 @@ import coil.ImageLoaderFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -250,8 +257,38 @@ class AppContainer(app: Application) {
         session = serverSessionRepository,
     )
 
-    /** Les signets des pistes longues, au fil de la lecture (D29). */
-    val signetsDuLecteur = SignetsDuLecteur(magasin = donneesPersonnelles, portee = applicationScope)
+    /**
+     * Les positions des épisodes de podcast, en mémoire : celles que rend le
+     * serveur et celles que le téléphone écrit (`docs/podcasts.md`, P10).
+     */
+    private val positionsDesEpisodes = PositionsDesEpisodes(epoqueDe = donneesPersonnelles::epoque)
+
+    /** La file d'écritures d'un compte, dans l'ordre. */
+    private val ecrituresDe: suspend (String) -> List<EcritureEnAttenteEntity> =
+        { compte -> database.ecrituresEnAttenteDao().observer(compte).first() }
+
+    /** Les podcasts du serveur (`docs/podcasts.md`). */
+    val podcastsRepository = PodcastsRepository(
+        api = HttpPodcastsApi(serverHttp),
+        session = serverSessionRepository,
+        positions = positionsDesEpisodes,
+        enAttente = { compte -> episodesEnAttente(ecrituresDe(compte)) },
+    )
+
+    /**
+     * Les signets des pistes longues (D29) et des épisodes de podcast
+     * (P8 à P10 de `docs/podcasts.md`), au fil de la lecture.
+     */
+    val signetsDuLecteur = SignetsDuLecteur(
+        magasin = donneesPersonnelles,
+        portee = applicationScope,
+        magasinDesEpisodes = SignetsDesEpisodes(
+            positions = positionsDesEpisodes,
+            epoqueDe = donneesPersonnelles::epoque,
+            mettreEnFile = donneesPersonnelles::mettreEnFileDepuis,
+            ecrituresDe = ecrituresDe,
+        ),
+    )
 
     /** Les playlists du serveur, les intelligentes, la file laissée ailleurs et les partages. */
     val playlistsDuServeur = PlaylistsDuServeur(

@@ -8,6 +8,7 @@ import app.waveflow.model.AppPreferences
 import app.waveflow.model.PlaybackSpeed
 import app.waveflow.model.Playlist
 import app.waveflow.model.PlaylistEntry
+import app.waveflow.model.PodcastEpisode
 import app.waveflow.model.RadioStation
 import app.waveflow.model.ReglagesEgaliseur
 import app.waveflow.model.ReglagesReplayGain
@@ -165,6 +166,7 @@ class FakePlaybackController : PlaybackController {
     val playRemoteCalls = mutableListOf<Pair<List<RemoteSong>, Int>>()
     val reprisesDeFile = mutableListOf<Triple<List<RemoteSong>, Int, Long>>()
     val playRadioCalls = mutableListOf<RadioStation>()
+    val playEpisodeCalls = mutableListOf<PodcastEpisode>()
     val playShuffledCalls = mutableListOf<List<Song>>()
     val playRemoteShuffledCalls = mutableListOf<List<RemoteSong>>()
     val playFromSearchCalls = mutableListOf<VoiceRequest>()
@@ -208,6 +210,10 @@ class FakePlaybackController : PlaybackController {
 
     override fun playRadio(station: RadioStation) {
         playRadioCalls += station
+    }
+
+    override fun playEpisode(episode: PodcastEpisode) {
+        playEpisodeCalls += episode
     }
 
     override fun playShuffled(songs: List<Song>) {

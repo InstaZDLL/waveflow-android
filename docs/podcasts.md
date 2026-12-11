@@ -66,7 +66,9 @@ code, au commit `1a28ae8d` : `docs/rfcs/RFC-025-smart-playlists-and-podcasts.md`
 ### La liste
 
 **P1. Les podcasts se lisent dans l'écran Serveur de la Bibliothèque**, sous
-une quatrième pastille « Podcasts », après « Radios ». La vue montre, dans cet
+une quatrième pastille « Podcasts », après « Radios » ; quand les pastilles
+ne tiennent pas dans la largeur, elles défilent, et le bouton du compte garde
+sa place. La vue montre, dans cet
 ordre, les « Derniers épisodes » (les 20 plus récents, tous abonnements
 confondus) puis les « Abonnements ». Toucher un abonnement ouvre sa page : son
 titre, sa description, puis ses épisodes, du plus récent au plus ancien. La
@@ -78,8 +80,8 @@ une relecture, ce qui était affiché reste, et un échec ne l'efface pas : il s
 dit dessous, avec « Réessayer ». Tout se vide à la déconnexion, et se relit
 quand un autre compte s'ouvre. Une page d'abonnement ouverte quand le compte
 change se relit sous le nouveau s'il est du même serveur ; venue d'un autre
-serveur, elle le dit et ne relit rien : un identifiant ne vaut que pour le
-serveur qui l'a donné.
+serveur, elle le dit et ne relit rien, même rouverte : un identifiant ne vaut
+que pour le serveur qui l'a donné.
 
 **P3. Fonction éteinte.** Un serveur qui rend `enabled: false` sans
 abonnement fait dire à la vue que les podcasts n'y sont pas activés. S'il en
@@ -96,7 +98,9 @@ n'est jamais demandée à l'hôte du flux.
 
 ### La lecture
 
-**P5. Jouer un épisode remplace la file par lui seul**, sans aléatoire. Rien
+**P5. Jouer un épisode remplace la file par lui seul**, sans aléatoire.
+Comme une station, il lance lui-même la liaison au lecteur si rien ne l'a
+faite (l'écran Serveur ne la fait pas sans la permission audio). Rien
 ne vient avant ni après : un épisode n'est pas un morceau d'album. Son
 `mediaId` est `episode:<id>` (`estUnEpisode`) ; son URI est le marqueur des
 pistes du serveur, `waveflow://track/<id>`, si bien qu'il suit toute la chaîne
@@ -153,9 +157,13 @@ l'épisode, qui se garde en mémoire à chaque lecture de la vue ou d'une page.
 3. sinon la dernière écriture remise, que la relève suivante retirera ;
 4. sinon rien.
 
-Une lecture du serveur partie avant une écriture du téléphone ne remplace pas
-la position que celle-ci a laissée en mémoire : sa réponse peut porter la
-position d'avant.
+Une lecture du serveur ne remplace pas une position que le serveur n'avait pas
+encore quand elle est partie : celle d'une écriture du téléphone faite
+pendant la requête, ou encore dans la file, pas remise, à son départ. Sa
+réponse porte la position d'avant ; gardée en mémoire, elle passerait devant
+l'écriture une fois remise. Des données effacées (D8 bis) emportent les
+positions que la mémoire tenait pour ce compte, comme la file qu'elles vident,
+et une lecture partie avant l'effacement ne range rien.
 
 ### La gestion
 
@@ -166,7 +174,11 @@ position d'avant.
 - **S'abonner**, dans la vue, en tapant l'adresse du flux. Un abonnement
   réussi relit la vue. Un refus se dit : « Déjà abonné, ou le serveur tient
   déjà autant d'abonnements qu'il peut. » (`409`), « Ce flux n'a pas pu être
-  lu. » (`422`), suivi de la raison que donne le serveur ;
+  lu : vérifiez l'adresse. » (`422`). La raison détaillée du serveur n'est
+  pas reprise : elle est en anglais, et l'adresse est ce que l'on peut
+  corriger. Le formulaire reste ouvert sur un refus, et se ferme sur un
+  abonnement réussi. Fermé avant la réponse, il ne la garde pas pour sa
+  prochaine ouverture : un refus se dit alors dans la vue ;
 - **Actualiser**, dans la vue : le serveur relit tous les flux en
   arrière-plan ; la vue se relit tout de suite, puis de nouveau au bout de
   10 s ;
@@ -182,7 +194,8 @@ Supprimer le fichier d'un épisode ne se fait pas depuis l'application.
 pas des données personnelles, et l'utilisateur attend leur réponse. Elles ne
 suivent pas les redirections (comme les écritures du lot 16) et ne se
 rejouent pas d'elles-mêmes. Un jeton refusé se renouvelle, et l'écriture fait
-un second essai, comme le catalogue.
+un second essai, comme le catalogue, mais seulement sous le même compte :
+une écriture de gestion ne part jamais sous un autre que celui qui l'a lancée.
 
 **P13. Un téléchargement se suit.** Tant qu'un épisode de la page ouverte est
 `downloading`, la page se relit toutes les 5 s, au plus 120 fois (dix
@@ -197,3 +210,6 @@ plus suivie.
   (OPML).
 - Afficher l'adresse d'un flux, même au gestionnaire.
 - Une vitesse propre aux podcasts : la vitesse est celle du lecteur (P6).
+- Les actions de gestion de la page d'un abonnement suivent `can_manage`, que
+  le serveur ne rend qu'avec la vue : une page rouverte après la mort du
+  processus, avant que la vue soit relue, ne les montre pas.

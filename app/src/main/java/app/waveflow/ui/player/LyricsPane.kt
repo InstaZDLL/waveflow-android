@@ -167,6 +167,8 @@ internal fun missingLyricsDetail(source: TrackSource): String = when (source) {
     // Le lecteur ne propose pas les paroles d'une radio (D17 de
     // `docs/radios.md`) ; dit au cas où un panneau resté ouvert les montrerait.
     TrackSource.Radio -> "Une radio en direct n'a pas de paroles."
+    // Le serveur n'en garde pour aucun épisode (P5 de `docs/podcasts.md`).
+    TrackSource.Episode -> "Un épisode de podcast n'a pas de paroles."
 }
 
 /**
