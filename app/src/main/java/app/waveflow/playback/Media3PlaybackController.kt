@@ -9,6 +9,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import app.waveflow.data.remote.ServerException
 import app.waveflow.model.RadioStation
@@ -16,6 +17,7 @@ import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
 import app.waveflow.model.VoiceRequest
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +29,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /**
  * Implémentation Media3 de [PlaybackController].
@@ -293,6 +297,25 @@ class Media3PlaybackController(
 
     override fun seekTo(positionMs: Long) {
         controller?.seekTo(positionMs.coerceAtLeast(0L))
+    }
+
+    /**
+     * Par la session : c'est le service qui sait quelle lecture est en cours.
+     * Attend sa réponse ; une commande perdue (contrôleur relâché, service
+     * parti) vaut un refus.
+     */
+    override suspend fun revenirAuDebut(lecture: Long): Boolean {
+        val ctrl = controller ?: return false
+        val reponse = ctrl.sendCustomCommand(DEPUIS_LE_DEBUT, argumentsDepuisLeDebut(lecture))
+        return suspendCancellableCoroutine { suite ->
+            reponse.addListener(
+                {
+                    val faite = runCatching { reponse.get().resultCode == SessionResult.RESULT_SUCCESS }
+                    suite.resume(faite.getOrDefault(false))
+                },
+                MoreExecutors.directExecutor(),
+            )
+        }
     }
 
     override fun currentPositionMs(): Long =

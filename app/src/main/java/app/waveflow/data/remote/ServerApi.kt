@@ -67,9 +67,17 @@ sealed class ServerException(
      * @property httpCode le code de la réponse quand le serveur en a rendu
      *   une, `null` pour un refus du client lui-même. Un `404` (ressource
      *   inconnue) ne se traite pas comme un `429` (réessayer plus tard).
+     * @property code le `code` du corps d'erreur du serveur, quand il en a
+     *   rendu un. Deux `409` s'y distinguent : `cursor_expired` demande un
+     *   nouvel instantané, `conflict` un nouvel identifiant d'opération
+     *   (`docs/donnees-personnelles.md`, D5 et D20).
      */
-    class Rejected(message: String, val httpCode: Int? = null, cause: Throwable? = null) :
-        ServerException(message, cause)
+    class Rejected(
+        message: String,
+        val httpCode: Int? = null,
+        cause: Throwable? = null,
+        val code: String? = null,
+    ) : ServerException(message, cause)
 
     /** Serveur injoignable, TLS invalide, coupure en cours de route. */
     class Unreachable(message: String, cause: Throwable? = null) :

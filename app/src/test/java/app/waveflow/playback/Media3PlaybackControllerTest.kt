@@ -13,15 +13,19 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import androidx.test.core.app.ApplicationProvider
+import app.waveflow.WaveFlowApp
 import app.waveflow.testing.remoteSong
 import app.waveflow.testing.song
 import app.waveflow.ui.home.listeningKicker
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.nextUp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,6 +112,8 @@ class Media3PlaybackControllerTest {
         controleur.cycleRepeatMode()
 
         assertEquals(PlaybackState(), controleur.state.value)
+        // Sans liaison, « Depuis le début » ne se fait pas, et le dit (D29).
+        assertFalse(runBlocking { controleur.revenirAuDebut(1L) })
     }
 
     @Test
@@ -651,6 +657,44 @@ class Media3PlaybackControllerTest {
         attendre("la position du déplacement") { controleur.state.value.positionMs == 4_000L }
         assertFalse(controleur.state.value.isPlaying)
     }
+
+    /**
+     * « Depuis le début » d'une reprise au signet (D29 de
+     * `docs/donnees-personnelles.md`) : le service ne ramène à 0:00 que la
+     * lecture que l'avis visait, vérifiée sur son fil au moment du saut.
+     */
+    @Test
+    fun `depuis le debut ne ramene a zero que la lecture visee`() {
+        val controleur = controleurConnecte()
+        val morceau = song(1).copy(uri = Uri.fromFile(wav(secondes = 10)), durationMs = 10_000L)
+        controleur.play(listOf(morceau), startIndex = 0)
+        attendre("la lecture", avancerHorloge = true) { controleur.state.value.isPlaying }
+        controleur.playPause()
+        attendre("la pause") { !controleur.state.value.isPlaying }
+        // Voir `un deplacement en pause publie sa position`.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+        controleur.seekTo(4_000L)
+        attendre("la position du déplacement") { controleur.state.value.positionMs == 4_000L }
+        val lecture = (app as WaveFlowApp).container.signetsDuLecteur.lecture.value!!.numero
+
+        // L'avis visait une lecture d'avant : le service refuse, et le dit.
+        val perimee = reponseDe { controleur.revenirAuDebut(lecture - 1) }
+        attendre("la réponse à l'avis périmé") { perimee.isCompleted }
+        assertFalse(runBlocking { perimee.await() })
+        assertEquals(4_000L, controleur.state.value.positionMs)
+
+        val visee = reponseDe { controleur.revenirAuDebut(lecture) }
+        attendre("la réponse à l'avis") { visee.isCompleted }
+        assertTrue(runBlocking { visee.await() })
+        attendre("le retour au début") { controleur.state.value.positionMs == 0L }
+    }
+
+    /**
+     * Lance une commande suspendue sur le fil principal sans le bloquer : sa
+     * réponse arrive par les messages que [attendre] écoule.
+     */
+    private fun <T> reponseDe(commande: suspend () -> T): Deferred<T> =
+        CoroutineScope(Dispatchers.Unconfined).async { commande() }
 
     // ------------------------------------------------------------------
     // La fin de la file (#122)

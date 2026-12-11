@@ -8,13 +8,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.data.remote.EntiteDuServeur
+import app.waveflow.data.remote.SORTE_ALBUM
+import app.waveflow.data.remote.SORTE_ARTISTE
+import app.waveflow.data.remote.SORTE_PISTE
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.RemoteArtistDetail
@@ -30,7 +44,16 @@ import app.waveflow.ui.components.AlbumTile
 import app.waveflow.ui.components.CAROUSEL_SPACING
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.TrackRow
+import app.waveflow.ui.perso.BoutonFavori
+import app.waveflow.ui.perso.FeuilleDeNote
+import app.waveflow.ui.perso.PersoDe
+import app.waveflow.ui.perso.PersoDeLEntite
+import app.waveflow.ui.perso.SANS_PERSO
+import app.waveflow.ui.perso.libelleDeLaNote
+import app.waveflow.ui.perso.menuDePiste
+import app.waveflow.ui.perso.rememberNotationDePiste
 import app.waveflow.ui.server.SessionStatus
+import app.waveflow.ui.theme.WaveFlowTheme
 
 /**
  * La page d'un album du serveur : la page de collection du lot 5
@@ -48,6 +71,9 @@ import app.waveflow.ui.server.SessionStatus
  * @param onPlay lance la file [queue] — l'album, dans son ordre — à [song].
  * @param onLoad demande le détail de l'album : la page l'appelle d'elle-même
  *   dès qu'il y a une session, puis à chaque Réessayer.
+ * @param persoDe le favori et la note de l'album et de ses pistes : le cœur
+ *   et « Noter… » dans la barre, et le menu ⋮ de chaque piste
+ *   (`docs/donnees-personnelles.md`, D24 et D25).
  */
 @Composable
 fun RemoteAlbumScreen(
@@ -61,12 +87,14 @@ fun RemoteAlbumScreen(
     onLoad: () -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
+    persoDe: PersoDe = SANS_PERSO,
 ) {
     LoadOnSession(albumId, session, onLoad)
     val page = remotePageOf(state, albumId, session)
     val detail = (page as? RemotePage.Ready<RemoteAlbumDetail>)?.value
     val songs = detail?.songs.orEmpty()
     val artiste = detail?.album?.artist.orUnknownArtist()
+    val notation = rememberNotationDePiste()
     CollectionPage(
         kind = CollectionKind.Album,
         title = detail?.album?.title.orEmpty(),
@@ -79,6 +107,7 @@ fun RemoteAlbumScreen(
         onBack = onBack,
         modifier = modifier,
         bottomPadding = bottomPadding,
+        barActions = { ActionsPerso(detail?.album?.title.orEmpty(), persoDe(EntiteDuServeur(SORTE_ALBUM, albumId))) },
     ) { gouttiere, _ ->
         when (page) {
             // Rendues par la page, sans liste.
@@ -102,11 +131,15 @@ fun RemoteAlbumScreen(
                         showArtwork = false,
                         onClick = { onPlay(songs, song) },
                         horizontalPadding = gouttiere,
+                        menu = menuDePiste(persoDe(EntiteDuServeur(SORTE_PISTE, song.id))) { compte ->
+                            notation.ouvrir(compte, song.id, song.title)
+                        },
                     )
                 }
             }
         }
     }
+    notation.Feuille(persoDe, sessionFermee = session == SessionStatus.Closed)
 }
 
 /**
@@ -118,7 +151,8 @@ fun RemoteAlbumScreen(
  * de charger chacun d'eux d'abord.
  *
  * Comme celle d'un album, elle attend la relecture de la session ([session])
- * et demande son détail ([onLoad]) dès qu'il y en a une.
+ * et demande son détail ([onLoad]) dès qu'il y en a une. Son cœur et
+ * « Noter… » sont dans sa barre ([persoDe], D24).
  */
 @Composable
 fun RemoteArtistScreen(
@@ -130,6 +164,7 @@ fun RemoteArtistScreen(
     onLoad: () -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
+    persoDe: PersoDe = SANS_PERSO,
 ) {
     LoadOnSession(artistId, session, onLoad)
     val page = remotePageOf(state, artistId, session)
@@ -148,6 +183,9 @@ fun RemoteArtistScreen(
         onBack = onBack,
         modifier = modifier,
         bottomPadding = bottomPadding,
+        barActions = {
+            ActionsPerso(detail?.artist?.name.orEmpty(), persoDe(EntiteDuServeur(SORTE_ARTISTE, artistId)))
+        },
     ) { gouttiere, largeur ->
         when (page) {
             // Rendues par la page, sans liste.
@@ -165,6 +203,26 @@ fun RemoteArtistScreen(
             }
         }
     }
+}
+
+/**
+ * Le cœur et « Noter… » d'un album ou d'un artiste du serveur, dans la barre
+ * de sa page (D24, D25) ; rien sans session.
+ */
+@Composable
+private fun ActionsPerso(titre: String, perso: PersoDeLEntite?) {
+    perso ?: return
+    var noter by rememberSaveable { mutableStateOf(false) }
+    BoutonFavori(favori = perso.favori, onClick = perso.onBasculerFavori, teinte = WaveFlowTheme.colors.ink)
+    IconButton(onClick = { noter = true }) {
+        Icon(
+            imageVector = if (perso.note > 0) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+            contentDescription = "Noter…",
+            tint = if (perso.note > 0) WaveFlowTheme.colors.accent else WaveFlowTheme.colors.ink,
+            modifier = Modifier.semantics { stateDescription = libelleDeLaNote(perso.note) },
+        )
+    }
+    if (noter) FeuilleDeNote(titre = titre, note = perso.note, onNoter = perso.onNoter, onDismiss = { noter = false })
 }
 
 /**

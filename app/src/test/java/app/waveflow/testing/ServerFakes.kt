@@ -450,7 +450,7 @@ class PagingCatalogApi(
 class FakeSessionStore(
     private var stored: ServerSession = ServerSession.Disconnected,
     /** Si non nul, toute écriture ou effacement échoue avec cette exception. */
-    private val writeFailure: Throwable? = null,
+    var writeFailure: Throwable? = null,
     /** Si non nul, la lecture échoue avec cette exception, comme le vrai magasin hors IOException. */
     private val readFailure: Throwable? = null,
 ) : SessionStore {

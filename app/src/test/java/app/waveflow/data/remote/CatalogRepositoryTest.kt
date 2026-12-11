@@ -1,5 +1,6 @@
 package app.waveflow.data.remote
 
+import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeCatalogApi
 import app.waveflow.testing.FakeServerApi
@@ -45,6 +46,36 @@ class CatalogRepositoryTest {
         assertEquals("https://musique.test", catalog.lastServerUrl)
         assertEquals("wfa_stocke", catalog.lastAccessToken)
         assertEquals(10 to 20, catalog.lastPage)
+    }
+
+    @Test
+    fun `les fiches d'une liste se rangent avec le nombre d'effacements lu avant la requete`() = runTest {
+        var effacements = 0
+        val ranges = mutableListOf<Pair<String, Int>>()
+        // « Se déconnecter et effacer », puis la reconnexion au même compte,
+        // pendant que la liste est en vol.
+        val catalog = object : CatalogApi by FakeCatalogApi() {
+            override suspend fun albums(
+                serverUrl: String,
+                accessToken: String,
+                offset: Int,
+                limit: Int,
+            ): List<RemoteAlbum> {
+                effacements++
+                return listOf(RemoteAlbum("a1", "Aube", artist = null, artistId = null, year = null, artworkUri = null))
+            }
+        }
+        val repository = CatalogRepository(
+            catalog,
+            connectedSessionRepository(),
+            effacement = { effacements },
+            rangerLesFiches = { compte, effacement, _ -> ranges += compte to effacement },
+        )
+
+        repository.albums(0)
+
+        // La relève compare ce nombre au sien, et jette les fiches.
+        assertEquals(listOf(cleDuCompte("https://musique.test", "admin") to 0), ranges)
     }
 
     @Test

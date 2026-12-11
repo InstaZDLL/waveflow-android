@@ -1,0 +1,231 @@
+package app.waveflow.data.remote
+
+import android.content.Context
+import android.database.sqlite.SQLiteException
+import androidx.test.core.app.ApplicationProvider
+import app.waveflow.data.local.DonneesPersoDao
+import app.waveflow.data.local.SignetEntity
+import app.waveflow.data.local.WaveFlowDatabase
+import app.waveflow.model.ServerSession
+import app.waveflow.testing.FakeServerApi
+import app.waveflow.testing.FakeSessionStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Les écritures du lecteur face à l'effacement d'un compte
+ * (`docs/donnees-personnelles.md`, D8 bis, D29) : la file est la vraie table
+ * Room.
+ */
+@RunWith(RobolectricTestRunner::class)
+class DonneesPersonnellesTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private lateinit var base: WaveFlowDatabase
+
+    @Before
+    fun setUp() {
+        effacerLaBase()
+        base = WaveFlowDatabase.build(context)
+    }
+
+    @After
+    fun tearDown() {
+        base.close()
+        effacerLaBase()
+    }
+
+    @Test
+    fun `un signet d'une lecture commencee avant l'effacement de son compte n'entre pas en file`() = runTest {
+        val session = sessionOuverte()
+        val donnees = donnees(session)
+        // La piste commence sous admin.
+        val epoque = donnees.epoque(COMPTE)
+
+        session.disconnect()
+        donnees.effacerLesDonnees(COMPTE, donnees.ouvertures(COMPTE))
+        // Elle joue encore : la pause, puis la fin.
+        val pose = donnees.poserSignet(COMPTE, epoque, PISTE, 20 * MINUTE)
+        val efface = donnees.effacerSignet(COMPTE, epoque, PISTE)
+
+        assertFalse(pose)
+        assertFalse(efface)
+        assertTrue(base.ecrituresEnAttenteDao().toutes().isEmpty())
+        // Une lecture commencée après l'effacement écrit de nouveau.
+        assertTrue(donnees.poserSignet(COMPTE, donnees.epoque(COMPTE), PISTE, 20 * MINUTE))
+    }
+
+    @Test
+    fun `une simple deconnexion garde le signet de la piste en cours pour la reconnexion`() = runTest {
+        val session = sessionOuverte()
+        val donnees = donnees(session)
+        val epoque = donnees.epoque(COMPTE)
+
+        session.disconnect()
+
+        assertTrue(donnees.poserSignet(COMPTE, epoque, PISTE, 20 * MINUTE))
+        assertEquals(listOf(COMPTE), base.ecrituresEnAttenteDao().toutes().map { it.compte })
+    }
+
+    @Test
+    fun `un coeur ou une note d'un compte qui n'est plus ouvert ne s'ecrit ni sous lui ni sous le suivant`() =
+        runTest {
+            val session = sessionOuverte()
+            val donnees = donnees(session)
+            // Le toucher part sous admin ; avant qu'il ait le verrou, bruno se connecte.
+            session.disconnect()
+            session.connect(URL_DU_SERVEUR, "bruno", "secret")
+
+            assertFalse(donnees.basculerFavori(COMPTE, EntiteDuServeur(SORTE_PISTE, PISTE)))
+            assertFalse(donnees.noter(COMPTE, EntiteDuServeur(SORTE_PISTE, PISTE), 4))
+            assertTrue(base.ecrituresEnAttenteDao().toutes().isEmpty())
+            // Sous le compte ouvert, le cœur s'écrit.
+            assertTrue(donnees.basculerFavori(BRUNO, EntiteDuServeur(SORTE_PISTE, PISTE)))
+        }
+
+    @Test
+    fun `un effacement reessaye apres la reouverture du compte ne touche pas ses donnees`() = runTest {
+        val session = sessionOuverte()
+        val donnees = donnees(session)
+        // « Se déconnecter et effacer » : la demande vaut pour la session fermée.
+        session.disconnect()
+        val demande = donnees.ouvertures(COMPTE)
+        // Avant « Réessayer », admin se reconnecte et touche un cœur.
+        session.connect(URL_DU_SERVEUR, "admin", "secret")
+        assertTrue(donnees.basculerFavori(COMPTE, EntiteDuServeur(SORTE_PISTE, PISTE)))
+
+        assertFalse(donnees.effacerLesDonnees(COMPTE, demande))
+        // Puis se déconnecte simplement : la demande reste d'une autre session.
+        session.disconnect()
+        assertFalse(donnees.effacerLesDonnees(COMPTE, demande))
+
+        assertEquals(listOf(COMPTE), base.ecrituresEnAttenteDao().toutes().map { it.compte })
+        // La demande de cette déconnexion-ci efface.
+        assertTrue(donnees.effacerLesDonnees(COMPTE, donnees.ouvertures(COMPTE)))
+        assertTrue(base.ecrituresEnAttenteDao().toutes().isEmpty())
+    }
+
+    @Test
+    fun `la vue se relit a chaque ecriture, meme quand le nombre de lignes ne change pas`() = runTest {
+        val donnees = donnees(sessionOuverte())
+        val dao = base.donneesPersoDao()
+        dao.insererSignets(listOf(SignetEntity(COMPTE, PISTE, 10 * MINUTE, commentaire = null, majLeMs = 1)))
+        val vue = MutableStateFlow<VueDesDonnees?>(null)
+        backgroundScope.launch(Dispatchers.Default) { donnees.vue(COMPTE).collect { vue.value = it } }
+        attendre { vue.value?.signet(PISTE) == 10 * MINUTE }
+
+        // La relève déplace le signet : la ligne remplacée, autant de lignes qu'avant.
+        dao.insererSignets(listOf(SignetEntity(COMPTE, PISTE, 20 * MINUTE, commentaire = null, majLeMs = 2)))
+
+        attendre { vue.value?.signet(PISTE) == 20 * MINUTE }
+    }
+
+    @Test
+    fun `une vue tombee sur une base illisible le dit, et repart a la releve suivante`() = runTest {
+        val pannes = AtomicInteger(1)
+        val illisibleUneFois = object : DonneesPersoDao by base.donneesPersoDao() {
+            override fun observerLaVue(compte: String): Flow<Long> = if (pannes.getAndDecrement() > 0) {
+                flow { throw SQLiteException("disque illisible") }
+            } else {
+                base.donneesPersoDao().observerLaVue(compte)
+            }
+        }
+        val donnees = donnees(sessionOuverte(), illisibleUneFois)
+        val etat = MutableStateFlow<EtatDeLaVue>(EtatDeLaVue.Chargement)
+        backgroundScope.launch(Dispatchers.Default) { donnees.etatOuvert.collect { etat.value = it } }
+        attendre { etat.value == EtatDeLaVue.Illisible }
+
+        // La page des favoris s'ouvre, ou son Réessayer est touché.
+        donnees.relever()
+
+        attendre { etat.value is EtatDeLaVue.Prete }
+    }
+
+    @Test
+    fun `pendant la relecture de la session la vue charge, puis dit l'absence de session`() = runTest {
+        val session = ServerSessionRepository(
+            api = FakeServerApi(),
+            store = FakeSessionStore(),
+            deviceName = "Pixel de test",
+            now = { 0L },
+        )
+        val donnees = donnees(session)
+
+        // Pas « sans session » au démarrage : la session n'est pas encore relue.
+        assertEquals(EtatDeLaVue.Chargement, donnees.etatOuvert.first())
+        session.restore()
+        assertEquals(EtatDeLaVue.SansSession, donnees.etatOuvert.first())
+    }
+
+    /** Attend [condition] en temps réel : Room tourne sur ses propres fils. */
+    private suspend fun attendre(condition: () -> Boolean) = withContext(Dispatchers.Default) {
+        withTimeout(5_000) {
+            while (!condition()) delay(10)
+        }
+    }
+
+    private fun donnees(
+        session: ServerSessionRepository,
+        dao: DonneesPersoDao = base.donneesPersoDao(),
+    ) = DonneesPersonnelles(
+        dao = dao,
+        file = FileDesEcritures(
+            file = base.ecrituresEnAttenteDao(),
+            api = HttpSynchroApi(),
+            session = session,
+            reseau = object : SuiviDuReseau {
+                override fun ouvrir(retour: () -> Unit) = AutoCloseable {}
+            },
+            ouverte = base::fileDEcrituresOuverte,
+        ),
+        releve = ReleveDesDonnees(base.donneesPersoDao(), HttpSynchroApi(), session),
+        session = session,
+    )
+
+    private suspend fun sessionOuverte(): ServerSessionRepository = ServerSessionRepository(
+        api = FakeServerApi(),
+        store = FakeSessionStore(
+            stored = ServerSession.Connected(
+                serverUrl = URL_DU_SERVEUR,
+                username = "admin",
+                accessToken = "wfa_admin",
+                refreshToken = "wfr_stocke",
+                deviceId = "appareil-1",
+                accessExpiresAtMs = Long.MAX_VALUE,
+            ),
+        ),
+        deviceName = "Pixel de test",
+        now = { 0L },
+    ).also { it.restore() }
+
+    private fun effacerLaBase() {
+        val fichier = context.getDatabasePath("waveflow.db")
+        listOf("", "-shm", "-wal", "-journal").forEach { File(fichier.path + it).delete() }
+    }
+
+    private companion object {
+        const val URL_DU_SERVEUR = "https://musique.example"
+        val COMPTE = cleDuCompte(URL_DU_SERVEUR, "admin")
+        val BRUNO = cleDuCompte(URL_DU_SERVEUR, "bruno")
+        const val PISTE = "0b6f2c1e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
+        const val MINUTE = 60_000L
+    }
+}

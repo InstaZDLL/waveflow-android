@@ -520,6 +520,7 @@ private fun LazyGridScope.foundResults(
                 onClick = { actions.onPlaySong(song) },
                 horizontalPadding = gouttiere,
                 modifier = Modifier.bleed(gouttiere),
+                menu = actions.menuDePiste(song),
             )
         }
     }

@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.IOException
 
 /**
  * La vie d'une session serveur.
@@ -342,6 +343,54 @@ class ServerSessionRepositoryTest {
         } finally {
             server.shutdown()
         }
+    }
+
+    @Test
+    fun `seule une connexion ecrite sur le disque compte comme une ouverture du compte`() = runTest {
+        // Le disque refuse : la session ne s'ouvre pas, et ne compte pas.
+        val refusee = repository(store = FakeSessionStore(writeFailure = IOException("disque plein")))
+        val compte = cleDuCompte("https://musique.test", "admin")
+
+        val refus = runCatching { refusee.connect("https://musique.test", "admin", "secret") }.exceptionOrNull()
+
+        assertTrue(refus is IOException)
+        assertEquals(ServerSession.Disconnected, refusee.session.value)
+        assertEquals(0, refusee.ouvertures(compte))
+        // Une connexion écrite compte, une par ouverture.
+        val acceptee = repository()
+        acceptee.connect("https://musique.test", "admin", "secret")
+        acceptee.disconnect()
+        acceptee.connect("https://musique.test", "admin", "secret")
+        assertEquals(2, acceptee.ouvertures(compte))
+    }
+
+    @Test
+    fun `une deconnexion ne ferme que la session designee a sa demande`() = runTest {
+        val compte = cleDuCompte("https://musique.test", "admin")
+        val repository = repository(store = FakeSessionStore(stored = connectedSession(expiresAtMs = 0L)))
+        repository.restore()
+        val demandee = repository.designee()
+        assertEquals(SessionDesignee(compte, 0), demandee)
+
+        // Un jeton renouvelé laisse la session la même.
+        repository.authorize()
+        assertTrue(repository.disconnect(demandee))
+        assertEquals(ServerSession.Disconnected, repository.session.value)
+
+        // Fermée entre-temps, sans que le compte se rouvre : rien ne bouge,
+        // et ce qui devait suivre peut suivre.
+        assertTrue(repository.disconnect(demandee))
+
+        // Rouvert depuis, au même compte ou sous un autre : rien ne se ferme.
+        repository.connect("https://musique.test", "admin", "secret")
+        assertFalse(repository.disconnect(demandee))
+        assertTrue(repository.session.value is ServerSession.Connected)
+        repository.disconnect()
+        repository.connect("https://autre.test", "bruno", "secret")
+        assertFalse(repository.disconnect(demandee))
+        assertTrue(repository.session.value is ServerSession.Connected)
+        assertFalse("sans session attendue, celle-ci n'est pas fermée", repository.disconnect(null))
+        assertTrue(repository.session.value is ServerSession.Connected)
     }
 
     @Test

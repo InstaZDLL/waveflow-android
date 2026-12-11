@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Une adresse de serveur et un jeton d'accès **de la même session**.
@@ -21,10 +22,20 @@ data class AuthorizedCall(
     val serverUrl: String,
     val accessToken: String,
     val username: String,
+    /** L'appareil de la session, pour l'accusé de synchronisation (D13). */
+    val deviceId: String = "",
 ) {
     /** Le compte de cette session ; voir [cleDuCompte]. */
     val compte: String get() = cleDuCompte(serverUrl, username)
 }
+
+/**
+ * Une session ouverte, désignée sans ses jetons : son [compte] ([cleDuCompte])
+ * et le nombre d'[ouvertures] du compte quand elle l'était
+ * ([ServerSessionRepository.ouvertures]). Un jeton renouvelé la laisse la
+ * même ; une reconnexion, même au même compte, en fait une autre.
+ */
+data class SessionDesignee(val compte: String, val ouvertures: Int)
 
 /**
  * La clé d'un compte : l'adresse du serveur, puis l'utilisateur.
@@ -103,6 +114,37 @@ class ServerSessionRepository(
      */
     private val mutex = Mutex()
 
+    /** Les ouvertures de chaque compte depuis le démarrage ([ouvertures]). */
+    private val ouverturesDesComptes = ConcurrentHashMap<String, Int>()
+
+    /**
+     * Le nombre de fois que [compte] a été ouvert par [connect] depuis le
+     * démarrage : une demande faite pendant qu'il était fermé, qui le lit,
+     * sait ensuite s'il a été rouvert depuis (`docs/donnees-personnelles.md`,
+     * D8 bis).
+     */
+    fun ouvertures(compte: String): Int = ouverturesDesComptes[compte] ?: 0
+
+    /**
+     * La désignation de la session publiée, écrite d'un seul coup sous
+     * [mutex], juste avant elle. Lire la session puis le compteur en deux
+     * temps laisserait une connexion compter sa nouvelle ouverture entre les
+     * deux : l'ancienne session prendrait le compteur de la nouvelle. Course
+     * entre fils, garde non éprouvée sous `runTest`.
+     */
+    @Volatile
+    private var designeePubliee: SessionDesignee? = null
+
+    /** La session ouverte, désignée sans ses jetons ; `null` sans session. */
+    fun designee(): SessionDesignee? = designeePubliee
+
+    /** À n'appeler que sous [mutex], où l'ouverture d'une session est déjà comptée ([connect]). */
+    private fun designer(session: ServerSession): SessionDesignee? =
+        (session as? ServerSession.Connected)?.let {
+            val compte = cleDuCompte(it.serverUrl, it.username)
+            SessionDesignee(compte, ouvertures(compte))
+        }
+
     /**
      * Relit la session persistée. À appeler au démarrage.
      *
@@ -112,7 +154,9 @@ class ServerSessionRepository(
      */
     suspend fun restore() = mutex.withLock {
         try {
-            _session.value = store.read()
+            val relue = store.read()
+            designeePubliee = designer(relue)
+            _session.value = relue
         } finally {
             // Après la session : qui voit le drapeau voit aussi la session relue.
             _restored.value = true
@@ -127,7 +171,12 @@ class ServerSessionRepository(
      */
     suspend fun connect(serverUrl: String, username: String, password: String) = mutex.withLock {
         val tokens = api.login(serverUrl, username, password, deviceName)
-        persist(tokens.toSession(serverUrl))
+        val ouverte = tokens.toSession(serverUrl)
+        persist(ouverte) {
+            // Écrite, mais pas encore publiée : qui la voit ouverte voit aussi
+            // cette ouverture comptée, et une écriture refusée ne compte pas.
+            ouverturesDesComptes.merge(cleDuCompte(ouverte.serverUrl, ouverte.username), 1, Int::plus)
+        }
     }
 
     /**
@@ -138,7 +187,31 @@ class ServerSessionRepository(
      * empêcher. Le jeton reste alors valide jusqu'à son échéance, ce qui est le
      * prix d'une déconnexion hors ligne.
      */
-    suspend fun disconnect() = mutex.withLock {
+    suspend fun disconnect() = mutex.withLock { fermer() }
+
+    /**
+     * Ferme la session si c'est encore [attendue] (`null` : aucune), désignée
+     * quand la déconnexion a été demandée ; ou si aucune n'est plus ouverte et
+     * que le compte d'[attendue] ne s'est pas rouvert depuis. La vérification
+     * et la fermeture se font sous le même verrou : une connexion ne passe pas
+     * entre les deux.
+     *
+     * Le réessai d'une déconnexion ratée passe par ici : il ne ferme pas une
+     * session ouverte depuis, sous ce compte ou sous un autre
+     * (`docs/donnees-personnelles.md`, D8 bis).
+     *
+     * @return faux, sans rien fermer, si la session a changé depuis la demande.
+     */
+    suspend fun disconnect(attendue: SessionDesignee?): Boolean = mutex.withLock {
+        val enCours = designeePubliee
+        val inchangee = enCours == attendue ||
+            (enCours == null && attendue != null && ouvertures(attendue.compte) == attendue.ouvertures)
+        if (inchangee) fermer()
+        inchangee
+    }
+
+    /** À n'appeler que sous [mutex]. */
+    private suspend fun fermer() {
         val current = _session.value
         if (current is ServerSession.Connected) {
             try {
@@ -170,13 +243,13 @@ class ServerSessionRepository(
     suspend fun authorize(): AuthorizedCall? = mutex.withLock {
         val current = _session.value as? ServerSession.Connected ?: return@withLock null
         if (now() < current.accessExpiresAtMs - EXPIRY_MARGIN_MS) {
-            return@withLock AuthorizedCall(current.serverUrl, current.accessToken, current.username)
+            return@withLock AuthorizedCall(current.serverUrl, current.accessToken, current.username, current.deviceId)
         }
 
         try {
             val tokens = api.refresh(current.serverUrl, current.refreshToken)
             persist(tokens.toSession(current.serverUrl))
-            AuthorizedCall(current.serverUrl, tokens.accessToken, tokens.username)
+            AuthorizedCall(current.serverUrl, tokens.accessToken, tokens.username, tokens.deviceId)
         } catch (refused: ServerException.Unauthorized) {
             // Le jeton de rafraîchissement est mort : révoqué ailleurs, ou
             // périmé. Rien à réessayer, il faut une nouvelle connexion.
@@ -204,10 +277,12 @@ class ServerSessionRepository(
     }
 
     /** À n'appeler que sous [mutex]. */
-    private suspend fun persist(session: ServerSession) {
+    private suspend fun persist(session: ServerSession, avantDePublier: () -> Unit = {}) {
         // Le disque d'abord : l'état en mémoire ne doit jamais annoncer une
         // session que le prochain démarrage ne retrouverait pas.
         store.write(session)
+        avantDePublier()
+        designeePubliee = designer(session)
         _session.value = session
         _restored.value = true
     }

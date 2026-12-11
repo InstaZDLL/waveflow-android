@@ -19,6 +19,9 @@ object Routes {
     const val ALBUMS = "albums"
     const val ARTISTS = "artists"
     const val PLAYLISTS = "playlists"
+
+    /** Les favoris du serveur (`docs/donnees-personnelles.md`, D26). */
+    const val FAVORITES = "favoris"
     const val SERVER = "server"
 
     /**
@@ -130,6 +133,7 @@ enum class LibraryTab(val route: String, val label: String) {
     Albums(Routes.ALBUMS, "Albums"),
     Artists(Routes.ARTISTS, "Artistes"),
     Playlists(Routes.PLAYLISTS, "Playlists"),
+    Favorites(Routes.FAVORITES, "Favoris"),
     Server(Routes.SERVER, "Serveur"),
 }
 

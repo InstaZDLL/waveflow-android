@@ -22,6 +22,8 @@ val SONIC_PAGE_ROUTES: Set<String> = setOf(
     Routes.SETTINGS,
     Routes.PLAYLISTS,
     Routes.PLAYLIST_DETAIL,
+    // Les favoris du serveur, depuis le lot 18.
+    Routes.FAVORITES,
     // Le serveur, depuis le lot 7 : sa vue de la bibliothèque, son compte et
     // les pages de son catalogue.
     Routes.SERVER,

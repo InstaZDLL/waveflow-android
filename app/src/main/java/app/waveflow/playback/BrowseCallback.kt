@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -38,6 +39,8 @@ class BrowseCallback(
     private val tree: BrowseTree,
     private val rendering: () -> ListenableFuture<StreamRendering>,
     private val libraryRead: () -> ListenableFuture<*> = { Futures.immediateVoidFuture() },
+    /** Le numéro de la lecture en cours ([LectureEnCours]), lu sur le fil du lecteur. */
+    private val lectureEnCours: () -> Long? = { null },
 ) : MediaLibrarySession.Callback {
 
     /**
@@ -202,7 +205,10 @@ class BrowseCallback(
         val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
         if (controller.isTrusted) {
             builder.setAvailableSessionCommands(
-                builder.build().availableSessionCommands.buildUpon().add(PLAY_FROM_SEARCH).build(),
+                builder.build().availableSessionCommands.buildUpon()
+                    .add(PLAY_FROM_SEARCH)
+                    .add(DEPUIS_LE_DEBUT)
+                    .build(),
             )
         }
         return Futures.immediateFuture(builder.build())
@@ -228,6 +234,9 @@ class BrowseCallback(
         customCommand: SessionCommand,
         args: Bundle,
     ): ListenableFuture<SessionResult> {
+        if (customCommand.customAction == DEPUIS_LE_DEBUT.customAction) {
+            return Futures.immediateFuture(depuisLeDebut(session.player, args))
+        }
         if (customCommand.customAction != PLAY_FROM_SEARCH.customAction) {
             return super.onCustomCommand(session, controller, customCommand, args)
         }
@@ -252,6 +261,19 @@ class BrowseCallback(
             { SessionResult(SessionError.ERROR_BAD_VALUE) },
             MoreExecutors.directExecutor(),
         )
+    }
+
+    /**
+     * « Depuis le début » (D29) : la piste revient à 0:00 si la lecture visée
+     * est encore en cours. Appelé sur le fil du lecteur, où la lecture en
+     * cours se publie aussi : la vérification et le saut ne se séparent pas,
+     * et une autre lecture commencée depuis l'avis n'est pas ramenée au début.
+     */
+    private fun depuisLeDebut(player: Player, args: Bundle): SessionResult {
+        val visee = lectureVisee(args)
+        if (visee == null || visee != lectureEnCours()) return SessionResult(SessionError.ERROR_INVALID_STATE)
+        player.seekTo(0L)
+        return SessionResult(SessionResult.RESULT_SUCCESS)
     }
 
     /**

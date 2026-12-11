@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
@@ -19,8 +20,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -31,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,6 +44,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
+import app.waveflow.data.remote.EntiteDuServeur
+import app.waveflow.data.remote.SORTE_PISTE
 import app.waveflow.model.AppPreferences
 import app.waveflow.model.Song
 import app.waveflow.model.ThemeChoice
@@ -47,6 +53,7 @@ import app.waveflow.playback.voiceRequestOf
 import app.waveflow.ui.browse.AlbumScreen
 import app.waveflow.ui.browse.ArtistScreen
 import app.waveflow.ui.cache.CacheViewModel
+import app.waveflow.ui.formatDuration
 import app.waveflow.ui.home.HomeActions
 import app.waveflow.ui.home.HomeScreen
 import app.waveflow.ui.home.HomeViewModel
@@ -66,6 +73,14 @@ import app.waveflow.ui.navigation.showsTopBar
 import app.waveflow.ui.navigation.topBarTitle
 import app.waveflow.ui.permission.AudioPermissionGate
 import app.waveflow.ui.permission.hasAudioPermission
+import app.waveflow.ui.perso.DonneesPersoViewModel
+import app.waveflow.ui.perso.FavorisActions
+import app.waveflow.ui.perso.FavorisScreen
+import app.waveflow.ui.perso.PersoDe
+import app.waveflow.ui.perso.menuDePiste
+import app.waveflow.ui.perso.persoDe
+import app.waveflow.ui.perso.persoDeLaPiste
+import app.waveflow.ui.perso.rememberNotationDePiste
 import app.waveflow.ui.player.LyricsVisibility
 import app.waveflow.ui.player.MiniPlayerActions
 import app.waveflow.ui.player.NowPlayingActions
@@ -82,6 +97,7 @@ import app.waveflow.ui.search.SearchViewModel
 import app.waveflow.ui.server.ServerAccountScreen
 import app.waveflow.ui.server.ServerSignInScreen
 import app.waveflow.ui.server.ServerViewModel
+import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.server.catalog.CatalogActions
 import app.waveflow.ui.server.catalog.CatalogViewModel
 import app.waveflow.ui.server.catalog.RemoteAlbumScreen
@@ -126,6 +142,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Le retour au premier plan relève les données personnelles (D10 de
+        // `docs/donnees-personnelles.md`) : pas de minuteur, ni de socket.
+        (application as WaveFlowApp).container.releveDesDonnees.reveiller()
     }
 
     override fun onResume() {
@@ -176,6 +199,7 @@ private fun WaveFlowRoot(
     // La même instance que celle qui habille le thème : demandée ici, au-dessus
     // du NavHost, elle est rangée chez l'activité comme l'autre.
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)
+    val persoViewModel: DonneesPersoViewModel = viewModel(factory = DonneesPersoViewModel.Factory)
 
     val library by libraryViewModel.library.collectAsStateWithLifecycle()
     val playerState by playerViewModel.state.collectAsStateWithLifecycle()
@@ -184,6 +208,12 @@ private fun WaveFlowRoot(
     val searchResults by searchViewModel.results.collectAsStateWithLifecycle()
     val serverState by serverViewModel.state.collectAsStateWithLifecycle()
     val cacheState by cacheViewModel.state.collectAsStateWithLifecycle()
+    // Le favori et la note de toute entité du serveur que montre un écran
+    // (`docs/donnees-personnelles.md`, D23 à D25) ; rien sans session.
+    val vuePerso by persoViewModel.vue.collectAsStateWithLifecycle()
+    val persoDesEntites: PersoDe = { entite ->
+        persoDe(vuePerso, entite, persoViewModel::basculerFavori, persoViewModel::noter)
+    }
     // Les états du catalogue sont collectés dans leurs destinations, et non
     // ici : chargés à la racine, chaque page reçue recomposerait le Scaffold,
     // le NavHost et tous les écrans.
@@ -213,6 +243,53 @@ private fun WaveFlowRoot(
     LaunchedEffect(Unit) {
         playerViewModel.errors.collect { snackbarHostState.showSnackbar(it) }
     }
+
+    // Une piste longue reprise à son signet le dit, et propose le début
+    // (`docs/donnees-personnelles.md`, D29). Le retour au début, et
+    // l'effacement du signet, ne valent que si la même piste joue encore.
+    LaunchedEffect(Unit) {
+        persoViewModel.reprises.collect { reprise ->
+            val choix = snackbarHostState.showSnackbar(
+                message = "Repris à ${formatDuration(reprise.positionMs)}",
+                actionLabel = "Depuis le début",
+                duration = SnackbarDuration.Long,
+            )
+            if (choix == SnackbarResult.ActionPerformed) {
+                persoViewModel.depuisLeDebut(reprise, playerViewModel::revenirAuDebut)
+            }
+        }
+    }
+
+    // Une déconnexion qui ne s'enregistre pas le dit aussi : la page du
+    // compte s'est fermée, et rien n'est effacé (D8 bis).
+    LaunchedEffect(Unit) {
+        serverViewModel.deconnexionsRatees.collect { ratee ->
+            val choix = snackbarHostState.showSnackbar(
+                message = ratee.message,
+                actionLabel = "Réessayer",
+                duration = SnackbarDuration.Long,
+            )
+            if (choix == SnackbarResult.ActionPerformed) ratee.reessayer()
+        }
+    }
+
+    // Un signet ou des données qui ne s'effacent pas le disent, d'où qu'on
+    // vienne, et se réessaient sans rouvrir la session (D8 bis, D29).
+    LaunchedEffect(Unit) {
+        persoViewModel.echecs.collect { echec ->
+            val choix = snackbarHostState.showSnackbar(
+                message = echec.message,
+                actionLabel = "Réessayer",
+                duration = SnackbarDuration.Long,
+            )
+            if (choix == SnackbarResult.ActionPerformed) persoViewModel.reessayer(echec)
+        }
+    }
+
+    // Le compte de la piste en cours est celui de son début (N3), que tient le
+    // service : ses actions personnelles ne s'offrent que sous lui (D24).
+    val mediaIdEnCours = playerState.track?.mediaId
+    val lectureEnCours by persoViewModel.lecture.collectAsStateWithLifecycle()
 
     // Si la file se vide, il n'y a plus rien à afficher en plein écran.
     LaunchedEffect(hasTrack) {
@@ -295,8 +372,9 @@ private fun WaveFlowRoot(
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 // La page s'arrête au-dessus du dock : la Snackbar aussi.
+                // Sous le lecteur plein écran, elle passe au-dessus de lui.
                 contentWindowInsets = pageInsets,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                snackbarHost = { if (!playerExpanded) SnackbarHost(snackbarHostState) },
                 topBar = barreDuHaut@{
                     // Une page de Sonic porte son titre, son sélecteur, son champ et
                     // son retour : la barre ne s'y dessine pas. L'accueil non plus :
@@ -493,6 +571,7 @@ private fun WaveFlowRoot(
                                 .collectAsStateWithLifecycle()
                             val radios by catalogViewModel.radios
                                 .collectAsStateWithLifecycle()
+                            val notation = rememberNotationDePiste()
 
                             ServerCatalogScreen(
                                 albums = remoteAlbums,
@@ -517,7 +596,16 @@ private fun WaveFlowRoot(
                                     onRetryArtists = catalogViewModel::retryArtists,
                                     onPlayRadio = playerViewModel::playRadio,
                                     onLoadRadios = catalogViewModel::loadRadios,
+                                    menuDePiste = { song ->
+                                        menuDePiste(persoDesEntites(EntiteDuServeur(SORTE_PISTE, song.id))) { compte ->
+                                            notation.ouvrir(compte, song.id, song.title)
+                                        }
+                                    },
                                 ),
+                            )
+                            notation.Feuille(
+                                persoDesEntites,
+                                sessionFermee = serverState.sessionStatus == SessionStatus.Closed,
                             )
                         }
                     }
@@ -565,6 +653,14 @@ private fun WaveFlowRoot(
                             onChooseQualityOn = qualityViewModel::chooseOn,
                             onClearCache = cacheViewModel::clear,
                             onDismissCacheError = cacheViewModel::dismissError,
+                            // D8 bis : l'effacement vise la session que la
+                            // déconnexion a fermée, désignée à la demande.
+                            onDisconnectAndErase = serverState.connected?.let {
+                                {
+                                    serverViewModel.disconnect(ensuite = persoViewModel::effacerLesDonnees)
+                                    navController.popBackStack()
+                                }
+                            },
                         )
                     }
 
@@ -590,6 +686,7 @@ private fun WaveFlowRoot(
                             onPlay = playerViewModel::playRemoteFrom,
                             onShuffle = playerViewModel::playRemoteShuffled,
                             onLoad = { catalogViewModel.openAlbum(albumId) },
+                            persoDe = persoDesEntites,
                         )
                     }
 
@@ -608,6 +705,28 @@ private fun WaveFlowRoot(
                             onBack = { navController.popBackStack() },
                             onOpenAlbum = { navController.navigate(Routes.serverAlbumDetail(it.id)) },
                             onLoad = { catalogViewModel.openArtist(artistId) },
+                            persoDe = persoDesEntites,
+                        )
+                    }
+
+                    composable(Routes.FAVORITES) {
+                        val fichesConnues by persoViewModel.fichesConnues.collectAsStateWithLifecycle()
+                        val fichesEnPanne by persoViewModel.fichesEnPanne.collectAsStateWithLifecycle()
+                        val etatPerso by persoViewModel.etat.collectAsStateWithLifecycle()
+                        FavorisScreen(
+                            etat = etatPerso,
+                            fiches = fichesConnues,
+                            fichesEnPanne = fichesEnPanne,
+                            nowPlayingMediaId = playerState.track?.mediaId,
+                            actions = FavorisActions(
+                                onSelectTab = navController::selectLibraryTab,
+                                onPlay = playerViewModel::playRemoteFrom,
+                                onOpenAlbum = { navController.navigate(Routes.serverAlbumDetail(it)) },
+                                onOpenArtist = { navController.navigate(Routes.serverArtistDetail(it)) },
+                                onDemanderFiche = persoViewModel::demanderFiche,
+                                onOuvrir = persoViewModel::relever,
+                            ),
+                            persoDe = persoDesEntites,
                         )
                     }
 
@@ -666,7 +785,24 @@ private fun WaveFlowRoot(
             exit = slideOutVertically(animationSpec = WaveFlowTheme.motion.shape()) { it },
             modifier = Modifier.fillMaxSize(),
         ) {
-            NowPlayingScreen(state = playerState, lyrics = lyricsState, actions = nowPlayingActions)
+            NowPlayingScreen(
+                state = playerState,
+                lyrics = lyricsState,
+                actions = nowPlayingActions,
+                perso = persoDeLaPiste(mediaIdEnCours, lectureEnCours, vuePerso, persoDesEntites),
+            )
+        }
+
+        // Le lecteur plein écran couvre la page et son hôte des avis : un avis
+        // (« Repris à… », une erreur) se pose alors sur lui, au-dessus de la
+        // barre de navigation du système.
+        if (playerExpanded) {
+            SnackbarHost(
+                snackbarHostState,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
+            )
         }
     }
 

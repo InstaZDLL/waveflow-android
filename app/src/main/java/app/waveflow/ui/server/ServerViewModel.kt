@@ -9,14 +9,28 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.ServerSessionRepository
+import app.waveflow.data.remote.SessionDesignee
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+
+/**
+ * Une déconnexion qui n'a pas pu s'enregistrer : la session reste ouverte, et
+ * ce qui devait suivre (l'effacement des données du compte, D8 bis) n'a pas
+ * eu lieu. [reessayer] refait les deux, pour la session de la demande
+ * seulement : si elle a changé depuis, il ne fait rien.
+ */
+class DeconnexionRatee(val reessayer: () -> Unit) {
+    val message = "La déconnexion n'a pas pu être enregistrée : la session reste ouverte."
+}
 
 /** Connexion au serveur WaveFlow : saisie, état, déconnexion. */
 class ServerViewModel(
@@ -25,6 +39,15 @@ class ServerViewModel(
 
     /** Ce que l'écran ajoute à la session : progression et dernier échec. */
     private val local = MutableStateFlow(ServerUiState())
+
+    private val _deconnexionsRatees = Channel<DeconnexionRatee>(Channel.BUFFERED)
+
+    /**
+     * Les déconnexions ratées, que l'écran racine dit : la page qui l'a
+     * demandée s'est déjà fermée, et le formulaire qui montre [ServerUiState]
+     * ne se compose pas tant que la session reste ouverte.
+     */
+    val deconnexionsRatees: Flow<DeconnexionRatee> = _deconnexionsRatees.receiveAsFlow()
 
     /**
      * Part de ce que le dépôt sait déjà : la première composition le voit, au
@@ -102,10 +125,31 @@ class ServerViewModel(
         }
     }
 
-    fun disconnect() {
+    /**
+     * Ferme la session ouverte à l'appel, puis fait [ensuite] avec elle :
+     * l'effacement des données de son compte, qui ne doit venir qu'une fois
+     * la session fermée (`docs/donnees-personnelles.md`, D8 bis). Rien si la
+     * fermeture échoue, sauf le dire ([deconnexionsRatees]).
+     */
+    fun disconnect(ensuite: suspend (fermee: SessionDesignee) -> Unit = {}) =
+        fermer(sessionRepository.designee(), ensuite)
+
+    /**
+     * [demandee] est désignée à la demande et gardée pour le réessai : une
+     * reconnexion entre les deux en fait une autre session, que le réessai ne
+     * ferme pas, et dont [ensuite] n'efface rien.
+     */
+    private fun fermer(demandee: SessionDesignee?, ensuite: suspend (fermee: SessionDesignee) -> Unit) {
         viewModelScope.launch {
+            // La session fermée d'abord : sans elle, rien ne s'efface.
+            var fermee = false
             try {
-                sessionRepository.disconnect()
+                if (!sessionRepository.disconnect(demandee)) {
+                    Log.i(TAG, "Déconnexion abandonnée : la session a changé depuis la demande")
+                    return@launch
+                }
+                fermee = true
+                demandee?.let { ensuite(it) }
                 local.value = ServerUiState()
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -114,8 +158,13 @@ class ServerViewModel(
                 // sur disque peut échouer. Sans ce filet, l'exception quitterait
                 // `viewModelScope` et ferait tomber l'application.
                 Log.w(TAG, "Déconnexion incomplète", error)
+                if (!fermee) _deconnexionsRatees.trySend(DeconnexionRatee { fermer(demandee, ensuite) })
                 local.value = local.value.copy(
-                    errorMessage = "La déconnexion n'a pas pu être enregistrée.",
+                    errorMessage = if (fermee) {
+                        "Déconnecté, mais les données du compte n'ont pas pu être effacées."
+                    } else {
+                        "La déconnexion n'a pas pu être enregistrée."
+                    },
                 )
             }
         }

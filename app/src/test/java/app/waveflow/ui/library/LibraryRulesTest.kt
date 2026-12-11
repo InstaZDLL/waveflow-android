@@ -38,9 +38,9 @@ class LibraryRulesTest {
     // --- Le sélecteur ----------------------------------------------------------
 
     @Test
-    fun `le selecteur suit l'ordre de Sonic et garde le serveur en cinquieme pastille`() {
+    fun `le selecteur suit l'ordre de Sonic, les favoris apres les playlists, le serveur en dernier`() {
         assertEquals(
-            listOf("Albums", "Artistes", "Titres", "Playlists", "Serveur"),
+            listOf("Albums", "Artistes", "Titres", "Playlists", "Favoris", "Serveur"),
             LIBRARY_SELECTOR.map { it.label },
         )
         assertEquals(
@@ -59,6 +59,7 @@ class LibraryRulesTest {
         assertEquals(attendus, sortOrdersFor(LibraryTab.Songs))
         assertEquals(listOf(SortOrder.Nom, SortOrder.Pistes), sortOrdersFor(LibraryTab.Artists))
         assertEquals(emptyList<SortOrder>(), sortOrdersFor(LibraryTab.Playlists))
+        assertEquals(emptyList<SortOrder>(), sortOrdersFor(LibraryTab.Favorites))
         assertEquals(emptyList<SortOrder>(), sortOrdersFor(LibraryTab.Server))
     }
 

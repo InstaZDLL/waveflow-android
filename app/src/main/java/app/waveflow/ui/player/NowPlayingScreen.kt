@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -108,11 +109,15 @@ import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.WaveFlowSheet
 import app.waveflow.ui.components.WaveFlowSymbol
 import app.waveflow.ui.library.gutterFor
+import app.waveflow.ui.perso.BoutonFavori
+import app.waveflow.ui.perso.FeuilleDeNote
+import app.waveflow.ui.perso.PersoDeLEntite
+import app.waveflow.ui.perso.libelleDeLaNote
 import app.waveflow.ui.theme.WaveFlowTheme
 import kotlinx.coroutines.launch
 
 /** Les feuilles du lecteur : une à la fois. */
-private enum class Feuille { Plus, File, Vitesse, Minuterie }
+private enum class Feuille { Plus, File, Vitesse, Minuterie, Note }
 
 /**
  * Now Playing — l'écran qui définit WaveFlow sur un téléphone
@@ -129,6 +134,11 @@ private enum class Feuille { Plus, File, Vitesse, Minuterie }
  * La pochette n'a pas de taille fixe ([fitCover]) : sur un petit écran ou à
  * police agrandie, l'écran passe en disposition compacte ; en paysage large,
  * en deux volets.
+ *
+ * @param perso le favori et la note de la piste, pour une piste du serveur
+ *   quand une session est ouverte : le cœur à droite du titre, et « Noter… »
+ *   dans « Plus » (`docs/donnees-personnelles.md`, D24 et D25). Ignoré
+ *   pendant une radio.
  */
 @Composable
 fun NowPlayingScreen(
@@ -136,6 +146,7 @@ fun NowPlayingScreen(
     lyrics: LyricsUiState,
     actions: NowPlayingActions,
     modifier: Modifier = Modifier,
+    perso: PersoDeLEntite? = null,
 ) {
     // La file peut se vider pendant que l'écran redescend : on garde le
     // dernier morceau connu plutôt que de le faire disparaître d'un coup.
@@ -157,6 +168,9 @@ fun NowPlayingScreen(
     } else {
         listOfNotNull(track.artist.orUnknownArtist(), track.album).joinToString(" · ")
     }
+    // Une radio n'est pas une entité du serveur (D9 de `docs/radios.md`) :
+    // ni cœur ni note, quoi que l'appelant ait passé.
+    val persoDeLaPiste = perso.takeUnless { enDirect }
     // Une radio se joue à ×1 (D12) : la feuille de vitesse, ouverte quand un
     // autre contrôleur lance une station, se ferme, sans quoi un choix y
     // changerait la vitesse du morceau d'après. La minuterie, elle, a cours.
@@ -250,7 +264,7 @@ fun NowPlayingScreen(
                 val (largeur, hauteur) = with(LocalDensity.current) { fenetre.width.toDp() to fenetre.height.toDp() }
                 if (usesTwoPanes(largeur, hauteur)) {
                     TwoPanes(maxHeight, parolesVisibles, corps, cover, paroles) {
-                        details(false, true) { TitleBlock(track, sousTitre) }
+                        details(false, true) { TitleBlock(track, sousTitre, persoDeLaPiste) }
                     }
                 } else {
                     OnePane(parolesVisibles, gouttiere, cover, paroles) { compact, mesure ->
@@ -261,10 +275,10 @@ fun NowPlayingScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     cover(Modifier.size(COMPACT_COVER))
                                     Spacer(Modifier.width(16.dp))
-                                    TitleBlock(track, sousTitre, modifier = Modifier.weight(1f))
+                                    TitleBlock(track, sousTitre, persoDeLaPiste, modifier = Modifier.weight(1f))
                                 }
                             } else {
-                                TitleBlock(track, sousTitre)
+                                TitleBlock(track, sousTitre, persoDeLaPiste)
                             }
                         }
                     }
@@ -272,7 +286,7 @@ fun NowPlayingScreen(
             }
         }
 
-        Feuilles(feuille, state, track, actions, onChange = { feuille = it })
+        Feuilles(feuille, state, track, actions, persoDeLaPiste, onChange = { feuille = it })
     }
 }
 
@@ -592,16 +606,26 @@ private fun CoverStage(
 
 /**
  * Le titre, puis [sousTitre], collés à la pochette : l'artiste et l'album d'un
- * morceau, ou ce qu'annonce une radio sous son nom.
+ * morceau, ou ce qu'annonce une radio sous son nom. Le cœur à leur droite
+ * pour une piste du serveur ([perso], D24) ; jamais pour une radio.
  */
 @Composable
 private fun TitleBlock(
     track: PlayingTrack,
     sousTitre: String,
+    perso: PersoDeLEntite?,
     modifier: Modifier = Modifier,
 ) {
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TitleText(track, sousTitre, Modifier.weight(1f))
+        if (perso != null) BoutonFavori(favori = perso.favori, onClick = perso.onBasculerFavori)
+    }
+}
+
+@Composable
+private fun TitleText(track: PlayingTrack, sousTitre: String, modifier: Modifier) {
     val colors = WaveFlowTheme.colors
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(modifier = modifier) {
         Text(
             text = track.title,
             style = MaterialTheme.typography.displaySmall,
@@ -1046,57 +1070,20 @@ private fun Feuilles(
     state: PlayerUiState,
     track: PlayingTrack,
     actions: NowPlayingActions,
+    perso: PersoDeLEntite?,
     onChange: (Feuille?) -> Unit,
 ) {
     val fermer = { onChange(null) }
     when (feuille) {
         null -> Unit
-        Feuille.Plus -> WaveFlowSheet(onDismissRequest = fermer) {
-            // Elle défile : dans une fenêtre basse à police doublée, la boucle
-            // passerait sous le bord sans qu'on puisse l'atteindre.
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                SheetHeader(title = "Lecture", supporting = null)
-                Spacer(Modifier.height(8.dp))
-                // Une radio se joue à ×1 et ne se déplace pas (`docs/radios.md`,
-                // D11, D12) : ni vitesse ni boucle à régler pendant le direct.
-                val enDirect = track.source == TrackSource.Radio
-                if (!enDirect) {
-                    SheetOption(
-                        text = "Vitesse",
-                        supporting = PlaybackSpeed.format(state.playbackSpeed),
-                        leading = Icons.Rounded.Speed,
-                        interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Vitesse) },
-                    )
-                }
-                SheetOption(
-                    text = "Minuterie de veille",
-                    supporting = if (state.sleepTimerActive) "Active" else "Arrêter la lecture plus tard",
-                    leading = Icons.Rounded.Bedtime,
-                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Minuterie) },
-                )
-                if (!enDirect) {
-                    val boucle = loopOfTrack(state.abLoop, track.mediaId)
-                    SheetOption(
-                        text = "Boucle A-B",
-                        supporting = when (boucle) {
-                            AbLoopState.Off -> "Poser A à la position actuelle"
-                            is AbLoopState.Started -> "Poser B à la position actuelle"
-                            is AbLoopState.Armed -> "Effacer la boucle"
-                        },
-                        leading = Icons.Rounded.Loop,
-                        interaction = Modifier
-                            .clickable(role = Role.Button) {
-                                actions.onMarkAbLoop()
-                                fermer()
-                            }
-                            // Les bornes posées, pour le lecteur d'écran : rien ne change à l'œil.
-                            .semantics { loopBoundsDescription(boucle)?.let { stateDescription = it } },
-                    )
-                }
-                Spacer(Modifier.height(24.dp))
-            }
-        }
+        Feuille.Plus -> FeuillePlus(state, track, actions, perso, onChange)
         Feuille.File -> QueueSheet(state, actions, onDismiss = fermer)
+        // La session a pu se fermer pendant que la feuille était ouverte.
+        Feuille.Note -> if (perso == null) {
+            LaunchedEffect(Unit) { fermer() }
+        } else {
+            FeuilleDeNote(titre = track.title, note = perso.note, onNoter = perso.onNoter, onDismiss = fermer)
+        }
         Feuille.Vitesse -> PlaybackSpeedSheet(
             speed = state.playbackSpeed,
             onPick = { vitesse ->
@@ -1117,6 +1104,71 @@ private fun Feuilles(
             },
             onDismiss = fermer,
         )
+    }
+}
+
+/** La feuille « Plus » : la vitesse, la minuterie, la boucle et la note. */
+@Composable
+private fun FeuillePlus(
+    state: PlayerUiState,
+    track: PlayingTrack,
+    actions: NowPlayingActions,
+    perso: PersoDeLEntite?,
+    onChange: (Feuille?) -> Unit,
+) {
+    val fermer = { onChange(null) }
+    WaveFlowSheet(onDismissRequest = fermer) {
+        // Elle défile : dans une fenêtre basse à police doublée, la boucle
+        // passerait sous le bord sans qu'on puisse l'atteindre.
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            SheetHeader(title = "Lecture", supporting = null)
+            Spacer(Modifier.height(8.dp))
+            // Une radio se joue à ×1 et ne se déplace pas (`docs/radios.md`,
+            // D11, D12) : ni vitesse ni boucle à régler pendant le direct.
+            val enDirect = track.source == TrackSource.Radio
+            if (!enDirect) {
+                SheetOption(
+                    text = "Vitesse",
+                    supporting = PlaybackSpeed.format(state.playbackSpeed),
+                    leading = Icons.Rounded.Speed,
+                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Vitesse) },
+                )
+            }
+            SheetOption(
+                text = "Minuterie de veille",
+                supporting = if (state.sleepTimerActive) "Active" else "Arrêter la lecture plus tard",
+                leading = Icons.Rounded.Bedtime,
+                interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Minuterie) },
+            )
+            if (!enDirect) {
+                val boucle = loopOfTrack(state.abLoop, track.mediaId)
+                SheetOption(
+                    text = "Boucle A-B",
+                    supporting = when (boucle) {
+                        AbLoopState.Off -> "Poser A à la position actuelle"
+                        is AbLoopState.Started -> "Poser B à la position actuelle"
+                        is AbLoopState.Armed -> "Effacer la boucle"
+                    },
+                    leading = Icons.Rounded.Loop,
+                    interaction = Modifier
+                        .clickable(role = Role.Button) {
+                            actions.onMarkAbLoop()
+                            fermer()
+                        }
+                        // Les bornes posées, pour le lecteur d'écran : rien ne change à l'œil.
+                        .semantics { loopBoundsDescription(boucle)?.let { stateDescription = it } },
+                )
+            }
+            if (perso != null) {
+                SheetOption(
+                    text = "Noter…",
+                    supporting = libelleDeLaNote(perso.note),
+                    leading = Icons.Rounded.StarBorder,
+                    interaction = Modifier.clickable(role = Role.Button) { onChange(Feuille.Note) },
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
 

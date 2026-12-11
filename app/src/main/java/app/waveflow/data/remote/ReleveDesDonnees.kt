@@ -1,0 +1,336 @@
+package app.waveflow.data.remote
+
+import android.util.Log
+import app.waveflow.data.local.DonneesPersoDao
+import app.waveflow.data.local.FicheEntity
+import app.waveflow.model.ServerSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * La relève des données personnelles : l'instantané, puis le journal, projetés
+ * dans la base par compte. Les règles D1 à D13 sont dans
+ * `docs/donnees-personnelles.md`.
+ *
+ * La relève vit dans [tourner], une seule boucle pour le processus : deux
+ * relèves ne lisent jamais le journal ensemble, et les réveils reçus pendant
+ * l'une se fondent en une seule relève suivante (D11).
+ *
+ * Elle écrit sous le compte du jeton qui a lu, pas sous celui qui est ouvert
+ * quand la réponse arrive (D6) ; et une réponse arrivée après l'effacement de
+ * ce compte ([effacerLeCompte]) est jetée.
+ */
+class ReleveDesDonnees(
+    private val dao: DonneesPersoDao,
+    private val api: SynchroApi,
+    private val session: ServerSessionRepository,
+) {
+
+    /** Ce qui relance une relève (D10). Un seul réveil en attente suffit. */
+    private val reveil = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * Sérialise ce qui écrit la projection : une page de la relève, et
+     * l'effacement d'un compte. Sous ce verrou, [effacements] dit si un
+     * compte a été effacé depuis le début d'une relève (D6).
+     */
+    private val verrou = Mutex()
+
+    /** Le nombre d'effacements de chaque compte. Lu et écrit sous [verrou]. */
+    private val effacements = mutableMapOf<String, Int>()
+
+    /** Comment finit une relève. */
+    enum class Issue {
+        /** Le curseur du compte est au bout du journal. */
+        AJour,
+
+        /** Pas de session : rien à relever. */
+        SansSession,
+
+        /** La relève n'a pas abouti ; elle reprendra au réveil suivant (D11). */
+        Echec,
+    }
+
+    /** Relance une relève (D10). */
+    fun reveiller() {
+        reveil.trySend(Unit)
+    }
+
+    /**
+     * La boucle de relève, jusqu'à l'annulation de l'appelant.
+     *
+     * Une relève part à chaque réveil, et à chaque session qui s'ouvre : celle
+     * qui est relue du disque au démarrage comme celle qu'on ouvre (D10). Pas
+     * de minuteur : un échec attend le réveil suivant (D11).
+     */
+    suspend fun tourner() {
+        coroutineScope {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                session.session
+                    .map(::compteDe)
+                    .distinctUntilChanged()
+                    .filterNotNull()
+                    .collect { reveiller() }
+            }
+            while (true) {
+                reveil.receive()
+                releveGardee()
+            }
+        }
+    }
+
+    /**
+     * Efface tout ce que [compte] garde sur le téléphone (D8 bis). Une relève
+     * de ce compte en cours ne réécrit pas ce qu'elle a lu avant : elle le
+     * jette (D6).
+     */
+    suspend fun effacerLeCompte(compte: String) {
+        verrou.withLock {
+            effacements[compte] = (effacements[compte] ?: 0) + 1
+            dao.effacerLeCompte(compte)
+        }
+    }
+
+    /** Le nombre d'effacements de [compte], à lire avant une requête dont la réponse se range sous lui (D8 bis). */
+    suspend fun effacement(compte: String): Int = verrou.withLock { effacements[compte] ?: 0 }
+
+    /**
+     * Range des fiches de [compte] lues au catalogue (D27), sous [verrou],
+     * seulement s'il est le compte ouvert et n'a pas été effacé depuis
+     * [effacement], lu avant la requête : la réponse d'une requête partie
+     * avant l'effacement de ses données ne recrée rien, pas même après la
+     * reconnexion au même compte (D8 bis).
+     *
+     * @return vrai si les fiches sont rangées.
+     */
+    suspend fun rangerLesFiches(compte: String, effacement: Int, fiches: List<FicheEntity>): Boolean =
+        verrou.withLock {
+            if (compteDe(session.session.value) != compte || (effacements[compte] ?: 0) != effacement) {
+                Log.i(TAG, "Fiches d'une requête d'avant la déconnexion ou l'effacement : jetées")
+                false
+            } else {
+                dao.rangerLesReponses(fiches.filter { it.compte == compte })
+                true
+            }
+        }
+
+    /**
+     * Une relève : l'instantané si le compte n'a pas de curseur (D2), sinon le
+     * journal page à page (D3), puis l'accusé (D13).
+     *
+     * Interne : seule la boucle de [tourner] l'appelle, une relève à la fois.
+     * Une erreur du serveur, ou une session qui ne se renouvelle pas, la fait
+     * échouer : la projection d'avant reste (D11).
+     */
+    internal suspend fun releve(): Issue = try {
+        relever()
+    } catch (echec: ServerException) {
+        Log.i(TAG, "Relève sans suite", echec)
+        Issue.Echec
+    }
+
+    private suspend fun relever(): Issue {
+        // L'époque se lit avant le jeton : un effacement qui passerait pendant
+        // qu'on l'obtient jette quand même la réponse (D6).
+        val compte = compteDe(session.session.value) ?: return Issue.SansSession
+        val effacement = verrou.withLock { effacements[compte] ?: 0 }
+        // Avant toute lecture : ce que le serveur a reçu jusque-là, cette
+        // relève le ramène (D16).
+        val remisesJusqua = dao.derniereRemise(compte)
+        val premier = autorise()?.takeIf { it.compte == compte } ?: return Issue.SansSession
+        val cours = Cours(Jeton(premier), compte, effacement, remisesJusqua)
+        val depart = dao.curseur(compte)
+        // Une panne d'ailleurs que du serveur (une réponse illisible, la base)
+        // repart vers l'appelant, mais après l'accusé.
+        var panne: Exception? = null
+        val issue = try {
+            var etape: Etape = Etape.Suite(depart)
+            while (etape is Etape.Suite) {
+                val curseur = etape.curseur
+                etape = if (curseur == null) cours.instantane() else cours.page(apres = curseur)
+            }
+            (etape as Etape.Fin).issue
+        } catch (echec: ServerException) {
+            Log.i(TAG, "Relève sans suite", echec)
+            Issue.Echec
+        } catch (annule: CancellationException) {
+            throw annule
+        } catch (autre: Exception) {
+            panne = autre
+            Issue.Echec
+        }
+        // Ce qui a été écrit l'est, quelle que soit la panne d'une lecture
+        // suivante : l'accusé part pour le dernier curseur écrit, une fois
+        // (D13).
+        cours.dernierEcrit?.takeIf { it != depart }?.let { accuser(cours.jeton.courant, it) }
+        panne?.let { throw it }
+        return issue
+    }
+
+    /** Où en est une relève, d'une étape à la suivante. */
+    private sealed interface Etape {
+
+        /** Elle continue depuis [curseur] ; `null` : par un instantané. */
+        data class Suite(val curseur: Long?) : Etape
+
+        /** Elle s'arrête sur [issue]. */
+        data class Fin(val issue: Issue) : Etape
+    }
+
+    /**
+     * Une relève de [compte], commencée quand il en était à son
+     * [effacement]-ième effacement (D6), et quand le serveur avait reçu ses
+     * écritures jusqu'à [remisesJusqua] (D16).
+     */
+    private inner class Cours(
+        val jeton: Jeton,
+        val compte: String,
+        val effacement: Int,
+        val remisesJusqua: Long?,
+    ) {
+
+        private var instantaneLu = false
+
+        /** Le dernier curseur écrit dans la base par cette relève ; `null` avant (D13). */
+        var dernierEcrit: Long? = null
+            private set
+
+        /** L'instantané remplace toute la projection, en une transaction (D2, D5). */
+        suspend fun instantane(): Etape {
+            // Une seule fois par relève : un serveur qui expirerait aussitôt
+            // le curseur de son propre instantané ferait tourner la boucle.
+            if (instantaneLu) return Etape.Fin(Issue.Echec)
+            instantaneLu = true
+            val instantane = jeton.appeler { api.instantane(it.serverUrl, it.accessToken) }
+            val ecrit = ecrire(compte, effacement) {
+                dao.remplacer(compte, instantane.pourLeCompte(compte), remisesJusqua)
+            }
+            if (!ecrit) return Etape.Fin(Issue.Echec)
+            dernierEcrit = instantane.curseur
+            return Etape.Suite(instantane.curseur)
+        }
+
+        /** Une page du journal, appliquée avec son curseur en une transaction (D3, D4). */
+        suspend fun page(apres: Long): Etape {
+            val page = try {
+                jeton.appeler { api.changements(it.serverUrl, it.accessToken, apres, PAGE) }
+            } catch (rejet: ServerException.Rejected) {
+                if (rejet.httpCode != HTTP_CONFLICT || rejet.code != CURSOR_EXPIRED) throw rejet
+                // D5 : le journal ne remonte plus jusque-là. L'instantané
+                // remplacera toute la projection, en une transaction.
+                Log.i(TAG, "Curseur expiré : la projection se reprend d'un instantané")
+                return Etape.Suite(null)
+            }
+            val lus = page.changements.map(::lireChangement)
+            val changements = lus.filterIsInstance<LectureDuJournal.Lu>().map(LectureDuJournal.Lu::changement)
+            return when {
+                LectureDuJournal.Illisible in lus -> {
+                    Log.w(TAG, "Changement illisible dans le journal : la projection se reprend d'un instantané")
+                    Etape.Suite(null)
+                }
+                // Un curseur qui n'avance pas, avec des pages annoncées encore,
+                // relirait la même page sans fin.
+                page.encore && page.curseurSuivant <= apres -> Etape.Fin(Issue.Echec)
+                // Les écritures remises quittent l'affichage avec la dernière
+                // page seulement : avant, la projection ne les porte peut-être
+                // pas encore.
+                !ecrire(compte, effacement) {
+                    dao.appliquer(compte, page.curseurSuivant, changements, remisesJusqua.takeUnless { page.encore })
+                } -> Etape.Fin(Issue.Echec)
+                else -> {
+                    dernierEcrit = page.curseurSuivant
+                    if (page.encore) Etape.Suite(page.curseurSuivant) else Etape.Fin(Issue.AJour)
+                }
+            }
+        }
+    }
+
+    /**
+     * Écrit sous [verrou], si [compte] n'a pas été effacé depuis le début de la
+     * relève (D6). L'écriture elle-même est une transaction : la page et son
+     * curseur ensemble (D3).
+     *
+     * @return faux si la réponse est jetée.
+     */
+    private suspend fun ecrire(
+        compte: String,
+        effacement: Int,
+        ecriture: suspend () -> Unit,
+    ): Boolean = verrou.withLock {
+        if ((effacements[compte] ?: 0) != effacement) {
+            Log.i(TAG, "Compte effacé pendant la relève : ce qu'elle a lu est jeté")
+            false
+        } else {
+            ecriture()
+            true
+        }
+    }
+
+    /**
+     * L'accusé, au mieux (D13) : il part après la transaction qui a posé
+     * [curseur], et son échec ne défait rien. Un jeton refusé entre-temps le
+     * fait échouer comme le reste.
+     */
+    private suspend fun accuser(appel: AuthorizedCall, curseur: Long) {
+        if (appel.deviceId.isBlank()) return
+        try {
+            api.accuser(appel.serverUrl, appel.accessToken, appel.deviceId, curseur)
+        } catch (annule: CancellationException) {
+            throw annule
+        } catch (echec: ServerException) {
+            Log.i(TAG, "Accusé non remis", echec)
+        }
+    }
+
+    /**
+     * Le jeton d'une relève, et le second essai sur un jeton refusé (D12). Le
+     * second jeton doit être du même compte : sinon la relève s'arrête, et
+     * celle du nouveau compte part sur le réveil de sa session.
+     */
+    private inner class Jeton(var courant: AuthorizedCall) {
+
+        suspend fun <T> appeler(appel: suspend (AuthorizedCall) -> T): T = try {
+            appel(courant)
+        } catch (refuse: ServerException.Unauthorized) {
+            session.expireAccessToken(courant.accessToken)
+            val renouvele = autorise()?.takeIf { it.compte == courant.compte } ?: throw refuse
+            courant = renouvele
+            appel(renouvele)
+        }
+    }
+
+    private suspend fun autorise(): AuthorizedCall? = session.authorize()
+
+    /** Une relève dont l'échec ne tue pas la boucle (D11). */
+    private suspend fun releveGardee(): Issue = try {
+        releve()
+    } catch (annulee: CancellationException) {
+        throw annulee
+    } catch (panne: Exception) {
+        Log.w(TAG, "Relève interrompue", panne)
+        Issue.Echec
+    }
+
+    private fun compteDe(session: ServerSession): String? =
+        (session as? ServerSession.Connected)?.let(SuggestionsDuCatalogue::compteDe)
+
+    internal companion object {
+        private const val TAG = "ReleveDesDonnees"
+
+        /** D3 : la plus grande page que le serveur accepte. */
+        const val PAGE = 500
+
+        private const val HTTP_CONFLICT = 409
+
+        /** Le `code` du `409` qui dit le curseur trop ancien (D5) ; `conflict` dit autre chose. */
+        const val CURSOR_EXPIRED = "cursor_expired"
+    }
+}

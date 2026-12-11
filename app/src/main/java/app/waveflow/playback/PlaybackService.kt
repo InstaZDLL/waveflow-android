@@ -51,6 +51,7 @@ class PlaybackService : MediaLibraryService() {
      * fois la session détruite.
      */
     private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var suiviDesSignets: SuiviDesSignets? = null
 
     /**
      * Ce que l'arbre de navigation donne à voir, tenu à jour en continu.
@@ -70,7 +71,12 @@ class PlaybackService : MediaLibraryService() {
      * parce qu'il faut pouvoir lui redemander de prévenir ses abonnés à chaque
      * fois que [browseSnapshot] change.
      */
-    private val browseCallback = BrowseCallback(BrowseTree { browseSnapshot }, ::renduDemande, ::bibliothequeLue)
+    private val browseCallback = BrowseCallback(
+        BrowseTree { browseSnapshot },
+        ::renduDemande,
+        ::bibliothequeLue,
+        lectureEnCours = { (application as WaveFlowApp).container.signetsDuLecteur.lecture.value?.numero },
+    )
 
     /**
      * `Unit` dès que [browseSnapshot] porte une bibliothèque lue — ou en échec,
@@ -132,6 +138,10 @@ class PlaybackService : MediaLibraryService() {
             .build()
 
         ecouterLesPistes(container.playHistoryRepository, container.envoiDesEcoutes, player)
+        // Les signets des pistes longues du serveur, sous le compte de la piste
+        // (`docs/donnees-personnelles.md`, D29).
+        suiviDesSignets = SuiviDesSignets(player, container.signetsDuLecteur, container.envoiDesEcoutes::compteOuvert)
+            .also(player::addListener)
         observeSleepTimer(container.sleepTimer, player)
         observePlaybackSpeed(container.preferencesStore, player)
         observeStreamQuality(container.preferencesStore, lecture.pistesAVenir)
@@ -389,6 +399,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        // Avant de relâcher le lecteur : la piste en cours garde sa position.
+        suiviDesSignets?.arreter()
         mediaSession?.run {
             player.release()
             release()

@@ -225,6 +225,11 @@ class FakePlaybackController : PlaybackController {
 
     override fun seekTo(positionMs: Long) = Unit
 
+    /** Ce que répond le service à « Depuis le début ». */
+    var revenirAuDebutFait = true
+
+    override suspend fun revenirAuDebut(lecture: Long) = revenirAuDebutFait
+
     /** La position que le test veut voir lue au moment d'un geste. */
     var currentPosition = 0L
 
