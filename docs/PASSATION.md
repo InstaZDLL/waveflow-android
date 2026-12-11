@@ -83,6 +83,14 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
 - **Deux builds Gradle au plus sur le PC** (32 Go), un sur le Fedora
   (`ssh waveflow-fedora`, 15 Go, clone dans `~/Documents/workspace/waveflow-android`,
   plateforme 37.1 installée, build complet vert le 24/11).
+- **Depuis le 11/12, un VPS** (`ssh waveflow-vps`, Ubuntu 26.04, 8 cœurs,
+  32 Go, NVMe) : clone dans `~/workspace/waveflow-android`, SDK dans
+  `~/Android/Sdk` (plateforme 37.1, build-tools 37.0.0), JDK 21 pour le démon
+  Gradle, `checks.sh` dans `~/bin`. Premier `checks.sh` complet sur `main` vert
+  le 11/12 en ~8 min à froid (1640 tests). `gh`, `bkt`, la CLI CodeRabbit et git
+  signé y sont. **Pas de KVM** : aucun émulateur, seulement les builds et les
+  tests JVM/Robolectric. Le meilleur endroit pour relancer une classe sous
+  charge ou une série de retraits sans charger le PC.
 - **Depuis le 08/12, la revue d'avant GitHub passe par Bitbucket Cloud**
   (espace `waveflow-groupe`, dépôt privé `waveflow-android`). Les comptes
   CodeRabbit et Greptile de GitLab ont expiré : **les MR GitLab ne servent plus
