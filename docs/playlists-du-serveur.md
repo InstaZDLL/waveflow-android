@@ -141,7 +141,9 @@ leurs pistes.
 donne la liste gardée, pistes invisibles comprises, et sans fiche ; ses
 positions ne seraient pas celles que le serveur comprend. La playlist relue
 remplace l'ancienne, fiches comprises, dans la transaction de la page (D3).
-Une playlist relue deux fois dans la même page ne se demande qu'une fois.
+Une playlist qui revient dans la même page ne se demande et ne se remplace
+qu'une fois, à sa première place : relue, elle porte déjà ses changements
+suivants.
 
 - Un `404` à cette relecture : la playlist n'est plus au compte (supprimée
   depuis) ; elle sort de la projection.
@@ -193,7 +195,9 @@ porte la piste attendue (`track_id`), et le serveur refuse au lieu de
 retirer une autre piste quand la liste a changé ailleurs. Le déplacement
 porte la même garde. Elle porte sur la piste, pas sur l'entrée : avec des
 doublons, une autre occurrence du même titre peut occuper la place attendue,
-et le serveur la retire ou la déplace. La liste qui en résulte est la même.
+et le serveur la retire ou la déplace. Le titre retiré ou déplacé est bien
+celui que l'écran visait, mais l'ordre qui en résulte peut différer de celui
+qu'il attendait ; la relève suivante le montre tel qu'il est.
 
 **PL11. Une écriture gardée refusée par un `409` `conflict` est
 abandonnée.** Un retrait ou un déplacement refusé ainsi a été décidé sur une

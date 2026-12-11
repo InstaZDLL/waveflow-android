@@ -2,6 +2,7 @@ package app.waveflow.data.remote
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.waveflow.data.local.ChangementPerso
 import app.waveflow.data.local.DonneesPersoDao
 import app.waveflow.data.local.EcouteEnAttenteEntity
 import app.waveflow.data.local.EcritureEnAttenteEntity
@@ -534,6 +535,43 @@ class ReleveDesDonneesTest {
         assertEquals("Route", lue.playlists.single().nom)
         assertEquals(listOf(PISTE, ALBUM, PISTE), lue.pistes.sortedBy { it.rang }.map { it.trackId })
         assertEquals(8L, dao.curseur(compte))
+    }
+
+    @Test
+    fun `une playlist qui revient dans une page ne se remplace qu'une fois`() = runTest {
+        val appliques = Collections.synchronizedList(mutableListOf<ChangementPerso>())
+        val reelle = dao
+        val espion = object : DonneesPersoDao by reelle {
+            override suspend fun appliquer(
+                compte: String,
+                curseur: Long,
+                changements: List<ChangementPerso>,
+                remisesJusqua: Long?,
+                remisesRelues: Long?,
+            ) {
+                appliques += changements
+                reelle.appliquer(compte, curseur, changements, remisesJusqua, remisesRelues)
+            }
+        }
+        val releve = ReleveDesDonnees(dao = espion, api = HttpSynchroApi(), session = sessionOuverte())
+        val compte = compteDe("admin")
+        dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+        repondre = { _, requete ->
+            when (requete.path) {
+                "/api/v2/sync/changes?after=3&limit=500" -> json(
+                    page(suivant = 8, changementDePlaylist(), changementDePlaylist(), changementDePlaylist()),
+                )
+                "/api/v2/playlists/$PLAYLIST" -> json(PLAYLIST_RELUE)
+                else -> null
+            }
+        }
+
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+        // Relue une fois, elle porte déjà ses changements suivants : la remplacer
+        // trois fois retirerait et réinsérerait trois fois toute la playlist.
+        assertEquals(1, appliques.count { it is ChangementPerso.PlaylistRemplacee })
+        assertEquals("Route", base.playlistsDuServeurDao().lire(compte) { emptyList() }.playlists.single().nom)
     }
 
     @Test

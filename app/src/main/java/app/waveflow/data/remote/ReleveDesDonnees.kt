@@ -276,15 +276,17 @@ class ReleveDesDonnees(
         /**
          * Les changements d'une page, dans son ordre : chaque playlist changée
          * relue sur le serveur (`docs/playlists-du-serveur.md`, PL5), une fois
-         * par page même si elle y revient. Un `404` la retire : elle n'est
-         * plus au compte. Toute autre erreur repart vers la relève.
+         * par page même si elle y revient, et appliquée une fois, à sa première
+         * place : relue, elle porte déjà ses changements suivants. Un `404` la
+         * retire : elle n'est plus au compte. Toute autre erreur repart vers la
+         * relève.
          */
         private suspend fun changementsDe(lus: List<LectureDuJournal>): List<ChangementPerso> {
-            val relues = mutableMapOf<String, ChangementPerso>()
+            val relues = mutableSetOf<String>()
             return lus.mapNotNull { lu ->
                 when (lu) {
                     is LectureDuJournal.Lu -> lu.changement
-                    is LectureDuJournal.PlaylistARelire -> relues.getOrPut(lu.id) { relire(lu.id) }
+                    is LectureDuJournal.PlaylistARelire -> if (relues.add(lu.id)) relire(lu.id) else null
                     LectureDuJournal.Ignore, LectureDuJournal.Illisible -> null
                 }
             }
