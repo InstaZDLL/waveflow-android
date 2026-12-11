@@ -21,14 +21,17 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -41,8 +44,12 @@ sealed interface EchecPerso {
         override val message = "Le signet n'a pas pu être effacé."
     }
 
-    /** « Se déconnecter et effacer ses données » : déconnecté, mais rien n'est effacé (D8 bis). */
-    data class DonneesNonEffacees(val compte: String) : EchecPerso {
+    /**
+     * « Se déconnecter et effacer ses données » : déconnecté, mais rien n'est
+     * effacé (D8 bis). La demande vaut pour la session fermée quand [compte]
+     * avait été ouvert [ouvertures] fois.
+     */
+    data class DonneesNonEffacees(val compte: String, val ouvertures: Int) : EchecPerso {
         override val message = "Déconnecté, mais les données du compte n'ont pas pu être effacées."
     }
 }
@@ -97,11 +104,22 @@ class DonneesPersoViewModel(
         }
     }
 
-    /** Réessaie [echec], sans session : il garde son compte. */
+    /**
+     * Réessaie [echec], sans session : il garde son compte. Un réessai devenu
+     * sans objet ne fait rien : le signet d'une lecture qui n'est plus en
+     * cours (le même titre relancé a pu en poser un autre, D29), ou les
+     * données d'un compte rouvert depuis (D8 bis).
+     */
     fun reessayer(echec: EchecPerso) {
         when (echec) {
-            is EchecPerso.SignetNonEfface -> effacerLeSignet(echec.reprise)
-            is EchecPerso.DonneesNonEffacees -> viewModelScope.launch { effacerLesDonnees(echec.compte) }
+            is EchecPerso.SignetNonEfface ->
+                if (lecture.value?.numero == echec.reprise.lecture) {
+                    effacerLeSignet(echec.reprise)
+                } else {
+                    Log.i(TAG, "Réessai d'un signet d'une lecture qui n'est plus en cours : abandonné")
+                }
+            is EchecPerso.DonneesNonEffacees ->
+                viewModelScope.launch { effacerLesDonnees(echec.compte, echec.ouvertures) }
         }
     }
 
@@ -109,13 +127,22 @@ class DonneesPersoViewModel(
     val vue: StateFlow<VueDesDonnees?> = donnees.vueOuverte
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), null)
 
+    /** Avancée par une demande de fiche quand l'observation des fiches est tombée. */
+    private val relanceDesFiches = MutableStateFlow(0)
+
+    /** Vrai depuis que l'observation des fiches est tombée, jusqu'à sa relance. */
+    @Volatile
+    private var fichesEnPanne = false
+
     /**
      * Les fiches connues du compte ouvert (D27), avec ce compte. Arrêtée,
      * l'observation oublie sa dernière valeur : celle d'un compte quitté ne
-     * revient pas au premier abonné suivant.
+     * revient pas au premier abonné suivant. Tombée sur une base illisible,
+     * elle repart à la demande de fiche suivante ([demanderFiche]).
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     val fichesConnues: StateFlow<Map<EntiteDuServeur, FicheEntity>> = donnees.compteOuvert
+        .combine(relanceDesFiches) { compte, _ -> compte }
         .flatMapLatest { compte ->
             // Des flux Room : une base illisible ne montre aucune fiche (pas
             // celles du compte d'avant), sans couper l'observation des
@@ -123,6 +150,7 @@ class DonneesPersoViewModel(
             (compte?.let(fiches::fiches) ?: flowOf(emptyMap()))
                 .catch {
                     Log.w(TAG, "Fiches illisibles", it)
+                    fichesEnPanne = true
                     emit(emptyMap())
                 }
         }
@@ -132,12 +160,14 @@ class DonneesPersoViewModel(
             emptyMap(),
         )
 
-    fun basculerFavori(entite: EntiteDuServeur) {
-        auMieux("Favori non enregistré") { donnees.basculerFavori(entite) }
+    /** Le cœur touché sur [entite], sous [compte], celui que l'écran montrait (D24). */
+    fun basculerFavori(compte: String, entite: EntiteDuServeur) {
+        auMieux("Favori non enregistré") { donnees.basculerFavori(compte, entite) }
     }
 
-    fun noter(entite: EntiteDuServeur, note: Int) {
-        auMieux("Note non enregistrée") { donnees.noter(entite, note) }
+    /** La note [note] posée sur [entite], sous [compte], celui que l'écran montrait (D25). */
+    fun noter(compte: String, entite: EntiteDuServeur, note: Int) {
+        auMieux("Note non enregistrée") { donnees.noter(compte, entite, note) }
     }
 
     /** Une base illisible ne fait pas tomber l'écran : le toucher se perd, rien d'autre. */
@@ -157,12 +187,19 @@ class DonneesPersoViewModel(
      * Demande la fiche de [entite] pour une ligne composée, et attend : la
      * composition qui l'appelle l'annule en sortant (D27).
      *
-     * @return faux si la fiche n'a pas pu être lue : la ligne propose de
-     *   réessayer.
+     * Si l'observation des fiches est tombée, la demande la relance : une
+     * fiche rangée doit se voir sans quitter la page.
+     *
+     * @return faux si la fiche n'a pas pu être lue, ou si l'observation est
+     *   retombée : la ligne propose de réessayer.
      */
     suspend fun demanderFiche(entite: EntiteDuServeur): Boolean {
         val compte = vue.value?.compte ?: return true
-        return fiches.demander(compte, entite)
+        if (fichesEnPanne) {
+            fichesEnPanne = false
+            relanceDesFiches.update { it + 1 }
+        }
+        return fiches.demander(compte, entite) && !fichesEnPanne
     }
 
     /** Relance une relève : la page des favoris s'ouvre (D10). */
@@ -173,20 +210,24 @@ class DonneesPersoViewModel(
      * la session fermée : une réponse partie avant ne recrée plus rien.
      *
      * Un échec ne lève rien : il se dit par [echecs], d'où qu'on vienne, et
-     * se réessaie sans rouvrir la session.
+     * se réessaie sans rouvrir la session — pas après : un compte rouvert
+     * depuis garde ses données.
      */
-    suspend fun effacerLesDonnees(compte: String) {
+    suspend fun effacerLesDonnees(compte: String) = effacerLesDonnees(compte, donnees.ouvertures(compte))
+
+    private suspend fun effacerLesDonnees(compte: String, ouvertures: Int) {
         // Commencé, il va au bout : l'écran qui l'a demandé se ferme.
         val efface = withContext(NonCancellable) {
             try {
-                donnees.effacerLesDonnees(compte)
+                // Faux pour une demande abandonnée : rien à réessayer.
+                donnees.effacerLesDonnees(compte, ouvertures)
                 true
             } catch (panne: SQLiteException) {
                 Log.w(TAG, "Données du compte non effacées", panne)
                 false
             }
         }
-        if (!efface) _echecs.send(EchecPerso.DonneesNonEffacees(compte))
+        if (!efface) _echecs.send(EchecPerso.DonneesNonEffacees(compte, ouvertures))
     }
 
     companion object {

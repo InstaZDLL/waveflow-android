@@ -241,26 +241,37 @@ class DonneesPersonnelles(
     }
 
     /**
-     * Pose ou retire le favori [entite] du compte ouvert, selon ce que
-     * l'affichage montre (D16).
+     * Pose ou retire le favori [entite] de [compte], celui que l'écran
+     * montrait au toucher, selon ce que l'affichage montre (D16).
      *
-     * @return faux sans session, ou pour une entité que le serveur ne prend
-     *   pas (D23).
+     * @return faux si [compte] n'est plus le compte ouvert quand le verrou est
+     *   pris (l'action ne passe pas au compte suivant, D24), ou pour une
+     *   entité que le serveur ne prend pas (D23).
      */
-    suspend fun basculerFavori(entite: EntiteDuServeur): Boolean = bascule.withLock {
-        val compte = compteDe(session.session.value) ?: return@withLock false
+    suspend fun basculerFavori(compte: String, entite: EntiteDuServeur): Boolean = bascule.withLock {
+        if (!estOuvert(compte, entite)) return@withLock false
         val pose = !vue(compte).first().estFavori(entite)
         val ecriture = Ecriture.favori(entite.sorte, entite.id, pose) ?: return@withLock false
         file.mettreEnFile(compte, ecriture)
     }
 
-    /** Pose la note [note] (0 efface) sur [entite], sous le compte ouvert (D25). */
-    suspend fun noter(entite: EntiteDuServeur, note: Int): Boolean = bascule.withLock {
+    /**
+     * Pose la note [note] (0 efface) sur [entite], sous [compte], celui que
+     * l'écran montrait au toucher (D25) ; refusée comme [basculerFavori] si
+     * ce n'est plus le compte ouvert.
+     */
+    suspend fun noter(compte: String, entite: EntiteDuServeur, note: Int): Boolean = bascule.withLock {
         // Sous le verrou : un compte lu ouvert ne s'efface pas avant la mise en file.
-        val compte = compteDe(session.session.value) ?: return@withLock false
+        if (!estOuvert(compte, entite)) return@withLock false
         val ecriture = Ecriture.note(entite.sorte, entite.id, note) ?: return@withLock false
         file.mettreEnFile(compte, ecriture)
     }
+
+    /** Vrai si [compte] est encore le compte ouvert ; à lire sous [bascule]. */
+    private fun estOuvert(compte: String, entite: EntiteDuServeur): Boolean =
+        (compteDe(session.session.value) == compte).also {
+            if (!it) Log.i(TAG, "Action d'un compte qui n'est plus ouvert : ${entite.sorte} ${entite.id}")
+        }
 
     /** Le signet de [trackId] sous [compte], tel que l'affichage le montre ; `null` sans. */
     override suspend fun signet(compte: String, trackId: String): Long? = vue(compte).first().signet(trackId)
@@ -298,15 +309,32 @@ class DonneesPersonnelles(
     /** Relance une relève (D10). */
     fun relever() = releve.reveiller()
 
+    /** Le nombre d'ouvertures de [compte] : la marque d'une demande d'effacement ([effacerLesDonnees]). */
+    fun ouvertures(compte: String): Int = session.ouvertures(compte)
+
     /**
      * Efface tout ce que [compte] garde sur le téléphone (D8 bis), après les
      * mises en file en cours ; celles qui suivent, d'une lecture commencée
      * avant, sont refusées : l'époque du compte avance d'abord, même si
      * l'effacement échoue ensuite.
+     *
+     * La demande vaut pour la session fermée quand [compte] avait été ouvert
+     * [ouvertures] fois. Si le compte est ouvert, ou s'est rouvert depuis
+     * (un réessai après la reconnexion), elle est abandonnée : ses données
+     * sont de nouveau celles d'une session, et ses écritures pas encore
+     * envoyées.
+     *
+     * @return faux si la demande est abandonnée.
      */
-    suspend fun effacerLesDonnees(compte: String) = bascule.withLock {
-        epoques.merge(compte, 1, Int::plus)
-        releve.effacerLeCompte(compte)
+    suspend fun effacerLesDonnees(compte: String, ouvertures: Int): Boolean = bascule.withLock {
+        if (compteDe(session.session.value) == compte || session.ouvertures(compte) != ouvertures) {
+            Log.i(TAG, "Effacement abandonné : le compte s'est rouvert depuis la demande")
+            false
+        } else {
+            epoques.merge(compte, 1, Int::plus)
+            releve.effacerLeCompte(compte)
+            true
+        }
     }
 
     private fun compteDe(session: ServerSession): String? =

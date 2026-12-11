@@ -24,15 +24,18 @@ import app.waveflow.testing.FakeCatalogApi
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.MainDispatcherRule
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -66,6 +69,9 @@ class DonneesPersoViewModelTest {
      * l'abonnement, elles arrivent après.
      */
     private val fichesDe = mutableMapOf<String, MutableSharedFlow<List<FicheEntity>>>()
+
+    /** Les comptes dont la prochaine observation des fiches tombe, comme sur une base illisible. */
+    private val observationsEnPanne = mutableSetOf<String>()
 
     @Before
     fun setUp() {
@@ -160,14 +166,61 @@ class DonneesPersoViewModelTest {
             val enPanne = object : DonneesPersoDao by base.donneesPersoDao() {
                 override suspend fun effacerLeCompte(compte: String) = throw SQLiteException("disque plein")
             }
-            val vm = vm(sessionOuverte(), dao = enPanne)
+            val session = sessionOuverte()
+            val vm = vm(session, dao = enPanne)
+            // « Se déconnecter et effacer » : la session se ferme d'abord.
+            session.disconnect()
 
             // L'écran qui l'a demandé est déjà fermé : personne n'écoute encore.
             vm.effacerLesDonnees(ADMIN)
 
             // L'échec attend le premier qui écoute.
-            assertEquals(EchecPerso.DonneesNonEffacees(ADMIN), withTimeout(1_000) { vm.echecs.first() })
+            assertEquals(EchecPerso.DonneesNonEffacees(ADMIN, 0), withTimeout(1_000) { vm.echecs.first() })
         }
+
+    @Test
+    fun `le reessai d'un signet d'une lecture qui n'est plus en cours n'efface rien`() = runTest(main.dispatcher) {
+        val magasin = FauxMagasin(refuser = true)
+        val signets = SignetsDuLecteur(magasin, portee = this, filDuLecteur = EmptyCoroutineContext)
+        val vm = vm(sessionOuverte(), signets = signets)
+        val echecs = mutableListOf<EchecPerso>()
+        // Dans la portée du test : advanceUntilIdle ne fait pas tourner backgroundScope.
+        val ecoute = launch { vm.echecs.collect { echecs += it } }
+        vm.depuisLeDebut(repriseDe(signets.lectureCommencee("remote:$PISTE", ADMIN)))
+        advanceUntilIdle()
+
+        // Le même titre est relancé avant « Réessayer » : la nouvelle lecture a son propre signet.
+        signets.lectureCommencee("remote:$PISTE", ADMIN)
+        magasin.refuser = false
+        vm.reessayer(echecs.single())
+        advanceUntilIdle()
+
+        assertTrue(magasin.effaces.isEmpty())
+        ecoute.cancel()
+    }
+
+    @Test
+    fun `une observation des fiches tombee repart a la demande de fiche suivante`() = runTest(main.dispatcher) {
+        // La base refuse la première observation des fiches.
+        observationsEnPanne += ADMIN
+        val vm = vm(sessionOuverte())
+        val abonne = launch { vm.fichesConnues.collect {} }
+        val abonneVue = launch { vm.vue.collect {} }
+        // La fiche est déjà rangée : la demande répond aussitôt.
+        base.donneesPersoDao().rangerFiches(listOf(FicheEntity(ADMIN, "track", PISTE, titre = "Aube")))
+        withContext(Dispatchers.Default) { withTimeout(5_000) { vm.vue.first { it != null } } }
+
+        assertTrue(vm.demanderFiche(EntiteDuServeur("track", PISTE)))
+        advanceUntilIdle()
+        fiches(ADMIN).emit(listOf(FicheEntity(ADMIN, "track", PISTE, titre = "Aube")))
+
+        // L'observation a pu passer sur un fil de Room en attendant la vue : on l'attend en temps réel.
+        val vues =
+            withContext(Dispatchers.Default) { withTimeout(5_000) { vm.fichesConnues.first { it.isNotEmpty() } } }
+        assertEquals("Aube", vues[EntiteDuServeur("track", PISTE)]?.titre)
+        abonne.cancel()
+        abonneVue.cancel()
+    }
 
     private fun fiches(compte: String) = fichesDe.getOrPut(compte) { MutableSharedFlow() }
 
@@ -180,7 +233,14 @@ class DonneesPersoViewModelTest {
         signets: SignetsDuLecteur = SignetsDuLecteur(magasin, portee = this, filDuLecteur = EmptyCoroutineContext),
     ): DonneesPersoViewModel {
         val observees = object : DonneesPersoDao by dao {
-            override fun observerFiches(compte: String): Flow<List<FicheEntity>> = fiches(compte)
+            override fun observerFiches(compte: String): Flow<List<FicheEntity>> =
+                if (observationsEnPanne.remove(compte)) {
+                    flow {
+                        throw SQLiteException("disque illisible")
+                    }
+                } else {
+                    fiches(compte)
+                }
         }
         val releve = ReleveDesDonnees(observees, HttpSynchroApi(), session)
         return DonneesPersoViewModel(

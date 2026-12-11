@@ -87,7 +87,7 @@ class PersoRulesTest {
 
     @Test
     fun `sans session, ni coeur ni etoiles`() {
-        assertNull(persoDe(null, EntiteDuServeur("track", "t1"), {}, { _, _ -> }))
+        assertNull(persoDe(null, EntiteDuServeur("track", "t1"), { _, _ -> }, { _, _, _ -> }))
         // Une piste de l'appareil n'a pas de données personnelles (D23).
         assertNull(pisteDuServeur("content://media/external/audio/media/12"))
         assertEquals(EntiteDuServeur("track", "t1"), pisteDuServeur("remote:t1"))
@@ -164,7 +164,7 @@ class PersoRulesTest {
     @Test
     fun `le coeur du lecteur ne s'offre que sous le compte de la lecture`() {
         val vue = VueDesDonnees(compte = COMPTE)
-        val perso: (EntiteDuServeur) -> PersoDeLEntite? = { persoDe(vue, it, {}, { _, _ -> }) }
+        val perso: (EntiteDuServeur) -> PersoDeLEntite? = { persoDe(vue, it, { _, _ -> }, { _, _, _ -> }) }
 
         assertEquals(false, persoDeLaPiste("remote:t1", LectureEnCours(1, "remote:t1", COMPTE), vue, perso)?.favori)
         // Commencée sous un autre compte, elle continue après la connexion à celui-ci.
@@ -174,6 +174,22 @@ class PersoRulesTest {
         // Le service parle déjà d'une autre piste que celle que montre l'écran.
         assertNull(persoDeLaPiste("remote:t1", LectureEnCours(2, "remote:t2", COMPTE), vue, perso))
         assertNull(persoDeLaPiste("content://media/12", LectureEnCours(3, "content://media/12", COMPTE), vue, perso))
+    }
+
+    @Test
+    fun `les actions du coeur et de la note portent le compte de la vue`() {
+        val touches = mutableListOf<String>()
+        val perso = persoDe(
+            VueDesDonnees(compte = COMPTE),
+            EntiteDuServeur("track", "t1"),
+            { compte, _ -> touches += "favori $compte" },
+            { compte, _, note -> touches += "note $note $compte" },
+        )!!
+
+        perso.onBasculerFavori()
+        perso.onNoter(4)
+
+        assertEquals(listOf("favori $COMPTE", "note 4 $COMPTE"), touches)
     }
 
     @Test

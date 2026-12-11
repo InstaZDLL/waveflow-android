@@ -28,19 +28,21 @@ data class PersoDeLEntite(
 
 /**
  * Ce que [vue] dit de [entite], ou `null` sans session : sans compte ouvert,
- * ni cœur ni étoiles ne se montrent (D23).
+ * ni cœur ni étoiles ne se montrent (D23). Les actions portent le compte de
+ * [vue] : celui que l'écran montre, et pas celui qui serait ouvert quand
+ * elles s'écrivent (D24).
  */
 fun persoDe(
     vue: VueDesDonnees?,
     entite: EntiteDuServeur,
-    onBasculerFavori: (EntiteDuServeur) -> Unit,
-    onNoter: (EntiteDuServeur, Int) -> Unit,
+    onBasculerFavori: (compte: String, EntiteDuServeur) -> Unit,
+    onNoter: (compte: String, EntiteDuServeur, Int) -> Unit,
 ): PersoDeLEntite? = vue?.let {
     PersoDeLEntite(
         favori = it.estFavori(entite),
         note = it.note(entite),
-        onBasculerFavori = { onBasculerFavori(entite) },
-        onNoter = { note -> onNoter(entite, note) },
+        onBasculerFavori = { onBasculerFavori(it.compte, entite) },
+        onNoter = { note -> onNoter(it.compte, entite, note) },
     )
 }
 
