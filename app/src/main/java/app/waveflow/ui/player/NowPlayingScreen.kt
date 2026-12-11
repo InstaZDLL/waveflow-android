@@ -137,7 +137,8 @@ private enum class Feuille { Plus, File, Vitesse, Minuterie, Note }
  *
  * @param perso le favori et la note de la piste, pour une piste du serveur
  *   quand une session est ouverte : le cœur à droite du titre, et « Noter… »
- *   dans « Plus » (`docs/donnees-personnelles.md`, D24 et D25).
+ *   dans « Plus » (`docs/donnees-personnelles.md`, D24 et D25). Ignoré
+ *   pendant une radio.
  */
 @Composable
 fun NowPlayingScreen(
@@ -167,6 +168,9 @@ fun NowPlayingScreen(
     } else {
         listOfNotNull(track.artist.orUnknownArtist(), track.album).joinToString(" · ")
     }
+    // Une radio n'est pas une entité du serveur (D9 de `docs/radios.md`) :
+    // ni cœur ni note, quoi que l'appelant ait passé.
+    val persoDeLaPiste = perso.takeUnless { enDirect }
     // Une radio se joue à ×1 (D12) : la feuille de vitesse, ouverte quand un
     // autre contrôleur lance une station, se ferme, sans quoi un choix y
     // changerait la vitesse du morceau d'après. La minuterie, elle, a cours.
@@ -260,7 +264,7 @@ fun NowPlayingScreen(
                 val (largeur, hauteur) = with(LocalDensity.current) { fenetre.width.toDp() to fenetre.height.toDp() }
                 if (usesTwoPanes(largeur, hauteur)) {
                     TwoPanes(maxHeight, parolesVisibles, corps, cover, paroles) {
-                        details(false, true) { TitleBlock(track, sousTitre, perso) }
+                        details(false, true) { TitleBlock(track, sousTitre, persoDeLaPiste) }
                     }
                 } else {
                     OnePane(parolesVisibles, gouttiere, cover, paroles) { compact, mesure ->
@@ -271,10 +275,10 @@ fun NowPlayingScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     cover(Modifier.size(COMPACT_COVER))
                                     Spacer(Modifier.width(16.dp))
-                                    TitleBlock(track, sousTitre, perso, modifier = Modifier.weight(1f))
+                                    TitleBlock(track, sousTitre, persoDeLaPiste, modifier = Modifier.weight(1f))
                                 }
                             } else {
-                                TitleBlock(track, sousTitre, perso)
+                                TitleBlock(track, sousTitre, persoDeLaPiste)
                             }
                         }
                     }
@@ -282,7 +286,7 @@ fun NowPlayingScreen(
             }
         }
 
-        Feuilles(feuille, state, track, actions, perso, onChange = { feuille = it })
+        Feuilles(feuille, state, track, actions, persoDeLaPiste, onChange = { feuille = it })
     }
 }
 
@@ -1103,10 +1107,6 @@ private fun Feuilles(
     }
 }
 
-/** La pochette en pause : elle recule, sans disparaître. */
-private const val PAUSED_SCALE = 0.92f
-
-/** Le balayage qui change de morceau. */
 /** La feuille « Plus » : la vitesse, la minuterie, la boucle et la note. */
 @Composable
 private fun FeuillePlus(
@@ -1172,6 +1172,10 @@ private fun FeuillePlus(
     }
 }
 
+/** La pochette en pause : elle recule, sans disparaître. */
+private const val PAUSED_SCALE = 0.92f
+
+/** Le balayage qui change de morceau. */
 private val SWIPE_THRESHOLD = 96.dp
 
 /** La part du geste que la pochette suit : elle résiste, elle ne glisse pas. */

@@ -30,6 +30,7 @@ import androidx.core.view.WindowInsetsCompat
 import app.waveflow.playback.AbLoopState
 import app.waveflow.playback.PlayingTrack
 import app.waveflow.playback.TrackSource
+import app.waveflow.ui.perso.PersoDeLEntite
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -135,6 +136,29 @@ class NowPlayingScreenTest {
         compose.onAllNodesWithContentDescription("Minuterie de veille active").assertCountEquals(1)
         compose.onNodeWithContentDescription("Morceau suivant").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Morceau précédent").assertIsNotEnabled()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `une radio n'offre ni coeur ni note, meme si l'appelant les passe`() {
+        // D9 de docs/radios.md : une radio n'est pas une entité du serveur.
+        val perso = PersoDeLEntite(favori = false, note = 0, onBasculerFavori = {}, onNoter = {})
+        var etat by mutableStateOf(ETAT)
+        compose.setContent {
+            WaveFlowTheme {
+                NowPlayingScreen(state = etat, lyrics = LyricsUiState(), actions = ACTIONS, perso = perso)
+            }
+        }
+        // Le témoin : sur une piste, le cœur et « Noter… » se montrent.
+        compose.onNodeWithContentDescription("Ajouter aux favoris").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Plus d'options de lecture").performClick()
+        compose.onNodeWithText("Noter…").assertIsDisplayed()
+
+        etat = RADIO
+        compose.waitForIdle()
+
+        compose.onAllNodesWithContentDescription("Ajouter aux favoris").assertCountEquals(0)
+        compose.onAllNodes(hasText("Noter…")).assertCountEquals(0)
     }
 
     @Test

@@ -100,6 +100,26 @@ class SignetsDuLecteurTest {
     }
 
     @Test
+    fun `une radio n'a jamais de signet, meme longue et sous un compte`() = runTest {
+        // Le même identifiant qu'une piste qui a un signet : seul le mediaId les sépare
+        // (D9 de `docs/radios.md`).
+        val magasin = FauxMagasin(mapOf((COMPTE to PISTE) to 12 * MINUTE))
+        val signets = signets(magasin)
+        val sauts = mutableListOf<Long>()
+
+        signets.pisteCommencee(LECTURE, jouee(mediaId = "radio:$PISTE"), toujoursLa = {
+            true
+        }, sauter = { sauts += it })
+        signets.pisteLaissee(jouee(mediaId = "radio:$PISTE", positionMs = 20 * MINUTE))
+        signets.pisteFinie(jouee(mediaId = "radio:$PISTE", positionMs = 40 * MINUTE))
+        advanceUntilIdle()
+
+        assertTrue(sauts.isEmpty())
+        assertEquals(0, magasin.lectures)
+        assertTrue(magasin.ecritures.isEmpty())
+    }
+
+    @Test
     fun `quitter, finir ou repartir du debut ecrivent sous le compte de la piste`() = runTest {
         val magasin = FauxMagasin()
         val signets = signets(magasin)

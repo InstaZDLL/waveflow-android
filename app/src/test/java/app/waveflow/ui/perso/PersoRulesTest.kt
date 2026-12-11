@@ -90,6 +90,8 @@ class PersoRulesTest {
         assertNull(persoDe(null, EntiteDuServeur("track", "t1"), { _, _ -> }, { _, _, _ -> }))
         // Une piste de l'appareil n'a pas de données personnelles (D23).
         assertNull(pisteDuServeur("content://media/external/audio/media/12"))
+        // Une radio n'est pas une entité du serveur : ni cœur ni note (D9 de `docs/radios.md`).
+        assertNull(pisteDuServeur("radio:t1"))
         assertEquals(EntiteDuServeur("track", "t1"), pisteDuServeur("remote:t1"))
     }
 
