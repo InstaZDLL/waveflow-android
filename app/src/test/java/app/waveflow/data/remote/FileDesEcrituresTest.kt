@@ -52,6 +52,10 @@ class FileDesEcrituresTest {
     @Volatile
     private var reponse: Pair<Int, String> = 204 to ""
 
+    /** Appelé par le serveur de test une fois la réponse choisie, avant de la rendre. */
+    @Volatile
+    private var apresLeChoix: () -> Unit = {}
+
     /** Les remises annoncées à la relève (D10). */
     @Volatile
     private var remisesAnnoncees = 0
@@ -64,6 +68,7 @@ class FileDesEcrituresTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 recues += request
                 val (statut, code) = reponse
+                apresLeChoix()
                 return when {
                     statut == 204 -> MockResponse().setResponseCode(204)
                     statut in 300..399 -> MockResponse().setResponseCode(statut).setHeader("Location", "/login")
@@ -252,6 +257,27 @@ class FileDesEcrituresTest {
 
         assertTrue(recues.isEmpty())
         assertEquals(0, dao.toutes().single().essais)
+    }
+
+    @Test
+    fun `une ecriture effacee pendant un envoi refuse en 401 ne repart pas avec le nouveau jeton`() = runTest {
+        val file = file()
+        val compte = compte()
+        file.mettreEnFile(compte, Ecriture.note("track", PISTE, 4)!!)
+        // Le jeton est refusé ; pendant ce premier envoi, l'effacement du compte purge la file.
+        reponse = 401 to "unauthorized"
+        apresLeChoix = {
+            apresLeChoix = {}
+            reponse = 204 to ""
+            runBlocking { base.donneesPersoDao().effacerLeCompte(compte) }
+        }
+
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+        // Une seule requête : le renouvellement n'a rien renvoyé.
+        assertEquals(1, recues.size)
+        assertTrue(dao.toutes().isEmpty())
+        assertEquals(0, remisesAnnoncees)
     }
 
     @Test

@@ -303,6 +303,10 @@ class FileDesEcritures(
             }
             Reponse.Indisponible -> Suite.Fin(Issue.Echec)
             Reponse.Refusee -> Suite.Fin(Issue.Bloquee)
+            Reponse.Retiree -> {
+                Log.i(TAG, "Écriture retirée de la file pendant son envoi, non renvoyée : ${ecriture.cible}")
+                Suite.Continue
+            }
         }
 
     private suspend fun tourneeGardee(): Issue = try {
@@ -324,6 +328,9 @@ class FileDesEcritures(
         data object EnEchec : Reponse
         data object Indisponible : Reponse
         data object Refusee : Reponse
+
+        /** Retirée de la file entre deux envois (l'effacement de son compte, D8 bis) : elle ne repart pas. */
+        data object Retiree : Reponse
     }
 
     /** Le jeton d'une écriture, obtenu avant de la marquer essayée (D17, D18). */
@@ -380,6 +387,10 @@ class FileDesEcritures(
         } catch (refuse: ServerException.Unauthorized) {
             session.expireAccessToken(premier.accessToken)
             val renouvele = autorisePour(ecriture) ?: throw refuse
+            // Le second envoi se garde comme le premier : la ligne doit être
+            // encore là. L'effacement du compte a pu la retirer pendant le
+            // premier, et ce qu'il abandonne ne part plus (D8 bis).
+            if (file.marquerEssayee(ecriture.id) == 0) return Reponse.Retiree
             remettre(renouvele, ecriture)
         }
 
