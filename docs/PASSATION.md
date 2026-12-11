@@ -4,18 +4,19 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-10**. **La vague 6 est achevée** : le lot 14
+Dernière mise à jour : **2026-12-11**. **La vague 6 est achevée** : le lot 14
 (les pastilles de Now Playing, #144) est fusionné (#149), puis le lot 13 (les
 écoutes envoyées au serveur, #142) (#151). Le lot 15 a ramené `main` à zéro
 avertissement (#152). Le lot 16 a fermé #150 : l'authentification ne suit plus
 les redirections (#153). Le lot 17 a fermé #148 : la piste en cours d'écoute
-remonte au serveur (#154). `main` = `47f12ab`. La revue d'avant
+remonte au serveur (#154). La vague 7 a commencé : le lot 19 a fermé #156,
+les radios du serveur (#159). `main` = `9d03456`. La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `47f12ab`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `9d03456`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -24,12 +25,12 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1488 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 17
-  (`50e5cc4`), à jour de `main` avant sa fusion, si bien que son arbre est
-  celui de `47f12ab`. La CI
+- **1539 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 19
+  (`537fda86`), à jour de `main` avant sa fusion, si bien que son arbre est
+  celui de `9d03456`. La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -109,6 +110,15 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
      Bitbucket.** Supprimer ensuite la branche Bitbucket avec `--delete <branche>`.
   6. Ouvrir la PR GitHub, que **l'utilisateur fusionne**.
 
+  Une réponse dans un fil Bitbucket part par
+  `bkt api …/pullrequests/<n°>/comments -X POST -d "$(cat corps.json)"`, avec
+  `{"content":{"raw":…},"parent":{"id":…}}` écrit par node ; `--input <fichier>`
+  n'est pas lu comme un fichier. Après de nombreux tours, CodeRabbit se met en
+  pause (« Review paused » dans le statut du commit) : un commentaire
+  `@coderabbitai review`, posté avec l'accord du mainteneur, le relance. La PR
+  GitHub reçoit sa propre revue : au lot 19, six remarques réelles y sont
+  tombées après la validation Bitbucket.
+
   Un bump Dependabot ne passe pas par cette revue : les bots ne relisent pas
   les fichiers de versions et de verrous. Une remarque peut encore tomber
   après la validation ; elle se corrige sur la branche, la PR GitHub restant
@@ -164,6 +174,11 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
    **fusionné le 09/12 (#149)** — **faite le 09/12**, voir « La vague 6 ».
 
 **Ouvertes, hors vague** :
+- relevés par le lot 19, en brouillons d'issues (rapport du lot), pas encore
+  ouverts : les flux HLS et les listes `.pls`/`.m3u` ; le parcours des radios
+  dans Android Auto ; un album du serveur joué sans la permission audio ne
+  fait rien (`playRemote` ne lance aucune liaison), et un contrôleur dont la
+  session se ferme n'est jamais oublié (`onDisconnected` non écouté) ;
 - côté serveur, l'état « en cours » ne dure qu'environ 20 s (une écoute
   acceptée l'efface, quelle que soit la piste), et une piste quittée avant le
   seuil y reste sans limite : **waveflow-server#506**, commentée le 10/12. Si
@@ -226,6 +241,31 @@ Le bump Dependabot du groupe `gradle-all` (#143) est fusionné le 07/12.
 
 #108 (« <unknown> » dans la file) est fermée le 07/12 : plus reproduite.
 
+**Le lot 19 (#156, fusionné le 11/12 par #159)** : les radios du serveur.
+Les règles D1 à D17 sont dans `docs/radios.md`.
+- Une pastille « Radios » dans l'écran Serveur, relue à chaque ouverture, en
+  mémoire, sans Room. Une `stream_url` qui n'est pas une adresse http(s)
+  absolue est écartée ; le lecteur reçoit l'adresse telle qu'OkHttp l'a lue.
+- Le flux part par sa propre source HTTP (`AiguillageDesRadios`), hors du
+  cache et du résolveur, sans jeton ni cookie, redirections suivies. Le
+  réseau local est permis (un Icecast maison).
+- Pendant le direct : file remplacée, ×1 et répétition suspendues (rendues à
+  la piste suivante, même contre un contrôleur externe), ni déplacement ni
+  `COMMAND_SEEK_TO_MEDIA_ITEM`, ni écoute ni historique, titre ICY dans la
+  notification et Auto. La reprise après une pause rouvre le flux, une fois.
+- **Coupures : la reprise native de Media3** (décision du mainteneur, « Media3
+  d'abord »). Une station muette rend la panne 15 s après la coupure. Une
+  seule borne maison, devant une limite démontrée : une station qui livre un
+  peu puis coupe était rouverte sans fin (`madeProgress` remet le compte de
+  Media3 à zéro) ; la 8ᵉ coupure rapprochée d'une même lecture rend la panne.
+- Une station touchée avant la liaison au service la lance et se joue à la
+  connexion ; une liaison ratée se dit et se retente.
+- `@Suppress("TooManyFunctions")` sur `CatalogApi`, `CatalogRepository` et
+  `HttpCatalogApi` (une fonction par point d'API), accepté par le
+  coordinateur.
+- Quatre tours sur Bitbucket (PR 6), un sur GitHub. Rien n'a été entendu ni
+  vu sur un appareil.
+
 **La vague 7 est tracée le 10/12** (label `vague: 7`) : les données
 personnelles et les contenus du serveur que le client n'utilisait pas,
 regroupés en quatre lots plutôt qu'une PR par route (décision du mainteneur).
@@ -233,7 +273,7 @@ regroupés en quatre lots plutôt qu'une PR par route (décision du mainteneur).
   RFC-003 du serveur), puis les favoris, les notes, l'historique et les
   signets ; écritures hors ligne en file, avec `x-waveflow-operation-id`. Il
   porte la seule migration Room de la vague.
-- **#156, lot C** : les radios du serveur. Sans Room, en parallèle de A.
+- **#156, lot C** : les radios du serveur. **Fusionné le 11/12 (#159).**
 - **#157, lot B** : les playlists du serveur, intelligentes, les partages et la
   file synchronisée. Après A.
 - **#158, lot D** : les podcasts du serveur. Après A.
