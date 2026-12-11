@@ -139,7 +139,7 @@ fun RemoteAlbumScreen(
             }
         }
     }
-    notation.Feuille(persoDe)
+    notation.Feuille(persoDe, sessionFermee = session == SessionStatus.Closed)
 }
 
 /**

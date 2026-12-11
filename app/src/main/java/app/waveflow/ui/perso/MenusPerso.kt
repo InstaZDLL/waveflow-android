@@ -47,19 +47,23 @@ class NotationDePiste internal constructor(
 
     /**
      * La feuille, si une piste est à noter et que son compte est celui que
-     * l'écran montre. Sans session, elle ne se montre pas, et reviendrait
-     * avec elle ; sous un autre compte, elle se ferme : ses étoiles
-     * écriraient sous celui-ci (D24).
+     * l'écran montre. [sessionFermee] la ferme : une déconnexion, ou une
+     * session tombée, ne la laisse pas revenir à la reconnexion. Sans
+     * données à montrer le temps d'un chargement (la session qui se relit
+     * après la mort du processus, la vue qui se relit), elle se cache et
+     * revient avec elles. Sous un autre compte, elle se ferme : ses étoiles
+     * écriraient sous celui-ci (D24, D25).
      */
     @Composable
-    fun Feuille(persoDe: PersoDe) {
+    fun Feuille(persoDe: PersoDe, sessionFermee: Boolean) {
         val (compte, id, titre) = lire() ?: return
-        val perso = persoDe(EntiteDuServeur(SORTE_PISTE, id)) ?: return
-        if (perso.compte != compte) {
-            LaunchedEffect(Unit) { ecrire(null) }
-            return
+        val perso = persoDe(EntiteDuServeur(SORTE_PISTE, id))
+        val ailleurs = perso != null && perso.compte != compte
+        when {
+            sessionFermee || ailleurs -> LaunchedEffect(Unit) { ecrire(null) }
+            perso != null ->
+                FeuilleDeNote(titre = titre, note = perso.note, onNoter = perso.onNoter, onDismiss = { ecrire(null) })
         }
-        FeuilleDeNote(titre = titre, note = perso.note, onNoter = perso.onNoter, onDismiss = { ecrire(null) })
     }
 }
 

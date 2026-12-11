@@ -365,6 +365,35 @@ class ServerSessionRepositoryTest {
     }
 
     @Test
+    fun `une deconnexion ne ferme que la session designee a sa demande`() = runTest {
+        val compte = cleDuCompte("https://musique.test", "admin")
+        val repository = repository(store = FakeSessionStore(stored = connectedSession(expiresAtMs = 0L)))
+        repository.restore()
+        val demandee = repository.designee()
+        assertEquals(SessionDesignee(compte, 0), demandee)
+
+        // Un jeton renouvelé laisse la session la même.
+        repository.authorize()
+        assertTrue(repository.disconnect(demandee))
+        assertEquals(ServerSession.Disconnected, repository.session.value)
+
+        // Fermée entre-temps, sans que le compte se rouvre : rien ne bouge,
+        // et ce qui devait suivre peut suivre.
+        assertTrue(repository.disconnect(demandee))
+
+        // Rouvert depuis, au même compte ou sous un autre : rien ne se ferme.
+        repository.connect("https://musique.test", "admin", "secret")
+        assertFalse(repository.disconnect(demandee))
+        assertTrue(repository.session.value is ServerSession.Connected)
+        repository.disconnect()
+        repository.connect("https://autre.test", "bruno", "secret")
+        assertFalse(repository.disconnect(demandee))
+        assertTrue(repository.session.value is ServerSession.Connected)
+        assertFalse("sans session attendue, celle-ci n'est pas fermée", repository.disconnect(null))
+        assertTrue(repository.session.value is ServerSession.Connected)
+    }
+
+    @Test
     fun `une revocation impossible n'empeche pas la deconnexion`() = runTest {
         // Se déconnecter hors ligne doit marcher : l'utilisateur l'a demandé.
         val api = FakeServerApi(logoutFailure = ServerException.Unreachable("hors ligne"))

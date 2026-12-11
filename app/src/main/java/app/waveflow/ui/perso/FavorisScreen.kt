@@ -100,7 +100,7 @@ fun FavorisScreen(
             }
         }
     }
-    notation.Feuille(persoDe)
+    notation.Feuille(persoDe, sessionFermee = etat == EtatDeLaVue.SansSession)
 }
 
 /** Ce que la page dit à la place des favoris. */

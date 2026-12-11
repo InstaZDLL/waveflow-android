@@ -13,6 +13,7 @@ import app.waveflow.data.remote.FileDesEcritures
 import app.waveflow.data.remote.HttpSynchroApi
 import app.waveflow.data.remote.ReleveDesDonnees
 import app.waveflow.data.remote.ServerSessionRepository
+import app.waveflow.data.remote.SessionDesignee
 import app.waveflow.data.remote.SuiviDuReseau
 import app.waveflow.data.remote.VueDesDonnees
 import app.waveflow.data.remote.cleDuCompte
@@ -221,7 +222,7 @@ class DonneesPersoViewModelTest {
             session.disconnect()
 
             // L'écran qui l'a demandé est déjà fermé : personne n'écoute encore.
-            vm.effacerLesDonnees(ADMIN)
+            vm.effacerLesDonnees(SessionDesignee(ADMIN, session.ouvertures(ADMIN)))
 
             // L'échec attend le premier qui écoute.
             assertEquals(EchecPerso.DonneesNonEffacees(ADMIN, 0), withTimeout(1_000) { vm.echecs.first() })
@@ -236,7 +237,7 @@ class DonneesPersoViewModelTest {
         val vm = vm(session, dao = ferme)
         session.disconnect()
 
-        vm.effacerLesDonnees(ADMIN)
+        vm.effacerLesDonnees(SessionDesignee(ADMIN, session.ouvertures(ADMIN)))
 
         assertEquals(EchecPerso.DonneesNonEffacees(ADMIN, 0), withTimeout(1_000) { vm.echecs.first() })
     }

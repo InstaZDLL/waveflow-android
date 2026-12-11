@@ -30,6 +30,14 @@ data class AuthorizedCall(
 }
 
 /**
+ * Une session ouverte, désignée sans ses jetons : son [compte] ([cleDuCompte])
+ * et le nombre d'[ouvertures] du compte quand elle l'était
+ * ([ServerSessionRepository.ouvertures]). Un jeton renouvelé la laisse la
+ * même ; une reconnexion, même au même compte, en fait une autre.
+ */
+data class SessionDesignee(val compte: String, val ouvertures: Int)
+
+/**
  * La clé d'un compte : l'adresse du serveur, puis l'utilisateur.
  *
  * L'adresse est prise sous la forme où partent les requêtes
@@ -118,6 +126,26 @@ class ServerSessionRepository(
     fun ouvertures(compte: String): Int = ouverturesDesComptes[compte] ?: 0
 
     /**
+     * La désignation de la session publiée, écrite d'un seul coup sous
+     * [mutex], juste avant elle. Lire la session puis le compteur en deux
+     * temps laisserait une connexion compter sa nouvelle ouverture entre les
+     * deux : l'ancienne session prendrait le compteur de la nouvelle. Course
+     * entre fils, garde non éprouvée sous `runTest`.
+     */
+    @Volatile
+    private var designeePubliee: SessionDesignee? = null
+
+    /** La session ouverte, désignée sans ses jetons ; `null` sans session. */
+    fun designee(): SessionDesignee? = designeePubliee
+
+    /** À n'appeler que sous [mutex], où l'ouverture d'une session est déjà comptée ([connect]). */
+    private fun designer(session: ServerSession): SessionDesignee? =
+        (session as? ServerSession.Connected)?.let {
+            val compte = cleDuCompte(it.serverUrl, it.username)
+            SessionDesignee(compte, ouvertures(compte))
+        }
+
+    /**
      * Relit la session persistée. À appeler au démarrage.
      *
      * Une lecture qui échoue compte comme faite : la session reste fermée, et
@@ -126,7 +154,9 @@ class ServerSessionRepository(
      */
     suspend fun restore() = mutex.withLock {
         try {
-            _session.value = store.read()
+            val relue = store.read()
+            designeePubliee = designer(relue)
+            _session.value = relue
         } finally {
             // Après la session : qui voit le drapeau voit aussi la session relue.
             _restored.value = true
@@ -157,7 +187,31 @@ class ServerSessionRepository(
      * empêcher. Le jeton reste alors valide jusqu'à son échéance, ce qui est le
      * prix d'une déconnexion hors ligne.
      */
-    suspend fun disconnect() = mutex.withLock {
+    suspend fun disconnect() = mutex.withLock { fermer() }
+
+    /**
+     * Ferme la session si c'est encore [attendue] (`null` : aucune), désignée
+     * quand la déconnexion a été demandée ; ou si aucune n'est plus ouverte et
+     * que le compte d'[attendue] ne s'est pas rouvert depuis. La vérification
+     * et la fermeture se font sous le même verrou : une connexion ne passe pas
+     * entre les deux.
+     *
+     * Le réessai d'une déconnexion ratée passe par ici : il ne ferme pas une
+     * session ouverte depuis, sous ce compte ou sous un autre
+     * (`docs/donnees-personnelles.md`, D8 bis).
+     *
+     * @return faux, sans rien fermer, si la session a changé depuis la demande.
+     */
+    suspend fun disconnect(attendue: SessionDesignee?): Boolean = mutex.withLock {
+        val enCours = designeePubliee
+        val inchangee = enCours == attendue ||
+            (enCours == null && attendue != null && ouvertures(attendue.compte) == attendue.ouvertures)
+        if (inchangee) fermer()
+        inchangee
+    }
+
+    /** À n'appeler que sous [mutex]. */
+    private suspend fun fermer() {
         val current = _session.value
         if (current is ServerSession.Connected) {
             try {
@@ -228,6 +282,7 @@ class ServerSessionRepository(
         // session que le prochain démarrage ne retrouverait pas.
         store.write(session)
         avantDePublier()
+        designeePubliee = designer(session)
         _session.value = session
         _restored.value = true
     }

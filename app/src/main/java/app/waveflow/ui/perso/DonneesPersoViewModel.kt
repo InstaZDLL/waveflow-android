@@ -12,6 +12,7 @@ import app.waveflow.data.remote.DonneesPersonnelles
 import app.waveflow.data.remote.EntiteDuServeur
 import app.waveflow.data.remote.EtatDeLaVue
 import app.waveflow.data.remote.FichesDuServeur
+import app.waveflow.data.remote.SessionDesignee
 import app.waveflow.data.remote.VueDesDonnees
 import app.waveflow.playback.LectureEnCours
 import app.waveflow.playback.RepriseAuSignet
@@ -234,14 +235,15 @@ class DonneesPersoViewModel(
     fun relever() = donnees.relever()
 
     /**
-     * Efface ce que [compte] garde sur le téléphone (D8 bis). Appelée une fois
-     * la session fermée : une réponse partie avant ne recrée plus rien.
+     * Efface ce que le compte de [fermee] garde sur le téléphone (D8 bis).
+     * Appelée une fois cette session fermée : une réponse partie avant ne
+     * recrée plus rien. Rien si le compte s'est rouvert depuis.
      *
      * Un échec ne lève rien : il se dit par [echecs], d'où qu'on vienne, et
      * se réessaie sans rouvrir la session — pas après : un compte rouvert
      * depuis garde ses données.
      */
-    suspend fun effacerLesDonnees(compte: String) = effacerLesDonnees(compte, donnees.ouvertures(compte))
+    suspend fun effacerLesDonnees(fermee: SessionDesignee) = effacerLesDonnees(fermee.compte, fermee.ouvertures)
 
     private suspend fun effacerLesDonnees(compte: String, ouvertures: Int) {
         // Commencé, il va au bout : l'écran qui l'a demandé se ferme.

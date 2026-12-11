@@ -2,6 +2,7 @@ package app.waveflow.ui.server
 
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.ServerSessionRepository
+import app.waveflow.data.remote.SessionDesignee
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
@@ -232,34 +233,76 @@ class ServerViewModelTest {
             )
         }
 
+    /** Le dépôt d'une session déjà ouverte, relue du disque comme au démarrage. */
+    private suspend fun sessionRelue(api: FakeServerApi, store: FakeSessionStore) =
+        ServerSessionRepository(api = api, store = store, deviceName = "Pixel de test", now = { 0L })
+            .also { it.restore() }
+
+    private fun magasinQuiRefuse() = FakeSessionStore(
+        stored = ServerSession.Connected(
+            serverUrl = "https://musique.example",
+            username = "admin",
+            accessToken = "wfa_admin",
+            refreshToken = "wfr_stocke",
+            deviceId = "appareil-1",
+            accessExpiresAtMs = Long.MAX_VALUE,
+        ),
+        writeFailure = IOException("disque plein"),
+    )
+
     @Test
     fun `une deconnexion ratee se dit a l'ecran racine, et se reessaie avec ce qui devait suivre`() =
         runTest(mainDispatcherRule.dispatcher) {
-            val store = FakeSessionStore(
-                stored = ServerSession.Connected(
-                    serverUrl = "https://musique.example",
-                    username = "admin",
-                    accessToken = "wfa_admin",
-                    refreshToken = "wfr_stocke",
-                    deviceId = "appareil-1",
-                    accessExpiresAtMs = Long.MAX_VALUE,
-                ),
-                writeFailure = IOException("disque plein"),
-            )
-            val viewModel = viewModel(store = store)
+            val api = FakeServerApi()
+            val store = magasinQuiRefuse()
+            val viewModel = ServerViewModel(sessionRelue(api, store))
+            assertTrue("la session relue est ouverte", viewModel.state.value.isConnected)
             val ratees = mutableListOf<DeconnexionRatee>()
             backgroundScope.launch { viewModel.deconnexionsRatees.collect { ratees += it } }
-            var effacements = 0
+            val effacees = mutableListOf<SessionDesignee>()
 
-            viewModel.disconnect(ensuite = { effacements++ })
+            viewModel.disconnect(ensuite = { effacees += it })
             advanceUntilIdle()
+            assertEquals("la révocation part vers le serveur", "wfa_admin", api.revokedAccessToken)
             assertEquals(1, ratees.size)
-            assertEquals("rien n'est effacé sans la session fermée", 0, effacements)
+            assertTrue("la session reste ouverte", viewModel.state.value.isConnected)
+            assertEquals("rien n'est effacé sans la session fermée", emptyList<SessionDesignee>(), effacees)
 
             store.writeFailure = null
             ratees.single().reessayer()
             advanceUntilIdle()
-            assertEquals(1, effacements)
+            assertFalse(viewModel.state.value.isConnected)
+            assertEquals(listOf(SessionDesignee(COMPTE, 0)), effacees)
             assertEquals(1, ratees.size)
         }
+
+    @Test
+    fun `le reessai d'une deconnexion ratee ne ferme pas la session rouverte depuis`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = magasinQuiRefuse()
+            val viewModel = ServerViewModel(sessionRelue(FakeServerApi(), store))
+            val ratees = mutableListOf<DeconnexionRatee>()
+            backgroundScope.launch { viewModel.deconnexionsRatees.collect { ratees += it } }
+            val effacees = mutableListOf<SessionDesignee>()
+            viewModel.disconnect(ensuite = { effacees += it })
+            advanceUntilIdle()
+
+            // L'avis reste affiché : on se déconnecte, puis on se reconnecte
+            // au même compte.
+            store.writeFailure = null
+            viewModel.disconnect()
+            advanceUntilIdle()
+            viewModel.connect("https://musique.example", "admin", "secret")
+            advanceUntilIdle()
+            assertTrue(viewModel.state.value.isConnected)
+
+            ratees.single().reessayer()
+            advanceUntilIdle()
+            assertTrue("la session rouverte reste ouverte", viewModel.state.value.isConnected)
+            assertEquals("ses données ne s'effacent pas", emptyList<SessionDesignee>(), effacees)
+        }
+
+    private companion object {
+        const val COMPTE = "https://musique.example#admin"
+    }
 }

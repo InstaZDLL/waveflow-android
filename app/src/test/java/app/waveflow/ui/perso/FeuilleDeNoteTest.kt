@@ -36,7 +36,7 @@ class FeuilleDeNoteTest {
         compose.setContent {
             WaveFlowTheme(theme = ThemeChoice.Dark) {
                 notation = rememberNotationDePiste()
-                notation.Feuille { compte?.let { PersoDeLEntite(false, 0, {}, {}, it) } }
+                notation.Feuille({ compte?.let { PersoDeLEntite(false, 0, {}, {}, it) } }, sessionFermee = false)
             }
         }
         compose.runOnIdle { notation.ouvrir("admin", PISTE, "Aube") }
@@ -57,6 +57,32 @@ class FeuilleDeNoteTest {
         compose.waitForIdle()
         assertFalse(montree())
         compte = "admin"
+        compose.waitForIdle()
+        assertFalse(montree())
+    }
+
+    @Test
+    fun `une session fermee ferme la feuille, qui ne revient pas a la reconnexion`() {
+        var compte by mutableStateOf<String?>("admin")
+        var fermee by mutableStateOf(false)
+        lateinit var notation: NotationDePiste
+        compose.setContent {
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                notation = rememberNotationDePiste()
+                notation.Feuille({ compte?.let { PersoDeLEntite(false, 0, {}, {}, it) } }, sessionFermee = fermee)
+            }
+        }
+        compose.runOnIdle { notation.ouvrir("admin", PISTE, "Aube") }
+        compose.waitForIdle()
+        assertTrue(montree())
+
+        // On se déconnecte, puis on se reconnecte au même compte.
+        compte = null
+        fermee = true
+        compose.waitForIdle()
+        assertFalse(montree())
+        compte = "admin"
+        fermee = false
         compose.waitForIdle()
         assertFalse(montree())
     }

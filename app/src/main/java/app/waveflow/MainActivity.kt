@@ -46,7 +46,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import app.waveflow.data.remote.EntiteDuServeur
 import app.waveflow.data.remote.SORTE_PISTE
-import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.model.AppPreferences
 import app.waveflow.model.Song
 import app.waveflow.model.ThemeChoice
@@ -98,6 +97,7 @@ import app.waveflow.ui.search.SearchViewModel
 import app.waveflow.ui.server.ServerAccountScreen
 import app.waveflow.ui.server.ServerSignInScreen
 import app.waveflow.ui.server.ServerViewModel
+import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.server.catalog.CatalogActions
 import app.waveflow.ui.server.catalog.CatalogViewModel
 import app.waveflow.ui.server.catalog.RemoteAlbumScreen
@@ -603,7 +603,10 @@ private fun WaveFlowRoot(
                                     },
                                 ),
                             )
-                            notation.Feuille(persoDesEntites)
+                            notation.Feuille(
+                                persoDesEntites,
+                                sessionFermee = serverState.sessionStatus == SessionStatus.Closed,
+                            )
                         }
                     }
 
@@ -650,12 +653,11 @@ private fun WaveFlowRoot(
                             onChooseQualityOn = qualityViewModel::chooseOn,
                             onClearCache = cacheViewModel::clear,
                             onDismissCacheError = cacheViewModel::dismissError,
-                            // D8 bis : le compte se lit avant la déconnexion,
-                            // qui ferme la session.
-                            onDisconnectAndErase = serverState.connected?.let { session ->
+                            // D8 bis : l'effacement vise la session que la
+                            // déconnexion a fermée, désignée à la demande.
+                            onDisconnectAndErase = serverState.connected?.let {
                                 {
-                                    val compte = cleDuCompte(session.serverUrl, session.username)
-                                    serverViewModel.disconnect(ensuite = { persoViewModel.effacerLesDonnees(compte) })
+                                    serverViewModel.disconnect(ensuite = persoViewModel::effacerLesDonnees)
                                     navController.popBackStack()
                                 }
                             },
