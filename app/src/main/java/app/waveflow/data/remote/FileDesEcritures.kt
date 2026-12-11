@@ -390,8 +390,11 @@ class FileDesEcritures(
             // Le second envoi se garde comme le premier : la ligne doit être
             // encore là. L'effacement du compte a pu la retirer pendant le
             // premier, et ce qu'il abandonne ne part plus (D8 bis).
-            if (file.marquerEssayee(ecriture.id) == 0) return Reponse.Retiree
-            remettre(renouvele, ecriture)
+            if (file.marquerEssayee(ecriture.id) == 0) {
+                Reponse.Retiree
+            } else {
+                remettre(renouvele, ecriture)
+            }
         }
 
     private suspend fun remettre(appel: AuthorizedCall, ecriture: EcritureEnAttenteEntity): Reponse {
