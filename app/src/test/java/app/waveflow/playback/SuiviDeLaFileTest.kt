@@ -116,6 +116,36 @@ class SuiviDeLaFileTest {
         assertTrue(envois.isEmpty())
     }
 
+    @Test
+    fun `une file du serveur remplacee par des titres de l'appareil, puis videe, n'efface rien`() {
+        player.setMediaItems(listOf(distante(PISTE_A)))
+        suivi.onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        player.setMediaItems(listOf(MediaItem.Builder().setMediaId("local:7").setUri("content://media/7").build()))
+        suivi.onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+
+        player.clearMediaItems()
+        suivi.onMediaItemTransition(null, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+
+        // Seule la file du serveur est partie : la file vidée était celle de l'appareil.
+        assertEquals(1, envois.size)
+    }
+
+    @Test
+    fun `une file videe part vide sous le compte qui l'a envoyee, meme deconnecte depuis`() {
+        player.setMediaItems(listOf(distante(PISTE_A), distante(PISTE_B)))
+        suivi.onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        // Admin se déconnecte ; la piste suivante commence sans compte.
+        compteOuvert = EnvoiDesEcoutes.SANS_COMPTE
+        player.seekToNextMediaItem()
+        suivi.onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+
+        player.clearMediaItems()
+        suivi.onMediaItemTransition(null, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+
+        assertEquals(listOf(ADMIN to 3, ADMIN to 3), envois.map { it.first to it.second })
+        assertEquals("[]", JSONObject(envois.last().third.requete.corps!!).getJSONArray("track_ids").toString())
+    }
+
     // Une adresse, sans quoi ExoPlayer refuse l'item ; rien ne la lit.
     private fun distante(id: String): MediaItem =
         MediaItem.Builder().setMediaId("remote:$id").setUri("https://wf.test/$id").build()

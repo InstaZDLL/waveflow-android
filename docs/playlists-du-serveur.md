@@ -281,7 +281,9 @@ partage ne se garde sur le téléphone.
   pas d'adresse publique : impossible de partager. » ;
 - plus de 400 pistes : refusé avant tout envoi, « Trop de titres pour un
   partage (400 au plus). » ; aucune piste : rien ne s'offre ;
-- copié : « Lien copié », sauf à partir d'Android 13, qui le dit lui-même.
+- copié : « Lien copié », sauf à partir d'Android 13, qui le dit lui-même ;
+  le compte se vérifie au moment de la copie : un lien revenu ou resté en
+  attente après une bascule de compte ne se copie pas.
 
 ### La file
 
@@ -315,7 +317,11 @@ réseau.
 l'enveloppe) et le nom de l'appareil en `client`. **Seulement si toute la
 file est faite de pistes du serveur** : une piste de l'appareil ou une
 radio n'a pas d'identifiant sur le serveur, et une file tronquée tromperait
-celui qui la reprend. Au-delà de 10 000 pistes, rien ne part.
+celui qui la reprend. Au-delà de 10 000 pistes, rien ne part. **Vidée, la
+file part vide**, pour que le serveur oublie la sienne : sous le compte et
+l'époque de la dernière file non vide partie d'ici, et seulement si aucune
+file de titres de l'appareil ne l'a remplacée depuis. Vider une file qui
+n'est jamais partie n'efface pas celle qu'un autre appareil a laissée.
 
 **PL26. La file part sous le compte de sa piste en cours**, celui qui était
 ouvert quand elle a commencé (N3), avec l'époque de ce compte (D8 bis) : une

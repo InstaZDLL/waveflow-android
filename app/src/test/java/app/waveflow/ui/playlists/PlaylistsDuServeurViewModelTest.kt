@@ -134,6 +134,19 @@ class PlaylistsDuServeurViewModelTest {
         assertNull(withContext(Dispatchers.Default) { withTimeoutOrNull(1_000) { vm.liens.first() } })
     }
 
+    @Test
+    fun `un lien en attente de copie a la bascule de compte ne se copie pas`() = runTest(main.dispatcher) {
+        val compte = MutableStateFlow<String?>(ADMIN)
+        val vm = vm(compte)
+        vm.partager(ADMIN, listOf(PISTE), null)
+        // Le lien est créé, mais l'écran ne l'a pas encore reçu pour le copier.
+        attendre { while (api.partages.get() < 1) delay(10) }
+
+        compte.value = null
+
+        assertNull(withContext(Dispatchers.Default) { withTimeoutOrNull(1_000) { vm.liens.first() } })
+    }
+
     private suspend fun <T> attendre(lire: suspend () -> T): T =
         withContext(Dispatchers.Default) { withTimeout(5_000) { lire() } }
 
@@ -186,6 +199,9 @@ class PlaylistsDuServeurViewModelTest {
         /** Posée, la file et le partage attendent qu'on l'ouvre : la réponse traîne. */
         @Volatile var porte: CompletableDeferred<Unit>? = null
 
+        /** Les partages créés. */
+        val partages = AtomicInteger()
+
         /** Les demandes de la file qui ont répondu. */
         val repondues = AtomicInteger()
 
@@ -214,6 +230,7 @@ class PlaylistsDuServeurViewModelTest {
             description: String?,
         ): String {
             porte?.await()
+            partages.incrementAndGet()
             return LIEN
         }
     }

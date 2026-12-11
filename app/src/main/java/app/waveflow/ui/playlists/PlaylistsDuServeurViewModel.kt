@@ -24,9 +24,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -126,10 +128,18 @@ class PlaylistsDuServeurViewModel(
     /** Ce que l'écran dit en passant : une écriture refusée, un partage raté. */
     val avis: Flow<AvisDuServeur> = _avis.receiveAsFlow()
 
-    private val _liens = Channel<String>(Channel.BUFFERED)
+    /** Les liens créés, avec le compte qui les a demandés. */
+    private val _liens = Channel<Pair<String, String>>(Channel.BUFFERED)
 
-    /** Les liens de partage créés, que l'écran copie (PL21). */
+    /**
+     * Les liens de partage créés, que l'écran copie (PL21). Le compte se
+     * vérifie quand l'écran le reçoit, juste avant la copie : un lien revenu,
+     * ou resté en attente, après une bascule de compte ne quitte pas celui qui
+     * l'a demandé.
+     */
     val liens: Flow<String> = _liens.receiveAsFlow()
+        .filter { (compte, _) -> compteOuvert.first() == compte }
+        .map { (_, lien) -> lien }
 
     /**
      * L'ouverture des playlists sous [compte] : les intelligentes et la file
@@ -199,10 +209,7 @@ class PlaylistsDuServeurViewModel(
         }
         viewModelScope.launch {
             try {
-                val lien = depot.partager(compte, operationId, trackIds, description)
-                // Revenu après une bascule de compte, le lien ne se copie plus : il
-                // ne quitte pas le compte qui l'a demandé.
-                if (compteOuvert.first() == compte) _liens.send(lien)
+                _liens.send(compte to depot.partager(compte, operationId, trackIds, description))
             } catch (_: PartageSansAdresse) {
                 _avis.send(AvisDuServeur("Le serveur n'a pas d'adresse publique : impossible de partager."))
             } catch (panne: ServerException) {

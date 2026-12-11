@@ -53,14 +53,22 @@ internal class SuiviDeLaFile(
     /** Le dernier envoi lancé : le suivant l'attend, la file la plus récente part en dernier. */
     private var dernier: Job? = null
 
-    /** Une file non vide est partie : vidée, elle part vide à son tour. */
-    private var fileEnvoyee = false
+    /**
+     * Le compte et l'époque de la dernière file non vide partie : vidée, la
+     * file part vide sous eux, et sous eux seuls. Une file que le serveur ne
+     * peut pas garder (un titre de l'appareil) l'oublie : elle n'est plus la
+     * sienne, et la vider n'efface rien.
+     */
+    private var envoiNonVide: Pair<String, Int>? = null
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        if (mediaItem == null && player.mediaItemCount == 0 && fileEnvoyee) {
-            // Vidée, la file part vide sous le compte de sa dernière piste :
+        if (mediaItem == null && player.mediaItemCount == 0) {
+            // Vidée, la file part vide sous le compte de la dernière file partie :
             // sans quoi le serveur proposerait encore l'ancienne ailleurs.
-            envoyerLaFile()
+            val quiAvaitEnvoye = envoiNonVide
+            val vide = fileDuLecteur(emptyList(), 0, 0L, client)
+            if (quiAvaitEnvoye != null && vide != null) lancer(quiAvaitEnvoye, vide)
+            envoiNonVide = null
         }
         val ouvert = compteOuvert()?.takeIf { it != EnvoiDesEcoutes.SANS_COMPTE }
         compte = if (mediaItem != null && ouvert != null) ouvert to epoque(ouvert) else null
@@ -77,10 +85,20 @@ internal class SuiviDeLaFile(
     }
 
     private fun envoyerLaFile() {
-        val (compte, epoque) = compte ?: return
         val mediaIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
-        val ecriture = fileDuLecteur(mediaIds, player.currentMediaItemIndex, player.currentPosition, client) ?: return
-        fileEnvoyee = mediaIds.isNotEmpty()
+        val ecriture = fileDuLecteur(mediaIds, player.currentMediaItemIndex, player.currentPosition, client)
+        if (ecriture == null) {
+            envoiNonVide = null // Plus celle du serveur : la vider n'effacera rien.
+            return
+        }
+        val quiEnvoie = compte ?: return
+        if (mediaIds.isNotEmpty()) envoiNonVide = quiEnvoie
+        lancer(quiEnvoie, ecriture)
+    }
+
+    /** Met [ecriture] en file sous [quiEnvoie], après l'envoi d'avant. */
+    private fun lancer(quiEnvoie: Pair<String, Int>, ecriture: Ecriture) {
+        val (compte, epoque) = quiEnvoie
         val precedent = dernier
         dernier = portee.launch {
             precedent?.join()
