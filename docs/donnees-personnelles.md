@@ -308,6 +308,20 @@ ce que dit la projection.
 **D21. Dix essais comptés, puis l'écriture est abandonnée** (N9). La file
 tient au plus 1 000 écritures ; au-delà, la plus ancienne sort (N7).
 
+**D21 bis. Une file restaurée ne part pas.** La base suit la sauvegarde
+d'Android (D30), file d'écritures comprise. Une écriture restaurée a pu être
+abandonnée depuis, par l'effacement de son compte (D8 bis) par exemple, et
+son identifiant d'opération ne la fait pas reconnaître comme un rejeu si
+elle n'a jamais atteint le serveur. Chaque installation pose donc une
+marque dans `noBackupFilesDir`, que la sauvegarde n'emporte jamais. À
+l'ouverture de la base, avant toute requête, une installation sans marque —
+neuve, ou dont la base revient d'une sauvegarde — vide la file, puis pose la
+marque : une écriture restaurée ne part ni ne s'affiche. Les écritures
+retirées se notent au journal, sans avis : l'intention n'est plus celle de
+l'utilisateur. Une purge que la base refuse fait échouer l'ouverture. Une
+restauration qui garderait la marque (par-dessus la même installation, sans
+désinstaller) n'est pas couverte.
+
 **D22. L'en-tête `X-WaveFlow-Device-Id` n'est pas envoyé.** Un appareil
 révoqué ferait répondre `422` à toutes les écritures, pour toujours ; et
 appliquer de nouveau ses propres écritures, revenues par le journal, ne
@@ -415,7 +429,9 @@ seuils :
   le même titre relancé —, rien ne se fait : ni retour au début, ni
   effacement. Le service le vérifie encore au moment du saut, sur le fil où
   il publie la lecture : un changement de piste après le toucher n'est pas
-  ramené au début. Si la base refuse l'effacement, un avis le dit, avec
+  ramené au début. Le signet ne s'efface qu'une fois le saut fait : refusé
+  par le service, ou sans écran lié à lui, rien ne s'efface. Un écran qui
+  tourne pendant la réponse n'interrompt ni l'un ni l'autre. Si la base refuse l'effacement, un avis le dit, avec
   « Réessayer » ; le réessai ne vaut, lui aussi, que tant que la lecture
   reprise est en cours. Sous le lecteur plein écran, les avis se posent sur lui ;
 - **l'écriture** : le téléphone pose le signet d'une piste longue du
@@ -435,7 +451,8 @@ seuils :
 côté des autres, sans toucher à ce qui existe : le curseur par compte, les
 favoris, les notes, l'historique, les signets, les fiches (D27) et la file
 d'écritures. #157 ajoutera la sienne (D9). La base reste `waveflow.db`, que
-la sauvegarde emporte comme l'historique.
+la sauvegarde emporte comme l'historique ; sa file d'écritures, restaurée,
+ne part pas (D21 bis).
 
 ## Ce qui n'est pas éprouvé
 
