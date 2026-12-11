@@ -8,6 +8,7 @@ import app.waveflow.testing.FauxPodcastsApi
 import app.waveflow.testing.podcastChannel
 import app.waveflow.testing.podcastEpisode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -119,6 +120,7 @@ class PodcastsRepositoryTest {
         assertEquals(listOf("seDesabonner abonnement-1"), api.appels)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `une ecriture de gestion ne part pas sous le compte qui se connecte pendant qu'elle attend`() = runTest {
         val serveur = FakeServerApi()
