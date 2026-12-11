@@ -292,7 +292,7 @@ pas.
 | `404` : l'entité n'est plus visible du compte | sort, abandonnée | — |
 | `409` `conflict` : l'identifiant sert déjà à autre chose | reçoit un nouvel identifiant, reste | oui |
 | `422` : le serveur refuse la requête elle-même | sort, abandonnée | — |
-| `401` ou `403` | jeton renouvelé et un second essai ; refusé encore, elle reste | non |
+| `401` ou `403` | jeton renouvelé et un second essai, si elle est encore en file (l'effacement de son compte a pu la retirer, D8 bis) ; refusé encore, elle reste | non |
 | pas de session ouverte, ou un autre compte | reste | non |
 | injoignable, `502`, `503`, `504`, `429`, `3xx` | reste | non |
 | le jeton ne se renouvelle pas, pour une autre raison qu'un refus | reste | non |
@@ -375,7 +375,9 @@ rafale à l'ouverture de la page :
   « Touchez pour réessayer », et la toucher redemande. Une ligne d'album ou
   d'artiste ouvre sa page, qui se charge d'elle-même et range sa fiche. La
   prochaine composition redemande aussi. Si l'observation des fiches tombe
-  sur une base illisible, la demande de fiche suivante la relance ;
+  sur une base illisible, toute ligne sans fiche dit « Fiche indisponible »,
+  même si sa demande avait abouti, et la demande de fiche suivante relance
+  l'observation ;
 - une fiche ne vaut que pour le compte qui l'a lue : la page ne pose sur une
   ligne que les fiches du compte de sa vue, et l'observation des fiches
   oublie sa dernière valeur quand plus rien ne la regarde, pour ne pas la
@@ -411,7 +413,9 @@ seuils :
   répétition et l'arrêt en commencent une autre, numérotée par le service.
   Si une autre lecture est en cours quand on la touche — une autre piste, ou
   le même titre relancé —, rien ne se fait : ni retour au début, ni
-  effacement. Si la base refuse l'effacement, un avis le dit, avec
+  effacement. Le service le vérifie encore au moment du saut, sur le fil où
+  il publie la lecture : un changement de piste après le toucher n'est pas
+  ramené au début. Si la base refuse l'effacement, un avis le dit, avec
   « Réessayer » ; le réessai ne vaut, lui aussi, que tant que la lecture
   reprise est en cours. Sous le lecteur plein écran, les avis se posent sur lui ;
 - **l'écriture** : le téléphone pose le signet d'une piste longue du
@@ -473,9 +477,9 @@ la sauvegarde emporte comme l'historique.
   désinstallation.
 - **La lecture en cours** que publie le service est éprouvée par ses appels
   (changement de piste, répétition, arrêt) sur un ExoPlayer vide, pas pendant
-  une vraie lecture. Entre la vérification de « Depuis le début » et le
-  retour à 0:00, que le contrôleur transmet au service, un changement de
-  piste reste possible ; la fenêtre n'est pas éprouvée.
+  une vraie lecture. « Depuis le début » est éprouvé par le vrai service,
+  sur un court WAV qui joue sous Robolectric ; l'avis périmé, par son
+  numéro, pas par un vrai changement de piste pendant la commande.
 - **Les fiches** sont éprouvées contre un faux catalogue, sur de vrais fils
   (concurrence de quatre, une requête par fiche, annulation à la dernière
   ligne) ; pas contre un vrai serveur. Elles partent une par une, en
