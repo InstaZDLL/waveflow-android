@@ -126,7 +126,10 @@ montre son nom jusqu'à son propre titre.
 
 **D14. Reprendre après une pause revient au direct.** La lecture rouvre le
 flux au lieu de rejouer un tampon vieux de plusieurs minutes. Le premier
-lancement d'une station n'ouvre le flux qu'une fois.
+lancement d'une station n'ouvre le flux qu'une fois, et la reprise aussi : elle
+repart de la position par défaut. Préparé à la position de la pause, un flux
+qu'on ne peut déplacer ramène ce déplacement à zéro et relance son chargement
+(`ProgressiveMediaPeriod.seekToUs`, Media3 1.11.1) : le flux s'ouvrait deux fois.
 
 **D15. Une coupure se reprend d'elle-même, par la reprise de Media3, et
 finit en panne en un temps borné.** Le principe : on se sert de ce que Media3

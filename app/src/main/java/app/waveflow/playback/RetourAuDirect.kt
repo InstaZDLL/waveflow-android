@@ -41,6 +41,11 @@ internal class RetourAuDirect(
         if (!enPause) return
         enPause = false
         lecteur.stop()
+        // Repartir de la position par défaut, et non de celle de la pause :
+        // préparé à une position non nulle, un flux qu'on ne peut déplacer
+        // ramène le déplacement à zéro et relance son chargement, et le flux
+        // s'ouvrait deux fois.
+        lecteur.seekToDefaultPosition()
         lecteur.prepare()
     }
 

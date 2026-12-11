@@ -190,9 +190,11 @@ class RadioChainTest {
         lecteur.pause()
         avancer(PAUSE_UTILISATEUR_MS)
         lecteur.play()
-        attendre("le flux rouvert") { demandes.size == 2 }
+        attendre("le flux rouvert") { demandes.size >= 2 }
 
         attendre("la station rejouée") { lecteur.playbackState == Player.STATE_READY }
+        laisserArriver()
+        assertEquals("la reprise ne l'ouvre qu'une fois", 2, demandes.size)
         assertTrue(lecteur.playWhenReady)
         assertNull(lecteur.playerError)
     }
@@ -332,6 +334,7 @@ class RadioChainTest {
 
         lecteur.stop()
         ecouler()
+        laisserArriver()
         val alArret = demandes.size
         laisserPartir()
 
@@ -348,12 +351,20 @@ class RadioChainTest {
 
         jouer(station(AUTRE_STATION).toMediaItem())
         ecouler()
+        laisserArriver()
         val alArret = demandesDe().size
         attendre("l'autre station jouée") { lecteur.playbackState == Player.STATE_READY }
         laisserPartir()
 
         assertEquals(alArret, demandesDe().size)
         assertTrue(demandesDe(AUTRE_STATION).isNotEmpty())
+        // La première station a quitté la file : rien ne la reprend.
+        assertEquals(
+            listOf("$RADIO_PREFIX$AUTRE_STATION"),
+            List(lecteur.mediaItemCount) {
+                lecteur.getMediaItemAt(it).mediaId
+            },
+        )
     }
 
     @Test
@@ -412,6 +423,21 @@ class RadioChainTest {
     }
 
     /**
+     * Laisse arriver au serveur, sans avancer l'horloge, les requêtes parties
+     * avant l'arrêt : comptées après lui, elles passeraient pour une relance.
+     * Une ouverture fautive faite pendant ce calme ne s'y cache pas : la
+     * station ferme chaque liaison ([coupeePuisMuette]), une ouverture échoue
+     * donc et en appelle une autre, qui attend son délai, que [laisserPartir]
+     * laisse écouler.
+     */
+    private fun laisserArriver() {
+        do {
+            val avant = demandes.size
+            Thread.sleep(CALME_MS)
+        } while (demandes.size != avant)
+    }
+
+    /**
      * Fait tourner le lecteur, son horloge par petits pas, jusqu'à [condition].
      * Bornée en temps réel : un état qui n'arriverait plus fait échouer le test.
      */
@@ -440,6 +466,9 @@ class RadioChainTest {
         const val LAISSER_PARTIR_TOURS = 40
         const val LAISSER_PARTIR_PAS_MS = 500L
         const val LAISSER_PARTIR_PAUSE_MS = 50L
+
+        /** Le temps sans nouvelle requête qui dit que les requêtes parties sont arrivées. */
+        const val CALME_MS = 200L
         const val TAILLE_DES_MORCEAUX = 4_096
         const val PAUSE_UTILISATEUR_MS = 3_000L
 
