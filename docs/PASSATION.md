@@ -174,11 +174,11 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
    **fusionné le 09/12 (#149)** — **faite le 09/12**, voir « La vague 6 ».
 
 **Ouvertes, hors vague** :
-- relevés par le lot 19, en brouillons d'issues (rapport du lot), pas encore
-  ouverts : les flux HLS et les listes `.pls`/`.m3u` ; le parcours des radios
-  dans Android Auto ; un album du serveur joué sans la permission audio ne
-  fait rien (`playRemote` ne lance aucune liaison), et un contrôleur dont la
-  session se ferme n'est jamais oublié (`onDisconnected` non écouté) ;
+- relevés par le lot 19, ouverts le 11/12 : les flux HLS et les listes
+  `.pls`/`.m3u` (#160) ; le parcours des radios dans Android Auto (#161) ; un
+  album du serveur joué sans la permission audio ne fait rien (`playRemote` ne
+  lance aucune liaison), et un contrôleur dont la session se ferme n'est jamais
+  oublié (`onDisconnected` non écouté) (#162) ;
 - côté serveur, l'état « en cours » ne dure qu'environ 20 s (une écoute
   acceptée l'efface, quelle que soit la piste), et une piste quittée avant le
   seuil y reste sans limite : **waveflow-server#506**, commentée le 10/12. Si
