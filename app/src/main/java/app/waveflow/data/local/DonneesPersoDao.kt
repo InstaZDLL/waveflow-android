@@ -27,6 +27,16 @@ sealed interface ChangementPerso {
     ) : ChangementPerso
 
     data class SignetEfface(val trackId: String) : ChangementPerso
+
+    /**
+     * Une playlist du serveur, relue après son changement dans le journal :
+     * elle remplace l'ancienne, entrées et fiches comprises
+     * (`docs/playlists-du-serveur.md`, PL5).
+     */
+    data class PlaylistRemplacee(val recue: PlaylistRecue) : ChangementPerso
+
+    /** Une playlist du serveur supprimée, ou qui n'est plus au compte (PL5). */
+    data class PlaylistSupprimee(val id: String) : ChangementPerso
 }
 
 /**
@@ -34,6 +44,8 @@ sealed interface ChangementPerso {
  *
  * @property fiches celles que l'instantané porte déjà : la piste de chaque
  *   signet (D27).
+ * @property playlists les playlists du compte, avec les fiches de leurs
+ *   pistes (`docs/playlists-du-serveur.md`, PL4).
  */
 data class InstantanePerso(
     val curseur: Long,
@@ -42,6 +54,7 @@ data class InstantanePerso(
     val historique: List<EcouteDuServeurEntity>,
     val signets: List<SignetEntity>,
     val fiches: List<FicheEntity>,
+    val playlists: List<PlaylistRecue> = emptyList(),
 )
 
 /**
@@ -64,7 +77,7 @@ data class LectureDeLaVue(
  * par `ON CONFLICT … DO UPDATE`, que le SQLite d'avant Android 10 ne connaît
  * pas (voir [PlayHistoryDao.record]).
  */
-// Room veut une fonction par requête, et la projection tient sept tables :
+// Room veut une fonction par requête, et la projection tient neuf tables :
 // les découper en autant de DAO éparpillerait les transactions qui les
 // remplacent ensemble.
 @Suppress("TooManyFunctions")
@@ -93,6 +106,7 @@ interface DonneesPersoDao {
         insererSignets(instantane.signets)
         oublierLesAbsentes(compte)
         rangerFiches(instantane.fiches)
+        instantane.playlists.forEach { insererPlaylist(it) }
         poserCurseur(CurseurDeSynchroEntity(compte, instantane.curseur))
     }
 
@@ -141,8 +155,44 @@ interface DonneesPersoDao {
                 ),
             )
             is ChangementPerso.SignetEfface -> retirerSignet(compte, changement.trackId)
+            is ChangementPerso.PlaylistRemplacee -> {
+                retirerLaPlaylist(compte, changement.recue.playlist.id)
+                insererPlaylist(changement.recue)
+            }
+            is ChangementPerso.PlaylistSupprimee -> retirerLaPlaylist(compte, changement.id)
         }
     }
+
+    /** Une playlist et ses entrées ; sous la transaction qui l'appelle. */
+    suspend fun insererPlaylist(recue: PlaylistRecue) {
+        insererPlaylists(listOf(recue.playlist))
+        insererPistesDePlaylists(recue.pistes)
+        rangerFiches(recue.fiches)
+    }
+
+    /** Une playlist et ses entrées ; sous la transaction qui l'appelle. */
+    suspend fun retirerLaPlaylist(compte: String, id: String) {
+        retirerPlaylist(compte, id)
+        retirerPistesDeLaPlaylist(compte, id)
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insererPlaylists(playlists: List<PlaylistDuServeurEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insererPistesDePlaylists(pistes: List<PisteDePlaylistEntity>)
+
+    @Query("DELETE FROM playlists_du_serveur WHERE compte = :compte AND id = :id")
+    suspend fun retirerPlaylist(compte: String, id: String)
+
+    @Query("DELETE FROM pistes_des_playlists_du_serveur WHERE compte = :compte AND playlist_id = :id")
+    suspend fun retirerPistesDeLaPlaylist(compte: String, id: String)
+
+    @Query("DELETE FROM playlists_du_serveur WHERE compte = :compte")
+    suspend fun effacerPlaylists(compte: String)
+
+    @Query("DELETE FROM pistes_des_playlists_du_serveur WHERE compte = :compte")
+    suspend fun effacerPistesDesPlaylists(compte: String)
 
     /**
      * Retire tout ce que [compte] garde, et de lui seul (D8 bis) : sa
@@ -156,13 +206,19 @@ interface DonneesPersoDao {
         effacerLesEcritures(compte)
     }
 
-    /** La projection et le curseur de [compte] ; ni ses fiches, ni sa file d'écritures. */
+    /**
+     * La projection et le curseur de [compte], playlists comprises
+     * (`docs/playlists-du-serveur.md`, PL28) ; ni ses fiches, ni sa file
+     * d'écritures.
+     */
     @Transaction
     suspend fun effacerLaProjection(compte: String) {
         effacerFavoris(compte)
         effacerNotes(compte)
         effacerHistorique(compte)
         effacerSignets(compte)
+        effacerPlaylists(compte)
+        effacerPistesDesPlaylists(compte)
         effacerCurseur(compte)
     }
 

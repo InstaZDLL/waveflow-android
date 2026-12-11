@@ -225,6 +225,27 @@ class FileDesEcrituresTest {
     }
 
     @Test
+    fun `un deplacement refuse par sa garde est abandonne, la suite part`() = runTest {
+        val file = file()
+        // L'album sert d'identifiant de playlist : un UUID comme un autre.
+        file.mettreEnFile(compte(), Ecriture.deplacement(ALBUM, depuis = 2, vers = 0, trackId = PISTE)!!)
+        file.mettreEnFile(compte(), Ecriture.renommage(ALBUM, "Route")!!)
+        reponse = 409 to "conflict"
+        apresLeChoix = { reponse = 204 to "" }
+
+        // La piste n'est plus à la place dite : un nouvel identifiant n'y
+        // changerait rien, l'écriture est abandonnée et la suivante part (PL11).
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+        assertEquals(
+            listOf("/api/v2/playlists/$ALBUM/move", "/api/v2/playlists/$ALBUM"),
+            recues.map { it.path },
+        )
+        assertEquals("""{"from":2,"to":0,"track_id":"$PISTE"}""", recues.first().body.readUtf8())
+        assertEquals(listOf("playlist:$ALBUM:nom"), dao.toutes().map { it.cible })
+    }
+
+    @Test
     fun `un 409 d'un autre code compte un essai sans changer d'identifiant`() = runTest {
         val file = file()
         file.mettreEnFile(compte(), Ecriture.favori("track", PISTE, pose = true)!!)

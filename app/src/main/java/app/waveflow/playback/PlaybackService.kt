@@ -52,6 +52,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var suiviDesSignets: SuiviDesSignets? = null
+    private var suiviDeLaFile: SuiviDeLaFile? = null
 
     /**
      * Ce que l'arbre de navigation donne à voir, tenu à jour en continu.
@@ -142,6 +143,8 @@ class PlaybackService : MediaLibraryService() {
         // (`docs/donnees-personnelles.md`, D29).
         suiviDesSignets = SuiviDesSignets(player, container.signetsDuLecteur, container.envoiDesEcoutes::compteOuvert)
             .also(player::addListener)
+        // La file part vers le serveur au fil de la lecture (PL24).
+        suiviDeLaFile = container.suiviDeLaFile(player).also(player::addListener)
         observeSleepTimer(container.sleepTimer, player)
         observePlaybackSpeed(container.preferencesStore, player)
         observeStreamQuality(container.preferencesStore, lecture.pistesAVenir)
@@ -401,6 +404,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         // Avant de relâcher le lecteur : la piste en cours garde sa position.
         suiviDesSignets?.arreter()
+        suiviDeLaFile?.arreter()
         mediaSession?.run {
             player.release()
             release()

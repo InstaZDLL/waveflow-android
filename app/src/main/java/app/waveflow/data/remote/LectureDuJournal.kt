@@ -6,6 +6,9 @@ import app.waveflow.data.local.FavoriEntity
 import app.waveflow.data.local.FicheEntity
 import app.waveflow.data.local.InstantanePerso
 import app.waveflow.data.local.NoteEntity
+import app.waveflow.data.local.PisteDePlaylistEntity
+import app.waveflow.data.local.PlaylistDuServeurEntity
+import app.waveflow.data.local.PlaylistRecue
 import app.waveflow.data.local.SignetEntity
 import app.waveflow.model.RemoteSong
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +35,14 @@ sealed interface LectureDuJournal {
      * ne peut plus être sûre, elle se reprend d'un instantané (D4).
      */
     data object Illisible : LectureDuJournal
+
+    /**
+     * Une playlist a changé : la relève la relit avant d'écrire la page
+     * (`docs/playlists-du-serveur.md`, PL5). Le corps du journal donne sa
+     * liste gardée, pistes invisibles comprises et sans fiches : ses
+     * positions ne sont pas celles que le serveur comprend.
+     */
+    data class PlaylistARelire(val id: String) : LectureDuJournal
 }
 
 /** La sorte d'entité d'une piste, la seule que portent l'historique et les signets. */
@@ -55,6 +66,15 @@ fun lireChangement(brut: ChangementBrut): LectureDuJournal = when (brut.sorte) {
     "rating" -> lireNote(brut)
     "scrobble" -> lireEcoute(brut)
     "bookmark" -> lireSignet(brut)
+    "playlist" -> lirePlaylist(brut)
+    // Les partages et la file s'ignorent (PL7 de `docs/playlists-du-serveur.md`).
+    else -> LectureDuJournal.Ignore
+}
+
+/** Seul compte l'identifiant de la playlist (PL5) : un `upsert` la fait relire, un `delete` la retire. */
+private fun lirePlaylist(brut: ChangementBrut): LectureDuJournal = when (brut.action) {
+    UPSERT -> LectureDuJournal.PlaylistARelire(brut.entiteId)
+    DELETE -> LectureDuJournal.Lu(ChangementPerso.PlaylistSupprimee(brut.entiteId))
     else -> LectureDuJournal.Ignore
 }
 
@@ -144,6 +164,18 @@ fun InstantaneDuServeur.pourLeCompte(compte: String): InstantanePerso = Instanta
         SignetEntity(compte, it.piste.id, it.positionMs.coerceAtLeast(0L), it.commentaire, it.majLeMs)
     },
     fiches = signets.map { it.piste.ficheDe(compte) },
+    playlists = playlists.map { it.pourLeCompte(compte) },
+)
+
+/**
+ * [this], prête à remplacer celle de la projection de [compte] : ses entrées
+ * dans l'ordre affiché, et les fiches de ses pistes
+ * (`docs/playlists-du-serveur.md`, PL3).
+ */
+fun PlaylistDuServeur.pourLeCompte(compte: String): PlaylistRecue = PlaylistRecue(
+    playlist = PlaylistDuServeurEntity(compte, id, nom, commentaire, publique, majLeMs),
+    pistes = pistes.mapIndexed { rang, piste -> PisteDePlaylistEntity(compte, id, rang, piste.id) },
+    fiches = pistes.distinctBy { it.id }.map { it.ficheDe(compte) },
 )
 
 /** La fiche de cette piste, rangée sous [compte] (D27). */

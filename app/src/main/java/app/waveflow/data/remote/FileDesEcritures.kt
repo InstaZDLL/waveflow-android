@@ -409,14 +409,22 @@ class FileDesEcritures(
         Log.i(TAG, "Session impossible à renouveler pour l'instant", indisponible)
         Reponse.Indisponible
     } catch (rejet: ServerException.Rejected) {
-        reponseAuRejet(rejet)
+        reponseAuRejet(rejet, ecriture)
     } catch (panne: ServerException.Unexpected) {
         val code = panne.httpCode
         if (code in RELAIS_SANS_SERVEUR || code in REDIRECTIONS) Reponse.Indisponible else Reponse.EnEchec
     }
 
-    /** Un refus du serveur, selon le tableau de D20. */
-    private fun reponseAuRejet(rejet: ServerException.Rejected): Reponse = when {
+    /**
+     * Un refus du serveur, selon le tableau de D20. Le `409` `conflict` d'une
+     * écriture gardée (un déplacement ou un retrait dans une playlist) dit que
+     * la garde ne tient plus : la piste n'est plus à cette place, et un nouvel
+     * identifiant n'y changerait rien. Elle est abandonnée
+     * (`docs/playlists-du-serveur.md`, PL11).
+     */
+    private fun reponseAuRejet(rejet: ServerException.Rejected, ecriture: EcritureEnAttenteEntity): Reponse = when {
+        rejet.httpCode == HTTP_CONFLICT && rejet.code == CONFLICT && estGardee(ecriture.chemin) ->
+            Reponse.Abandonnee(rejet.httpCode)
         rejet.httpCode == HTTP_NOT_FOUND || rejet.httpCode == HTTP_UNPROCESSABLE ->
             Reponse.Abandonnee(rejet.httpCode)
         rejet.httpCode == HTTP_CONFLICT && rejet.code == CONFLICT -> Reponse.Conflit

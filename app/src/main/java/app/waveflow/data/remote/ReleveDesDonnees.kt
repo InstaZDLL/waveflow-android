@@ -1,6 +1,7 @@
 package app.waveflow.data.remote
 
 import android.util.Log
+import app.waveflow.data.local.ChangementPerso
 import app.waveflow.data.local.DonneesPersoDao
 import app.waveflow.data.local.FicheEntity
 import app.waveflow.model.ServerSession
@@ -230,15 +231,17 @@ class ReleveDesDonnees(
                 return Etape.Suite(null)
             }
             val lus = page.changements.map(::lireChangement)
-            val changements = lus.filterIsInstance<LectureDuJournal.Lu>().map(LectureDuJournal.Lu::changement)
+            if (LectureDuJournal.Illisible in lus) {
+                Log.w(TAG, "Changement illisible dans le journal : la projection se reprend d'un instantané")
+                return Etape.Suite(null)
+            }
+            // Un curseur qui n'avance pas, avec des pages annoncées encore,
+            // relirait la même page sans fin.
+            if (page.encore && page.curseurSuivant <= apres) return Etape.Fin(Issue.Echec)
+            // Avant la transaction de la page : une playlist qui ne se relit
+            // pas fait échouer la relève, et rien de la page n'est écrit (PL5).
+            val changements = changementsDe(lus)
             return when {
-                LectureDuJournal.Illisible in lus -> {
-                    Log.w(TAG, "Changement illisible dans le journal : la projection se reprend d'un instantané")
-                    Etape.Suite(null)
-                }
-                // Un curseur qui n'avance pas, avec des pages annoncées encore,
-                // relirait la même page sans fin.
-                page.encore && page.curseurSuivant <= apres -> Etape.Fin(Issue.Echec)
                 // Les écritures remises quittent l'affichage avec la dernière
                 // page seulement : avant, la projection ne les porte peut-être
                 // pas encore.
@@ -251,6 +254,28 @@ class ReleveDesDonnees(
                 }
             }
         }
+
+        /**
+         * Les changements d'une page, dans son ordre : chaque playlist changée
+         * relue sur le serveur (`docs/playlists-du-serveur.md`, PL5), une fois
+         * par page même si elle y revient. Un `404` la retire : elle n'est
+         * plus au compte. Toute autre erreur repart vers la relève.
+         */
+        private suspend fun changementsDe(lus: List<LectureDuJournal>): List<ChangementPerso> {
+            val relues = mutableMapOf<String, ChangementPerso>()
+            return lus.mapNotNull { lu ->
+                when (lu) {
+                    is LectureDuJournal.Lu -> lu.changement
+                    is LectureDuJournal.PlaylistARelire -> relues.getOrPut(lu.id) { relire(lu.id) }
+                    LectureDuJournal.Ignore, LectureDuJournal.Illisible -> null
+                }
+            }
+        }
+
+        private suspend fun relire(id: String): ChangementPerso =
+            jeton.appeler { api.playlist(it.serverUrl, it.accessToken, id) }
+                ?.let { ChangementPerso.PlaylistRemplacee(it.pourLeCompte(compte)) }
+                ?: ChangementPerso.PlaylistSupprimee(id)
     }
 
     /**

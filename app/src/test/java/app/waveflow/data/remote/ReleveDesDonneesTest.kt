@@ -393,7 +393,6 @@ class ReleveDesDonneesTest {
                 json(
                     page(
                         suivant = 8,
-                        ignore("playlist"),
                         ignore("queue"),
                         // Un corps qui n'est pas un objet ne fait pas rejeter la page.
                         """{"entity_type":"share","entity_id":"s1","action":"delete","payload":null,"changed_at":1}""",
@@ -470,6 +469,84 @@ class ReleveDesDonneesTest {
         assertEquals(listOf("wfa_admin", "wfa_1"), jetonsDesInstantanes())
     }
 
+    @Test
+    fun `l'instantane projette les playlists du compte, doublons et fiches compris`() = runTest {
+        repondre = { _, requete ->
+            if (requete.path!!.contains("snapshot")) json(instantaneAvecPlaylist(curseur = 42)) else null
+        }
+
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve().releve())
+
+        val lue = base.playlistsDuServeurDao().lire(compteDe("admin")) { emptyList() }
+        assertEquals("Route", lue.playlists.single().nom)
+        assertEquals(listOf(PISTE, ALBUM, PISTE), lue.pistes.sortedBy { it.rang }.map { it.trackId })
+        assertEquals(setOf("Aube Grise", "Midi"), lue.fiches.map { it.titre }.toSet())
+    }
+
+    @Test
+    fun `un changement de playlist du journal la relit une fois par page`() = runTest {
+        val releve = releve()
+        val compte = compteDe("admin")
+        dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+        repondre = { _, requete ->
+            when (requete.path) {
+                "/api/v2/sync/changes?after=3&limit=500" -> json(
+                    page(suivant = 8, changementDePlaylist(), changementDePlaylist()),
+                )
+                "/api/v2/playlists/$PLAYLIST" -> json(PLAYLIST_RELUE)
+                else -> null
+            }
+        }
+
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+        assertEquals(1, recues.count { it.path == "/api/v2/playlists/$PLAYLIST" })
+        val lue = base.playlistsDuServeurDao().lire(compte) { emptyList() }
+        assertEquals("Route", lue.playlists.single().nom)
+        assertEquals(listOf(PISTE, ALBUM, PISTE), lue.pistes.sortedBy { it.rang }.map { it.trackId })
+        assertEquals(8L, dao.curseur(compte))
+    }
+
+    @Test
+    fun `une playlist que le serveur ne rend plus quitte la projection`() = runTest {
+        repondre = { _, requete ->
+            if (requete.path!!.contains("snapshot")) json(instantaneAvecPlaylist(curseur = 3)) else null
+        }
+        val releve = releve()
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+        val compte = compteDe("admin")
+        repondre = { _, requete ->
+            if (requete.path == "/api/v2/sync/changes?after=3&limit=500") {
+                json(page(suivant = 8, changementDePlaylist()))
+            } else {
+                null
+            }
+        }
+
+        // Le serveur répond 404 par défaut : elle n'est plus visible du compte.
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+        assertTrue(base.playlistsDuServeurDao().lire(compte) { emptyList() }.playlists.isEmpty())
+        assertEquals(8L, dao.curseur(compte))
+    }
+
+    @Test
+    fun `une relecture de playlist en echec fait echouer la page, sans avancer le curseur`() = runTest {
+        val releve = releve()
+        val compte = compteDe("admin")
+        dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+        repondre = { _, requete ->
+            when (requete.path) {
+                "/api/v2/sync/changes?after=3&limit=500" -> json(page(suivant = 8, changementDePlaylist()))
+                "/api/v2/playlists/$PLAYLIST" -> erreur(500, "internal")
+                else -> null
+            }
+        }
+
+        assertEquals(ReleveDesDonnees.Issue.Echec, releve.releve())
+
+        assertEquals(3L, dao.curseur(compte))
+    }
     private fun jetonsDesInstantanes(): List<String> = recues
         .filter { it.path!!.contains("snapshot") }
         .map { it.getHeader("Authorization").orEmpty().removePrefix("Bearer ") }
@@ -535,6 +612,28 @@ class ReleveDesDonneesTest {
         const val ALBUM = "1c7f3d2e-4e5b-4c6d-9e0f-1a2b3c4d5e6f"
         const val ARTISTE = "2d8f4e3f-5f6c-4d7e-8f10-2b3c4d5e6f70"
         const val PERIME = "3e9f5f40-6a7d-4e8f-9a11-3c4d5e6f7081"
+        const val PLAYLIST = "4fa06051-7b8e-4f90-8b22-4d5e6f708192"
+
+        /** Une playlist du compte : deux fois la même piste, la place compte. */
+        val PLAYLIST_RELUE = """
+            {
+              "id": "$PLAYLIST", "name": "Route", "comment": null, "public": false, "updated_at": 5,
+              "songs": [
+                {"id": "$PISTE", "title": "Aube Grise", "duration_ms": 1000},
+                {"id": "$ALBUM", "title": "Midi", "duration_ms": 1000},
+                {"id": "$PISTE", "title": "Aube Grise", "duration_ms": 1000}
+              ]
+            }
+        """.trimIndent()
+
+        fun instantaneAvecPlaylist(curseur: Long): String =
+            """{"cursor":$curseur,"favorites":[],"ratings":[],"history":[],"bookmarks":[],""" +
+                """"playlists":[$PLAYLIST_RELUE],"shares":[],"queue":null}"""
+
+        /** Le journal d'une playlist : ses `track_ids` stockés, masqués compris, qu'on ne lit pas (PL5). */
+        fun changementDePlaylist(): String =
+            """{"entity_type":"playlist","entity_id":"$PLAYLIST","action":"upsert",""" +
+                """"payload":{"id":"$PLAYLIST","name":"Route","track_ids":["$PISTE"]},"changed_at":1}"""
 
         fun json(corps: String): MockResponse =
             MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody(corps)

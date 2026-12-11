@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -115,6 +116,47 @@ class WaveFlowDatabaseMigrationTest {
             ecritures.ajouter(ecriture, plafond = 10)
             ecritures.ajouter(ecriture, plafond = 10)
             assertEquals(1, ecritures.toutes().size)
+        } finally {
+            base.close()
+        }
+    }
+
+    @Test
+    fun `la migration vers les playlists du serveur force un instantane et garde le reste`() = runTest {
+        creerBaseVersion(4) { base ->
+            base.execSQL("INSERT INTO synchro_curseurs (compte, curseur) VALUES ('c', 42)")
+            base.execSQL(
+                "INSERT INTO favoris_du_serveur (compte, sorte, entite_id, pose_le) VALUES ('c', 'track', 'a', 1)",
+            )
+            base.execSQL(
+                "INSERT INTO ecritures_en_attente (compte, operation_id, methode, chemin, corps, cible, " +
+                    "essayee, essais, remise) VALUES ('c', 'op', 'PUT', 'api/v2/favorites/track/b', NULL, " +
+                    "'favorite:track:b', 0, 0, 0)",
+            )
+        }
+
+        val base = migree()
+
+        try {
+            val perso = base.donneesPersoDao()
+            // Le curseur est oublié : la relève suivante repart d'un instantané,
+            // qui ramène les playlists que le journal avait sautées (PL6).
+            assertNull(perso.curseur("c"))
+            // La projection et les écritures en attente restent.
+            assertEquals("a", perso.observerFavoris("c").first().single().entiteId)
+            assertEquals("op", base.ecrituresEnAttenteDao().toutes().single().operationId)
+            assertEquals(NOM, base.playlistDao().observePlaylists().first().single().name)
+            // Les tables neuves répondent.
+            perso.insererPlaylist(
+                PlaylistRecue(
+                    PlaylistDuServeurEntity("c", "p", "Route", null, publique = false, majLeMs = 1L),
+                    listOf(PisteDePlaylistEntity("c", "p", 0, "t")),
+                    emptyList(),
+                ),
+            )
+            val lue = base.playlistsDuServeurDao().lire("c") { emptyList() }
+            assertEquals("Route", lue.playlists.single().nom)
+            assertEquals("t", lue.pistes.single().trackId)
         } finally {
             base.close()
         }

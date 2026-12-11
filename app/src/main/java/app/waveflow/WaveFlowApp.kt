@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
+import androidx.media3.common.Player
 import app.waveflow.data.LibraryStore
 import app.waveflow.data.MediaStoreMusicRepository
 import app.waveflow.data.MusicRepository
@@ -26,8 +27,10 @@ import app.waveflow.data.remote.FichesDuServeur
 import app.waveflow.data.remote.FileDesEcritures
 import app.waveflow.data.remote.HttpCatalogApi
 import app.waveflow.data.remote.HttpEcoutesApi
+import app.waveflow.data.remote.HttpPlaylistsApi
 import app.waveflow.data.remote.HttpServerApi
 import app.waveflow.data.remote.HttpSynchroApi
+import app.waveflow.data.remote.PlaylistsDuServeur
 import app.waveflow.data.remote.ReleveDesDonnees
 import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerImageAuthInterceptor
@@ -40,6 +43,7 @@ import app.waveflow.playback.PlaybackNotices
 import app.waveflow.playback.RemoteMediaCache
 import app.waveflow.playback.SignetsDuLecteur
 import app.waveflow.playback.SleepTimer
+import app.waveflow.playback.SuiviDeLaFile
 import app.waveflow.playback.suiviDuReseau
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -248,6 +252,25 @@ class AppContainer(app: Application) {
 
     /** Les signets des pistes longues, au fil de la lecture (D29). */
     val signetsDuLecteur = SignetsDuLecteur(magasin = donneesPersonnelles, portee = applicationScope)
+
+    /** Les playlists du serveur, les intelligentes, la file laissée ailleurs et les partages. */
+    val playlistsDuServeur = PlaylistsDuServeur(
+        dao = database.playlistsDuServeurDao(),
+        persoDao = database.donneesPersoDao(),
+        donnees = donneesPersonnelles,
+        api = HttpPlaylistsApi(serverHttp),
+        session = serverSessionRepository,
+    )
+
+    /** L'envoi de la file du lecteur au serveur (`docs/playlists-du-serveur.md`, PL24), pour le service. */
+    internal fun suiviDeLaFile(player: Player): SuiviDeLaFile = SuiviDeLaFile(
+        player = player,
+        compteOuvert = envoiDesEcoutes::compteOuvert,
+        epoque = donneesPersonnelles::epoque,
+        client = Build.MODEL ?: "Android",
+        portee = applicationScope,
+        envoyer = donneesPersonnelles::ecrireDepuis,
+    )
 
     /** Les fiches des favoris, de l'historique et des signets (D27). */
     val fichesDuServeur = FichesDuServeur(

@@ -39,15 +39,41 @@ interface SynchroApi {
      *   arrive en [ServerException.Redirected] : elle n'est pas suivie.
      */
     suspend fun ecrire(serverUrl: String, accessToken: String, operationId: String, requete: RequeteDEcriture)
+
+    /**
+     * `GET /api/v2/playlists/{id}` : une playlist du compte, relue après son
+     * changement dans le journal (`docs/playlists-du-serveur.md`, PL5).
+     *
+     * @return `null` sur un `404` : elle n'est plus au compte.
+     */
+    suspend fun playlist(serverUrl: String, accessToken: String, id: String): PlaylistDuServeur?
 }
 
-/** L'instantané, tel que le serveur le rend ; les playlists, les partages et la file sont ignorés (D9). */
+/**
+ * L'instantané, tel que le serveur le rend ; les partages et la file sont
+ * ignorés (`docs/playlists-du-serveur.md`, PL7).
+ */
 data class InstantaneDuServeur(
     val curseur: Long,
     val favoris: List<FavoriDuServeur>,
     val notes: List<NoteDuServeur>,
     val historique: List<EcouteDuServeur>,
     val signets: List<SignetDuServeur>,
+    val playlists: List<PlaylistDuServeur> = emptyList(),
+)
+
+/**
+ * Une playlist du serveur, avec ses pistes visibles dans l'ordre que le
+ * serveur affiche : ce sont leurs positions que comprennent ses déplacements
+ * et ses retraits (PL5).
+ */
+data class PlaylistDuServeur(
+    val id: String,
+    val nom: String,
+    val commentaire: String?,
+    val publique: Boolean,
+    val majLeMs: Long,
+    val pistes: List<RemoteSong>,
 )
 
 data class FavoriDuServeur(val sorte: String, val entiteId: String, val poseLeMs: Long)
@@ -111,7 +137,18 @@ class HttpSynchroApi(
             signets = instantane.bookmarks.map {
                 SignetDuServeur(it.positionMs, it.comment, it.updatedAt, it.song.toModel(pochettes))
             },
+            playlists = instantane.playlists.map { it.toModel(pochettes) },
         )
+    }
+
+    override suspend fun playlist(serverUrl: String, accessToken: String, id: String): PlaylistDuServeur? {
+        val reponse = try {
+            http.get(serverUrl = serverUrl, path = PLAYLISTS, pathSegment = id, accessToken = accessToken)
+        } catch (rejet: ServerException.Rejected) {
+            if (rejet.httpCode == HTTP_NOT_FOUND) return null
+            throw rejet
+        }
+        return http.json.decodeFromString<PlaylistDto>(reponse).toModel(ArtworkUrls(serverUrl, http))
     }
 
     override suspend fun changements(
@@ -172,7 +209,9 @@ class HttpSynchroApi(
         const val SNAPSHOT = "api/v2/sync/snapshot"
         const val CHANGES = "api/v2/sync/changes"
         const val ACK = "api/v2/sync/ack"
+        const val PLAYLISTS = "api/v2/playlists"
         const val OPERATION_ID = "X-WaveFlow-Operation-Id"
+        const val HTTP_NOT_FOUND = 404
 
         /** Le plafond de l'instantané seul, plus large que celui des autres appels. */
         val PLAFOND_INSTANTANE = 2.minutes
@@ -186,7 +225,28 @@ internal data class SnapshotResponse(
     val ratings: List<RatingDto> = emptyList(),
     val history: List<HistoryDto> = emptyList(),
     val bookmarks: List<BookmarkDto> = emptyList(),
+    val playlists: List<PlaylistDto> = emptyList(),
 )
+
+/** Une playlist de l'instantané ou de `GET /playlists/{id}` : `PlaylistItem` côté serveur. */
+@Serializable
+internal data class PlaylistDto(
+    val id: String,
+    val name: String,
+    val comment: String? = null,
+    val public: Boolean = false,
+    @SerialName("updated_at") val updatedAt: Long = 0L,
+    val songs: List<SongResponse> = emptyList(),
+) {
+    fun toModel(pochettes: ArtworkUrls) = PlaylistDuServeur(
+        id = id,
+        nom = name,
+        commentaire = comment,
+        publique = public,
+        majLeMs = updatedAt,
+        pistes = songs.map { it.toModel(pochettes) },
+    )
+}
 
 @Serializable
 internal data class StarredDto(

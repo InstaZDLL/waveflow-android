@@ -1,0 +1,91 @@
+package app.waveflow.playback
+
+import android.util.Log
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import app.waveflow.data.remote.Ecriture
+import app.waveflow.data.remote.EnvoiDesEcoutes
+import app.waveflow.data.remote.TITRES_MAX
+import app.waveflow.data.remote.fileDeLecture
+import app.waveflow.suggestion.pisteDuServeurDe
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/**
+ * La file du lecteur telle qu'elle part vers le serveur
+ * (`docs/playlists-du-serveur.md`, PL24 à PL26) : les titres dans l'ordre du
+ * lecteur, le titre en cours et sa position, ou `null` si la file n'est pas
+ * faite que de titres du serveur, ou qu'elle est trop longue.
+ */
+internal fun fileDuLecteur(mediaIds: List<String>, indexCourant: Int, positionMs: Long, client: String): Ecriture? {
+    if (mediaIds.isEmpty() || mediaIds.size > TITRES_MAX) return null
+    val titres = mediaIds.map { pisteDuServeurDe(it) ?: return null }
+    return Ecriture.fileDeLecture(titres, titres.getOrNull(indexCourant), positionMs, client)
+}
+
+/**
+ * Envoie la file du lecteur au serveur quand la piste change, quand la
+ * lecture se met en pause et quand le service s'arrête ([arreter]) : jamais
+ * sur une minuterie, ni à chaque saut (PL24).
+ *
+ * La file part sous le compte ouvert quand la piste en cours a commencé (N3),
+ * avec l'époque de ce compte à cet instant (D8 bis) ; sans compte, rien ne
+ * part. Le lecteur est l'enveloppe : la position est logique (R16).
+ *
+ * @param envoyer met la file en file d'écriture sous un compte et une époque.
+ * @param portee celle de l'application : l'envoi de l'arrêt survit au service.
+ */
+internal class SuiviDeLaFile(
+    private val player: Player,
+    private val compteOuvert: () -> String?,
+    private val epoque: (String) -> Int,
+    private val client: String,
+    private val portee: CoroutineScope,
+    private val envoyer: suspend (compte: String, epoque: Int, ecriture: Ecriture) -> Boolean,
+) : Player.Listener {
+
+    /** Le compte de la piste en cours, et son époque, lus quand elle a commencé. */
+    private var compte: Pair<String, Int>? = null
+
+    /** Le dernier envoi lancé : le suivant l'attend, la file la plus récente part en dernier. */
+    private var dernier: Job? = null
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        val ouvert = compteOuvert()?.takeIf { it != EnvoiDesEcoutes.SANS_COMPTE }
+        compte = if (mediaItem != null && ouvert != null) ouvert to epoque(ouvert) else null
+        if (mediaItem != null) envoyerLaFile()
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (!playWhenReady) envoyerLaFile()
+    }
+
+    /** Le service s'arrête : la file part une dernière fois, avec sa position. */
+    fun arreter() {
+        envoyerLaFile()
+    }
+
+    private fun envoyerLaFile() {
+        val (compte, epoque) = compte ?: return
+        val mediaIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+        val ecriture = fileDuLecteur(mediaIds, player.currentMediaItemIndex, player.currentPosition, client) ?: return
+        val precedent = dernier
+        dernier = portee.launch {
+            precedent?.join()
+            try {
+                envoyer(compte, epoque, ecriture)
+            } catch (annule: CancellationException) {
+                throw annule
+            } catch (panne: Exception) {
+                // La lecture continue : une file non envoyée ne vaut pas une piste arrêtée.
+                Log.w(TAG, "File de lecture non envoyée", panne)
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "SuiviDeLaFile"
+    }
+}

@@ -209,16 +209,18 @@ attente du compte par-dessus** (D16), dans l'ordre de la file :
 - une création en attente se montre en tête des playlists du compte, avec
   « En attente », et ne s'ouvre pas : elle n'a pas encore d'identifiant ;
 - un renommage change le nom, une suppression retire la playlist ;
-- un ajout met le titre en fin ; sa fiche est rangée au geste (celle que
-  l'écran montrait) ;
+- un ajout met le titre en fin, avec la fiche que le catalogue a rangée en
+  le montrant (D27 : pages d'album, recherche) ; sans fiche, la ligne garde
+  sa place et dit « Titre indisponible » jusqu'à la relève qui ramène la
+  playlist ;
 - un retrait ou un déplacement s'applique à sa position si la piste qui s'y
   trouve est celle qu'il attend, et se saute sinon : le serveur le
   refuserait de même (PL11).
 
 Une écriture remise reste posée jusqu'à la relève qui la ramène (D16).
 
-**PL14. Une playlist se modifie depuis sa page** : « Renommer », « Partager
-le lien » et « Supprimer » dans le menu de sa barre ; « Monter »,
+**PL14. Une playlist se modifie depuis sa page** : « Partager le lien » en
+bouton de sa barre, « Renommer » et « Supprimer » dans son menu ; « Monter »,
 « Descendre » et « Retirer de la playlist » dans le menu ⋮ de chaque titre,
 et « Monter », « Descendre » en actions d'accessibilité. **Pas de
 glisser-déposer** dans ce lot : la poignée de la page locale suit un titre
@@ -258,7 +260,7 @@ déjà. Elles se créent et se modifient là.
 **PL19. « Partager le lien »** crée un partage et copie son adresse dans le
 presse-papiers. Il s'offre pour une piste du serveur (menu ⋮ de sa ligne),
 un album du serveur (barre de sa page, une fois chargée) et une playlist du
-serveur (menu de sa barre). Un album ou une playlist se partagent par leurs
+serveur (barre de sa page). Un album ou une playlist se partagent par leurs
 pistes, dans l'ordre affiché, avec leur nom en description.
 
 **PL20. Le partage se fait en direct, pas par la file d'écritures** : son
@@ -327,4 +329,24 @@ données d'un compte (D8 bis) retire aussi ses playlists.
 
 ## Ce qui n'est pas éprouvé
 
-À compléter avec le code.
+- **Rien n'a été vu à l'écran, ni contre un vrai serveur.** La section « Sur
+  le serveur », les pages, la feuille d'ajout, le presse-papiers et la
+  reprise de la file sont composés mais pas regardés ; les contrats viennent
+  de la lecture du code de `waveflow-server`, et les tests rejouent ces
+  réponses avec `MockWebServer`.
+- **La reprise de la file (PL23)** : Robolectric ne décode pas l'audio ; le
+  saut par l'enveloppe après `setMediaItems` n'est vérifié que par lecture
+  du code.
+- **Une relève de plusieurs pages** peut montrer un retrait ou un déplacement
+  remis appliqué deux fois entre deux pages : la playlist relue l'a déjà, et
+  l'écriture remise ne quitte l'affichage qu'avec la dernière page (D16).
+  C'est passager, et la garde (PL13) l'empêche le plus souvent.
+- **La section est derrière la permission audio** de la vue Playlists, comme
+  les playlists de l'appareil : sans elle, les playlists du serveur ne se
+  montrent pas non plus.
+- **La page d'une playlist du serveur s'ouvre sur « Cette playlist n'est
+  plus là »** le temps que la projection se lise, à la restauration après la
+  mort du processus.
+- **Les pistes d'une playlist intelligente n'ont pas de fiche rangée** :
+  ajoutée de là à une playlist du serveur, une piste peut dire « Titre
+  indisponible » jusqu'à la relève.

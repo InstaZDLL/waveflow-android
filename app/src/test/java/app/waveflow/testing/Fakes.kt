@@ -163,6 +163,7 @@ class FakePlaybackController : PlaybackController {
         private set
     val playCalls = mutableListOf<Pair<List<Song>, Int>>()
     val playRemoteCalls = mutableListOf<Pair<List<RemoteSong>, Int>>()
+    val reprisesDeFile = mutableListOf<Triple<List<RemoteSong>, Int, Long>>()
     val playRadioCalls = mutableListOf<RadioStation>()
     val playShuffledCalls = mutableListOf<List<Song>>()
     val playRemoteShuffledCalls = mutableListOf<List<RemoteSong>>()
@@ -199,6 +200,10 @@ class FakePlaybackController : PlaybackController {
 
     override fun playRemote(songs: List<RemoteSong>, startIndex: Int) {
         playRemoteCalls += songs to startIndex
+    }
+
+    override fun reprendreLaFile(songs: List<RemoteSong>, startIndex: Int, positionMs: Long) {
+        reprisesDeFile += Triple(songs, startIndex, positionMs)
     }
 
     override fun playRadio(station: RadioStation) {

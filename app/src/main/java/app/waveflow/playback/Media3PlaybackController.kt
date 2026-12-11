@@ -184,6 +184,21 @@ class Media3PlaybackController(
         ctrl.play()
     }
 
+    override fun reprendreLaFile(songs: List<RemoteSong>, startIndex: Int, positionMs: Long) {
+        val ctrl = controller ?: return
+        if (songs.isEmpty()) return
+
+        val index = startIndex.coerceIn(songs.indices)
+        ctrl.shuffleModeEnabled = false
+        // Au début de la piste, puis un saut : le saut passe par l'enveloppe,
+        // qui sait se déplacer dans un transcodage ; une position de départ
+        // irait au lecteur sans elle (R16).
+        ctrl.setMediaItems(songs.map { it.toMediaItem() }, index, 0L)
+        ctrl.prepare()
+        if (positionMs > 0L) ctrl.seekTo(index, positionMs)
+        ctrl.play()
+    }
+
     override fun playRadio(station: RadioStation) {
         val ctrl = controller
         if (ctrl == null) {

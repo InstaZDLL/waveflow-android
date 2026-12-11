@@ -90,7 +90,8 @@ class ServerHttp(
     }
 
     /**
-     * Un `PUT` ou un `DELETE`, pour les écritures des données personnelles.
+     * Une écriture des données personnelles : `PUT`, `DELETE`, et le `POST` et
+     * le `PATCH` des playlists du serveur (`docs/playlists-du-serveur.md`).
      *
      * @param headers ajoutés tels quels, comme pour [post].
      */
@@ -101,9 +102,12 @@ class ServerHttp(
         headers: Map<String, String> = emptyMap(),
     ): String = execute(serverUrl, requete.chemin, accessToken) {
         headers.forEach { (name, value) -> header(name, value) }
+        val corps = requete.corps.orEmpty().toRequestBody(JSON_MEDIA_TYPE)
         when (requete.methode) {
-            MethodeDEcriture.PUT -> put(requete.corps.orEmpty().toRequestBody(JSON_MEDIA_TYPE))
+            MethodeDEcriture.PUT -> put(corps)
             MethodeDEcriture.DELETE -> delete()
+            MethodeDEcriture.POST -> post(corps)
+            MethodeDEcriture.PATCH -> patch(corps)
         }
     }
 
@@ -403,8 +407,8 @@ private fun CancellableContinuation<Response>.resumeIfActive(error: Throwable) {
     if (isActive) resumeWithException(error)
 }
 
-/** Les deux méthodes des écritures vers le serveur ([ServerHttp.ecrire]). */
-enum class MethodeDEcriture { PUT, DELETE }
+/** Les méthodes des écritures vers le serveur ([ServerHttp.ecrire]). */
+enum class MethodeDEcriture { PUT, DELETE, POST, PATCH }
 
 /**
  * Une écriture vers le serveur, telle qu'elle part.
@@ -412,7 +416,7 @@ enum class MethodeDEcriture { PUT, DELETE }
  * @property chemin relatif à l'adresse du serveur, sans « / » en tête :
  *   `api/v2/favorites/track/<id>`. Ses segments sont des valeurs déjà
  *   vérifiées (un type connu, un UUID), jamais une saisie.
- * @property corps celui d'un `PUT`, `null` s'il n'en a pas ; un `DELETE`
+ * @property corps celui d'un `PUT`, d'un `POST` ou d'un `PATCH`, `null` s'il n'en a pas ; un `DELETE`
  *   part sans corps.
  */
 data class RequeteDEcriture(
