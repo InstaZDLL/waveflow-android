@@ -175,13 +175,11 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
    **fusionné le 09/12 (#149)** — **faite le 09/12**, voir « La vague 6 ».
 
 **Ouvertes, hors vague** :
-- relevés par le lot 18, pas encore ouverts en issues : l'effacement d'un compte
-  interrompu par la mort du processus n'est pas repris au démarrage (la demande
-  devrait être durable) ; la boucle d'`EnvoiDesEcoutes` (lot 17) attend `Bloquee`
-  sans repartir sur un jeton renouvelé, le défaut corrigé dans la file des
-  écritures ; la consigne de `.coderabbit.yaml` sur `MaterialTheme.colorScheme`
-  date d'avant Sonic Editorial (`WaveFlowTheme.colors`). Côté serveur, la lecture
-  groupée des fiches attend waveflow-server#507 ;
+- relevés par le lot 18, ouverts le 11/12 : l'effacement d'un compte interrompu
+  par la mort du processus, à reprendre au démarrage (#164) ; l'envoi des écoutes
+  qui ne repart pas sur un jeton renouvelé, le défaut corrigé dans la file des
+  écritures (#165) ; la consigne de couleurs de `.coderabbit.yaml` (#166). Côté
+  serveur, la lecture groupée des fiches attend waveflow-server#507 ;
 - relevés par le lot 19, ouverts le 11/12 : les flux HLS et les listes
   `.pls`/`.m3u` (#160) ; le parcours des radios dans Android Auto (#161) ; un
   album du serveur joué sans la permission audio ne fait rien (`playRemote` ne
