@@ -19,6 +19,7 @@ import app.waveflow.playback.SignetsDuLecteur
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,18 +88,27 @@ class DonneesPersoViewModel(
     val lecture: StateFlow<LectureEnCours?> = signets.lecture
 
     /**
-     * « Depuis le début », touché sur l'avis de [reprise] : le signet s'efface
-     * (D29), si la lecture reprise est toujours celle en cours. Sinon rien :
-     * l'avis est d'une autre lecture — une autre piste, ou le même titre
-     * relancé —, qu'on ne ramène pas au début.
+     * « Depuis le début », touché sur l'avis de [reprise] (D29) : si la
+     * lecture reprise est toujours celle en cours, [sauter] demande au service
+     * le retour au début, et le signet ne s'efface que s'il l'a fait. Sinon
+     * rien : l'avis est d'une autre lecture — une autre piste, ou le même
+     * titre relancé —, qu'on ne ramène pas au début ; ou le service a refusé
+     * le saut, ou n'est pas lié.
      *
-     * @return vrai si la piste en cours doit revenir au début.
+     * Le tout dans la portée du ViewModel : l'écran qui l'a demandé peut
+     * s'en aller pendant que le service répond (une rotation), le signet
+     * s'efface quand même si le saut est fait.
+     *
+     * @param sauter le retour au début de la lecture de ce numéro ; vrai si
+     *   le service l'a fait.
+     * @return vrai si la piste est revenue au début.
      */
-    fun depuisLeDebut(reprise: RepriseAuSignet): Boolean {
-        if (lecture.value?.numero != reprise.lecture) return false
-        effacerLeSignet(reprise)
-        return true
-    }
+    suspend fun depuisLeDebut(reprise: RepriseAuSignet, sauter: suspend (lecture: Long) -> Boolean): Boolean =
+        viewModelScope.async {
+            val fait = lecture.value?.numero == reprise.lecture && sauter(reprise.lecture)
+            if (fait) effacerLeSignet(reprise)
+            fait
+        }.await()
 
     private fun effacerLeSignet(reprise: RepriseAuSignet) {
         viewModelScope.launch {

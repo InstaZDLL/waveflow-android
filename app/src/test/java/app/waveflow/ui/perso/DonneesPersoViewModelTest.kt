@@ -134,12 +134,51 @@ class DonneesPersoViewModelTest {
 
         // Le même titre relancé pendant que l'avis est encore là.
         val relance = signets.lectureCommencee("remote:$PISTE", ADMIN)
-        assertFalse(vm.depuisLeDebut(reprise))
+        assertFalse(vm.depuisLeDebut(reprise) { true })
         advanceUntilIdle()
         assertTrue(magasin.effaces.isEmpty())
 
-        assertTrue(vm.depuisLeDebut(reprise.copy(lecture = relance)))
+        assertTrue(vm.depuisLeDebut(reprise.copy(lecture = relance)) { true })
         advanceUntilIdle()
+        assertEquals(listOf(PISTE), magasin.effaces)
+    }
+
+    @Test
+    fun `depuis le debut que le service refuse n'efface pas le signet`() = runTest(main.dispatcher) {
+        val magasin = FauxMagasin()
+        val signets = SignetsDuLecteur(magasin, portee = this, filDuLecteur = EmptyCoroutineContext)
+        val vm = vm(sessionOuverte(), signets = signets)
+        val reprise = repriseDe(signets.lectureCommencee("remote:$PISTE", ADMIN))
+        val sauts = mutableListOf<Long>()
+
+        // Le service refuse le saut, ou l'écran n'est pas lié à lui.
+        assertFalse(
+            vm.depuisLeDebut(reprise) {
+                sauts += it
+                false
+            },
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf(reprise.lecture), sauts)
+        assertTrue(magasin.effaces.isEmpty())
+    }
+
+    @Test
+    fun `depuis le debut va au bout meme si l'ecran qui l'a demande s'en va`() = runTest(main.dispatcher) {
+        val magasin = FauxMagasin()
+        val signets = SignetsDuLecteur(magasin, portee = this, filDuLecteur = EmptyCoroutineContext)
+        val vm = vm(sessionOuverte(), signets = signets)
+        val reprise = repriseDe(signets.lectureCommencee("remote:$PISTE", ADMIN))
+        val saut = CompletableDeferred<Boolean>()
+
+        // L'écran tourne pendant que le service répond : son effet est annulé.
+        val ecran = launch { vm.depuisLeDebut(reprise) { saut.await() } }
+        advanceUntilIdle()
+        ecran.cancel()
+        saut.complete(true)
+        advanceUntilIdle()
+
         assertEquals(listOf(PISTE), magasin.effaces)
     }
 
@@ -153,7 +192,7 @@ class DonneesPersoViewModelTest {
         val ecoute = launch { vm.echecs.collect { echecs += it } }
         val reprise = repriseDe(signets.lectureCommencee("remote:$PISTE", ADMIN))
 
-        vm.depuisLeDebut(reprise)
+        vm.depuisLeDebut(reprise) { true }
         advanceUntilIdle()
         magasin.refuser = false
         vm.reessayer(echecs.single())
@@ -190,7 +229,7 @@ class DonneesPersoViewModelTest {
         val echecs = mutableListOf<EchecPerso>()
         // Dans la portée du test : advanceUntilIdle ne fait pas tourner backgroundScope.
         val ecoute = launch { vm.echecs.collect { echecs += it } }
-        vm.depuisLeDebut(repriseDe(signets.lectureCommencee("remote:$PISTE", ADMIN)))
+        vm.depuisLeDebut(repriseDe(signets.lectureCommencee("remote:$PISTE", ADMIN))) { true }
         advanceUntilIdle()
 
         // Le même titre est relancé avant « Réessayer » : la nouvelle lecture a son propre signet.

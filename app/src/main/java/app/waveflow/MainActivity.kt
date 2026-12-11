@@ -254,10 +254,8 @@ private fun WaveFlowRoot(
                 actionLabel = "Depuis le début",
                 duration = SnackbarDuration.Long,
             )
-            if (choix == SnackbarResult.ActionPerformed &&
-                persoViewModel.depuisLeDebut(reprise)
-            ) {
-                playerViewModel.revenirAuDebut(reprise.lecture)
+            if (choix == SnackbarResult.ActionPerformed) {
+                persoViewModel.depuisLeDebut(reprise, playerViewModel::revenirAuDebut)
             }
         }
     }

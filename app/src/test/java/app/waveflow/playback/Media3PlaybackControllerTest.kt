@@ -11,7 +11,6 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSessionService
-import androidx.media3.session.SessionError
 import androidx.media3.session.SessionToken
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.WaveFlowApp
@@ -21,9 +20,12 @@ import app.waveflow.ui.home.listeningKicker
 import app.waveflow.ui.player.PlayerUiState
 import app.waveflow.ui.player.nextUp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,6 +112,8 @@ class Media3PlaybackControllerTest {
         controleur.cycleRepeatMode()
 
         assertEquals(PlaybackState(), controleur.state.value)
+        // Sans liaison, « Depuis le début » ne se fait pas, et le dit (D29).
+        assertFalse(runBlocking { controleur.revenirAuDebut(1L) })
     }
 
     @Test
@@ -673,15 +677,24 @@ class Media3PlaybackControllerTest {
         attendre("la position du déplacement") { controleur.state.value.positionMs == 4_000L }
         val lecture = (app as WaveFlowApp).container.signetsDuLecteur.lecture.value!!.numero
 
-        // L'avis visait une lecture d'avant : le service ne bouge rien.
-        val perimee = autreControleur().sendCustomCommand(DEPUIS_LE_DEBUT, argumentsDepuisLeDebut(lecture - 1))
-        attendre("la réponse à l'avis périmé") { perimee.isDone }
-        assertEquals(SessionError.ERROR_INVALID_STATE, perimee.get().resultCode)
+        // L'avis visait une lecture d'avant : le service refuse, et le dit.
+        val perimee = reponseDe { controleur.revenirAuDebut(lecture - 1) }
+        attendre("la réponse à l'avis périmé") { perimee.isCompleted }
+        assertFalse(runBlocking { perimee.await() })
         assertEquals(4_000L, controleur.state.value.positionMs)
 
-        controleur.revenirAuDebut(lecture)
+        val visee = reponseDe { controleur.revenirAuDebut(lecture) }
+        attendre("la réponse à l'avis") { visee.isCompleted }
+        assertTrue(runBlocking { visee.await() })
         attendre("le retour au début") { controleur.state.value.positionMs == 0L }
     }
+
+    /**
+     * Lance une commande suspendue sur le fil principal sans le bloquer : sa
+     * réponse arrive par les messages que [attendre] écoule.
+     */
+    private fun <T> reponseDe(commande: suspend () -> T): Deferred<T> =
+        CoroutineScope(Dispatchers.Unconfined).async { commande() }
 
     // ------------------------------------------------------------------
     // La fin de la file (#122)

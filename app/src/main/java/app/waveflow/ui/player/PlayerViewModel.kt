@@ -207,8 +207,11 @@ class PlayerViewModel(
 
     fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
 
-    /** « Depuis le début » d'une reprise au signet : seulement si la lecture [lecture] joue encore (D29). */
-    fun revenirAuDebut(lecture: Long) = playbackController.revenirAuDebut(lecture)
+    /**
+     * « Depuis le début » d'une reprise au signet : seulement si la lecture
+     * [lecture] joue encore (D29). Vrai si le service l'a fait.
+     */
+    suspend fun revenirAuDebut(lecture: Long): Boolean = playbackController.revenirAuDebut(lecture)
 
     fun toggleShuffle() = playbackController.toggleShuffle()
 
