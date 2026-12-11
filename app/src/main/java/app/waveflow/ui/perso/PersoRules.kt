@@ -26,6 +26,13 @@ data class PersoDeLEntite(
     val onNoter: (Int) -> Unit,
     /** Le compte que l'écran montre, sous lequel les actions s'écrivent (D24). */
     val compte: String,
+    /**
+     * « Ajouter à une playlist du serveur », pour une piste ; `null` ailleurs
+     * (`docs/playlists-du-serveur.md`, PL15).
+     */
+    val onAjouterAUnePlaylist: (() -> Unit)? = null,
+    /** « Partager le lien » (PL19) ; `null` quand l'écran n'a rien à partager. */
+    val onPartager: (() -> Unit)? = null,
 )
 
 /**

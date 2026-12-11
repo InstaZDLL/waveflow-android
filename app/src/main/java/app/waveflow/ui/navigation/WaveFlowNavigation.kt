@@ -50,6 +50,16 @@ object Routes {
     const val SERVER_ARTIST_DETAIL = "$SERVER_ARTISTS/{$ARG_ARTIST_ID}"
 
     /**
+     * Les playlists du serveur et les intelligentes, sous les playlists
+     * (`docs/playlists-du-serveur.md`, PL1) : leurs clés sont des UUID.
+     */
+    const val ARG_PLAYLIST_SERVEUR = "playlistServeurId"
+    private const val PLAYLISTS_DU_SERVEUR = "$PLAYLISTS/serveur"
+    private const val PLAYLISTS_INTELLIGENTES = "$PLAYLISTS/intelligente"
+    const val SERVER_PLAYLIST_DETAIL = "$PLAYLISTS_DU_SERVEUR/{$ARG_PLAYLIST_SERVEUR}"
+    const val SMART_PLAYLIST_DETAIL = "$PLAYLISTS_INTELLIGENTES/{$ARG_PLAYLIST_SERVEUR}"
+
+    /**
      * Le compte, sous les réglages et non sous le serveur.
      *
      * Il s'ouvre depuis les réglages et il y appartient : connexion, jeton,
@@ -74,6 +84,10 @@ object Routes {
     fun serverAlbumDetail(albumId: String): String = "$SERVER_ALBUMS/${Uri.encode(albumId)}"
 
     fun serverArtistDetail(artistId: String): String = "$SERVER_ARTISTS/${Uri.encode(artistId)}"
+
+    fun serverPlaylistDetail(id: String): String = "$PLAYLISTS_DU_SERVEUR/${Uri.encode(id)}"
+
+    fun smartPlaylistDetail(id: String): String = "$PLAYLISTS_INTELLIGENTES/${Uri.encode(id)}"
 }
 
 /**

@@ -23,12 +23,16 @@ val SANS_PERSO: PersoDe = { null }
 /**
  * Les entrées du menu ⋮ d'une ligne de piste du serveur (D24, D25) : poser ou
  * retirer le favori, et « Noter… » ([onNoter] ouvre la feuille sous le compte
- * qu'il reçoit, celui que l'écran montre). Aucune sans session.
+ * qu'il reçoit, celui que l'écran montre), puis l'ajout à une playlist du
+ * serveur et le partage du lien quand l'écran les donne
+ * (`docs/playlists-du-serveur.md`, PL15, PL19). Aucune sans session.
  */
 fun menuDePiste(perso: PersoDeLEntite?, onNoter: (compte: String) -> Unit): List<RowAction> = perso?.let {
-    listOf(
+    listOfNotNull(
         RowAction(if (it.favori) "Retirer des favoris" else "Ajouter aux favoris", it.onBasculerFavori),
         RowAction("Noter…") { onNoter(it.compte) },
+        it.onAjouterAUnePlaylist?.let { ajouter -> RowAction("Ajouter à une playlist du serveur", ajouter) },
+        it.onPartager?.let { partager -> RowAction("Partager le lien", partager) },
     )
 } ?: emptyList()
 

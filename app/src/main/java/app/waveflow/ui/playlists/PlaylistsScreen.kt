@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
@@ -54,6 +55,8 @@ import app.waveflow.ui.trackCountLabel
  *
  * @param onSelectTab ouvre une autre vue de la bibliothèque, par sa route.
  * @param bottomPadding dégage le mini-lecteur sous la dernière ligne.
+ * @param sectionDuServeur les playlists du serveur, sous celles de l'appareil
+ *   (`docs/playlists-du-serveur.md`, PL1).
  */
 @Composable
 fun PlaylistsScreen(
@@ -63,6 +66,7 @@ fun PlaylistsScreen(
     onCreatePlaylist: (String) -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
+    sectionDuServeur: LazyGridScope.(gouttiere: Dp) -> Unit = {},
 ) {
     // Gardée avec l'état sauvé de la route : une rotation ne ferme pas la
     // boîte en pleine saisie. Le nom tapé, lui, repart de zéro.
@@ -119,6 +123,7 @@ fun PlaylistsScreen(
                     PlaylistRow(it, state, gouttiere, onClick = { onPlaylistClick(it) })
                 }
             }
+            sectionDuServeur(gouttiere)
         }
     }
 

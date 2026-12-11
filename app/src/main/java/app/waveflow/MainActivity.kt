@@ -87,10 +87,19 @@ import app.waveflow.ui.player.NowPlayingActions
 import app.waveflow.ui.player.NowPlayingScreen
 import app.waveflow.ui.player.PlayerViewModel
 import app.waveflow.ui.player.QueueSheet
+import app.waveflow.ui.playlists.ActionsDePlaylist
+import app.waveflow.ui.playlists.ActionsDuServeur
 import app.waveflow.ui.playlists.AddToPlaylistSheet
+import app.waveflow.ui.playlists.EffetsDuServeur
+import app.waveflow.ui.playlists.FeuilleDAjoutAuServeur
 import app.waveflow.ui.playlists.PlaylistDetailScreen
+import app.waveflow.ui.playlists.PlaylistDuServeurScreen
+import app.waveflow.ui.playlists.PlaylistIntelligenteScreen
+import app.waveflow.ui.playlists.PlaylistsDuServeurViewModel
 import app.waveflow.ui.playlists.PlaylistsScreen
 import app.waveflow.ui.playlists.PlaylistsViewModel
+import app.waveflow.ui.playlists.avecLeServeur
+import app.waveflow.ui.playlists.sectionDuServeur
 import app.waveflow.ui.quality.StreamQualityViewModel
 import app.waveflow.ui.search.SearchScreen
 import app.waveflow.ui.search.SearchViewModel
@@ -200,6 +209,7 @@ private fun WaveFlowRoot(
     // du NavHost, elle est rangée chez l'activité comme l'autre.
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)
     val persoViewModel: DonneesPersoViewModel = viewModel(factory = DonneesPersoViewModel.Factory)
+    val serveurViewModel: PlaylistsDuServeurViewModel = viewModel(factory = PlaylistsDuServeurViewModel.Factory)
 
     val library by libraryViewModel.library.collectAsStateWithLifecycle()
     val playerState by playerViewModel.state.collectAsStateWithLifecycle()
@@ -211,8 +221,24 @@ private fun WaveFlowRoot(
     // Le favori et la note de toute entité du serveur que montre un écran
     // (`docs/donnees-personnelles.md`, D23 à D25) ; rien sans session.
     val vuePerso by persoViewModel.vue.collectAsStateWithLifecycle()
+    // Les playlists du serveur (`docs/playlists-du-serveur.md`) : leur section,
+    // et l'ajout et le partage depuis le menu de toute piste du serveur.
+    val etatDuServeur by serveurViewModel.etat.collectAsStateWithLifecycle()
+    var pisteAAjouterAuServeur by remember { mutableStateOf<Pair<String, String>?>(null) }
     val persoDesEntites: PersoDe = { entite ->
-        persoDe(vuePerso, entite, persoViewModel::basculerFavori, persoViewModel::noter)
+        persoDe(vuePerso, entite, persoViewModel::basculerFavori, persoViewModel::noter)?.avecLeServeur(
+            entite,
+            onAjouter = { compte, trackId -> pisteAAjouterAuServeur = compte to trackId },
+            onPartager = { compte, partagee ->
+                if (partagee.sorte == SORTE_PISTE) {
+                    serveurViewModel.partager(compte, listOf(partagee.id), null)
+                } else {
+                    catalogViewModel.albumDetail.value.value?.takeIf { it.album.id == partagee.id }?.let {
+                        serveurViewModel.partager(compte, it.songs.map { piste -> piste.id }, it.album.title)
+                    }
+                }
+            },
+        )
     }
     // Les états du catalogue sont collectés dans leurs destinations, et non
     // ici : chargés à la racine, chaque page reçue recomposerait le Scaffold,
@@ -237,6 +263,7 @@ private fun WaveFlowRoot(
     LaunchedEffect(Unit) {
         playlistsViewModel.errors.collect { snackbarHostState.showSnackbar(it) }
     }
+    EffetsDuServeur(serveurViewModel, snackbarHostState)
 
     // Une lecture qui échoue ne se voit nulle part ailleurs : le lecteur garde
     // la piste affichée, à l'arrêt, sans rien dire de plus.
@@ -731,14 +758,90 @@ private fun WaveFlowRoot(
                     }
 
                     composable(Routes.PLAYLISTS) {
+                        // La file laissée ailleurs et les intelligentes se relisent à chaque
+                        // ouverture (`docs/playlists-du-serveur.md`, PL17, PL22).
+                        val compteDuServeur = etatDuServeur.compte
+                        LaunchedEffect(compteDuServeur) { compteDuServeur?.let(serveurViewModel::ouvrir) }
                         gated {
                             PlaylistsScreen(
                                 state = playlistsState,
                                 onSelectTab = navController::selectLibraryTab,
                                 onPlaylistClick = { navController.navigate(Routes.playlistDetail(it.id)) },
                                 onCreatePlaylist = playlistsViewModel::create,
+                                sectionDuServeur = { gouttiere ->
+                                    sectionDuServeur(
+                                        etatDuServeur,
+                                        gouttiere,
+                                        ActionsDuServeur(
+                                            onReprendreLaFile = playerViewModel::reprendreLaFile,
+                                            onOuvrirPlaylist = {
+                                                navController.navigate(Routes.serverPlaylistDetail(it.id))
+                                            },
+                                            onOuvrirIntelligente = {
+                                                navController.navigate(Routes.smartPlaylistDetail(it.id))
+                                            },
+                                            onCreer = { nom ->
+                                                compteDuServeur?.let { serveurViewModel.creer(it, nom) }
+                                            },
+                                        ),
+                                    )
+                                },
                             )
                         }
+                    }
+
+                    composable(
+                        route = Routes.SERVER_PLAYLIST_DETAIL,
+                        arguments = listOf(navArgument(Routes.ARG_PLAYLIST_SERVEUR) { type = NavType.StringType }),
+                    ) { entry ->
+                        val id = entry.arguments?.getString(Routes.ARG_PLAYLIST_SERVEUR) ?: return@composable
+                        val compte = etatDuServeur.compte
+                        PlaylistDuServeurScreen(
+                            playlist = etatDuServeur.playlists.firstOrNull { it.id == id && !it.enAttente },
+                            nowPlayingMediaId = playerState.track?.mediaId,
+                            onBack = { navController.popBackStack() },
+                            actions = ActionsDePlaylist(
+                                onPlayAt = playerViewModel::playRemoteAt,
+                                onShuffle = playerViewModel::playRemoteShuffled,
+                                onRenommer = { nom -> compte?.let { serveurViewModel.renommer(it, id, nom) } },
+                                onSupprimer = {
+                                    compte?.let { serveurViewModel.supprimer(it, id) }
+                                    navController.popBackStack()
+                                },
+                                onPartager = {
+                                    val playlist = etatDuServeur.playlists.firstOrNull { it.id == id }
+                                    if (compte != null && playlist != null) {
+                                        serveurViewModel.partager(compte, playlist.pistes.map { it.id }, playlist.nom)
+                                    }
+                                },
+                                onRetirer = { position, trackId ->
+                                    compte?.let { serveurViewModel.retirer(it, id, position, trackId) }
+                                },
+                                onDeplacer = { depuis, vers, trackId ->
+                                    compte?.let { serveurViewModel.deplacer(it, id, depuis, vers, trackId) }
+                                },
+                            ),
+                            persoDe = persoDesEntites,
+                        )
+                    }
+
+                    composable(
+                        route = Routes.SMART_PLAYLIST_DETAIL,
+                        arguments = listOf(navArgument(Routes.ARG_PLAYLIST_SERVEUR) { type = NavType.StringType }),
+                    ) { entry ->
+                        val id = entry.arguments?.getString(Routes.ARG_PLAYLIST_SERVEUR) ?: return@composable
+                        val compte = etatDuServeur.compte
+                        val intelligente by serveurViewModel.intelligente.collectAsStateWithLifecycle()
+                        LaunchedEffect(id, compte) { compte?.let { serveurViewModel.ouvrirIntelligente(it, id) } }
+                        PlaylistIntelligenteScreen(
+                            etat = intelligente,
+                            nowPlayingMediaId = playerState.track?.mediaId,
+                            onBack = { navController.popBackStack() },
+                            onPlayAt = playerViewModel::playRemoteAt,
+                            onShuffle = playerViewModel::playRemoteShuffled,
+                            onReessayer = { compte?.let { serveurViewModel.ouvrirIntelligente(it, id) } },
+                            persoDe = persoDesEntites,
+                        )
                     }
 
                     composable(
@@ -825,5 +928,21 @@ private fun WaveFlowRoot(
             onCreateAndAdd = { name -> playlistsViewModel.createWith(name, song) },
             onDismiss = { songToAdd = null },
         )
+    }
+
+    pisteAAjouterAuServeur?.let { (compte, trackId) ->
+        // Sous un autre compte, ou sans session, la feuille se ferme : ses
+        // playlists ne sont plus celles du compte qui l'a ouverte.
+        if (etatDuServeur.compte != compte) {
+            LaunchedEffect(Unit) { pisteAAjouterAuServeur = null }
+        } else {
+            FeuilleDAjoutAuServeur(
+                trackId = trackId,
+                playlists = etatDuServeur.playlists,
+                onAjouter = { serveurViewModel.ajouter(compte, it.id, trackId) },
+                onCreerAvec = { nom -> serveurViewModel.creer(compte, nom, listOf(trackId)) },
+                onDismiss = { pisteAAjouterAuServeur = null },
+            )
+        }
     }
 }

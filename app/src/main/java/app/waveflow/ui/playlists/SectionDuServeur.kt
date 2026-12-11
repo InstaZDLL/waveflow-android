@@ -1,0 +1,222 @@
+package app.waveflow.ui.playlists
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.waveflow.data.remote.FileDuServeur
+import app.waveflow.data.remote.PlaylistAffichee
+import app.waveflow.data.remote.PlaylistIntelligente
+import app.waveflow.ui.components.SheetOption
+import app.waveflow.ui.components.SonicPill
+import app.waveflow.ui.components.TrackRow
+import app.waveflow.ui.components.WaveFlowSheet
+import app.waveflow.ui.theme.WaveFlowTheme
+import app.waveflow.ui.trackCountLabel
+
+/** Ce que la section « Sur le serveur » fait des gestes de l'utilisateur. */
+class ActionsDuServeur(
+    val onReprendreLaFile: (FileDuServeur) -> Unit,
+    val onOuvrirPlaylist: (PlaylistAffichee) -> Unit,
+    val onOuvrirIntelligente: (PlaylistIntelligente) -> Unit,
+    val onCreer: (nom: String) -> Unit,
+)
+
+/** « File laissée sur Pixel 8 » : l'appareil qui l'a laissée, s'il s'est nommé (PL22). */
+fun libelleDeLaFile(file: FileDuServeur): String = "File laissée sur ${file.client ?: "un autre appareil"}"
+
+/** Ce que dit la ligne d'une playlist du serveur : en attente, ou son nombre de titres (PL13). */
+fun sousTitreDe(playlist: PlaylistAffichee): String =
+    if (playlist.enAttente) "En attente" else trackCountLabel(playlist.pistes.size)
+
+/** Ce que dit la ligne d'une playlist intelligente : son nombre de titres, s'il est connu (PL17). */
+fun sousTitreDe(intelligente: PlaylistIntelligente): String =
+    listOfNotNull("Intelligente", intelligente.nombreDeTitres?.let(::trackCountLabel)).joinToString(" · ")
+
+/**
+ * La section « Sur le serveur » des playlists (`docs/playlists-du-serveur.md`,
+ * PL1 et PL2), sous les playlists de l'appareil : la file laissée ailleurs,
+ * les playlists du compte, puis ses playlists intelligentes. Rien sans
+ * session.
+ */
+fun LazyGridScope.sectionDuServeur(etat: EtatDuServeur, gouttiere: Dp, actions: ActionsDuServeur) {
+    etat.compte ?: return
+    item(key = "serveur-entete", span = { GridItemSpan(maxLineSpan) }) {
+        EnteteDuServeur(gouttiere, actions.onCreer)
+    }
+    etat.file?.let { file ->
+        item(key = "serveur-file", contentType = "playlist") {
+            TrackRow(
+                title = libelleDeLaFile(file),
+                subtitle = trackCountLabel(file.pistes.size),
+                durationMs = 0L,
+                current = false,
+                onClick = { actions.onReprendreLaFile(file) },
+                artworkUri = file.pistes.getOrNull(file.depart)?.artworkUri,
+                showDuration = false,
+                horizontalPadding = gouttiere,
+            )
+        }
+    }
+    items(etat.playlists, key = { "serveur-${it.id}" }, contentType = { "playlist" }) { playlist ->
+        TrackRow(
+            title = playlist.nom,
+            subtitle = sousTitreDe(playlist),
+            durationMs = 0L,
+            current = false,
+            // Une création que le serveur n'a pas ramenée n'a pas d'identifiant à ouvrir.
+            onClick = { if (!playlist.enAttente) actions.onOuvrirPlaylist(playlist) },
+            artworkUri = playlist.pistes.firstOrNull()?.artworkUri,
+            coverSeed = playlist.nom,
+            showDuration = false,
+            horizontalPadding = gouttiere,
+        )
+    }
+    items(etat.intelligentes, key = { "intelligente-${it.id}" }, contentType = { "playlist" }) { intelligente ->
+        TrackRow(
+            title = intelligente.nom,
+            subtitle = sousTitreDe(intelligente),
+            durationMs = 0L,
+            current = false,
+            onClick = { actions.onOuvrirIntelligente(intelligente) },
+            coverSeed = intelligente.nom,
+            showDuration = false,
+            horizontalPadding = gouttiere,
+        )
+    }
+    if (etat.file == null && etat.playlists.isEmpty() && etat.intelligentes.isEmpty()) {
+        item(key = "serveur-vide", span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                "Aucune playlist sur ce compte.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = WaveFlowTheme.colors.ink3,
+                modifier = Modifier.padding(horizontal = gouttiere, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EnteteDuServeur(gouttiere: Dp, onCreer: (String) -> Unit) {
+    var creer by rememberSaveable { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(start = gouttiere, end = gouttiere, top = 16.dp),
+    ) {
+        Text(
+            "Sur le serveur",
+            style = MaterialTheme.typography.titleMedium,
+            color = WaveFlowTheme.colors.ink,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
+        )
+        SonicPill(text = "Nouvelle playlist", icon = Icons.Rounded.Add, onClick = { creer = true })
+    }
+    if (creer) {
+        PlaylistNameDialog(
+            title = "Nouvelle playlist sur le serveur",
+            confirmLabel = "Créer",
+            onConfirm = onCreer,
+            onDismiss = { creer = false },
+        )
+    }
+}
+
+/**
+ * La feuille « Ajouter à une playlist du serveur » (PL15) : les playlists du
+ * compte, sauf les créations en attente, et « Nouvelle playlist », qui la
+ * crée avec le titre. Une playlist qui a déjà le titre le dit, et ne se
+ * touche pas.
+ */
+@Composable
+fun FeuilleDAjoutAuServeur(
+    trackId: String,
+    playlists: List<PlaylistAffichee>,
+    onAjouter: (PlaylistAffichee) -> Unit,
+    onCreerAvec: (nom: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var creer by remember { mutableStateOf(false) }
+    WaveFlowSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Text(
+                text = "Ajouter à une playlist du serveur",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            SheetOption(
+                text = "Nouvelle playlist",
+                interaction = Modifier.clickable { creer = true },
+                leading = Icons.Filled.Add,
+            )
+            val cibles = playlists.filterNot { it.enAttente }
+            if (cibles.isNotEmpty()) HorizontalDivider()
+            cibles.forEach { playlist ->
+                val deja = playlist.pistes.any { it.id == trackId }
+                SheetOption(
+                    text = playlist.nom,
+                    interaction = if (deja) {
+                        Modifier
+                    } else {
+                        Modifier.clickable {
+                            onAjouter(playlist)
+                            onDismiss()
+                        }
+                    },
+                    supporting = if (deja) "Déjà dans la playlist" else trackCountLabel(playlist.pistes.size),
+                    leading = Icons.AutoMirrored.Filled.PlaylistAdd,
+                )
+            }
+        }
+    }
+    if (creer) {
+        PlaylistNameDialog(
+            title = "Nouvelle playlist sur le serveur",
+            confirmLabel = "Créer",
+            onConfirm = { nom ->
+                onCreerAvec(nom)
+                onDismiss()
+            },
+            onDismiss = { creer = false },
+        )
+    }
+}

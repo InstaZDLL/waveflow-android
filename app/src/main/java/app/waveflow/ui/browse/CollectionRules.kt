@@ -7,6 +7,7 @@ import app.waveflow.model.Song
 enum class CollectionKind(val label: String) {
     Album("Album"),
     Artiste("Artiste"),
+    Playlist("Playlist"),
 }
 
 /** Ce que montre la page d'une collection sous son en-tête. */
