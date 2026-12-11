@@ -164,7 +164,9 @@ réponse porte la position d'avant ; gardée en mémoire, elle passerait devant
 l'écriture une fois remise. Pour une écriture encore dans la file au départ,
 c'est sa position qui se garde en mémoire à la place de la réponse : après
 un redémarrage, la mémoire est vide, et la relève retire l'écriture une fois
-remise ; sans cela, plus rien ne dirait la position. Des données effacées (D8 bis) emportent les
+remise ; sans cela, plus rien ne dirait la position. Deux lectures en vol
+ensemble rangent dans l'ordre de leur départ : la plus ancienne, finie la
+dernière, ne remplace pas ce que la plus récente a rangé. Des données effacées (D8 bis) emportent les
 positions que la mémoire tenait pour ce compte, comme la file qu'elles vident,
 et une lecture partie avant l'effacement ne range rien.
 
@@ -173,7 +175,8 @@ et une lecture partie avant l'effacement ne range rien.
 **P11. Seul un compte qui peut gérer voit les actions de gestion**
 (`can_manage`) ; les autres ne les voient pas, le serveur les refusant en
 `404`. `can_manage` vient avec la vue : la page d'un abonnement rouverte
-seule, après la mort du processus, relit aussi la vue pour le savoir. Ces actions sont :
+seule, après la mort du processus, relit aussi la vue pour le savoir. Si
+cette lecture échoue, la page le dit, avec « Réessayer ». Ces actions sont :
 
 - **S'abonner**, dans la vue, en tapant l'adresse du flux. Un abonnement
   réussi relit la vue. Un refus se dit : « Déjà abonné, ou le serveur tient
@@ -200,8 +203,10 @@ pas des données personnelles, et l'utilisateur attend leur réponse. Elles ne
 suivent pas les redirections (comme les écritures du lot 16) et ne se
 rejouent pas d'elles-mêmes. Un jeton refusé se renouvelle, et l'écriture fait
 un second essai, comme le catalogue, mais seulement sous le même compte :
-une écriture de gestion ne part jamais sous un autre que celui qui l'a lancée,
-même quand une connexion est en cours à sa demande. Un changement de compte
+une écriture de gestion ne part jamais sous un autre que celui qui l'a lancée.
+Elle porte le compte que l'écran présentait quand on l'a touchée, et ne part
+pas si la session n'est plus la sienne, ou si une connexion en cours la
+remplace. Un changement de compte
 abandonne les actions de gestion en cours : leur issue ne se dit pas sous le
 compte suivant, sans que l'écriture déjà reçue par le serveur en soit défaite.
 

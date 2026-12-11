@@ -207,7 +207,9 @@ class PodcastsScreenTest {
 
     private val suivis = mutableListOf<String>()
 
-    private fun page(gestion: Boolean, etat: EtatDEpisode = EtatDEpisode.Pret) {
+    private var chargements = 0
+
+    private fun page(gestion: Boolean, etat: EtatDEpisode = EtatDEpisode.Pret, apercuIllisible: String? = null) {
         compose.setContent {
             WaveFlowTheme(theme = ThemeChoice.Dark) {
                 PodcastChannelScreen(
@@ -218,18 +220,30 @@ class PodcastsScreenTest {
                             podcastChannel(episodes = 1),
                             listOf(podcastEpisode(title = "Un récit", etat = etat)),
                         ),
+                        apercuIllisible = apercuIllisible,
                     ),
                     session = SessionStatus.Connected,
                     gestion = gestion,
                     nowPlayingMediaId = null,
                     actions = actions,
                     onBack = {},
-                    onLoad = {},
+                    onLoad = { chargements++ },
                     onSuivre = { suivis += it },
                     onSeDesabonner = { desabonnements += it },
                 )
             }
         }
+    }
+
+    @Test
+    fun `une page dont l'apercu ne se lit pas le dit, avec Reessayer`() {
+        page(gestion = false, apercuIllisible = "Serveur injoignable.")
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Les actions de gestion n'ont pas pu être lues.").assertIsDisplayed()
+        val avant = chargements
+        compose.onNodeWithText("Réessayer").performClick()
+        assertEquals(avant + 1, chargements)
     }
 
     @Test

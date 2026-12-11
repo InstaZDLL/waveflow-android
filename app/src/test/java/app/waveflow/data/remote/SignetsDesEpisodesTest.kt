@@ -137,6 +137,23 @@ class SignetsDesEpisodesTest {
     }
 
     @Test
+    fun `une lecture partie plus tot, finie apres une plus recente, ne remplace pas ce qu'elle a range`() = runTest {
+        // A part quand la position attend encore dans la file.
+        file.lignes += ligne(EPISODE, 754_000L, remise = false)
+        val departA = positions.marque(COMPTE)
+        val attenteA = episodesEnAttente(file.ecritures(COMPTE))
+        // Remise, puis un autre appareil avance : B part après, et finit avant A.
+        file.remettreTout()
+        file.releve()
+        val departB = positions.marque(COMPTE)
+        positions.lues(COMPTE, mapOf(EPISODE to 900_000L), departB, episodesEnAttente(file.ecritures(COMPTE)))
+
+        positions.lues(COMPTE, mapOf(EPISODE to 754_000L), departA, attenteA)
+
+        assertEquals(900_000L, signets.signet(COMPTE, EPISODE))
+    }
+
+    @Test
     fun `seules les positions d'episode pas encore remises sont en attente`() {
         val enAttente = episodesEnAttente(
             listOf(

@@ -40,6 +40,8 @@ data class VueDesPodcasts(
  *   plus ouvert : la page le dit et ne relit rien.
  * @property sansSession aucune session : la page le dit.
  * @property desabonne le désabonnement a réussi : la page se ferme.
+ * @property apercuIllisible l'aperçu, d'où viennent les actions de gestion,
+ *   n'a pas pu être lu alors qu'il manquait : la page le dit.
  */
 data class PageDAbonnement(
     val id: String? = null,
@@ -50,6 +52,7 @@ data class PageDAbonnement(
     val autreServeur: Boolean = false,
     val sansSession: Boolean = false,
     val desabonne: Boolean = false,
+    val apercuIllisible: String? = null,
 )
 
 /** Où en est la demande d'abonnement du formulaire (P11). */

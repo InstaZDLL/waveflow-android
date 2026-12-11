@@ -31,7 +31,9 @@ data class PositionConnue(val ms: Long?)
  * position d'avant. Chaque écriture prend un numéro ; une lecture note le
  * numéro courant avant de partir ([marque]), et ses positions ne passent que
  * sur les épisodes écrits avant lui, et dont l'écriture était déjà remise au
- * serveur (voir [lues]).
+ * serveur (voir [lues]). Chaque lecture prend aussi un numéro à son départ :
+ * une lecture partie plus tôt, qui finit après une plus récente, ne remplace
+ * pas ce que celle-ci a rangé.
  *
  * Chaque position porte l'époque du compte quand elle est entrée ([epoqueDe],
  * D8 bis de `docs/donnees-personnelles.md`) : des données effacées depuis
@@ -40,18 +42,23 @@ data class PositionConnue(val ms: Long?)
  */
 class PositionsDesEpisodes(private val epoqueDe: (compte: String) -> Int = { 0 }) {
 
-    private data class Entree(val position: PositionConnue, val ecriteA: Long, val epoque: Int)
+    private data class Entree(val position: PositionConnue, val ecriteA: Long, val epoque: Int, val lueA: Long = 0L)
 
     private val entrees = HashMap<Pair<String, String>, Entree>()
 
     private var horloge = 0L
 
-    /** Ce qu'une lecture note avant de partir : le numéro de la dernière écriture, et l'époque du compte. */
-    data class Depart(val horloge: Long, val epoque: Int)
+    private var departs = 0L
+
+    /**
+     * Ce qu'une lecture note avant de partir : le numéro de la dernière
+     * écriture, l'époque du compte, et son propre numéro de départ.
+     */
+    data class Depart(val horloge: Long, val epoque: Int, val numero: Long = 0L)
 
     /** À lire avant de demander des épisodes au serveur sous [compte]. */
     @Synchronized
-    fun marque(compte: String): Depart = Depart(horloge, epoqueDe(compte))
+    fun marque(compte: String): Depart = Depart(horloge, epoqueDe(compte), ++departs)
 
     /**
      * Le téléphone vient d'écrire la position de [episodeId] sous [compte] :
@@ -87,8 +94,14 @@ class PositionsDesEpisodes(private val epoqueDe: (compte: String) -> Int = { 0 }
             val positionMs = if (episodeId in enAttente) enAttente[episodeId] else lue
             val cle = compte to episodeId
             val actuelle = entrees[cle]?.takeIf { it.epoque == epoque }
-            if (actuelle == null || actuelle.ecriteA <= depuis.horloge) {
-                entrees[cle] = Entree(PositionConnue(positionMs), ecriteA = actuelle?.ecriteA ?: 0L, epoque = epoque)
+            val plusRecente = actuelle != null && (actuelle.ecriteA > depuis.horloge || actuelle.lueA > depuis.numero)
+            if (!plusRecente) {
+                entrees[cle] = Entree(
+                    PositionConnue(positionMs),
+                    ecriteA = actuelle?.ecriteA ?: 0L,
+                    epoque = epoque,
+                    lueA = depuis.numero,
+                )
             }
         }
     }

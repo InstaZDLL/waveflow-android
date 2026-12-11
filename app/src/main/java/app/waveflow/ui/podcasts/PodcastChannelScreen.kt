@@ -137,6 +137,17 @@ private fun LazyListScope.corpsDeLaPage(
             )
         }
     }
+    // Réessayer rouvre la page, qui relit aussi l'aperçu tant qu'il manque.
+    page.apercuIllisible?.let { erreur ->
+        item(key = "apercu-illisible") {
+            EmptyState(
+                "Les actions de gestion n'ont pas pu être lues.",
+                erreur,
+                action = retryAction(onLoad),
+                horizontalPadding = gouttiere,
+            )
+        }
+    }
     if (detail.episodes.isEmpty()) {
         item(key = "vide") {
             EmptyState(

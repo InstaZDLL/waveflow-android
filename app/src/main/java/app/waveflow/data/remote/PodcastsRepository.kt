@@ -33,13 +33,21 @@ class PodcastsRepository(
     suspend fun abonnement(channelId: String): PodcastChannelDetail =
         avecLesPositions({ it.episodes }) { url, jeton -> api.abonnement(url, jeton, channelId) }
 
-    suspend fun sAbonner(adresse: String): PodcastChannel = gere { url, jeton -> api.sAbonner(url, jeton, adresse) }
+    /*
+     * Les écritures de gestion portent le [compte] ([cleDuCompte]) qui a
+     * présenté l'action : elles ne partent que sous lui (P12).
+     */
 
-    suspend fun seDesabonner(channelId: String) = gere { url, jeton -> api.seDesabonner(url, jeton, channelId) }
+    suspend fun sAbonner(compte: String, adresse: String): PodcastChannel =
+        gere(compte) { url, jeton -> api.sAbonner(url, jeton, adresse) }
 
-    suspend fun actualiser() = gere { url, jeton -> api.actualiser(url, jeton) }
+    suspend fun seDesabonner(compte: String, channelId: String) =
+        gere(compte) { url, jeton -> api.seDesabonner(url, jeton, channelId) }
 
-    suspend fun telecharger(episodeId: String) = gere { url, jeton -> api.telecharger(url, jeton, episodeId) }
+    suspend fun actualiser(compte: String) = gere(compte) { url, jeton -> api.actualiser(url, jeton) }
+
+    suspend fun telecharger(compte: String, episodeId: String) =
+        gere(compte) { url, jeton -> api.telecharger(url, jeton, episodeId) }
 
     /**
      * [appel], dont les épisodes ([episodesDe]) rangent leur position en
@@ -67,15 +75,13 @@ class PodcastsRepository(
         autoriseAvecLeCompte { _, url, jeton -> appel(url, jeton) }.first
 
     /**
-     * Une écriture de gestion (P12) : elle ne part que sous le compte ouvert
-     * quand on l'a demandée, noté avant d'attendre la session. Une connexion
-     * en cours tient la session : sans cela, l'écriture partirait sous le
-     * compte qui se connecte.
+     * Une écriture de gestion (P12) : elle ne part que sous [attendu], le
+     * compte qui l'a présentée. La session a pu changer depuis, ou être en
+     * train de changer (une connexion en cours la tient) : l'écriture ne part
+     * alors pas, plutôt que sous le compte suivant.
      */
-    private suspend fun <T> gere(appel: suspend (String, String) -> T): T {
-        val attendu = session.designee()?.compte ?: throw ServerException.Unauthorized(SESSION_FERMEE)
-        return autoriseAvecLeCompte(attendu) { _, url, jeton -> appel(url, jeton) }.first
-    }
+    private suspend fun <T> gere(attendu: String, appel: suspend (String, String) -> T): T =
+        autoriseAvecLeCompte(attendu) { _, url, jeton -> appel(url, jeton) }.first
 
     /**
      * [appel] avec un jeton valide, et le compte qui a répondu ; un second

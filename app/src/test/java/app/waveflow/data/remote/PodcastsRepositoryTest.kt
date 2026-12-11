@@ -114,7 +114,7 @@ class PodcastsRepositoryTest {
         // Pendant le premier essai, un autre compte du même serveur se connecte.
         api.pendantLAppel = { if (api.appels.size == 1) sessions.connect("https://musique.test", "invite", "secret") }
 
-        val echec = runCatching { depot.seDesabonner("abonnement-1") }.exceptionOrNull()
+        val echec = runCatching { depot.seDesabonner(compte, "abonnement-1") }.exceptionOrNull()
 
         assertTrue(echec is ServerException.Unauthorized)
         assertEquals(listOf("seDesabonner abonnement-1"), api.appels)
@@ -130,7 +130,7 @@ class PodcastsRepositoryTest {
         // Une connexion tient la session pendant que l'écriture est demandée.
         val connexion = launch { sessions.connect("https://musique.test", "invite", "secret") }
         runCurrent()
-        val ecriture = async { runCatching { depot.actualiser() }.exceptionOrNull() }
+        val ecriture = async { runCatching { depot.actualiser(compte) }.exceptionOrNull() }
         runCurrent()
 
         porte.complete(Unit)
@@ -141,11 +141,23 @@ class PodcastsRepositoryTest {
     }
 
     @Test
+    fun `une ecriture de gestion ne part que sous le compte qui l'a presentee`() = runTest {
+        val (depot, _) = depot()
+
+        // L'écran présentait encore un autre compte que celui de la session.
+        val echec = runCatching { depot.sAbonner(cleDuCompte("https://autre.test", "admin"), "https://flux.test/rss") }
+            .exceptionOrNull()
+
+        assertTrue(echec is ServerException.Unauthorized)
+        assertTrue(api.appels.isEmpty())
+    }
+
+    @Test
     fun `un jeton refuse se renouvelle pour un second essai`() = runTest {
         api.jetonsRefuses += "wfa_0"
         val (depot, _) = depot()
 
-        depot.actualiser()
+        depot.actualiser(compte)
 
         assertEquals(listOf("actualiser", "actualiser"), api.appels)
     }

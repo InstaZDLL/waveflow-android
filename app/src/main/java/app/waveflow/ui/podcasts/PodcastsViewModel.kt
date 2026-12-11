@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.remote.PodcastsRepository
 import app.waveflow.data.remote.ServerException
+import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.model.EtatDEpisode
 import app.waveflow.model.PodcastChannel
 import app.waveflow.model.PodcastChannelDetail
@@ -98,6 +99,7 @@ class PodcastsViewModel(
 
     private suspend fun lireLaVue() {
         _vue.update { it.copy(chargement = true, erreur = null) }
+        _page.update { it.copy(apercuIllisible = null) }
         try {
             // Les deux ensemble, et l'une qui échoue arrête l'autre : la vue
             // ne montre jamais un aperçu d'une lecture et les parus d'une autre.
@@ -109,7 +111,11 @@ class PodcastsViewModel(
         } catch (annule: CancellationException) {
             throw annule
         } catch (echec: Exception) {
-            _vue.update { it.copy(chargement = false, erreur = messageDe(echec)) }
+            val message = messageDe(echec)
+            _vue.update { it.copy(chargement = false, erreur = message) }
+            // Sans aperçu, la page ne sait pas si ce compte peut gérer : elle
+            // le dit, avec de quoi réessayer (P2).
+            if (_vue.value.apercu == null) _page.update { it.copy(apercuIllisible = message) }
         }
     }
 
@@ -119,13 +125,14 @@ class PodcastsViewModel(
      * abonnement.
      */
     fun ouvrirAbonnement(channelId: String) {
-        // La page tient ses actions de gestion de l'aperçu, que seule la vue
-        // lit : rouverte seule (après la mort du processus), elle le demande.
-        if (_vue.value.apercu == null) ouvrirLaVue()
         if (_page.value.id != channelId) {
             _page.value = PageDAbonnement(id = channelId)
             serveurDeLaPage = null
         }
+        // La page tient ses actions de gestion de l'aperçu, que seule la vue
+        // lit : rouverte seule (après la mort du processus), elle le demande.
+        // Après la mise en place de la page, qui garde ainsi son échec.
+        if (_vue.value.apercu == null) ouvrirLaVue()
         lireLaPage(channelId)
     }
 
@@ -183,12 +190,12 @@ class PodcastsViewModel(
 
     /** S'abonne au flux [adresse] (P11) ; la vue se relit après un abonnement réussi. */
     fun sAbonner(adresse: String) {
-        if (adresse.isBlank() || _vue.value.demande == DemandeDAbonnement.EnCours) return
+        if (adresse.isBlank() || _vue.value.demande == DemandeDAbonnement.EnCours || compte == null) return
         demandeLaissee = false
         direLaDemande(DemandeDAbonnement.EnCours)
-        gerer {
+        gerer { attendu ->
             val issue = try {
-                podcasts.sAbonner(adresse)
+                podcasts.sAbonner(attendu, adresse)
                 relireLaVue()
                 DemandeDAbonnement.Reussie
             } catch (annule: CancellationException) {
@@ -234,8 +241,8 @@ class PodcastsViewModel(
      * serveur les relit en arrière-plan.
      */
     fun actualiser() {
-        gerer {
-            if (!aboutit(::direDansLaVue) { podcasts.actualiser() }) return@gerer
+        gerer { attendu ->
+            if (!aboutit(::direDansLaVue) { podcasts.actualiser(attendu) }) return@gerer
             relireLaVue()
             delay(RELECTURE_APRES_ACTUALISATION_MS)
             relireLaVue()
@@ -244,8 +251,8 @@ class PodcastsViewModel(
 
     /** Se désabonne de [channelId] pour toute l'instance (P11) : la page se ferme, la vue se relit. */
     fun seDesabonner(channelId: String) {
-        gerer {
-            if (!aboutit(::direDansLaPage) { podcasts.seDesabonner(channelId) }) return@gerer
+        gerer { attendu ->
+            if (!aboutit(::direDansLaPage) { podcasts.seDesabonner(attendu, channelId) }) return@gerer
             _page.update { if (it.id == channelId) it.copy(desabonne = true) else it }
             relireLaVue()
         }
@@ -257,19 +264,24 @@ class PodcastsViewModel(
      * s'y dit ; touché dans la vue, c'est la vue.
      */
     fun telecharger(episode: PodcastEpisode, depuisLaPage: Boolean = false) {
-        gerer {
+        gerer { attendu ->
             // L'échec se dit là où l'on a touché : la dernière page ouverte
             // reste en mémoire, mais n'est peut-être plus à l'écran.
             val dire: (String) -> Unit = if (depuisLaPage) ::direDansLaPage else ::direDansLaVue
-            if (!aboutit(dire) { podcasts.telecharger(episode.id) }) return@gerer
+            if (!aboutit(dire) { podcasts.telecharger(attendu, episode.id) }) return@gerer
             if (depuisLaPage && _page.value.id == episode.channelId) lireLaPage(episode.channelId)
             if (vueDemandee) relireLaVue()
         }
     }
 
-    /** Lance une action de gestion sous le compte ouvert ([gestionDuCompte]). */
-    private fun gerer(action: suspend () -> Unit) {
-        viewModelScope.launch(gestionDuCompte) { action() }
+    /**
+     * Lance une action de gestion sous le compte ouvert ([gestionDuCompte]),
+     * celui que l'écran présente : l'action le reçoit, et ne part que sous lui
+     * (P12).
+     */
+    private fun gerer(action: suspend (attendu: String) -> Unit) {
+        val attendu = compte?.cle ?: return
+        viewModelScope.launch(gestionDuCompte) { action(attendu) }
     }
 
     /**
@@ -360,7 +372,10 @@ class PodcastsViewModel(
     }
 
     /** Un compte : le serveur et l'utilisateur. Le jeton n'en est pas. */
-    private data class Compte(val serveur: String, val utilisateur: String)
+    private data class Compte(val serveur: String, val utilisateur: String) {
+        /** Sa clé, celle de la session ([cleDuCompte]). */
+        val cle: String get() = cleDuCompte(serveur, utilisateur)
+    }
 
     companion object {
         private const val TAG = "PodcastsViewModel"

@@ -16,6 +16,7 @@ import app.waveflow.testing.podcastChannel
 import app.waveflow.testing.podcastEpisode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -191,6 +192,47 @@ class PodcastsViewModelTest {
             advanceUntilIdle()
 
             assertTrue(vm.vue.value.gestion)
+        }
+
+    @Test
+    fun `une page rouverte seule dont l'apercu ne se lit pas le dit, et se reprend`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            gestionnaire()
+            val vm = viewModel()
+            advanceUntilIdle()
+            api.echecs["apercu"] = ServerException.Unreachable("hors ligne")
+
+            vm.ouvrirAbonnement("abonnement-1")
+            advanceUntilIdle()
+
+            assertEquals("Serveur injoignable.", vm.page.value.apercuIllisible)
+            assertEquals("abonnement-1", vm.page.value.detail?.abonnement?.id)
+
+            // « Réessayer » rouvre la page.
+            vm.ouvrirAbonnement("abonnement-1")
+            advanceUntilIdle()
+
+            assertNull(vm.page.value.apercuIllisible)
+            assertTrue(vm.vue.value.gestion)
+        }
+
+    @Test
+    fun `une action ne part pas sous un autre compte que celui que l'ecran presente`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            gestionnaire()
+            val _ = viewModel()
+            // Un écran qui présente encore le compte d'avant : la session, elle,
+            // a déjà changé.
+            val presente = MutableStateFlow<ServerSession>(connected)
+            val vm = PodcastsViewModel(PodcastsRepository(api, sessions, PositionsDesEpisodes()), presente)
+            advanceUntilIdle()
+            sessions.connect(connected.serverUrl, "invite", password = "secret")
+            advanceUntilIdle()
+
+            vm.actualiser()
+            advanceUntilIdle()
+
+            assertFalse("actualiser" in api.appels)
         }
 
     @Test
