@@ -17,10 +17,11 @@ import kotlinx.coroutines.launch
  * La file du lecteur telle qu'elle part vers le serveur
  * (`docs/playlists-du-serveur.md`, PL24 à PL26) : les titres dans l'ordre du
  * lecteur, le titre en cours et sa position, ou `null` si la file n'est pas
- * faite que de titres du serveur, ou qu'elle est trop longue.
+ * faite que de titres du serveur, ou qu'elle est trop longue. Vide, elle
+ * part vide : le serveur oublie la sienne.
  */
 internal fun fileDuLecteur(mediaIds: List<String>, indexCourant: Int, positionMs: Long, client: String): Ecriture? {
-    if (mediaIds.isEmpty() || mediaIds.size > TITRES_MAX) return null
+    if (mediaIds.size > TITRES_MAX) return null
     val titres = mediaIds.map { pisteDuServeurDe(it) ?: return null }
     return Ecriture.fileDeLecture(titres, titres.getOrNull(indexCourant), positionMs, client)
 }
@@ -52,7 +53,15 @@ internal class SuiviDeLaFile(
     /** Le dernier envoi lancé : le suivant l'attend, la file la plus récente part en dernier. */
     private var dernier: Job? = null
 
+    /** Une file non vide est partie : vidée, elle part vide à son tour. */
+    private var fileEnvoyee = false
+
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        if (mediaItem == null && player.mediaItemCount == 0 && fileEnvoyee) {
+            // Vidée, la file part vide sous le compte de sa dernière piste :
+            // sans quoi le serveur proposerait encore l'ancienne ailleurs.
+            envoyerLaFile()
+        }
         val ouvert = compteOuvert()?.takeIf { it != EnvoiDesEcoutes.SANS_COMPTE }
         compte = if (mediaItem != null && ouvert != null) ouvert to epoque(ouvert) else null
         if (mediaItem != null) envoyerLaFile()
@@ -71,6 +80,7 @@ internal class SuiviDeLaFile(
         val (compte, epoque) = compte ?: return
         val mediaIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
         val ecriture = fileDuLecteur(mediaIds, player.currentMediaItemIndex, player.currentPosition, client) ?: return
+        fileEnvoyee = mediaIds.isNotEmpty()
         val precedent = dernier
         dernier = portee.launch {
             precedent?.join()

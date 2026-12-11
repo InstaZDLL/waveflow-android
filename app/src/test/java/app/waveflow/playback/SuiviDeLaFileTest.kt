@@ -83,8 +83,25 @@ class SuiviDeLaFileTest {
         suivi.onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
 
         suivi.arreter()
+        // Jamais partie, elle ne part pas vide non plus : la file laissée
+        // ailleurs reste au serveur.
+        player.clearMediaItems()
+        suivi.onMediaItemTransition(null, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
 
         assertTrue(envois.isEmpty())
+    }
+
+    @Test
+    fun `une file videe part vide, sous le compte de sa derniere piste`() {
+        player.setMediaItems(listOf(distante(PISTE_A)))
+        suivi.onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        compteOuvert = BRUNO
+
+        player.clearMediaItems()
+        suivi.onMediaItemTransition(null, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+
+        assertEquals(listOf(ADMIN, ADMIN), envois.map { it.first })
+        assertEquals("[]", JSONObject(envois.last().third.requete.corps!!).getJSONArray("track_ids").toString())
     }
 
     @Test

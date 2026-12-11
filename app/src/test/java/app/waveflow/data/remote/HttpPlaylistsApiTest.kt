@@ -73,6 +73,21 @@ class HttpPlaylistsApiTest {
     }
 
     @Test
+    fun `une page illisible devient une panne du serveur, que les ecrans savent dire`() = runTest {
+        val page = "<html><body>Connexion au portail</body></html>"
+        repeat(4) { server.enqueue(MockResponse().setResponseCode(200).setBody(page)) }
+
+        val pannes = listOf(
+            runCatching { api.intelligentes(url(), "wfa") },
+            runCatching { api.intelligente(url(), "wfa", A) },
+            runCatching { api.file(url(), "wfa") },
+            runCatching { api.partager(url(), "wfa", "op", listOf(A), null) },
+        ).map { it.exceptionOrNull() }
+
+        assertTrue(pannes.toString(), pannes.all { it is ServerException.Unexpected })
+    }
+
+    @Test
     fun `la file laissee reprend au titre en cours, a sa premiere place`() = runTest {
         server.enqueue(json(200, "null"))
         server.enqueue(

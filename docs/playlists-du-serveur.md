@@ -196,9 +196,11 @@ et le serveur la retire ou la déplace. La liste qui en résulte est la même.
 abandonnée.** Un retrait ou un déplacement refusé ainsi a été décidé sur une
 liste qui n'est plus celle du serveur : un nouvel identifiant d'opération ne
 le ferait pas passer, et le compter comme un échec (D20) bloquerait la file
-derrière lui pendant des heures, jusqu'à son dixième essai. Il sort, et
-l'affichage revient à la projection. Les autres écritures gardent D20 : un
-identifiant de cette file n'est jamais réemployé pour une autre intention.
+derrière lui pendant des heures, jusqu'à son dixième essai. Il sort,
+l'affichage revient à la projection, et la relève est réveillée : elle
+rapporte la liste du serveur, sur laquelle refaire le geste. Les autres
+écritures gardent D20 : un identifiant de cette file n'est jamais réemployé
+pour une autre intention.
 
 **PL12. Les positions sont celles de la liste affichée**, écritures en
 attente comprises (PL13). La file les envoie dans l'ordre : le serveur
@@ -294,7 +296,11 @@ première piste si elle n'en a pas) et y saute à sa position.
 **PL23. La reprise saute par l'enveloppe**, comme un signet (R16 de
 `docs/deplacement-dans-un-transcodage.md`) : la file se pose au début de sa
 piste, puis un déplacement la porte à la position. Jamais une position de
-départ posée sur l'ExoPlayer.
+départ posée sur l'ExoPlayer. Une reprise à 5 s ou moins est un début de
+piste : le signet de la piste, s'il y en a un, l'emporte, comme pour toute
+piste commencée à son début (`docs/donnees-personnelles.md`, D29). Au-delà,
+le suivi des signets ne saute plus, sa garde voyant la position passée le
+début.
 
 **PL24. Le téléphone envoie sa file au serveur sur les événements de son
 lecteur, ceux que Media3 publie de lui-même** : un changement de piste, une
@@ -338,7 +344,8 @@ données d'un compte (D8 bis) retire aussi ses playlists.
   réponses avec `MockWebServer`.
 - **La reprise de la file (PL23)** : Robolectric ne décode pas l'audio ; le
   saut par l'enveloppe après `setMediaItems` n'est vérifié que par lecture
-  du code.
+  du code, comme le fait que ce saut précède la garde du signet (au-delà de
+  5 s, le signet ne doit plus sauter).
 - **Une relève de plusieurs pages** peut montrer un retrait ou un déplacement
   remis appliqué deux fois entre deux pages : la playlist relue l'a déjà, et
   l'écriture remise ne quitte l'affichage qu'avec la dernière page (D16).

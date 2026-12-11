@@ -246,6 +246,19 @@ class FileDesEcrituresTest {
     }
 
     @Test
+    fun `un retrait refuse par sa garde reveille la releve, sans rien remettre`() = runTest {
+        val file = file()
+        file.mettreEnFile(compte(), Ecriture.retrait(ALBUM, position = 0, trackId = PISTE)!!)
+        reponse = 409 to "conflict"
+
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+        // La liste affichée est périmée : la relève rapporte celle du serveur.
+        assertEquals(1, remisesAnnoncees)
+        assertTrue(dao.toutes().isEmpty())
+    }
+
+    @Test
     fun `un 409 d'un autre code compte un essai sans changer d'identifiant`() = runTest {
         val file = file()
         file.mettreEnFile(compte(), Ecriture.favori("track", PISTE, pose = true)!!)

@@ -3,7 +3,7 @@ package app.waveflow.data.remote
 import app.waveflow.model.RemoteSong
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -77,7 +77,7 @@ class HttpPlaylistsApi(
 
     override suspend fun intelligentes(serverUrl: String, accessToken: String): List<PlaylistIntelligente> {
         val reponse = http.get(serverUrl = serverUrl, path = SMART, accessToken = accessToken)
-        return http.json.decodeFromString<List<SmartPlaylistDto>>(reponse).map {
+        return reponse.decode<List<SmartPlaylistDto>>().map {
             PlaylistIntelligente(it.id, it.name, it.songCount?.toInt())
         }
     }
@@ -89,16 +89,14 @@ class HttpPlaylistsApi(
             if (rejet.httpCode == HTTP_NOT_FOUND) return null
             throw rejet
         }
-        val dto = http.json.decodeFromString<SmartPlaylistDto>(reponse)
+        val dto = reponse.decode<SmartPlaylistDto>()
         val pochettes = ArtworkUrls(serverUrl, http)
         return PlaylistEvaluee(dto.id, dto.name, dto.songs.orEmpty().map { it.toModel(pochettes) })
     }
 
     override suspend fun file(serverUrl: String, accessToken: String): FileDuServeur? {
         val reponse = http.get(serverUrl = serverUrl, path = QUEUE, accessToken = accessToken)
-        val element = http.json.parseToJsonElement(reponse)
-        if (element is JsonNull) return null
-        val dto = http.json.decodeFromJsonElement(QueueDto.serializer(), element)
+        val dto = reponse.decode<QueueDto?>() ?: return null
         if (dto.songs.isEmpty()) return null
         val pochettes = ArtworkUrls(serverUrl, http)
         return FileDuServeur(
@@ -132,8 +130,19 @@ class HttpPlaylistsApi(
             if (rejet.httpCode == HTTP_CONFLICT && rejet.code == SHARE_ADDRESS_MISSING) throw PartageSansAdresse()
             throw rejet
         }
-        val url = http.json.decodeFromString<ShareDto>(reponse).url ?: throw PartageSansAdresse()
+        val url = reponse.decode<ShareDto>().url ?: throw PartageSansAdresse()
         return adresseDuPartage(serverUrl, url)
+    }
+
+    /**
+     * Une réponse `200` illisible (une page de connexion d'un mandataire)
+     * devient une panne du serveur, que les écrans savent dire, comme dans
+     * [HttpCatalogApi].
+     */
+    private inline fun <reified T> String.decode(): T = try {
+        http.json.decodeFromString<T>(this)
+    } catch (illisible: SerializationException) {
+        throw ServerException.Unexpected("Réponse illisible : ${illisible.message}", illisible)
     }
 
     /**

@@ -140,8 +140,9 @@ fun Ecriture.Companion.suppression(playlistId: String): Ecriture? {
 
 /**
  * La file de lecture du téléphone, telle que le serveur la garde (PL25) :
- * [trackIds] dans l'ordre du lecteur, [courante] et sa position. `null` si
- * elle n'est pas faite que de titres du serveur, ou trop longue.
+ * [trackIds] dans l'ordre du lecteur, [courante] et sa position ; vide, elle
+ * efface celle du serveur. `null` si elle n'est pas faite que de titres du
+ * serveur, ou trop longue.
  */
 fun Ecriture.Companion.fileDeLecture(
     trackIds: List<String>,
@@ -149,7 +150,7 @@ fun Ecriture.Companion.fileDeLecture(
     positionMs: Long,
     client: String,
 ): Ecriture? {
-    if (trackIds.isEmpty() || trackIds.size > TITRES_MAX || !trackIds.all(Ecriture::estUnUuid)) return null
+    if (trackIds.size > TITRES_MAX || !trackIds.all(Ecriture::estUnUuid)) return null
     val corps = buildJsonObject {
         putJsonArray("track_ids") { trackIds.forEach { add(JsonPrimitive(it)) } }
         if (courante != null && courante in trackIds) put("current", courante)
