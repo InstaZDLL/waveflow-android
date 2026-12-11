@@ -319,8 +319,12 @@ neuve, ou dont la base revient d'une sauvegarde — vide la file, puis pose la
 marque : une écriture restaurée ne part ni ne s'affiche. Les écritures
 retirées se notent au journal, sans avis : l'intention n'est plus celle de
 l'utilisateur. Une purge que la base refuse fait échouer l'ouverture. Une
-restauration qui garderait la marque (par-dessus la même installation, sans
-désinstaller) n'est pas couverte.
+marque qui ne se pose pas (plus de place, par exemple) laisse la base
+ouverte pour le reste, mais ferme la file : toute écriture est refusée, et
+le journal le dit, jusqu'à ce que la marque se pose, retentée à chaque
+écriture. La purge de l'ouverture suivante ne perd ainsi rien de ce que
+l'utilisateur a fait. Une restauration qui garderait la marque (par-dessus
+la même installation, sans désinstaller) n'est pas couverte.
 
 **D22. L'en-tête `X-WaveFlow-Device-Id` n'est pas envoyé.** Un appareil
 révoqué ferait répondre `422` à toutes les écritures, pour toujours ; et
@@ -420,8 +424,8 @@ seuils :
   30 s au moins du début et à plus de 60 s de la fin. Le saut passe par
   l'enveloppe (R16 de `docs/deplacement-dans-un-transcodage.md`). Plus près
   de la fin, la piste était écoutée : rien ne reprend ;
-- **l'avis** : la reprise le dit (« Repris à 1:23:45 »), avec l'action
-  « Depuis le début ». Cette demande explicite ramène la piste à 0:00 et
+- **l'avis** : la reprise le dit (« Repris à 1:23:45 »), avec l'action «
+  Depuis le début ». Cette demande explicite ramène la piste à 0:00 et
   efface son signet : la prochaine fois, elle part du début. Elle ne vaut
   que pour la lecture reprise : chaque changement de piste, chaque
   répétition et l'arrêt en commencent une autre, numérotée par le service.
@@ -431,9 +435,17 @@ seuils :
   il publie la lecture : un changement de piste après le toucher n'est pas
   ramené au début. Le signet ne s'efface qu'une fois le saut fait : refusé
   par le service, ou sans écran lié à lui, rien ne s'efface. Un écran qui
-  tourne pendant la réponse n'interrompt ni l'un ni l'autre. Si la base refuse l'effacement, un avis le dit, avec
-  « Réessayer » ; le réessai ne vaut, lui aussi, que tant que la lecture
-  reprise est en cours. Sous le lecteur plein écran, les avis se posent sur lui ;
+  tourne pendant la réponse n'interrompt ni l'un ni l'autre. Deux limites
+  restent. Le succès dit que le service a demandé le saut au lecteur, pas
+  qu'il est appliqué : dans un flux transcodé déjà décalé, une relance
+  différée qui n'aboutit pas laisse la piste où elle était, son signet
+  effacé. Et l'effacement vise le signet du titre, pas celui de la lecture
+  reprise : une nouvelle lecture du même titre qui reprendrait puis se
+  mettrait en pause avant que l'écran ait traité la réponse — une fenêtre de
+  quelques millisecondes — verrait son signet effacé. Si la base refuse
+  l'effacement, un avis le dit, avec « Réessayer » ; le réessai ne vaut, lui
+  aussi, que tant que la lecture reprise est en cours. Sous le lecteur plein
+  écran, les avis se posent sur lui ;
 - **l'écriture** : le téléphone pose le signet d'une piste longue du
   serveur à la pause, quand on la quitte pour une autre et à l'arrêt du
   lecteur, à la position atteinte, si elle est à 30 s au moins du début.
