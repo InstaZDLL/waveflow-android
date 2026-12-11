@@ -71,7 +71,12 @@ class PlaybackService : MediaLibraryService() {
      * parce qu'il faut pouvoir lui redemander de prévenir ses abonnés à chaque
      * fois que [browseSnapshot] change.
      */
-    private val browseCallback = BrowseCallback(BrowseTree { browseSnapshot }, ::renduDemande, ::bibliothequeLue)
+    private val browseCallback = BrowseCallback(
+        BrowseTree { browseSnapshot },
+        ::renduDemande,
+        ::bibliothequeLue,
+        lectureEnCours = { (application as WaveFlowApp).container.signetsDuLecteur.lecture.value?.numero },
+    )
 
     /**
      * `Unit` dès que [browseSnapshot] porte une bibliothèque lue — ou en échec,

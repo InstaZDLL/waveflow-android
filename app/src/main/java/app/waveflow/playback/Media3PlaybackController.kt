@@ -295,6 +295,11 @@ class Media3PlaybackController(
         controller?.seekTo(positionMs.coerceAtLeast(0L))
     }
 
+    /** Par la session : c'est le service qui sait quelle lecture est en cours. */
+    override fun revenirAuDebut(lecture: Long) {
+        controller?.sendCustomCommand(DEPUIS_LE_DEBUT, argumentsDepuisLeDebut(lecture))
+    }
+
     override fun currentPositionMs(): Long =
         controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
 

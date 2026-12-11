@@ -172,6 +172,14 @@ interface PlaybackController {
     fun seekTo(positionMs: Long)
 
     /**
+     * « Depuis le début » d'une piste reprise à son signet (D29 de
+     * `docs/donnees-personnelles.md`) : elle revient à 0:00 si la lecture
+     * [lecture] ([LectureEnCours]) est encore en cours quand le service
+     * exécute la demande, et seulement alors.
+     */
+    fun revenirAuDebut(lecture: Long)
+
+    /**
      * La position de lecture, lue à l'instant de la demande.
      *
      * [PlaybackState.positionMs] ne suffit pas pour poser une borne de boucle :

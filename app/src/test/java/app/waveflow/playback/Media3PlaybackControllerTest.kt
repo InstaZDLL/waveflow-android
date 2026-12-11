@@ -11,8 +11,10 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionToken
 import androidx.test.core.app.ApplicationProvider
+import app.waveflow.WaveFlowApp
 import app.waveflow.testing.remoteSong
 import app.waveflow.testing.song
 import app.waveflow.ui.home.listeningKicker
@@ -650,6 +652,35 @@ class Media3PlaybackControllerTest {
 
         attendre("la position du déplacement") { controleur.state.value.positionMs == 4_000L }
         assertFalse(controleur.state.value.isPlaying)
+    }
+
+    /**
+     * « Depuis le début » d'une reprise au signet (D29 de
+     * `docs/donnees-personnelles.md`) : le service ne ramène à 0:00 que la
+     * lecture que l'avis visait, vérifiée sur son fil au moment du saut.
+     */
+    @Test
+    fun `depuis le debut ne ramene a zero que la lecture visee`() {
+        val controleur = controleurConnecte()
+        val morceau = song(1).copy(uri = Uri.fromFile(wav(secondes = 10)), durationMs = 10_000L)
+        controleur.play(listOf(morceau), startIndex = 0)
+        attendre("la lecture", avancerHorloge = true) { controleur.state.value.isPlaying }
+        controleur.playPause()
+        attendre("la pause") { !controleur.state.value.isPlaying }
+        // Voir `un deplacement en pause publie sa position`.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+        controleur.seekTo(4_000L)
+        attendre("la position du déplacement") { controleur.state.value.positionMs == 4_000L }
+        val lecture = (app as WaveFlowApp).container.signetsDuLecteur.lecture.value!!.numero
+
+        // L'avis visait une lecture d'avant : le service ne bouge rien.
+        val perimee = autreControleur().sendCustomCommand(DEPUIS_LE_DEBUT, argumentsDepuisLeDebut(lecture - 1))
+        attendre("la réponse à l'avis périmé") { perimee.isDone }
+        assertEquals(SessionError.ERROR_INVALID_STATE, perimee.get().resultCode)
+        assertEquals(4_000L, controleur.state.value.positionMs)
+
+        controleur.revenirAuDebut(lecture)
+        attendre("le retour au début") { controleur.state.value.positionMs == 0L }
     }
 
     // ------------------------------------------------------------------

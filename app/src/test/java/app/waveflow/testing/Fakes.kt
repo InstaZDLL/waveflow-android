@@ -225,6 +225,8 @@ class FakePlaybackController : PlaybackController {
 
     override fun seekTo(positionMs: Long) = Unit
 
+    override fun revenirAuDebut(lecture: Long) = Unit
+
     /** La position que le test veut voir lue au moment d'un geste. */
     var currentPosition = 0L
 

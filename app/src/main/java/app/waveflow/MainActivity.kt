@@ -257,7 +257,7 @@ private fun WaveFlowRoot(
             if (choix == SnackbarResult.ActionPerformed &&
                 persoViewModel.depuisLeDebut(reprise)
             ) {
-                playerViewModel.seekTo(0L)
+                playerViewModel.revenirAuDebut(reprise.lecture)
             }
         }
     }
