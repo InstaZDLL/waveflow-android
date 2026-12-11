@@ -128,7 +128,11 @@ démarrage à froid, la liaison qui porte la demande est aussi celle qui crée l
 service, et le MediaStore n'a pas encore répondu : chercher tout de suite ne
 trouverait rien. La résolution attend donc que l'arbre porte une bibliothèque
 lue. L'attente se termine toujours : sans la permission audio, la lecture
-échoue, et la bibliothèque se tient alors pour lue — vide.
+échoue, et la bibliothèque se tient alors pour lue — vide. Pendant cette
+attente, une piste ou une station touchée se joue sans l'attendre ; une autre
+phrase l'attend aussi. La dernière demande l'emporte : la phrase du téléphone,
+une fois résolue, ne remplace pas une file demandée après elle, piste, station
+ou phrase.
 
 **R12 — Les compléments départagent les homonymes.** Sous le focus album, un
 artiste isolé par l'hôte (`EXTRA_MEDIA_ARTIST`) écarte les albums d'autres
@@ -148,9 +152,19 @@ que rien.
   R12) ; sinon, il faudrait chercher mot à mot, ce qui changerait aussi l'écran
   de recherche, qui partage le moteur.
 - **Aucun message** quand rien n'est trouvé (R9).
-- Une demande qui attend la première lecture de la bibliothèque (R11) s'applique
-  à son terme, même si une autre file a été posée entre-temps — la fenêtre est
-  celle du démarrage à froid, le temps d'une requête au MediaStore.
+- Une phrase **d'Android Auto** qui attend la première lecture de la
+  bibliothèque (R11) s'applique à son terme, même si une autre file a été posée
+  entre-temps : elle arrive par `setMediaItem`, et c'est Media3 qui pose la
+  file une fois la phrase résolue. Celle du téléphone s'efface devant une file
+  plus récente. La fenêtre est celle du démarrage à froid, le temps d'une
+  requête au MediaStore.
+- Une file se compte quand Media3 la confie à `onSetMediaItems`, pas à son
+  arrivée : Media3 fait attendre les commandes d'un même contrôleur derrière la
+  précédente, mais pas une phrase. Deux stations touchées à la suite pendant
+  que la première attend le rendu (quelques millisecondes au démarrage à
+  froid), puis une phrase : la seconde station se compte après la phrase, qui
+  s'efface à tort. Le seul rappel à l'arrivée, `onPlayerCommandRequest`, est
+  déprécié.
 - Un service **démarré sans la permission** audio — lié par la voiture avant
   qu'elle soit accordée — garde une bibliothèque vide, tenue pour lue (R11),
   jusqu'à ce qu'un écran gardé la recharge. Une demande reçue entre-temps sur

@@ -76,7 +76,10 @@ entrent sous leur marqueur.
 
 **D7. La redirection de `http` vers `https` est suivie** (et l'inverse), ce
 que la source HTTP de Media3 refuse par défaut. Une station en `http` en clair
-se joue : `network_security_config.xml` autorise déjà le clair.
+se joue : `network_security_config.xml` autorise déjà le clair. Une station
+sur le réseau local se joue aussi, et une redirection vers lui est suivie : un
+Icecast maison est un usage légitime d'un serveur auto-hébergé, et la source
+d'une radio n'emporte rien de WaveFlow (D5) qu'une redirection ferait fuir.
 
 ### Ce qu'une radio ne laisse pas
 

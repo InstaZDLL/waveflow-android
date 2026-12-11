@@ -14,9 +14,12 @@ import androidx.media3.session.MediaBrowser
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.MainActivity
+import app.waveflow.model.RadioStation
 import app.waveflow.model.VoiceFocus
 import app.waveflow.model.VoiceRequest
 import app.waveflow.testing.FauxMediaStore
@@ -139,6 +142,48 @@ class PlaybackServiceVoiceSearchTest {
         FauxMediaStore.liberer()
 
         attendre("l'album dans la file, une fois la bibliothèque lue") { idsDe(controleur) == ALBUM_NEVERMIND }
+    }
+
+    @Test
+    fun `une station choisie pendant que la phrase attend la bibliotheque n'est pas remplacee`() {
+        // R11 : la phrase attend la bibliothèque, la station se joue sans
+        // l'attendre. C'est la dernière voulue : la phrase résolue s'efface.
+        FauxMediaStore.retenir()
+        demarrerLeService(attendreLaBibliotheque = false)
+        val controleur = controleurConnecte()
+        val station = RadioStation(id = "4", name = "Station", streamUrl = "http://127.0.0.1:9/flux", artworkUri = null)
+
+        val reponse = controleur.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
+        controleur.setMediaItem(station.toMediaItem())
+        val temoin = controleurConnecte()
+        attendre("la station dans la file") { idsDe(temoin) == listOf("radio:4") }
+        FauxMediaStore.liberer()
+
+        assertEquals(SessionError.INFO_CANCELLED, reponse.attendu("la phrase résolue").resultCode)
+        assertEquals(listOf("radio:4"), idsDe(controleurConnecte()))
+    }
+
+    @Test
+    fun `de deux phrases qui attendent la bibliotheque, la derniere l'emporte`() {
+        FauxMediaStore.retenir()
+        demarrerLeService(attendreLaBibliotheque = false)
+        val controleur = controleurConnecte()
+
+        val premiere = controleur.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
+        val seconde = controleur.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Mezzanine").toExtras())
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
+        FauxMediaStore.liberer()
+
+        assertEquals(SessionError.INFO_CANCELLED, premiere.attendu("la première phrase résolue").resultCode)
+        assertEquals(SessionResult.RESULT_SUCCESS, seconde.attendu("la seconde phrase résolue").resultCode)
+        assertEquals(listOf(song(7L).toMediaItem().mediaId), idsDe(controleurConnecte()))
     }
 
     @Test
