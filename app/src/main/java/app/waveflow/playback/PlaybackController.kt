@@ -37,6 +37,15 @@ enum class PlaybackFailure {
      * portait pas l'original. Il répond : il est occupé, pas injoignable.
      */
     Busy,
+
+    /**
+     * La liaison au service de lecture a échoué alors qu'une demande
+     * l'attendait : une station touchée ou une phrase prononcée avant elle.
+     * La demande est perdue, mais la tentative ratée ne verrouille pas la
+     * suivante : une station touchée de nouveau relance la liaison, et une
+     * phrase de nouveau prononcée la relance à la reprise de l'activité.
+     */
+    ServiceUnavailable,
 }
 
 /**

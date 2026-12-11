@@ -1,6 +1,8 @@
 package app.waveflow.data.remote
 
+import android.net.Uri
 import app.waveflow.model.StreamRendering
+import app.waveflow.playback.estUnFluxDeRadio
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -121,7 +123,8 @@ class HttpCatalogApiTest {
                   {"id": "r-2", "name": "Contenu", "stream_url": "content://media/external/audio/media/1"},
                   {"id": "r-3", "name": "Piste", "stream_url": "waveflow://track/c07f8d98"},
                   {"id": "r-4", "name": "Relative", "stream_url": "/flux/nuit"},
-                  {"id": "r-5", "name": "Radio Nuit", "stream_url": "HTTPS://flux.example/nuit"}
+                  {"id": "r-5", "name": "Sans hôte", "stream_url": "https:flux.example/nuit"},
+                  {"id": "r-6", "name": "Radio Nuit", "stream_url": "HTTPS://flux.example/nuit"}
                 ]
                 """.trimIndent(),
             ),
@@ -131,6 +134,22 @@ class HttpCatalogApiTest {
 
         assertEquals(listOf("Radio Nuit"), radios.map { it.name })
         assertEquals("l'adresse telle quelle", "HTTPS://flux.example/nuit", radios.single().streamUrl)
+    }
+
+    @Test
+    fun `une adresse entouree de blancs part sans eux au lecteur`() = runTest {
+        // D4 : OkHttp ignore ces blancs, `Uri.parse` les garderait dans le
+        // schéma, et l'aiguillage ne reconnaîtrait pas le flux d'une radio.
+        server.enqueue(
+            MockResponse().setBody(
+                """[{"id": "r-1", "name": "Radio Nuit", "stream_url": " https://flux.example/nuit\t"}]""",
+            ),
+        )
+
+        val radios = api.radioStations(url(), "wfa_1")
+
+        assertEquals("https://flux.example/nuit", radios.single().streamUrl)
+        assertTrue(estUnFluxDeRadio(Uri.parse(radios.single().streamUrl)))
     }
 
     @Test

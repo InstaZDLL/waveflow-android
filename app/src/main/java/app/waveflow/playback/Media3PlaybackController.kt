@@ -110,12 +110,21 @@ class Media3PlaybackController(
             .setApplicationLooper(Looper.getMainLooper())
             .buildAsync()
         controllerFuture = future
+        // Une nouvelle tentative : l'échec de la précédente est dit, et une
+        // seconde le dira de nouveau.
+        if (_state.value.failure == PlaybackFailure.ServiceUnavailable) {
+            _state.value = _state.value.copy(failure = null)
+        }
 
         future.addListener(
             {
-                // La connexion peut échouer (service arrêté, future annulé) :
-                // on reste alors simplement déconnecté.
-                val ctrl = runCatching { future.get() }.getOrNull() ?: return@addListener
+                // Relâché entre-temps ([release]) : ce n'est plus la liaison en cours.
+                if (controllerFuture !== future) return@addListener
+                val ctrl = runCatching { future.get() }.getOrNull()
+                if (ctrl == null) {
+                    echecDeLaLiaison()
+                    return@addListener
+                }
                 controller = ctrl
                 ctrl.addListener(playerListener)
                 syncFrom(ctrl)
@@ -130,6 +139,22 @@ class Media3PlaybackController(
             },
             ContextCompat.getMainExecutor(context),
         )
+    }
+
+    /**
+     * La liaison a échoué (service refusé, introuvable). La tentative ratée ne
+     * verrouille pas la suivante : [connect] la refera, et une station touchée
+     * de nouveau la relance. La demande qui l'attendait est perdue, et cela se
+     * dit, plutôt qu'un appui resté sans effet. Sans demande en attente, on
+     * reste simplement déconnecté, comme avant.
+     */
+    private fun echecDeLaLiaison() {
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        val enAttente = pendingRadio != null || pendingVoiceRequest != null
+        pendingRadio = null
+        pendingVoiceRequest = null
+        if (enAttente) _state.value = _state.value.copy(failure = PlaybackFailure.ServiceUnavailable)
     }
 
     override fun play(songs: List<Song>, startIndex: Int) {

@@ -50,12 +50,15 @@ seulement au serveur.
 ### Le flux
 
 **D4. Une radio se joue depuis son adresse, sans passer par le serveur.** Son
-`mediaId` est `radio:<id>`, son URI est `stream_url` telle quelle : ni marqueur
-`waveflow://`, ni ticket. Le `mediaId` suffit à reconnaître une radio, sans
-consulter aucune liste (`estUneRadio`). Une station dont l'adresse n'est pas
-`http` ou `https` absolue est écartée dès la lecture de la liste : le serveur
-n'en garde pas d'autres, mais une réponse altérée en route ferait lire une
-adresse locale ou un marqueur de piste par la chaîne du serveur.
+`mediaId` est `radio:<id>`, son URI est `stream_url` telle quelle, aux blancs
+qui l'entourent près : ni marqueur `waveflow://`, ni ticket. Le `mediaId` suffit
+à reconnaître une radio, sans consulter aucune liste (`estUneRadio`). Une
+station dont l'adresse n'est pas `http` ou `https` absolue (le schéma suivi de
+`//`) est écartée dès la lecture de la liste : le serveur n'en garde pas
+d'autres, mais une réponse altérée en route ferait lire une adresse locale ou un
+marqueur de piste par la chaîne du serveur. C'est l'adresse passée au lecteur
+qui se juge : OkHttp ignore les blancs qui l'entourent, `Uri.parse` les garderait
+dans le schéma, et l'aiguillage ne reconnaîtrait plus le flux d'une radio.
 
 **D5. Le flux d'une radio ne reçoit aucun jeton WaveFlow** : ni en-tête
 `Authorization`, ni ticket, ni cookie. Après une redirection non plus. La
@@ -94,7 +97,10 @@ rebase.
 **D10. Jouer une radio remplace la file** par cette seule station. Rien ne se
 joue avant ni après elle. L'écran Serveur n'est pas gardé par la permission
 audio, qui seule fait lier le service : sans elle, la station touchée lance
-elle-même la liaison et se joue dès qu'elle est établie.
+elle-même la liaison et se joue dès qu'elle est établie. Si la liaison échoue,
+la station attendue est perdue et le lecteur le dit (« Le lecteur n'a pas pu
+démarrer : réessayez. ») ; la tentative ratée ne verrouille pas la suivante, et
+toucher de nouveau la station la relance.
 
 **D11. Une radio ne se déplace pas.** La session ne lui offre ni
 `COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM`, ni déplacement avec rang
@@ -107,7 +113,8 @@ pour relancer d'un appui sur Lecture un flux que la station a terminé.
 **D12. Une radio se joue à ×1.** La vitesse choisie reste dans les réglages et
 reprend sur la piste suivante. À ×1,5, un direct se viderait et rechargerait
 sans fin. Une autre vitesse demandée par un contrôleur pendant le direct est
-ramenée à ×1.
+ramenée à ×1. La feuille de vitesse du lecteur, ouverte quand une station
+démarre, se ferme ; celle de la minuterie reste.
 
 **D13. Le titre diffusé (ICY) s'affiche, sans jamais toucher à la lecture.**
 Dans la notification et Android Auto, le titre est le morceau annoncé par le

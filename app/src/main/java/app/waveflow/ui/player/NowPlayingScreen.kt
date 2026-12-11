@@ -157,6 +157,12 @@ fun NowPlayingScreen(
     } else {
         listOfNotNull(track.artist.orUnknownArtist(), track.album).joinToString(" · ")
     }
+    // Une radio se joue à ×1 (D12) : la feuille de vitesse, ouverte quand un
+    // autre contrôleur lance une station, se ferme, sans quoi un choix y
+    // changerait la vitesse du morceau d'après. La minuterie, elle, a cours.
+    LaunchedEffect(enDirect) {
+        if (enDirect && feuille == Feuille.Vitesse) feuille = null
+    }
 
     // Les paroles ne se cherchent que tant que leur zone est à l'écran (P6).
     // Le signal vit ici, une fois, et non dans la zone : elle change

@@ -117,6 +117,8 @@ class PlayerViewModel(
             .filterNotNull()
             .map { (failure, radio) ->
                 when {
+                    // Ni le serveur ni la station : le lecteur de l'appareil.
+                    failure == PlaybackFailure.ServiceUnavailable -> "Le lecteur n'a pas pu démarrer : réessayez."
                     // Une radio se joint sans le serveur : c'est la station qui
                     // ne répond pas, ou son flux qui ne se lit pas (D4, et
                     // HLS, que l'application ne lit pas).

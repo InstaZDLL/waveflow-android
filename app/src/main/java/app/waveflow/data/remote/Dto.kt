@@ -195,13 +195,22 @@ internal data class RadioStationResponse(
      * la source des radios (D4 de `docs/radios.md`) : une adresse locale
      * (`file://`, `content://`) ou un marqueur de piste (`waveflow://`) serait
      * lu par la chaîne du serveur.
+     *
+     * C'est l'adresse passée au lecteur qui se juge, débarrassée des blancs
+     * qui l'entourent : OkHttp les ignore, mais `Uri.parse` les garde, et lirait
+     * le schéma « ` https` », que [app.waveflow.playback.estUnFluxDeRadio] ne
+     * reconnaît pas. OkHttp lit aussi `https:hote` comme une adresse : il faut
+     * encore que le schéma soit suivi de `//`, pour que le lecteur trouve l'hôte
+     * là où OkHttp l'a trouvé.
      */
     fun toModel(artwork: ArtworkUrls): RadioStation? {
-        if (streamUrl.toHttpUrlOrNull() == null) return null
+        val adresse = streamUrl.trim()
+        val url = adresse.toHttpUrlOrNull() ?: return null
+        if (!adresse.startsWith("${url.scheme}://", ignoreCase = true)) return null
         return RadioStation(
             id = id,
             name = name,
-            streamUrl = streamUrl,
+            streamUrl = adresse,
             artworkUri = artwork.forHash(artworkHash),
         )
     }

@@ -159,6 +159,37 @@ class NowPlayingScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun `une station lancee d'ailleurs ferme la feuille de vitesse, pas celle de la minuterie`() {
+        // D12 : un autre contrôleur lance la radio pendant que la feuille est
+        // ouverte. Un choix y changerait la vitesse du morceau d'après.
+        var etat by mutableStateOf(ETAT)
+        compose.setContent {
+            WaveFlowTheme {
+                NowPlayingScreen(state = etat, lyrics = LyricsUiState(), actions = ACTIONS)
+            }
+        }
+        compose.onNodeWithContentDescription("Plus d'options de lecture").performClick()
+        compose.onNodeWithText("Vitesse").performClick()
+        compose.onNodeWithText("Vitesse de lecture").assertIsDisplayed()
+
+        etat = RADIO
+        compose.waitForIdle()
+
+        compose.onAllNodes(hasText("Vitesse de lecture")).assertCountEquals(0)
+
+        etat = ETAT
+        compose.onNodeWithContentDescription("Plus d'options de lecture").performClick()
+        compose.onNodeWithText("Minuterie de veille").performClick()
+        compose.onAllNodes(hasText("Minuterie de veille")).assertCountEquals(1)
+
+        etat = RADIO
+        compose.waitForIdle()
+
+        compose.onAllNodes(hasText("Minuterie de veille")).assertCountEquals(1)
+    }
+
+    @Test
     @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2f)
     // Le texte ne prend sa vraie largeur qu'en rendu natif (voir `TexteEntier`).
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -10,7 +10,8 @@ import android.net.Uri
  * (D4).
  *
  * @property streamUrl l'adresse du flux, telle que le compte l'a saisie :
- *   `http` ou `https`, absolue. Passée telle quelle au lecteur.
+ *   `http` ou `https`, absolue. Passée telle quelle au lecteur, sans les
+ *   blancs qui l'entourent.
  * @property artworkUri l'image que le serveur a téléchargée pour elle, lue
  *   comme une pochette ; nulle sans image (D3).
  */

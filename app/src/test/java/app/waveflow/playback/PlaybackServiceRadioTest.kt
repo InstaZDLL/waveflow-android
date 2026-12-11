@@ -145,6 +145,46 @@ class PlaybackServiceRadioTest {
     }
 
     @Test
+    fun `une liaison ratee se dit, et la station touchee de nouveau la retente`() {
+        // D10 : la tentative ratée ne verrouille pas la suivante, et l'appui
+        // perdu ne reste pas sans nouvelles.
+        val controleur = controleurNonLie()
+        shadowOf(app).setThrowInBindService(SecurityException("liaison refusée"))
+
+        controleur.playRadio(station())
+        attendre("l'échec dit") { controleur.state.value.failure == PlaybackFailure.ServiceUnavailable }
+        assertTrue("rien demandé à la station", fluxDeLaStation.isEmpty())
+
+        // Un second échec se dit de nouveau : l'écran ne relaie qu'un
+        // changement, la nouvelle tentative efface donc le premier.
+        controleur.playRadio(station())
+        assertNull("effacé dès la nouvelle tentative", controleur.state.value.failure)
+        attendre("le second échec dit") { controleur.state.value.failure == PlaybackFailure.ServiceUnavailable }
+
+        shadowOf(app).setThrowInBindService(null)
+        controleur.playRadio(station())
+        attendre("la station posée") { controleur.state.value.current?.source == TrackSource.Radio }
+
+        assertNull(controleur.state.value.failure)
+        attendre("le flux ouvert") { fluxDeLaStation.isNotEmpty() }
+    }
+
+    @Test
+    fun `une liaison relachee puis refaite aussitot n'est pas defaite par l'ancienne`() {
+        // L'ancienne tentative, annulée par `release`, se termine après le
+        // nouvel appel : elle ne doit pas être prise pour la liaison en cours.
+        val controleur = controleurNonLie()
+
+        controleur.connect()
+        controleur.release()
+        controleur.connect()
+        attendre("la liaison au service") { controleur.state.value.isConnected }
+
+        controleur.playRadio(station())
+        attendre("la station posée") { controleur.state.value.current?.source == TrackSource.Radio }
+    }
+
+    @Test
     fun `jouer une radio remplace la file par la station seule`() {
         // D10.
         val controleur = controleurConnecte()

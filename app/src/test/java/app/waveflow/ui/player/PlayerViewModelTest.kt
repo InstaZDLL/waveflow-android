@@ -293,6 +293,21 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun `une liaison au lecteur ratee se dit du lecteur, ni du serveur ni de la station`() = runTest {
+        // D10 de `docs/radios.md` : la station touchée attendait la liaison.
+        val viewModel = playerViewModel()
+        val messages = mutableListOf<String>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.errors.collect { messages += it }
+        }
+
+        controller.emit(PlaybackState(failure = PlaybackFailure.ServiceUnavailable))
+
+        assertEquals(listOf("Le lecteur n'a pas pu démarrer : réessayez."), messages)
+        job.cancel()
+    }
+
+    @Test
     fun `le repli sur l'original se dit par le canal des erreurs`() = runTest {
         // R24 : la lecture continue, rien ne passe par l'état du lecteur ; sans
         // l'annonce, la qualité changerait en silence.
