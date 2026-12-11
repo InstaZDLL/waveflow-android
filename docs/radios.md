@@ -92,8 +92,9 @@ même après vingt secondes.
 de durée ne doit la faire tomber dans les signets automatiques du lot 18
 (#155). Elle s'exclut **par son `mediaId`** (`radio:`, D4, `estUneRadio`), et
 non par une durée inconnue ou nulle, qu'une piste transcodée peut avoir aussi.
-Rien ne pose de signet à ce jour : la règle attend le lot 18, qui la verra au
-rebase.
+Les signets du lot 18 ne prennent que les pistes du serveur, `remote:` : une
+radio n'en pose, n'en lit ni n'en efface jamais, et n'a ni cœur ni note, faute
+d'être une entité du serveur (D29 et D24 de `docs/donnees-personnelles.md`).
 
 ### La lecture
 

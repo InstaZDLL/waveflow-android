@@ -454,6 +454,8 @@ seuils :
   fond ces écritures en une ;
 - le signet part sous le compte ouvert quand la piste a commencé (N3), et la
   reprise lit les signets de ce compte ;
+- une radio du serveur (`radio:`) n'a jamais de signet, ni cœur ni note : le
+  lecteur ne retient que les pistes `remote:` (D9 de `docs/radios.md`) ;
 - une section « Reprendre » sur la page des favoris liste les signets ; une
   piste s'y lance et reprend à son signet par la même règle.
 
