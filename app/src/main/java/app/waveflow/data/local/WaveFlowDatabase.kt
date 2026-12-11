@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Base locale de l'application.
@@ -42,6 +44,20 @@ abstract class WaveFlowDatabase : RoomDatabase() {
     abstract fun donneesPersoDao(): DonneesPersoDao
 
     abstract fun ecrituresEnAttenteDao(): EcrituresEnAttenteDao
+
+    /** L'oubli de la file restaurée que [build] branche ; aucun pour une base en mémoire. */
+    private var oubli: OubliDeLaFileRestauree? = null
+
+    /**
+     * Vrai si la file d'écritures peut prendre une écriture : la marque
+     * d'installation est posée (D21 bis de `docs/donnees-personnelles.md`).
+     * Ouvre la base au besoin, pour que la purge de l'ouverture soit passée.
+     * Faux pour une base sans l'oubli.
+     */
+    suspend fun fileDEcrituresOuverte(): Boolean = withContext(Dispatchers.IO) {
+        openHelper.writableDatabase
+        oubli?.fileOuverte() == true
+    }
 
     companion object {
         private const val NAME = "waveflow.db"
@@ -151,11 +167,14 @@ abstract class WaveFlowDatabase : RoomDatabase() {
          * La base de l'application. Ouverte, elle oublie la file d'écritures
          * d'une sauvegarde restaurée (D21 bis de `docs/donnees-personnelles.md`).
          */
-        fun build(context: Context): WaveFlowDatabase =
-            Room.databaseBuilder(context.applicationContext, WaveFlowDatabase::class.java, NAME)
+        fun build(context: Context): WaveFlowDatabase {
+            val oubli = OubliDeLaFileRestauree { context.applicationContext.noBackupFilesDir }
+            return Room.databaseBuilder(context.applicationContext, WaveFlowDatabase::class.java, NAME)
                 .avecLesMigrations()
-                .addCallback(OubliDeLaFileRestauree { context.applicationContext.noBackupFilesDir })
+                .addCallback(oubli)
                 .build()
+                .also { it.oubli = oubli }
+        }
     }
 }
 

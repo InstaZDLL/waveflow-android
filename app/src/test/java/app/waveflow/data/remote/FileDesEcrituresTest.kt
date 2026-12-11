@@ -249,6 +249,25 @@ class FileDesEcrituresTest {
     }
 
     @Test
+    fun `une file fermee sans marque d'installation refuse l'ecriture`() = runTest {
+        val file = file(ouverte = { false })
+
+        assertFalse(file.mettreEnFile(compte(), Ecriture.favori("track", PISTE, pose = true)!!))
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+        assertTrue(dao.toutes().isEmpty())
+        assertTrue(recues.isEmpty())
+    }
+
+    @Test
+    fun `une base qui refuse de s'ouvrir refuse l'ecriture sans lever`() = runTest {
+        val file = file(ouverte = { throw SQLiteException("base illisible") })
+
+        assertFalse(file.mettreEnFile(compte(), Ecriture.favori("track", PISTE, pose = true)!!))
+        assertTrue(dao.toutes().isEmpty())
+    }
+
+    @Test
     fun `une ecriture ne part que vers le compte qui l'a faite`() = runTest {
         val file = file(sessionOuverte("bruno"))
         file.mettreEnFile(compte("admin"), Ecriture.favori("track", PISTE, pose = true)!!)
@@ -303,6 +322,7 @@ class FileDesEcrituresTest {
     private suspend fun file(
         session: ServerSessionRepository? = null,
         file: EcrituresEnAttenteDao = dao,
+        ouverte: suspend () -> Boolean = base::fileDEcrituresOuverte,
     ) = FileDesEcritures(
         file = file,
         api = HttpSynchroApi(),
@@ -310,6 +330,7 @@ class FileDesEcrituresTest {
         reseau = object : SuiviDuReseau {
             override fun ouvrir(retour: () -> Unit) = AutoCloseable {}
         },
+        ouverte = ouverte,
         apresRemise = { remisesAnnoncees++ },
     )
 

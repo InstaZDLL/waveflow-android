@@ -234,6 +234,7 @@ class AppContainer(app: Application) {
         api = synchroApi,
         session = serverSessionRepository,
         reseau = appContext.suiviDuReseau(),
+        ouverte = database::fileDEcrituresOuverte,
         apresRemise = releveDesDonnees::reveiller,
     )
 

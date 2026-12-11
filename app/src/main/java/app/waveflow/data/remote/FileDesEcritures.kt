@@ -104,6 +104,7 @@ class FileDesEcritures(
     private val api: SynchroApi,
     private val session: ServerSessionRepository,
     private val reseau: SuiviDuReseau,
+    private val ouverte: suspend () -> Boolean,
     private val apresRemise: () -> Unit = {},
 ) {
 
@@ -133,7 +134,11 @@ class FileDesEcritures(
      * avec son identifiant d'opération, tiré une fois pour toutes (D15), puis
      * réveille la file.
      *
-     * @return faux si la base l'a refusée : rien n'est en file.
+     * Refusée tant que la file est fermée, sans marque d'installation : la
+     * purge de l'ouverture suivante l'emporterait (D21 bis).
+     *
+     * @return faux si la file est fermée ou que la base l'a refusée : rien
+     *   n'est en file.
      */
     suspend fun mettreEnFile(compte: String, ecriture: Ecriture): Boolean {
         val ligne = EcritureEnAttenteEntity(
@@ -145,6 +150,11 @@ class FileDesEcritures(
             cible = ecriture.cible,
         )
         try {
+            // Dans le try : demander si la file est ouverte ouvre la base, qui peut refuser.
+            if (!ouverte()) {
+                Log.w(TAG, "Écriture refusée, la file est fermée sans marque d'installation : ${ecriture.cible}")
+                return false
+            }
             file.ajouter(ligne, plafond = PLAFOND_FILE)
         } catch (panne: SQLiteException) {
             Log.w(TAG, "Écriture non mise en file", panne)

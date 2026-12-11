@@ -343,6 +343,7 @@ class DonneesPersoViewModelTest {
                     reseau = object : SuiviDuReseau {
                         override fun ouvrir(retour: () -> Unit) = AutoCloseable {}
                     },
+                    ouverte = base::fileDEcrituresOuverte,
                 ),
                 releve = releve,
                 session = session,

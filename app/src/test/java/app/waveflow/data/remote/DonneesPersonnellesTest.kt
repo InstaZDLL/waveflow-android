@@ -120,6 +120,7 @@ class DonneesPersonnellesTest {
             reseau = object : SuiviDuReseau {
                 override fun ouvrir(retour: () -> Unit) = AutoCloseable {}
             },
+            ouverte = base::fileDEcrituresOuverte,
         ),
         releve = ReleveDesDonnees(base.donneesPersoDao(), HttpSynchroApi(), session),
         session = session,

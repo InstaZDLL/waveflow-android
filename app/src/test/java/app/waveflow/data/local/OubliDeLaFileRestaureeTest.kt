@@ -2,9 +2,11 @@ package app.waveflow.data.local
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -53,6 +55,26 @@ class OubliDeLaFileRestaureeTest {
         rouverte.close()
 
         assertEquals(listOf("a", "b"), file.map { it.cible })
+    }
+
+    @Test
+    fun `une marque qui ne se pose pas ferme la file sans fermer la base`() = runTest {
+        // Un dossier à la place de la marque : elle ne peut pas se poser.
+        marque.mkdirs()
+        val base = WaveFlowDatabase.build(context)
+
+        val fermee = base.fileDEcrituresOuverte()
+        base.playHistoryDao().record("piste", playedAtMs = 1L)
+        val historique = base.playHistoryDao().observeRecent(limit = 10).first()
+        // La place libérée, la marque se pose au premier essai suivant.
+        marque.delete()
+        val rouverte = base.fileDEcrituresOuverte()
+        base.close()
+
+        assertFalse(fermee)
+        assertEquals(listOf("piste"), historique.map { it.mediaId })
+        assertTrue(rouverte)
+        assertTrue(marque.isFile)
     }
 
     private suspend fun mettreDeuxEcrituresEnFile() {
