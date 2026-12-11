@@ -170,6 +170,20 @@ class PlaybackServiceRadioTest {
     }
 
     @Test
+    fun `une file reprise avant la liaison au service repart de sa position`() {
+        // PL23 : la reprise part du rang et de la position laissés ailleurs ;
+        // sans le saut, elle repartirait du début de la piste.
+        val controleur = controleurNonLie()
+
+        controleur.reprendreLaFile(pistes(), startIndex = 2, positionMs = POSITION_REPRISE_MS)
+        attendre("la file posée") { controleur.state.value.queue.size == 3 }
+        assertEquals(2, controleur.state.value.queueIndex)
+
+        // Sans avancer l'horloge : la position vient du saut, pas de la lecture.
+        attendre("la position reprise") { controleur.state.value.positionMs >= POSITION_REPRISE_MS }
+    }
+
+    @Test
     fun `une file melangee avant la liaison au service se joue des qu'elle est etablie`() {
         // PL1 : « Aléatoire » depuis la page d'une playlist du serveur.
         val controleur = controleurNonLie()
@@ -313,6 +327,9 @@ class PlaybackServiceRadioTest {
 
     private companion object {
         const val STATION = "4"
+
+        /** Une position de reprise dans le fichier, qui dure [DUREE_S] secondes. */
+        const val POSITION_REPRISE_MS = 60_000L
         const val LIMITE = 10
         const val DUREE_S = 120
         const val HTTP_FOUND = 302
