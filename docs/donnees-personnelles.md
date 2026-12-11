@@ -189,8 +189,14 @@ entre-temps se perd, et la suivante repart du début. Une déconnexion que
 l'appareil n'arrive pas à enregistrer laisse la session ouverte et n'efface
 rien : l'écran racine le dit (« La déconnexion n'a pas pu être enregistrée :
 la session reste ouverte. »), avec « Réessayer », qui refait la déconnexion
-et ce qui devait la suivre. La page du compte s'est déjà fermée, et le
-formulaire de connexion ne se montre pas tant que la session reste ouverte.
+et ce qui devait la suivre, pour la session de la demande seulement : elle
+est désignée à la demande par son compte et le nombre d'ouvertures de ce
+compte, qu'un jeton renouvelé ne change pas. Si elle a été fermée puis
+rouverte entre-temps, ou qu'un autre compte s'est ouvert, le réessai ne
+ferme rien et n'efface rien ; fermée sans que le compte se rouvre, il
+efface. L'effacement vaut pour la session désignée à la demande, pas pour
+celle du réessai. La page du compte s'est déjà fermée, et le formulaire de
+connexion ne se montre pas tant que la session reste ouverte.
 
 **D9. Les playlists, les partages et la file du serveur s'ignorent** : ni
 l'instantané ni les changements n'en gardent rien (décision du mainteneur).
@@ -380,9 +386,12 @@ cinq étoiles, depuis le menu ⋮ d'une ligne de piste du serveur, depuis les
 options de Now Playing et depuis la barre du haut des pages d'album et
 d'artiste. Toucher l'étoile de la
 note en cours l'efface (`rating: 0`). Les étoiles ne s'affichent pas dans les
-listes. La feuille garde le compte qui l'a ouverte : sans session, elle se
-cache, et revient avec elle ; sous un autre compte, elle se ferme, sans quoi
-ses étoiles écriraient sous lui. Elle défile : sur une fenêtre basse en
+listes. La feuille garde le compte qui l'a ouverte. Le temps d'un
+chargement (la session qui se relit après la mort du processus, la vue qui
+se relit), elle se cache, et revient avec lui ; une session fermée (une
+déconnexion, un jeton refusé) la ferme, et la reconnexion ne la rouvre pas ;
+sous un autre compte, elle se ferme, sans quoi ses étoiles écriraient sous
+lui. Elle défile : sur une fenêtre basse en
 grande police, un long titre ne pousse pas les étoiles hors d'atteinte.
 
 **D26. La page des favoris** s'ouvre par une pastille « Favoris » dans le
