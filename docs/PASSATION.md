@@ -10,13 +10,14 @@ Dernière mise à jour : **2026-12-11**. **La vague 6 est achevée** : le lot 14
 avertissement (#152). Le lot 16 a fermé #150 : l'authentification ne suit plus
 les redirections (#153). Le lot 17 a fermé #148 : la piste en cours d'écoute
 remonte au serveur (#154). La vague 7 a commencé : le lot 19 a fermé #156,
-les radios du serveur (#159). `main` = `9d03456`. La revue d'avant
+les radios du serveur (#159), puis le lot 18 a fermé #155, la synchronisation
+des données personnelles (#163). `main` = `f2c58af`. La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `9d03456`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `f2c58af`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -25,12 +26,12 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1539 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 19
-  (`537fda86`), à jour de `main` avant sa fusion, si bien que son arbre est
-  celui de `9d03456`. La CI
+- **1640 tests verts** sur `main` : c'est le dernier `checks.sh` du lot 18
+  (`df635f99`), à jour de `main` avant sa fusion, si bien que son arbre est
+  celui de `f2c58af`. La base Room est en **version 4**. La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -174,6 +175,13 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
    **fusionné le 09/12 (#149)** — **faite le 09/12**, voir « La vague 6 ».
 
 **Ouvertes, hors vague** :
+- relevés par le lot 18, pas encore ouverts en issues : l'effacement d'un compte
+  interrompu par la mort du processus n'est pas repris au démarrage (la demande
+  devrait être durable) ; la boucle d'`EnvoiDesEcoutes` (lot 17) attend `Bloquee`
+  sans repartir sur un jeton renouvelé, le défaut corrigé dans la file des
+  écritures ; la consigne de `.coderabbit.yaml` sur `MaterialTheme.colorScheme`
+  date d'avant Sonic Editorial (`WaveFlowTheme.colors`). Côté serveur, la lecture
+  groupée des fiches attend waveflow-server#507 ;
 - relevés par le lot 19, ouverts le 11/12 : les flux HLS et les listes
   `.pls`/`.m3u` (#160) ; le parcours des radios dans Android Auto (#161) ; un
   album du serveur joué sans la permission audio ne fait rien (`playRemote` ne
@@ -266,17 +274,44 @@ Les règles D1 à D17 sont dans `docs/radios.md`.
 - Quatre tours sur Bitbucket (PR 6), un sur GitHub. Rien n'a été entendu ni
   vu sur un appareil.
 
+**Le lot 18 (#155, fusionné le 11/12 par #163)** : la synchronisation des
+données personnelles. Les règles D1 à D29 sont dans
+`docs/donnees-personnelles.md`.
+- `/sync/snapshot` puis `/sync/changes` projetés dans Room sous la clé du compte
+  `serveur#utilisateur` ; **migration unique 3→4**. Le curseur s'écrit avec sa
+  page, l'accusé part après, même quand la page suivante est illisible. Un
+  `409 cursor_expired` ou un changement illisible font reprendre un instantané.
+- Écritures hors ligne en file durable, avec `x-waveflow-operation-id`, sous le
+  compte qui les a faites. La file reste fermée tant que la marque d'installation
+  (`noBackupFilesDir`) manque : une base restaurée d'une sauvegarde purge sa
+  file. Après deux `401`, elle repart sur le premier jeton différent.
+- Favoris et notes (cœur, étoiles, pastille « Favoris »), fiches chargées ligne
+  à ligne, signets des pistes de plus de 10 min et « Depuis le début » par une
+  commande Media3 qui porte le numéro de lecture. Ni cœur, ni note, ni signet
+  pendant une radio.
+- La vue se lit d'une traite (`@Transaction`) sur un seul observateur, et dit
+  son état : chargement, sans session, illisible, prête.
+- « Se déconnecter et effacer ses données » n'efface que ce compte, et une
+  déconnexion ratée se dit avec « Réessayer ». Le réessai désigne sa connexion
+  (compte et nombre d'ouvertures) et ne ferme pas une session rouverte depuis.
+- Sept tours sur Bitbucket (PR 7), deux sur GitHub. La CI de #163 est d'abord
+  tombée sur un test qui émettait sur un `SharedFlow` avant l'abonnement de la
+  relance (`UnconfinedTestDispatcher` sur deux vrais fils) : attendre
+  `subscriptionCount`, pas `advanceUntilIdle()`. Le rebase sur le lot 19 s'est
+  fait par `--force-with-lease` sur la branche, avant la PR GitHub. Rien n'a été
+  vu à l'écran.
+
 **La vague 7 est tracée le 10/12** (label `vague: 7`) : les données
 personnelles et les contenus du serveur que le client n'utilisait pas,
 regroupés en quatre lots plutôt qu'une PR par route (décision du mainteneur).
-- **#155, lot A** : la synchronisation (`/sync/snapshot`, `/sync/changes`,
-  RFC-003 du serveur), puis les favoris, les notes, l'historique et les
-  signets ; écritures hors ligne en file, avec `x-waveflow-operation-id`. Il
-  porte la seule migration Room de la vague.
+- **#155, lot A** : la synchronisation et les données personnelles.
+  **Fusionné le 11/12 (#163).**
 - **#156, lot C** : les radios du serveur. **Fusionné le 11/12 (#159).**
 - **#157, lot B** : les playlists du serveur, intelligentes, les partages et la
-  file synchronisée. Après A.
-- **#158, lot D** : les podcasts du serveur. Après A.
+  file synchronisée. Débloqué. Le journal de `/sync/changes` porte déjà les
+  playlists, les partages et la file, que le lot 18 ignore en avançant le
+  curseur : B doit forcer un nouvel instantané complet pour les rattraper.
+- **#158, lot D** : les podcasts du serveur. Débloqué.
 
 Les paroles du serveur étaient déjà branchées (`HttpCatalogApi.lyrics`).
 
