@@ -127,27 +127,7 @@ private fun LazyListScope.corpsDeLaPage(
             Box(Modifier.padding(horizontal = gouttiere)) { Avis(avis, actions.onFermerLAvis) }
         }
     }
-    page.erreur?.let { erreur ->
-        item(key = "relecture") {
-            EmptyState(
-                "La page n'a pas pu être relue.",
-                erreur,
-                action = retryAction(onLoad),
-                horizontalPadding = gouttiere,
-            )
-        }
-    }
-    // Réessayer rouvre la page, qui relit aussi l'aperçu tant qu'il manque.
-    page.apercuIllisible?.let { erreur ->
-        item(key = "apercu-illisible") {
-            EmptyState(
-                "Les actions de gestion n'ont pas pu être lues.",
-                erreur,
-                action = retryAction(onLoad),
-                horizontalPadding = gouttiere,
-            )
-        }
-    }
+    echecsDeLaPage(page, gouttiere, onLoad)
     if (detail.episodes.isEmpty()) {
         item(key = "vide") {
             EmptyState(
@@ -170,6 +150,34 @@ private fun LazyListScope.corpsDeLaPage(
                 actions = actions,
                 horizontalPadding = gouttiere,
                 showArtwork = false,
+            )
+        }
+    }
+}
+
+/**
+ * Les lectures qui ont échoué sous une page déjà affichée, chacune avec
+ * « Réessayer », qui rouvre la page : celle-ci se relit, et relit aussi
+ * l'aperçu tant qu'il manque (P2, P11).
+ */
+private fun LazyListScope.echecsDeLaPage(page: PageDAbonnement, gouttiere: Dp, onLoad: () -> Unit) {
+    page.erreur?.let { erreur ->
+        item(key = "relecture") {
+            EmptyState(
+                "La page n'a pas pu être relue.",
+                erreur,
+                action = retryAction(onLoad),
+                horizontalPadding = gouttiere,
+            )
+        }
+    }
+    page.apercuIllisible?.let { erreur ->
+        item(key = "apercu-illisible") {
+            EmptyState(
+                "Les actions de gestion n'ont pas pu être lues.",
+                erreur,
+                action = retryAction(onLoad),
+                horizontalPadding = gouttiere,
             )
         }
     }
