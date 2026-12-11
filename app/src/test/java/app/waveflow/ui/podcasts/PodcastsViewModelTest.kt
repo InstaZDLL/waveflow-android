@@ -251,6 +251,22 @@ class PodcastsViewModelTest {
         }
 
     @Test
+    fun `le meme identifiant venu du serveur ouvert se relit, apres une page d'un autre serveur`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val vm = viewModel()
+            advanceUntilIdle()
+            vm.ouvrirAbonnement("abonnement-1", serveur = "https://autre.test")
+            advanceUntilIdle()
+
+            // Deux serveurs qui partagent un identifiant (une sauvegarde restaurée).
+            vm.ouvrirAbonnement("abonnement-1", serveur = connected.serverUrl)
+            advanceUntilIdle()
+
+            assertFalse(vm.page.value.autreServeur)
+            assertEquals("abonnement-1", vm.page.value.detail?.abonnement?.id)
+        }
+
+    @Test
     fun `sans session, la page le dit`() =
         runTest(mainDispatcherRule.dispatcher) {
             val vm = viewModel()
@@ -512,6 +528,29 @@ class PodcastsViewModelTest {
 
             assertTrue("telecharger episode-1" in api.appels)
             assertEquals(2, lectures())
+        }
+
+    @Test
+    fun `l'echec d'un telechargement d'un abonnement ne se dit pas dans la page d'un autre`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            gestionnaire()
+            val vm = viewModel()
+            advanceUntilIdle()
+            vm.ouvrirAbonnement("abonnement-1")
+            advanceUntilIdle()
+            val porte = CompletableDeferred<Unit>()
+            api.pendantLAppel = { if (it.startsWith("telecharger")) porte.await() }
+            api.echecs["telecharger episode-1"] = ServerException.Rejected("not_found", httpCode = 404)
+            vm.telecharger(podcastEpisode(etat = EtatDEpisode.Absent), depuisLaPage = true)
+
+            // Un autre abonnement s'ouvre avant la réponse.
+            vm.ouvrirAbonnement("abonnement-2")
+            advanceUntilIdle()
+            porte.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("abonnement-2", vm.page.value.id)
+            assertNull(vm.page.value.avis)
         }
 
     @Test

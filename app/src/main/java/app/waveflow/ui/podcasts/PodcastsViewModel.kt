@@ -124,10 +124,13 @@ class PodcastsViewModel(
      * Ce qu'elle montrait reste pendant la relecture, s'il s'agit du même
      * abonnement. [serveur] est celui d'où vient l'abonnement, que la
      * navigation garde ([serveurOuvert] à l'ouverture) : une page rouverte
-     * après la mort du processus ne le prend pas du compte ouvert.
+     * après la mort du processus ne le prend pas du compte ouvert. Le même
+     * identifiant venu d'un autre serveur est un autre abonnement, donc une
+     * autre page ; sans [serveur], la page garde l'origine qu'elle avait.
      */
     fun ouvrirAbonnement(channelId: String, serveur: String? = null) {
-        if (_page.value.id != channelId) {
+        val autreOrigine = serveur != null && serveurDeLaPage != null && serveur != serveurDeLaPage
+        if (_page.value.id != channelId || autreOrigine) {
             _page.value = PageDAbonnement(id = channelId)
             serveurDeLaPage = serveur
         } else if (serveurDeLaPage == null) {
@@ -259,7 +262,7 @@ class PodcastsViewModel(
     /** Se désabonne de [channelId] pour toute l'instance (P11) : la page se ferme, la vue se relit. */
     fun seDesabonner(channelId: String) {
         gerer { attendu ->
-            if (!aboutit(::direDansLaPage) { podcasts.seDesabonner(attendu, channelId) }) return@gerer
+            if (!aboutit({ direDansLaPage(channelId, it) }) { podcasts.seDesabonner(attendu, channelId) }) return@gerer
             _page.update { if (it.id == channelId) it.copy(desabonne = true) else it }
             relireLaVue()
         }
@@ -274,7 +277,13 @@ class PodcastsViewModel(
         gerer { attendu ->
             // L'échec se dit là où l'on a touché : la dernière page ouverte
             // reste en mémoire, mais n'est peut-être plus à l'écran.
-            val dire: (String) -> Unit = if (depuisLaPage) ::direDansLaPage else ::direDansLaVue
+            val dire: (
+                String,
+            ) -> Unit = if (depuisLaPage) {
+                { direDansLaPage(episode.channelId, it) }
+            } else {
+                ::direDansLaVue
+            }
             if (!aboutit(dire) { podcasts.telecharger(attendu, episode.id) }) return@gerer
             if (depuisLaPage && _page.value.id == episode.channelId) lireLaPage(episode.channelId)
             if (vueDemandee) relireLaVue()
@@ -308,7 +317,9 @@ class PodcastsViewModel(
 
     private fun direDansLaVue(message: String) = _vue.update { it.copy(avis = message) }
 
-    private fun direDansLaPage(message: String) = _page.update { it.copy(avis = message) }
+    /** Dit [message] dans la page de [channelId], si c'est encore elle qui est ouverte. */
+    private fun direDansLaPage(channelId: String, message: String) =
+        _page.update { if (it.id == channelId) it.copy(avis = message) else it }
 
     /**
      * Relit la vue après une écriture, quand la lecture en cours est peut-être
