@@ -1,5 +1,6 @@
 package app.waveflow.ui.podcasts
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -10,6 +11,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import app.waveflow.model.EtatDEpisode
 import app.waveflow.model.PodcastChannelDetail
 import app.waveflow.model.PodcastEpisode
@@ -17,6 +23,7 @@ import app.waveflow.model.PodcastsDuServeur
 import app.waveflow.model.ThemeChoice
 import app.waveflow.testing.podcastChannel
 import app.waveflow.testing.podcastEpisode
+import app.waveflow.ui.navigation.Routes
 import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.server.catalog.CatalogActions
 import app.waveflow.ui.server.catalog.PagedList
@@ -208,6 +215,37 @@ class PodcastsScreenTest {
     private val suivis = mutableListOf<String>()
 
     private var chargements = 0
+
+    @Test
+    fun `la route d'une page garde le serveur d'ou vient l'abonnement`() {
+        var lus: Pair<String?, String?>? = null
+        compose.setContent {
+            val navigation = rememberNavController()
+            NavHost(navigation, startDestination = "depart") {
+                composable("depart") {
+                    LaunchedEffect(Unit) {
+                        navigation.navigate(Routes.serverPodcastDetail("abonnement-1", "https://musique.test/"))
+                    }
+                }
+                composable(
+                    Routes.SERVER_PODCAST_DETAIL,
+                    arguments = listOf(
+                        navArgument(Routes.ARG_CHANNEL_ID) { type = NavType.StringType },
+                        navArgument(Routes.ARG_SERVEUR) {
+                            type = NavType.StringType
+                            nullable = true
+                        },
+                    ),
+                ) { entry ->
+                    lus = entry.arguments?.getString(Routes.ARG_CHANNEL_ID) to
+                        entry.arguments?.getString(Routes.ARG_SERVEUR)
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        assertEquals("abonnement-1" to "https://musique.test/", lus)
+    }
 
     private fun page(gestion: Boolean, etat: EtatDEpisode = EtatDEpisode.Pret, apercuIllisible: String? = null) {
         compose.setContent {

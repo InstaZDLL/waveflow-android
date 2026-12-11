@@ -122,12 +122,16 @@ class PodcastsViewModel(
     /**
      * Ouvre la page de [channelId] : elle se relit à chaque ouverture (P2).
      * Ce qu'elle montrait reste pendant la relecture, s'il s'agit du même
-     * abonnement.
+     * abonnement. [serveur] est celui d'où vient l'abonnement, que la
+     * navigation garde ([serveurOuvert] à l'ouverture) : une page rouverte
+     * après la mort du processus ne le prend pas du compte ouvert.
      */
-    fun ouvrirAbonnement(channelId: String) {
+    fun ouvrirAbonnement(channelId: String, serveur: String? = null) {
         if (_page.value.id != channelId) {
             _page.value = PageDAbonnement(id = channelId)
-            serveurDeLaPage = null
+            serveurDeLaPage = serveur
+        } else if (serveurDeLaPage == null) {
+            serveurDeLaPage = serveur
         }
         // La page tient ses actions de gestion de l'aperçu, que seule la vue
         // lit : rouverte seule (après la mort du processus), elle le demande.
@@ -181,6 +185,9 @@ class PodcastsViewModel(
             if (pageJob?.isActive != true) lireLaPage(channelId)
         }
     }
+
+    /** Le serveur du compte ouvert, que la page d'un abonnement garde pour origine (P2). */
+    val serveurOuvert: String? get() = compte?.serveur
 
     /** Ferme l'avis de la vue et celui de la page. */
     fun fermerLAvis() {

@@ -81,7 +81,9 @@ dit dessous, avec « Réessayer ». Tout se vide à la déconnexion, et se relit
 quand un autre compte s'ouvre. Une page d'abonnement ouverte quand le compte
 change se relit sous le nouveau s'il est du même serveur ; venue d'un autre
 serveur, elle le dit et ne relit rien, même rouverte : un identifiant ne vaut
-que pour le serveur qui l'a donné.
+que pour le serveur qui l'a donné. La navigation garde ce serveur avec la
+page : rouverte après la mort du processus, elle ne le prend pas du compte
+ouvert.
 
 **P3. Fonction éteinte.** Un serveur qui rend `enabled: false` sans
 abonnement fait dire à la vue que les podcasts n'y sont pas activés. S'il en

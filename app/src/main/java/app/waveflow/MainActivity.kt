@@ -643,7 +643,9 @@ private fun WaveFlowRoot(
                                 ),
                                 podcasts = podcasts,
                                 podcastActions = podcastActions(podcastsViewModel, playerViewModel::playEpisode) {
-                                    navController.navigate(Routes.serverPodcastDetail(it.id))
+                                    navController.navigate(
+                                        Routes.serverPodcastDetail(it.id, podcastsViewModel.serveurOuvert),
+                                    )
                                 },
                             )
                             notation.Feuille(
@@ -754,10 +756,17 @@ private fun WaveFlowRoot(
 
                     composable(
                         route = Routes.SERVER_PODCAST_DETAIL,
-                        arguments = listOf(navArgument(Routes.ARG_CHANNEL_ID) { type = NavType.StringType }),
+                        arguments = listOf(
+                            navArgument(Routes.ARG_CHANNEL_ID) { type = NavType.StringType },
+                            navArgument(Routes.ARG_SERVEUR) {
+                                type = NavType.StringType
+                                nullable = true
+                            },
+                        ),
                     ) { entry ->
                         val channelId = entry.arguments?.getString(Routes.ARG_CHANNEL_ID)
                             ?: return@composable
+                        val serveur = entry.arguments?.getString(Routes.ARG_SERVEUR)
                         val page by podcastsViewModel.page.collectAsStateWithLifecycle()
                         val vue by podcastsViewModel.vue.collectAsStateWithLifecycle()
                         PodcastChannelScreen(
@@ -773,7 +782,7 @@ private fun WaveFlowRoot(
                             ) {
                             },
                             onBack = { navController.popBackStack() },
-                            onLoad = { podcastsViewModel.ouvrirAbonnement(channelId) },
+                            onLoad = { podcastsViewModel.ouvrirAbonnement(channelId, serveur) },
                             onSuivre = podcastsViewModel::suivreLesTelechargements,
                             onSeDesabonner = podcastsViewModel::seDesabonner,
                         )

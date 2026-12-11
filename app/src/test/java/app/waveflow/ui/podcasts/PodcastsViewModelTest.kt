@@ -236,6 +236,21 @@ class PodcastsViewModelTest {
         }
 
     @Test
+    fun `une page rouverte par la navigation garde le serveur d'ou elle vient`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val vm = viewModel()
+            advanceUntilIdle()
+
+            // Ouverte sous un autre serveur, rouverte après la mort du
+            // processus, alors que la session est sur celui-ci.
+            vm.ouvrirAbonnement("abonnement-1", serveur = "https://autre.test")
+            advanceUntilIdle()
+
+            assertTrue(vm.page.value.autreServeur)
+            assertEquals("rien demandé à ce serveur", 0, api.appels.count { it == "abonnement abonnement-1" })
+        }
+
+    @Test
     fun `sans session, la page le dit`() =
         runTest(mainDispatcherRule.dispatcher) {
             val vm = viewModel()
