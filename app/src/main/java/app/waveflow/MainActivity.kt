@@ -444,8 +444,13 @@ private fun WaveFlowRoot(
                  * le `NavHost` qui l'englobe, les redonner ici les doublerait sur
                  * le message de refus.
                  */
-                val gated: @Composable (@Composable () -> Unit) -> Unit = { content ->
-                    AudioPermissionGate {
+                // Sans la permission, `sansPermission` montre l'invite, seule ou à
+                // côté de ce qui ne lit pas l'appareil (`docs/playlists-du-serveur.md`, PL1).
+                val garde: @Composable (
+                    sansPermission: @Composable (invite: @Composable () -> Unit) -> Unit,
+                    content: @Composable () -> Unit,
+                ) -> Unit = { sansPermission, content ->
+                    AudioPermissionGate(sansPermission = sansPermission) {
                         // Ne démarre le scan et la connexion au service qu'une fois
                         // la permission acquise. Les deux appels sont idempotents,
                         // ce qui permet de les relancer à chaque écran gardé.
@@ -456,6 +461,7 @@ private fun WaveFlowRoot(
                         content()
                     }
                 }
+                val gated: @Composable (@Composable () -> Unit) -> Unit = { content -> garde({ it() }, content) }
 
                 NavHost(
                     navController = navController,
@@ -763,8 +769,9 @@ private fun WaveFlowRoot(
                         // ouverture (`docs/playlists-du-serveur.md`, PL17, PL22).
                         val compteDuServeur = etatDuServeur.compte
                         LaunchedEffect(compteDuServeur) { compteDuServeur?.let(serveurViewModel::ouvrir) }
-                        gated {
+                        val ecran: @Composable (invite: (@Composable () -> Unit)?) -> Unit = { invite ->
                             PlaylistsScreen(
+                                inviteDeLAppareil = invite,
                                 state = playlistsState,
                                 onSelectTab = navController::selectLibraryTab,
                                 onPlaylistClick = { navController.navigate(Routes.playlistDetail(it.id)) },
@@ -789,6 +796,12 @@ private fun WaveFlowRoot(
                                 },
                             )
                         }
+                        // Sans la permission, un compte ouvert garde sa section : l'invite
+                        // ne prend que la place des playlists de l'appareil (PL1). Sans
+                        // compte, la porte entière, comme les autres vues.
+                        garde(
+                            { invite -> if (compteDuServeur != null) ecran(invite) else invite() },
+                        ) { ecran(null) }
                     }
 
                     composable(

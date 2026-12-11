@@ -57,6 +57,9 @@ import app.waveflow.ui.trackCountLabel
  * @param bottomPadding dégage le mini-lecteur sous la dernière ligne.
  * @param sectionDuServeur les playlists du serveur, sous celles de l'appareil
  *   (`docs/playlists-du-serveur.md`, PL1).
+ * @param inviteDeLAppareil sans la permission audio, l'invite à l'accorder :
+ *   elle prend la place des playlists de l'appareil, sans compte ni
+ *   « Nouvelle playlist », et la section du serveur se montre dessous (PL1).
  */
 @Composable
 fun PlaylistsScreen(
@@ -67,6 +70,7 @@ fun PlaylistsScreen(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
     sectionDuServeur: LazyGridScope.(gouttiere: Dp) -> Unit = {},
+    inviteDeLAppareil: (@Composable () -> Unit)? = null,
 ) {
     // Gardée avec l'état sauvé de la route : une rotation ne ferme pas la
     // boîte en pleine saisie. Le nom tapé, lui, repart de zéro.
@@ -76,10 +80,13 @@ fun PlaylistsScreen(
         val gouttiere = gutterFor(maxWidth)
         val entete: @Composable () -> Unit = {
             PlaylistsHeader(
-                count = playlistCountLabel(state),
+                count = playlistCountLabel(state).takeIf { inviteDeLAppareil == null },
                 // Rien à créer tant que la base n'a pas répondu, ni quand
-                // elle a échoué : l'écriture échouerait de même.
-                onCreate = { creer = true }.takeUnless { state.isLoading || state.errorMessage != null },
+                // elle a échoué : l'écriture échouerait de même. Ni sans la
+                // permission : l'appareil n'a rien à montrer.
+                onCreate = { creer = true }.takeUnless {
+                    state.isLoading || state.errorMessage != null || inviteDeLAppareil != null
+                },
                 onSelectTab = onSelectTab,
                 gouttiere = gouttiere,
             )
@@ -88,7 +95,7 @@ fun PlaylistsScreen(
         // Tant que la bibliothèque se lit, pas de grille : comme les autres
         // vues, une page restaurée après la mort du processus ne compose sa
         // liste qu'une fois ses éléments là, pour retrouver sa position.
-        if (state.isLoading) {
+        if (state.isLoading && inviteDeLAppareil == null) {
             Column(Modifier.fillMaxSize()) {
                 entete()
                 EmptyState(
@@ -108,6 +115,9 @@ fun PlaylistsScreen(
             item(key = "entete", span = { GridItemSpan(maxLineSpan) }) { entete() }
             val erreur = state.errorMessage
             when {
+                inviteDeLAppareil != null -> item(key = "invite", span = { GridItemSpan(maxLineSpan) }) {
+                    inviteDeLAppareil()
+                }
                 erreur != null -> item(key = "message", span = { GridItemSpan(maxLineSpan) }) {
                     EmptyState("Les playlists n'ont pas pu être lues.", erreur, horizontalPadding = gouttiere)
                 }

@@ -145,6 +145,45 @@ class PlaybackServiceRadioTest {
     }
 
     @Test
+    fun `une file du serveur jouee avant la liaison au service se joue des qu'elle est etablie`() {
+        // PL1 de `docs/playlists-du-serveur.md` : la section du serveur des
+        // playlists se montre sans la permission audio ; rien n'a lié le service.
+        val controleur = controleurNonLie()
+
+        controleur.playRemote(pistes(), startIndex = 1)
+        attendre("la file posée") { controleur.state.value.queue.size == 3 }
+
+        assertEquals(1, controleur.state.value.queueIndex)
+        attendre("la lecture demandée") { controleur.state.value.playWhenReady }
+    }
+
+    @Test
+    fun `une file reprise avant la liaison au service se joue des qu'elle est etablie`() {
+        // PL1, PL23 : « Reprendre » depuis la section, sans la permission.
+        val controleur = controleurNonLie()
+
+        controleur.reprendreLaFile(pistes(), startIndex = 2, positionMs = 0L)
+        attendre("la file posée") { controleur.state.value.queue.size == 3 }
+
+        assertEquals(2, controleur.state.value.queueIndex)
+        attendre("la lecture demandée") { controleur.state.value.playWhenReady }
+    }
+
+    @Test
+    fun `une file melangee avant la liaison au service se joue des qu'elle est etablie`() {
+        // PL1 : « Aléatoire » depuis la page d'une playlist du serveur.
+        val controleur = controleurNonLie()
+
+        controleur.playRemoteShuffled(pistes())
+        attendre("la file posée") { controleur.state.value.queue.size == 3 }
+
+        assertTrue(controleur.state.value.shuffleEnabled)
+        attendre("la lecture demandée") { controleur.state.value.playWhenReady }
+    }
+
+    private fun pistes() = List(3) { remoteSong(id = "piste-$it", durationMs = DUREE_S * 1_000L) }
+
+    @Test
     fun `une liaison ratee se dit, et la station touchee de nouveau la retente`() {
         // D10 : la tentative ratée ne verrouille pas la suivante, et l'appui
         // perdu ne reste pas sans nouvelles.

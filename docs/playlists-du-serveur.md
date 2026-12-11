@@ -115,6 +115,16 @@ serveur » : jamais mêlées, jamais dédoublonnées (décision du 30/08). Sans
 session, la section ne se montre pas. Le sélecteur de la Bibliothèque ne
 change pas.
 
+- **Sans la permission audio, la section se montre quand même** (décision
+  du 11/12) : ses playlists, ses intelligentes, la file laissée ailleurs et
+  « Nouvelle playlist » ne lisent rien de l'appareil. Seule la partie de
+  l'appareil garde sa porte : l'invite habituelle, avec son bouton, prend la
+  place de ses playlists, et l'en-tête perd leur compte et « Nouvelle
+  playlist ». Le scan et la liaison que lance la permission ne partent
+  pas ; une lecture lancée de la section ou de ses pages la lance elle-même,
+  comme une radio (`docs/radios.md`, D10), et s'y joue une fois établie.
+  Sans session et sans permission, la vue reste la porte entière.
+
 **PL2. La section montre, dans cet ordre** : la file laissée ailleurs (PL22),
 les playlists du compte, la plus récemment modifiée d'abord, puis ses
 playlists intelligentes (PL17), sous leur propre intitulé. Les playlists
@@ -384,9 +394,6 @@ données d'un compte (D8 bis) retire aussi ses playlists.
   appliquée avant la relecture) peut se montrer deux fois jusqu'à la relève
   suivante, que sa remise réveille. Seule une course entre deux requêtes en
   vol l'ouvre.
-- **La section est derrière la permission audio** de la vue Playlists, comme
-  les playlists de l'appareil : sans elle, les playlists du serveur ne se
-  montrent pas non plus.
 - **La page d'une playlist du serveur s'ouvre sur « Cette playlist n'est
   plus là »** le temps que la projection se lise, à la restauration après la
   mort du processus.

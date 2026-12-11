@@ -62,10 +62,16 @@ private enum class AudioPermissionStatus {
  * Affiche [content] uniquement lorsque la permission audio est accordée, et
  * gère sinon tout le parcours : demande initiale, refus simple, refus
  * définitif (avec renvoi vers les paramètres) et retour depuis ceux-ci.
+ *
+ * @param sansPermission ce qui se montre tant que la permission manque, avec
+ *   l'invite à l'accorder (le message et son bouton) : par défaut, l'invite
+ *   seule. Un écran dont une partie ne lit pas l'appareil la pose à la place
+ *   de l'autre (`docs/playlists-du-serveur.md`, PL1).
  */
 @Composable
 fun AudioPermissionGate(
     modifier: Modifier = Modifier,
+    sansPermission: @Composable (invite: @Composable () -> Unit) -> Unit = { it() },
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -110,20 +116,24 @@ fun AudioPermissionGate(
     when (status) {
         AudioPermissionStatus.Granted -> content()
 
-        AudioPermissionStatus.Denied -> AudioPermissionPrompt(
-            message = "WaveFlow a besoin d'accéder à vos fichiers audio pour lister votre musique.",
-            actionLabel = "Autoriser l'accès",
-            onAction = { permissionLauncher.launch(AUDIO_PERMISSION) },
-            modifier = modifier,
-        )
+        AudioPermissionStatus.Denied -> sansPermission {
+            AudioPermissionPrompt(
+                message = "WaveFlow a besoin d'accéder à vos fichiers audio pour lister votre musique.",
+                actionLabel = "Autoriser l'accès",
+                onAction = { permissionLauncher.launch(AUDIO_PERMISSION) },
+                modifier = modifier,
+            )
+        }
 
-        AudioPermissionStatus.PermanentlyDenied -> AudioPermissionPrompt(
-            message = "L'accès aux fichiers audio est bloqué. Activez l'autorisation " +
-                "« Musique et audio » dans les paramètres pour afficher votre bibliothèque.",
-            actionLabel = "Ouvrir les paramètres",
-            onAction = { context.openAppSettings() },
-            modifier = modifier,
-        )
+        AudioPermissionStatus.PermanentlyDenied -> sansPermission {
+            AudioPermissionPrompt(
+                message = "L'accès aux fichiers audio est bloqué. Activez l'autorisation " +
+                    "« Musique et audio » dans les paramètres pour afficher votre bibliothèque.",
+                actionLabel = "Ouvrir les paramètres",
+                onAction = { context.openAppSettings() },
+                modifier = modifier,
+            )
+        }
     }
 }
 

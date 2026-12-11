@@ -60,13 +60,16 @@ class Media3PlaybackController(
     private var pendingVoiceRequest: VoiceRequest? = null
 
     /**
-     * La station choisie avant la liaison, jouée à la connexion.
+     * La lecture choisie avant la liaison, lancée à la connexion : une radio,
+     * ou une file du serveur.
      *
      * Seuls les écrans gardés par la permission audio lient le service ;
-     * l'écran Serveur, d'où l'on choisit une radio, ne l'est pas. Sans la
-     * permission, la station lance donc elle-même la liaison, et l'attend ici.
+     * l'écran Serveur, d'où l'on choisit une radio, ne l'est pas, ni la
+     * section du serveur des playlists (`docs/playlists-du-serveur.md`, PL1).
+     * Sans la permission, la lecture lance donc elle-même la liaison, et
+     * l'attend ici ([jouerOuAttendre]).
      */
-    private var pendingRadio: RadioStation? = null
+    private var pendingLecture: ((MediaController) -> Unit)? = null
 
     /**
      * L'ordre de lecture que la session va confirmer après un remaniement de
@@ -136,9 +139,9 @@ class Media3PlaybackController(
                     pendingVoiceRequest = null
                     sendVoiceRequest(ctrl, request)
                 }
-                pendingRadio?.let { station ->
-                    pendingRadio = null
-                    jouerLaRadio(ctrl, station)
+                pendingLecture?.let { lecture ->
+                    pendingLecture = null
+                    lecture(ctrl)
                 }
             },
             ContextCompat.getMainExecutor(context),
@@ -155,8 +158,8 @@ class Media3PlaybackController(
     private fun echecDeLaLiaison() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
-        val enAttente = pendingRadio != null || pendingVoiceRequest != null
-        pendingRadio = null
+        val enAttente = pendingLecture != null || pendingVoiceRequest != null
+        pendingLecture = null
         pendingVoiceRequest = null
         if (enAttente) _state.value = _state.value.copy(failure = PlaybackFailure.ServiceUnavailable)
     }
@@ -175,41 +178,48 @@ class Media3PlaybackController(
     }
 
     override fun playRemote(songs: List<RemoteSong>, startIndex: Int) {
-        val ctrl = controller ?: return
         if (songs.isEmpty()) return
 
-        ctrl.shuffleModeEnabled = false
-        ctrl.setMediaItems(songs.map { it.toMediaItem() }, startIndex.coerceIn(songs.indices), 0L)
-        ctrl.prepare()
-        ctrl.play()
+        jouerOuAttendre { ctrl ->
+            ctrl.shuffleModeEnabled = false
+            ctrl.setMediaItems(songs.map { it.toMediaItem() }, startIndex.coerceIn(songs.indices), 0L)
+            ctrl.prepare()
+            ctrl.play()
+        }
     }
 
     override fun reprendreLaFile(songs: List<RemoteSong>, startIndex: Int, positionMs: Long) {
-        val ctrl = controller ?: return
         if (songs.isEmpty()) return
 
         val index = startIndex.coerceIn(songs.indices)
-        ctrl.shuffleModeEnabled = false
-        // Au début de la piste, puis un saut : le saut passe par l'enveloppe,
-        // qui sait se déplacer dans un transcodage ; une position de départ
-        // irait au lecteur sans elle (R16).
-        ctrl.setMediaItems(songs.map { it.toMediaItem() }, index, 0L)
-        ctrl.prepare()
-        if (positionMs > 0L) ctrl.seekTo(index, positionMs)
-        ctrl.play()
+        jouerOuAttendre { ctrl ->
+            ctrl.shuffleModeEnabled = false
+            // Au début de la piste, puis un saut : le saut passe par l'enveloppe,
+            // qui sait se déplacer dans un transcodage ; une position de départ
+            // irait au lecteur sans elle (R16).
+            ctrl.setMediaItems(songs.map { it.toMediaItem() }, index, 0L)
+            ctrl.prepare()
+            if (positionMs > 0L) ctrl.seekTo(index, positionMs)
+            ctrl.play()
+        }
     }
 
-    override fun playRadio(station: RadioStation) {
+    override fun playRadio(station: RadioStation) = jouerOuAttendre { jouerLaRadio(it, station) }
+
+    /**
+     * Lance [lecture] sur le service lié ; sans liaison, la garde pour la
+     * connexion et lance celle-ci ([pendingLecture]). La dernière demande
+     * l'emporte, vocale comprise : c'est ce que l'utilisateur vient de toucher.
+     */
+    private fun jouerOuAttendre(lecture: (MediaController) -> Unit) {
         val ctrl = controller
         if (ctrl == null) {
-            // La dernière demande l'emporte, vocale comprise : c'est la
-            // station que l'utilisateur vient de toucher.
             pendingVoiceRequest = null
-            pendingRadio = station
+            pendingLecture = lecture
             connect()
             return
         }
-        jouerLaRadio(ctrl, station)
+        lecture(ctrl)
     }
 
     private fun jouerLaRadio(ctrl: MediaController, station: RadioStation) {
@@ -234,9 +244,12 @@ class Media3PlaybackController(
     }
 
     override fun playRemoteShuffled(songs: List<RemoteSong>) {
-        val ctrl = controller ?: return
         if (songs.isEmpty()) return
 
+        jouerOuAttendre { ctrl -> jouerEnAleatoire(ctrl, songs) }
+    }
+
+    private fun jouerEnAleatoire(ctrl: MediaController, songs: List<RemoteSong>) {
         // Comme pour la file locale : le mode aléatoire doit être posé avant
         // les items, Media3 construisant son ordre de lecture à leur arrivée.
         ctrl.shuffleModeEnabled = true
@@ -252,7 +265,7 @@ class Media3PlaybackController(
             // La dernière demande l'emporte : c'est celle que l'utilisateur
             // vient de prononcer.
             pendingVoiceRequest = request
-            pendingRadio = null
+            pendingLecture = null
             return
         }
         sendVoiceRequest(ctrl, request)
@@ -415,7 +428,7 @@ class Media3PlaybackController(
     override fun release() {
         stopPositionUpdates()
         pendingVoiceRequest = null
-        pendingRadio = null
+        pendingLecture = null
         ordreAttendu = null
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
