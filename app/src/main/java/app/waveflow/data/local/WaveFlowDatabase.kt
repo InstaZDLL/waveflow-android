@@ -29,8 +29,10 @@ import kotlinx.coroutines.withContext
         SignetEntity::class,
         FicheEntity::class,
         EcritureEnAttenteEntity::class,
+        PlaylistDuServeurEntity::class,
+        PisteDePlaylistEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class WaveFlowDatabase : RoomDatabase() {
@@ -44,6 +46,8 @@ abstract class WaveFlowDatabase : RoomDatabase() {
     abstract fun donneesPersoDao(): DonneesPersoDao
 
     abstract fun ecrituresEnAttenteDao(): EcrituresEnAttenteDao
+
+    abstract fun playlistsDuServeurDao(): PlaylistsDuServeurDao
 
     /** L'oubli de la file restaurée que [build] branche ; aucun pour une base en mémoire. */
     private var oubli: OubliDeLaFileRestauree? = null
@@ -106,9 +110,10 @@ abstract class WaveFlowDatabase : RoomDatabase() {
 
         /**
          * Ajoute les données personnelles synchronisées avec le serveur
-         * (`docs/donnees-personnelles.md`, D30) : la seule migration de la
-         * vague 7. Des tables à côté des autres, qui ne touchent à rien de ce
-         * qui existait. Les playlists du serveur auront la leur (D9).
+         * (`docs/donnees-personnelles.md`, D30) : la première des deux
+         * migrations de la vague 7. Des tables à côté des autres, qui ne
+         * touchent à rien de ce qui existait. Les playlists du serveur ont la
+         * leur ([MIGRATION_4_5]).
          */
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -164,6 +169,32 @@ abstract class WaveFlowDatabase : RoomDatabase() {
         }
 
         /**
+         * Ajoute les playlists du serveur (`docs/playlists-du-serveur.md`,
+         * PL28), à côté des autres tables, et **efface tous les curseurs de
+         * la relève** (PL6) : la version 4 les faisait avancer en ignorant les
+         * playlists, que le journal ne redonnerait donc jamais. Un compte sans
+         * curseur reprend un instantané complet à sa prochaine relève (D2),
+         * qui remplace toute sa projection ; la file d'écritures et les
+         * écoutes en attente n'en sont pas touchées.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `playlists_du_serveur` (" +
+                        "`compte` TEXT NOT NULL, `id` TEXT NOT NULL, `nom` TEXT NOT NULL, " +
+                        "`commentaire` TEXT, `publique` INTEGER NOT NULL, `maj_le` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`compte`, `id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pistes_des_playlists_du_serveur` (" +
+                        "`compte` TEXT NOT NULL, `playlist_id` TEXT NOT NULL, `rang` INTEGER NOT NULL, " +
+                        "`track_id` TEXT NOT NULL, PRIMARY KEY(`compte`, `playlist_id`, `rang`))",
+                )
+                db.execSQL("DELETE FROM synchro_curseurs")
+            }
+        }
+
+        /**
          * La base de l'application. Ouverte, elle oublie la file d'écritures
          * d'une sauvegarde restaurée (D21 bis de `docs/donnees-personnelles.md`).
          */
@@ -184,4 +215,9 @@ abstract class WaveFlowDatabase : RoomDatabase() {
  * ici vaut pour les deux.
  */
 internal fun RoomDatabase.Builder<WaveFlowDatabase>.avecLesMigrations(): RoomDatabase.Builder<WaveFlowDatabase> =
-    addMigrations(WaveFlowDatabase.MIGRATION_1_2, WaveFlowDatabase.MIGRATION_2_3, WaveFlowDatabase.MIGRATION_3_4)
+    addMigrations(
+        WaveFlowDatabase.MIGRATION_1_2,
+        WaveFlowDatabase.MIGRATION_2_3,
+        WaveFlowDatabase.MIGRATION_3_4,
+        WaveFlowDatabase.MIGRATION_4_5,
+    )

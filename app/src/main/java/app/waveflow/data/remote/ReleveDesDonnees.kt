@@ -1,6 +1,7 @@
 package app.waveflow.data.remote
 
 import android.util.Log
+import app.waveflow.data.local.ChangementPerso
 import app.waveflow.data.local.DonneesPersoDao
 import app.waveflow.data.local.FicheEntity
 import app.waveflow.model.ServerSession
@@ -220,6 +221,9 @@ class ReleveDesDonnees(
 
         /** Une page du journal, appliquée avec son curseur en une transaction (D3, D4). */
         suspend fun page(apres: Long): Etape {
+            // Avant la requête : ce que le serveur avait déjà reçu, les playlists que
+            // cette page relit le portent (PL5).
+            val remisesAvant = dao.derniereRemise(compte)
             val page = try {
                 jeton.appeler { api.changements(it.serverUrl, it.accessToken, apres, PAGE) }
             } catch (rejet: ServerException.Rejected) {
@@ -230,7 +234,6 @@ class ReleveDesDonnees(
                 return Etape.Suite(null)
             }
             val lus = page.changements.map(::lireChangement)
-            val changements = lus.filterIsInstance<LectureDuJournal.Lu>().map(LectureDuJournal.Lu::changement)
             return when {
                 LectureDuJournal.Illisible in lus -> {
                     Log.w(TAG, "Changement illisible dans le journal : la projection se reprend d'un instantané")
@@ -239,18 +242,60 @@ class ReleveDesDonnees(
                 // Un curseur qui n'avance pas, avec des pages annoncées encore,
                 // relirait la même page sans fin.
                 page.encore && page.curseurSuivant <= apres -> Etape.Fin(Issue.Echec)
+                // Avant la transaction de la page : une playlist qui ne se relit
+                // pas fait échouer la relève, et rien de la page n'est écrit (PL5).
+                else -> appliquer(page, changementsDe(lus), remisesAvant)
+            }
+        }
+
+        /** Écrit [changements] et le curseur de [page] en une transaction (D3). */
+        private suspend fun appliquer(
+            page: PageDeChangements,
+            changements: List<ChangementPerso>,
+            remisesAvant: Long?,
+        ): Etape =
+            when {
                 // Les écritures remises quittent l'affichage avec la dernière
                 // page seulement : avant, la projection ne les porte peut-être
                 // pas encore.
                 !ecrire(compte, effacement) {
-                    dao.appliquer(compte, page.curseurSuivant, changements, remisesJusqua.takeUnless { page.encore })
+                    dao.appliquer(
+                        compte,
+                        page.curseurSuivant,
+                        changements,
+                        remisesJusqua = remisesJusqua.takeUnless { page.encore },
+                        remisesRelues = remisesAvant,
+                    )
                 } -> Etape.Fin(Issue.Echec)
                 else -> {
                     dernierEcrit = page.curseurSuivant
                     if (page.encore) Etape.Suite(page.curseurSuivant) else Etape.Fin(Issue.AJour)
                 }
             }
+
+        /**
+         * Les changements d'une page, dans son ordre : chaque playlist changée
+         * relue sur le serveur (`docs/playlists-du-serveur.md`, PL5), une fois
+         * par page même si elle y revient, et appliquée une fois, à sa première
+         * place : relue, elle porte déjà ses changements suivants. Un `404` la
+         * retire : elle n'est plus au compte. Toute autre erreur repart vers la
+         * relève.
+         */
+        private suspend fun changementsDe(lus: List<LectureDuJournal>): List<ChangementPerso> {
+            val relues = mutableSetOf<String>()
+            return lus.mapNotNull { lu ->
+                when (lu) {
+                    is LectureDuJournal.Lu -> lu.changement
+                    is LectureDuJournal.PlaylistARelire -> if (relues.add(lu.id)) relire(lu.id) else null
+                    LectureDuJournal.Ignore, LectureDuJournal.Illisible -> null
+                }
+            }
         }
+
+        private suspend fun relire(id: String): ChangementPerso =
+            jeton.appeler { api.playlist(it.serverUrl, it.accessToken, id) }
+                ?.let { ChangementPerso.PlaylistRemplacee(it.pourLeCompte(compte)) }
+                ?: ChangementPerso.PlaylistSupprimee(id)
     }
 
     /**

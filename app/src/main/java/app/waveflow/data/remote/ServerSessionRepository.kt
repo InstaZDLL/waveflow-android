@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -239,6 +240,9 @@ class ServerSessionRepository(
      *
      * @throws ServerException.Unreachable si le serveur ne répond pas ; la
      *   session est conservée, l'appelant réessaiera.
+     * @throws ServerException.Unexpected si la session renouvelée, ou fermée,
+     *   ne s'écrit pas sur le disque : une panne que les appelants savent
+     *   dire, plutôt qu'une `IOException` qui traverserait leur portée.
      */
     suspend fun authorize(): AuthorizedCall? = mutex.withLock {
         val current = _session.value as? ServerSession.Connected ?: return@withLock null
@@ -248,13 +252,13 @@ class ServerSessionRepository(
 
         try {
             val tokens = api.refresh(current.serverUrl, current.refreshToken)
-            persist(tokens.toSession(current.serverUrl))
+            persistOuPanne(tokens.toSession(current.serverUrl))
             AuthorizedCall(current.serverUrl, tokens.accessToken, tokens.username, tokens.deviceId)
         } catch (refused: ServerException.Unauthorized) {
             // Le jeton de rafraîchissement est mort : révoqué ailleurs, ou
             // périmé. Rien à réessayer, il faut une nouvelle connexion.
             Log.i(TAG, "Rafraîchissement refusé, session fermée", refused)
-            persist(ServerSession.Disconnected)
+            persistOuPanne(ServerSession.Disconnected)
             null
         }
     }
@@ -274,6 +278,13 @@ class ServerSessionRepository(
         val current = _session.value as? ServerSession.Connected ?: return@withLock
         if (current.accessToken != refused) return@withLock
         persist(current.copy(accessExpiresAtMs = 0L))
+    }
+
+    /** [persist], dont l'échec du disque devient une panne du serveur que les appelants rattrapent. */
+    private suspend fun persistOuPanne(session: ServerSession) = try {
+        persist(session)
+    } catch (disque: IOException) {
+        throw ServerException.Unexpected("Session non enregistrée : ${disque.message}", disque)
     }
 
     /** À n'appeler que sous [mutex]. */

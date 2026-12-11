@@ -139,6 +139,14 @@ interface PlaybackController {
     fun playRemote(songs: List<RemoteSong>, startIndex: Int)
 
     /**
+     * Reprend la file laissée sur un autre appareil
+     * (`docs/playlists-du-serveur.md`, PL23) : [songs] remplacent la file, la
+     * lecture part de [startIndex] à [positionMs]. La position passe par un
+     * saut de l'enveloppe, jamais par une position de départ (R16).
+     */
+    fun reprendreLaFile(songs: List<RemoteSong>, startIndex: Int, positionMs: Long)
+
+    /**
      * Joue une radio du serveur, seule dans la file (`docs/radios.md`, D10) :
      * elle remplace ce qui s'y trouvait.
      */

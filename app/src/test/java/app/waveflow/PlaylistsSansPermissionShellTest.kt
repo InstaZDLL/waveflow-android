@@ -1,0 +1,121 @@
+package app.waveflow
+
+import android.app.Application
+import android.content.Intent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+
+/**
+ * La vue Playlists sans la permission audio, dans la vraie coquille de
+ * [MainActivity] (`docs/playlists-du-serveur.md`, PL1) : sans compte, la porte
+ * entière, comme les autres vues ; un compte ouvert garde sa section du
+ * serveur, et l'invite ne prend que la place des playlists de l'appareil.
+ *
+ * La vue s'atteint comme sur un appareil sans la permission : par les
+ * réglages, la vue Serveur, puis son sélecteur.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
+class PlaylistsSansPermissionShellTest {
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val app: Application = ApplicationProvider.getApplicationContext()
+    private var activite: ActivityController<MainActivity>? = null
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.requestUrl!!.encodedPath == "/api/v2/auth/login") {
+                    MockResponse().setBody(CONNEXION)
+                } else {
+                    MockResponse().setResponseCode(404)
+                }
+        }
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        activite?.pause()?.stop()?.destroy()
+        // La session vit dans un DataStore propre au processus : laissée
+        // ouverte, la classe suivante la trouverait.
+        runBlocking { (app as WaveFlowApp).container.serverSessionRepository.disconnect() }
+        server.shutdown()
+    }
+
+    private val estUnOnglet = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+    private fun present(texte: String) = compose.onAllNodesWithText(texte).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun `sans permission, un compte ouvert montre sa section du serveur, et l'invite pour l'appareil`() {
+        activite = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithText("Se connecter à un serveur").performScrollTo().performClick()
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasText("Playlists") and estUnOnglet).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasText("Playlists") and estUnOnglet).performClick()
+        compose.waitForIdle()
+
+        // Sans compte : la porte entière.
+        assertEquals(true, present("Autoriser l'accès"))
+        assertEquals(false, present("Sur le serveur"))
+
+        runBlocking {
+            (app as WaveFlowApp).container.serverSessionRepository
+                .connect(server.url("/").toString().trimEnd('/'), "alice", "secret")
+        }
+        compose.waitUntil(TIMEOUT_MS) { present("Sur le serveur") }
+
+        // La section, et l'invite à la place des seules playlists de l'appareil.
+        assertEquals(true, present("Aucune playlist sur ce compte."))
+        assertEquals(true, present("Autoriser l'accès"))
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 10_000L
+
+        /** Voir `PlaybackServiceEcoutesTest.CONNEXION`. */
+        val CONNEXION = """
+            {
+              "access_token": "wfa_alice",
+              "refresh_token": "wfr_rafraichir",
+              "token_type": "Bearer",
+              "expires_in": 900,
+              "user": {"id": "10cafbdc-282f-4783-98c1-7a4139c269d6", "username": "alice", "role": "user"},
+              "device_id": "da5adeb0-2eb7-4904-94fd-97c1e5534be2"
+            }
+        """.trimIndent()
+    }
+}

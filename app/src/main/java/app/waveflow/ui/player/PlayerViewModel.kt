@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.PreferencesStore
 import app.waveflow.data.lyrics.LyricsRepository
+import app.waveflow.data.remote.FileDuServeur
 import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
@@ -195,6 +196,15 @@ class PlayerViewModel(
 
     fun playRemoteShuffled(queue: List<RemoteSong>) =
         playbackController.playRemoteShuffled(queue)
+
+    /** Démarre [queue] distante à [index] : une playlist peut porter deux fois le même titre. */
+    fun playRemoteAt(queue: List<RemoteSong>, index: Int) {
+        if (index in queue.indices) playbackController.playRemote(queue, index)
+    }
+
+    /** Reprend la file laissée sur un autre appareil (`docs/playlists-du-serveur.md`, PL23). */
+    fun reprendreLaFile(file: FileDuServeur) =
+        playbackController.reprendreLaFile(file.pistes, file.depart, file.positionDeDepart)
 
     /** Joue [station] en direct : elle remplace la file (D10 de docs/radios.md). */
     fun playRadio(station: RadioStation) = playbackController.playRadio(station)

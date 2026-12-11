@@ -260,7 +260,7 @@ class FileDesEcritures(
     /**
      * Remet les écritures du compte ouvert, la plus ancienne d'abord, jusqu'à
      * vider sa file ou au premier échec (D19) ; puis réveille la relève si
-     * l'une d'elles a été remise (D10).
+     * l'une d'elles a été remise (D10), ou refusée par sa garde (PL11).
      *
      * Interne : seule la boucle de [tourner] l'appelle, une tournée à la fois.
      */
@@ -289,7 +289,9 @@ class FileDesEcritures(
     /**
      * @param recue appelé dès que le serveur a reçu l'écriture, avant de la
      *   marquer remise : si la marque échoue, la relève est réveillée quand
-     *   même, et l'écriture repart avec son identifiant (D15).
+     *   même, et l'écriture repart avec son identifiant (D15). Appelé aussi
+     *   quand le serveur refuse une écriture gardée : la projection est en
+     *   retard sur lui, la relève la rattrape (PL11).
      */
     private suspend fun remettreLaPremiere(recue: () -> Unit): Suite {
         val connectee = session.session.value as? ServerSession.Connected ?: return Suite.Fin(Issue.Bloquee)
@@ -327,6 +329,9 @@ class FileDesEcritures(
             }
             is Reponse.Abandonnee -> {
                 Log.i(TAG, "Écriture abandonnée (${reponse.raison}) : ${ecriture.cible}")
+                // Refusée par sa garde, elle a été décidée sur une liste périmée :
+                // la relève rapporte celle du serveur, sur laquelle refaire le geste.
+                if (reponse.raison == HTTP_CONFLICT) recue()
                 file.retirer(ecriture.id)
                 attente = ATTENTE_MIN
                 Suite.Continue
@@ -409,14 +414,22 @@ class FileDesEcritures(
         Log.i(TAG, "Session impossible à renouveler pour l'instant", indisponible)
         Reponse.Indisponible
     } catch (rejet: ServerException.Rejected) {
-        reponseAuRejet(rejet)
+        reponseAuRejet(rejet, ecriture)
     } catch (panne: ServerException.Unexpected) {
         val code = panne.httpCode
         if (code in RELAIS_SANS_SERVEUR || code in REDIRECTIONS) Reponse.Indisponible else Reponse.EnEchec
     }
 
-    /** Un refus du serveur, selon le tableau de D20. */
-    private fun reponseAuRejet(rejet: ServerException.Rejected): Reponse = when {
+    /**
+     * Un refus du serveur, selon le tableau de D20. Le `409` `conflict` d'une
+     * écriture gardée (un déplacement ou un retrait dans une playlist) dit que
+     * la garde ne tient plus : la piste n'est plus à cette place, et un nouvel
+     * identifiant n'y changerait rien. Elle est abandonnée
+     * (`docs/playlists-du-serveur.md`, PL11).
+     */
+    private fun reponseAuRejet(rejet: ServerException.Rejected, ecriture: EcritureEnAttenteEntity): Reponse = when {
+        rejet.httpCode == HTTP_CONFLICT && rejet.code == CONFLICT && estGardee(ecriture.chemin) ->
+            Reponse.Abandonnee(rejet.httpCode)
         rejet.httpCode == HTTP_NOT_FOUND || rejet.httpCode == HTTP_UNPROCESSABLE ->
             Reponse.Abandonnee(rejet.httpCode)
         rejet.httpCode == HTTP_CONFLICT && rejet.code == CONFLICT -> Reponse.Conflit

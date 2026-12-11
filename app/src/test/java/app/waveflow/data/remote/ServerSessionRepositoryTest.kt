@@ -187,6 +187,19 @@ class ServerSessionRepositoryTest {
     }
 
     @Test
+    fun `un disque qui refuse la session renouvelee donne une panne du serveur, pas une IOException`() = runTest {
+        val store = FakeSessionStore(stored = connectedSession(expiresAtMs = maintenant))
+        val repository = repository(store = store)
+        repository.restore()
+        store.writeFailure = java.io.IOException("disque plein")
+
+        // Les appelants ne rattrapent que les pannes du serveur : une IOException
+        // traverserait leur portée et fermerait l'application.
+        val panne = runCatching { repository.authorize() }.exceptionOrNull()
+        assertTrue("$panne", panne is ServerException.Unexpected)
+    }
+
+    @Test
     fun `le renouvellement suivant repart du jeton renouvele`() = runTest {
         // C'est tout l'enjeu de la rotation : réutiliser l'ancien vaudrait 401.
         val api = FakeServerApi()

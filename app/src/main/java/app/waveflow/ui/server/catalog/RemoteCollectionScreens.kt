@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
@@ -107,7 +108,12 @@ fun RemoteAlbumScreen(
         onBack = onBack,
         modifier = modifier,
         bottomPadding = bottomPadding,
-        barActions = { ActionsPerso(detail?.album?.title.orEmpty(), persoDe(EntiteDuServeur(SORTE_ALBUM, albumId))) },
+        barActions = {
+            // Le partage attend les titres de l'album : chargé et non vide (PL21).
+            val perso = persoDe(EntiteDuServeur(SORTE_ALBUM, albumId))
+                ?.let { if (songs.isEmpty()) it.copy(onPartager = null) else it }
+            ActionsPerso(detail?.album?.title.orEmpty(), perso)
+        },
     ) { gouttiere, _ ->
         when (page) {
             // Rendues par la page, sans liste.
@@ -221,6 +227,12 @@ private fun ActionsPerso(titre: String, perso: PersoDeLEntite?) {
             tint = if (perso.note > 0) WaveFlowTheme.colors.accent else WaveFlowTheme.colors.ink,
             modifier = Modifier.semantics { stateDescription = libelleDeLaNote(perso.note) },
         )
+    }
+    // Le lien de partage de la page (`docs/playlists-du-serveur.md`, PL19).
+    perso.onPartager?.let { partager ->
+        IconButton(onClick = partager) {
+            Icon(Icons.Rounded.Share, contentDescription = "Partager le lien", tint = WaveFlowTheme.colors.ink)
+        }
     }
     if (noter) FeuilleDeNote(titre = titre, note = perso.note, onNoter = perso.onNoter, onDismiss = { noter = false })
 }

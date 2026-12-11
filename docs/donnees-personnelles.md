@@ -198,16 +198,13 @@ efface. L'effacement vaut pour la session désignée à la demande, pas pour
 celle du réessai. La page du compte s'est déjà fermée, et le formulaire de
 connexion ne se montre pas tant que la session reste ouverte.
 
-**D9. Les playlists, les partages et la file du serveur s'ignorent** : ni
-l'instantané ni les changements n'en gardent rien (décision du mainteneur).
-#157 aura ses tables et sa migration. **Comme ce lot fait avancer le curseur
-sans garder ces types, #157 doit reprendre un instantané complet après sa
-migration**, et non les changements depuis le curseur enregistré : ceux-là ne
-redonneraient jamais les playlists créées avant. Il suffit que sa migration
-efface les curseurs (`DELETE FROM synchro_curseurs`) : un compte sans curseur
-prend un instantané à sa prochaine relève (D2), qui remplace toute sa
-projection, et la file d'écritures n'en est pas touchée. Ce lot n'a rien
-d'autre à préparer.
+**D9. Les partages et la file du serveur s'ignorent** : ni l'instantané ni
+les changements n'en gardent rien (décision du mainteneur). Les playlists,
+ignorées par ce lot, sont gardées depuis #157 (`docs/playlists-du-serveur.md`,
+PL3 à PL7) ; comme ce lot avait fait avancer le curseur sans elles, la
+migration de #157 efface les curseurs (PL6) : chaque compte reprend un
+instantané complet à sa prochaine relève (D2), et la file d'écritures n'en
+est pas touchée.
 
 ### Quand relever
 
@@ -501,7 +498,8 @@ seuils :
 **D30. Une migration, de la version 3 à la 4.** Elle ajoute des tables à
 côté des autres, sans toucher à ce qui existe : le curseur par compte, les
 favoris, les notes, l'historique, les signets, les fiches (D27) et la file
-d'écritures. #157 ajoutera la sienne (D9). La base reste `waveflow.db`, que
+d'écritures. #157 ajoute la sienne, de la version 4 à la 5 (PL28 de
+`docs/playlists-du-serveur.md`). La base reste `waveflow.db`, que
 la sauvegarde emporte comme l'historique ; sa file d'écritures, restaurée,
 ne part pas (D21 bis).
 
