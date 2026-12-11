@@ -167,6 +167,22 @@ class SuiviDeLaFileTest {
         assertEquals(1, envois.size)
     }
 
+    @Test
+    fun `un vidage refuse se reessaie a l'arret du service`() {
+        player.setMediaItems(listOf(distante(PISTE_A)))
+        suivi.onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        // La base refuse le vidage (une SQLiteException, par exemple)…
+        accepte = false
+        player.clearMediaItems()
+        suivi.onMediaItemTransition(null, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        // …puis se remet : l'arrêt du service le réessaie.
+        accepte = true
+        suivi.arreter()
+
+        assertEquals(listOf(ADMIN to 3, ADMIN to 3, ADMIN to 3), envois.map { it.first to it.second })
+        assertEquals("[]", JSONObject(envois.last().third.requete.corps!!).getJSONArray("track_ids").toString())
+    }
+
     // Une adresse, sans quoi ExoPlayer refuse l'item ; rien ne la lit.
     private fun distante(id: String): MediaItem =
         MediaItem.Builder().setMediaId("remote:$id").setUri("https://wf.test/$id").build()

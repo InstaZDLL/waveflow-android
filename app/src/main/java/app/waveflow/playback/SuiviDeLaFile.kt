@@ -83,25 +83,32 @@ internal class SuiviDeLaFile(
     /**
      * Vidée, la file part vide sous le compte de la dernière file acceptée,
      * sans quoi le serveur proposerait encore l'ancienne ailleurs. Dans la
-     * chaîne : une file encore en route est acceptée, ou refusée, d'abord.
+     * chaîne : une file encore en route est acceptée, ou refusée, d'abord. Le
+     * droit d'effacer ne se perd qu'à l'acceptation du vidage : refusé, il se
+     * réessaie au prochain événement de la file vide (pause, arrêt).
      */
     private fun vider() = enchainer {
         val quiAvaitEnvoye = envoiNonVide ?: return@enchainer
-        envoiNonVide = null
-        fileDuLecteur(emptyList(), 0, 0L, client)?.let { envoyerSous(quiAvaitEnvoye, it) }
+        val vide = fileDuLecteur(emptyList(), 0, 0L, client) ?: return@enchainer
+        if (envoyerSous(quiAvaitEnvoye, vide)) envoiNonVide = null
     }
 
     private fun envoyerLaFile() {
         val mediaIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+        // Vide, la file n'a plus de piste en cours, ni de compte : elle passe
+        // par le vidage, sous le compte de la dernière file acceptée.
+        if (mediaIds.isEmpty()) {
+            vider()
+            return
+        }
         val ecriture = fileDuLecteur(mediaIds, player.currentMediaItemIndex, player.currentPosition, client)
         if (ecriture == null) {
             enchainer { envoiNonVide = null } // Plus celle du serveur : la vider n'effacera rien.
             return
         }
         val quiEnvoie = compte ?: return
-        val nonVide = mediaIds.isNotEmpty()
         enchainer {
-            if (envoyerSous(quiEnvoie, ecriture) && nonVide) envoiNonVide = quiEnvoie
+            if (envoyerSous(quiEnvoie, ecriture)) envoiNonVide = quiEnvoie
         }
     }
 
