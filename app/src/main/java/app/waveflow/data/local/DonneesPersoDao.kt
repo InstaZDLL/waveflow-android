@@ -205,7 +205,8 @@ interface DonneesPersoDao {
 
     /**
      * Retire tout ce que [compte] garde, et de lui seul (D8 bis) : sa
-     * projection, son curseur, ses fiches et ses écritures en attente. Les
+     * projection, son curseur, ses fiches, ses écritures en attente et la
+     * révision de sa file de lecture (`docs/playlists-du-serveur.md`, PL36). Les
      * écoutes en attente, elles, restent.
      */
     @Transaction
@@ -213,6 +214,7 @@ interface DonneesPersoDao {
         effacerLaProjection(compte)
         effacerLesFiches(compte)
         effacerLesEcritures(compte)
+        effacerLaRevisionDeLaFile(compte)
     }
 
     /**
@@ -286,6 +288,9 @@ interface DonneesPersoDao {
 
     @Query("DELETE FROM fiches_du_serveur WHERE compte = :compte")
     suspend fun effacerLesFiches(compte: String)
+
+    @Query("DELETE FROM revisions_de_la_file WHERE compte = :compte")
+    suspend fun effacerLaRevisionDeLaFile(compte: String)
 
     @Query("DELETE FROM ecritures_en_attente WHERE compte = :compte")
     suspend fun effacerLesEcritures(compte: String)

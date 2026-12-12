@@ -162,6 +162,37 @@ class WaveFlowDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `la migration vers la revision de la file garde la file d'ecritures et les playlists du serveur`() = runTest {
+        creerBaseVersion(5) { base ->
+            base.execSQL(
+                "INSERT INTO ecritures_en_attente (compte, operation_id, methode, chemin, corps, cible, " +
+                    "essayee, essais, remise) VALUES ('c', 'op', 'PUT', 'api/v2/queue', '{\"track_ids\":[]}', " +
+                    "'queue', 1, 0, 0)",
+            )
+            base.execSQL(
+                "INSERT INTO playlists_du_serveur (compte, id, nom, commentaire, publique, maj_le) " +
+                    "VALUES ('c', 'p', 'Route', NULL, 0, 1)",
+            )
+        }
+
+        val base = migree()
+
+        try {
+            // L'écriture de file garde son corps, sans révision : elle repart telle quelle (PL31).
+            val ecritures = base.ecrituresEnAttenteDao()
+            assertEquals("{\"track_ids\":[]}", ecritures.toutes().single().corps)
+            assertEquals("Route", base.playlistsDuServeurDao().lire("c") { emptyList() }.playlists.single().nom)
+            assertEquals(NOM, base.playlistDao().observePlaylists().first().single().name)
+            // La table neuve répond, vide : aucun compte ne tient de révision (PL37).
+            assertNull(ecritures.revisionDeLaFile("c"))
+            ecritures.retenirLaRevision(RevisionDeLaFileEntity("c", 3L))
+            assertEquals(3L, ecritures.revisionDeLaFile("c"))
+        } finally {
+            base.close()
+        }
+    }
+
     /** La base du fichier, ouverte comme l'application l'ouvre : toutes les migrations. */
     private fun migree(): WaveFlowDatabase = Room.databaseBuilder(context, WaveFlowDatabase::class.java, BASE)
         .avecLesMigrations()

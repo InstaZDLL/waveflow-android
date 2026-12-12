@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -47,6 +48,21 @@ class OubliDeLaFileRestaureeTest {
     }
 
     @Test
+    fun `une base revenue d'une sauvegarde oublie la revision de la file qu'elle tenait`() = runTest {
+        val base = WaveFlowDatabase.build(context)
+        base.ecrituresEnAttenteDao().retenirLaRevision(RevisionDeLaFileEntity(COMPTE, 5L))
+        base.close()
+        marque.delete()
+
+        val restauree = WaveFlowDatabase.build(context)
+        val revision = restauree.ecrituresEnAttenteDao().revisionDeLaFile(COMPTE)
+        restauree.close()
+
+        // Elle disait la file du téléphone sauvegardé (PL36).
+        assertNull(revision)
+    }
+
+    @Test
     fun `la meme installation garde sa file d'une ouverture a l'autre`() = runTest {
         mettreDeuxEcrituresEnFile()
 
@@ -82,7 +98,7 @@ class OubliDeLaFileRestaureeTest {
         listOf("a", "b").forEach { cible ->
             base.ecrituresEnAttenteDao().inserer(
                 EcritureEnAttenteEntity(
-                    compte = "https://musique.example#admin",
+                    compte = COMPTE,
                     operationId = "op-$cible",
                     methode = "PUT",
                     chemin = "/api/v2/favorites/track/$cible",
@@ -97,5 +113,9 @@ class OubliDeLaFileRestaureeTest {
     private fun effacerLaBase() {
         val fichier = context.getDatabasePath("waveflow.db")
         listOf("", "-shm", "-wal", "-journal").forEach { File(fichier.path + it).delete() }
+    }
+
+    private companion object {
+        const val COMPTE = "https://musique.example#admin"
     }
 }

@@ -31,8 +31,9 @@ import kotlinx.coroutines.withContext
         EcritureEnAttenteEntity::class,
         PlaylistDuServeurEntity::class,
         PisteDePlaylistEntity::class,
+        RevisionDeLaFileEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class WaveFlowDatabase : RoomDatabase() {
@@ -195,6 +196,22 @@ abstract class WaveFlowDatabase : RoomDatabase() {
         }
 
         /**
+         * Ajoute la révision de la file de lecture que le téléphone tient,
+         * par compte (`docs/playlists-du-serveur.md`, PL36 et PL37). Rien
+         * d'autre ne change : une écriture de file porte sa révision dans son
+         * corps. Sans ligne, un compte n'en tient aucune, et sa prochaine
+         * file la relit (PL29).
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `revisions_de_la_file` (" +
+                        "`compte` TEXT NOT NULL, `revision` INTEGER NOT NULL, PRIMARY KEY(`compte`))",
+                )
+            }
+        }
+
+        /**
          * La base de l'application. Ouverte, elle oublie la file d'écritures
          * d'une sauvegarde restaurée (D21 bis de `docs/donnees-personnelles.md`).
          */
@@ -220,4 +237,5 @@ internal fun RoomDatabase.Builder<WaveFlowDatabase>.avecLesMigrations(): RoomDat
         WaveFlowDatabase.MIGRATION_2_3,
         WaveFlowDatabase.MIGRATION_3_4,
         WaveFlowDatabase.MIGRATION_4_5,
+        WaveFlowDatabase.MIGRATION_5_6,
     )

@@ -133,6 +133,14 @@ class FileDesEcritures(
      */
     private var jetonRefuse: String? = null
 
+    /**
+     * Les comptes dont le serveur a rendu une file sans révision : un serveur
+     * d'avant elle. Leurs files partent sans révision, sans relire la file
+     * avant chaque envoi, jusqu'à la fin du processus
+     * (`docs/playlists-du-serveur.md`, PL34). Lu et écrit par la seule boucle.
+     */
+    private val sansRevision = mutableSetOf<String>()
+
     /** Comment finit une tournée. */
     enum class Issue {
         /** Plus rien à remettre pour le compte ouvert. */
@@ -321,19 +329,88 @@ class FileDesEcritures(
         // refusée, renouvellement impossible hors ligne) n'est pas essayée, et
         // reste remplaçable (D17).
         val jeton = jetonPour(ecriture)
-        // Puis la marque, avant l'envoi : le serveur a pu l'appliquer même sans
-        // réponse, elle ne se remplace plus (D17). Remplacée entre sa lecture
-        // et ici, elle ne part pas : celle qui l'a remplacée vient ensuite.
-        // L'écriture de la marque est le seul point où les deux se tranchent.
+        // Puis, pour une file de lecture, la révision qu'elle remplace, relue
+        // au besoin : une révision qui ne se relit pas la laisse remplaçable
+        // elle aussi (PL31). Puis la marque, avant l'envoi : le serveur a pu
+        // l'appliquer même sans réponse, elle ne se remplace plus (D17).
+        // Remplacée entre sa lecture et ici, elle ne part pas : celle qui l'a
+        // remplacée vient ensuite. L'écriture de la marque, qui fixe aussi le
+        // corps, est le seul point où les deux se tranchent.
         return when (jeton) {
             Jeton.Refuse -> Suite.Fin(Issue.Bloquee)
             Jeton.Indisponible -> Suite.Fin(Issue.Echec)
-            is Jeton.Pret -> if (file.marquerEssayee(ecriture.id) == 0) {
-                Suite.Continue
-            } else {
-                suiteDe(ecriture, envoyer(jeton.appel, ecriture), recue)
+            is Jeton.Pret -> when (val preparee = preparer(ecriture, jeton.appel)) {
+                Preparation.Impossible -> Suite.Fin(Issue.Echec)
+                Preparation.RienAEffacer -> {
+                    Log.i(TAG, "Vidage sans révision tenue : la file du serveur n'est pas celle de ce téléphone")
+                    file.retirer(ecriture.id)
+                    Suite.Continue
+                }
+                is Preparation.Prete -> if (file.marquerEssayeeAvec(ecriture.id, preparee.corps) == 0) {
+                    Suite.Continue
+                } else {
+                    val partie = ecriture.copy(corps = preparee.corps, essayee = true)
+                    suiteDe(partie, envoyer(jeton.appel, partie), recue)
+                }
             }
         }
+    }
+
+    /** Le corps avec lequel une écriture part, décidé avant sa marque. */
+    private sealed interface Preparation {
+        data class Prete(val corps: String?) : Preparation
+
+        /** Un vidage de la file sans révision tenue : il sort sans partir (PL30). */
+        data object RienAEffacer : Preparation
+
+        /** La révision ne se relit pas : l'écriture n'est pas essayée, et reste remplaçable (PL31). */
+        data object Impossible : Preparation
+    }
+
+    /**
+     * Une file de lecture jamais essayée reçoit ici la révision qu'elle
+     * remplace (`docs/playlists-du-serveur.md`, PL29 à PL31, PL34) : la
+     * révision tenue, sinon, pour une file non vide, celle que le serveur
+     * rend à l'instant. Toute autre écriture, et une file déjà essayée,
+     * partent avec leur corps.
+     */
+    private suspend fun preparer(ecriture: EcritureEnAttenteEntity, appel: AuthorizedCall): Preparation {
+        val corps = ecriture.corps
+        if (ecriture.cible != CIBLE_DE_LA_FILE || ecriture.essayee || corps == null) {
+            return Preparation.Prete(corps)
+        }
+        val tenue = file.revisionDeLaFile(ecriture.compte)
+        return when {
+            tenue != null -> Preparation.Prete(corpsAvecLaRevision(corps, tenue))
+            ecriture.compte in sansRevision -> Preparation.Prete(corps)
+            estUnVidageDeLaFile(corps) -> Preparation.RienAEffacer
+            else -> when (val lue = lireLaRevision(appel)) {
+                Lecture.Impossible -> Preparation.Impossible
+                Lecture.SansRevision -> {
+                    sansRevision += ecriture.compte
+                    Preparation.Prete(corps)
+                }
+                is Lecture.Revision -> Preparation.Prete(corpsAvecLaRevision(corps, lue.revision))
+            }
+        }
+    }
+
+    private sealed interface Lecture {
+        data class Revision(val revision: Long) : Lecture
+        data object SansRevision : Lecture
+        data object Impossible : Lecture
+    }
+
+    /** La révision de la file du serveur, lue avec le jeton de l'envoi (PL29). */
+    private suspend fun lireLaRevision(appel: AuthorizedCall): Lecture = try {
+        api.revisionDeLaFile(appel.serverUrl, appel.accessToken)?.let(Lecture::Revision) ?: Lecture.SansRevision
+    } catch (refuse: ServerException.Unauthorized) {
+        Log.i(TAG, "Révision de la file non lue, jeton refusé : la session se renouvellera", refuse)
+        session.expireAccessToken(appel.accessToken)
+        Lecture.Impossible
+    } catch (panne: ServerException) {
+        Log.i(TAG, "Révision de la file non lue : la file attend", panne)
+        Lecture.Impossible
     }
 
     private suspend fun suiteDe(ecriture: EcritureEnAttenteEntity, reponse: Reponse, recue: () -> Unit): Suite =
@@ -342,7 +419,21 @@ class FileDesEcritures(
                 recue()
                 // Elle reste sur l'affichage jusqu'à la relève qui la ramène :
                 // la projection d'ici là est d'avant elle (D16).
-                file.marquerRemise(ecriture.id)
+                if (ecriture.cible == CIBLE_DE_LA_FILE) {
+                    // La révision qu'elle a laissée, avec sa marque (PL32).
+                    file.marquerRemiseDeLaFile(ecriture.id, ecriture.compte, revisionNommee(ecriture.corps)?.plus(1))
+                } else {
+                    file.marquerRemise(ecriture.id)
+                }
+                attente = ATTENTE_MIN
+                Suite.Continue
+            }
+            Reponse.FileDeplacee -> {
+                Log.i(
+                    TAG,
+                    "File de lecture refusée, celle d'un autre appareil reste sur le serveur : ${ecriture.cible}",
+                )
+                file.abandonnerLaFile(ecriture.compte, ecriture.cible)
                 attente = ATTENTE_MIN
                 Suite.Continue
             }
@@ -389,6 +480,13 @@ class FileDesEcritures(
     private sealed interface Reponse {
         data object Recue : Reponse
         data class Abandonnee(val raison: Int?) : Reponse
+
+        /**
+         * `412` `queue_revision_moved` : la file de lecture a bougé depuis la
+         * révision nommée. Elle sort, avec les files de son compte encore à
+         * remettre, sans essai compté (PL33).
+         */
+        data object FileDeplacee : Reponse
 
         /** `409` `conflict` : un nouvel identifiant, et un essai compté. */
         data object Conflit : Reponse
@@ -444,11 +542,15 @@ class FileDesEcritures(
      * écriture gardée (un déplacement ou un retrait dans une playlist) dit que
      * la garde ne tient plus : la piste n'est plus à cette place, et un nouvel
      * identifiant n'y changerait rien. Elle est abandonnée
-     * (`docs/playlists-du-serveur.md`, PL11).
+     * (`docs/playlists-du-serveur.md`, PL11). Le `412` d'une file de lecture
+     * dit qu'un autre appareil a écrit la sienne depuis la révision nommée
+     * (PL33).
      */
     private fun reponseAuRejet(rejet: ServerException.Rejected, ecriture: EcritureEnAttenteEntity): Reponse = when {
         rejet.httpCode == HTTP_CONFLICT && rejet.code == CONFLICT && estGardee(ecriture.chemin) ->
             Reponse.Abandonnee(rejet.httpCode)
+        rejet.httpCode == HTTP_PRECONDITION_FAILED && rejet.code == QUEUE_REVISION_MOVED &&
+            ecriture.cible == CIBLE_DE_LA_FILE -> Reponse.FileDeplacee
         rejet.httpCode == HTTP_NOT_FOUND || rejet.httpCode == HTTP_UNPROCESSABLE ->
             Reponse.Abandonnee(rejet.httpCode)
         rejet.httpCode == HTTP_CONFLICT && rejet.code == CONFLICT -> Reponse.Conflit
@@ -523,8 +625,12 @@ class FileDesEcritures(
         /** Le `code` du `409` d'un identifiant d'opération déjà servi (D20). */
         const val CONFLICT = "conflict"
 
+        /** Le `code` du `412` d'une file de lecture qui a bougé (PL33). */
+        const val QUEUE_REVISION_MOVED = "queue_revision_moved"
+
         private const val HTTP_NOT_FOUND = 404
         private const val HTTP_CONFLICT = 409
+        private const val HTTP_PRECONDITION_FAILED = 412
         private const val HTTP_UNPROCESSABLE = 422
         private const val HTTP_TOO_MANY_REQUESTS = 429
         private val RELAIS_SANS_SERVEUR = setOf(502, 503, 504)

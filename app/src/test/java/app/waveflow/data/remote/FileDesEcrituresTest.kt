@@ -52,6 +52,7 @@ class FileDesEcrituresTest {
     private lateinit var base: WaveFlowDatabase
     private val dao: EcrituresEnAttenteDao get() = base.ecrituresEnAttenteDao()
 
+    /** Les écritures reçues ; les lectures de la révision de la file n'y sont pas. */
     private val recues: MutableList<RecordedRequest> = Collections.synchronizedList(mutableListOf())
 
     /** Le statut que rend la prochaine écriture, et le `code` de son corps d'erreur. */
@@ -72,6 +73,13 @@ class FileDesEcrituresTest {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                // La révision d'une file de lecture, relue avant son premier
+                // envoi : ce serveur ne garde pas de file (révision 0). La
+                // révision a ses propres tests (RevisionDeLaFileTest).
+                if (request.method == "GET") {
+                    return MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                        .setBody("null")
+                }
                 recues += request
                 val (statut, code) = reponse
                 apresLeChoix()
