@@ -247,16 +247,17 @@ class BrowseCallback(
     ): ListenableFuture<MutableList<MediaItem>> {
         // Un ajout venu d'un contrôleur est une demande (D18) ; la pose de
         // Media3, qui passe par ici, a déjà pris la sienne.
-        if (!dansUnePose) nouvelleDemande()
+        val celleCi = if (dansUnePose) demandes else nouvelleDemande()
         val compte = radios?.compte()
         val resolus = addMediaItems(mediaItems)
         if (resolus.isDone) return resolus
-        // D20 : sur le fil du lecteur, une station dont le compte a changé ne
-        // s'ajoute pas, ni ne se pose : la pose de Media3 passe par ici.
+        // Sur le fil du lecteur : l'ajout ne se fait pas si une autre demande
+        // est arrivée depuis, ni, pour une station, si son compte a changé
+        // (D20). La pose de Media3 passe par ici : de même pour elle.
         return Futures.transformAsync(
             resolus,
             { items ->
-                if (posable(items, compte)) {
+                if (demandes == celleCi && posable(items, compte)) {
                     Futures.immediateFuture(items)
                 } else {
                     Futures.immediateCancelledFuture()
