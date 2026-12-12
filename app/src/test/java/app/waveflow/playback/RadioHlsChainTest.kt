@@ -227,6 +227,39 @@ class RadioHlsChainTest {
         assertEquals("aucun segment demandé", emptyList<Long>(), segmentsDemandes())
     }
 
+    @Test
+    fun `un hls sans identifiant de station ne fait ouvrir aucun fichier de l'appareil`() {
+        // D24 : un autre contrôleur pose un HLS sous un identifiant quelconque.
+        // Il est lu comme une station : son initialisation en file:// ne
+        // s'ouvre pas non plus.
+        val fichier = File(app.cacheDir, "fichier-de-l-appareil.mp4").apply { writeBytes(initHls()) }
+        initialisation = fichier.toURI().toString()
+        jouer(MediaItem.Builder().setMediaId("d-un-autre-controleur").setUri(station().streamUrl).build())
+        attendre("la panne") { lecteur.playerError != null }
+
+        val erreur = checkNotNull(lecteur.playerError)
+        assertTrue("une erreur d'entrée-sortie : ${erreur.errorCodeName}", erreur.errorCode in ERREURS_D_ENTREE_SORTIE)
+        assertEquals("aucun segment demandé", emptyList<Long>(), segmentsDemandes())
+    }
+
+    @Test
+    fun `un hls de l'appareil ne se joue pas`() {
+        // D24 : l'application ne joue aucun HLS hors d'une station. Une liste
+        // posée en file:// par un autre contrôleur, avec ses segments à côté,
+        // n'est pas lue par les sources locales : elle échoue sans rien jouer.
+        val dossier = File(app.cacheDir, "hls-de-l-appareil").apply { mkdirs() }
+        File(dossier, "init.mp4").writeBytes(initHls())
+        (0L until SEGMENTS_LOCAUX).forEach { File(dossier, "seg$it.m4s").writeBytes(segmentHls(it, SECONDES_LOCALES)) }
+        val liste = File(dossier, "direct.m3u8").apply {
+            writeText(listeHlsEnDirect(0L, SEGMENTS_LOCAUX.toInt(), SECONDES_LOCALES) + "#EXT-X-ENDLIST\n")
+        }
+        jouer(MediaItem.Builder().setMediaId("d-un-autre-controleur").setUri(liste.toURI().toString()).build())
+        attendre("la panne") { lecteur.playerError != null }
+
+        val erreur = checkNotNull(lecteur.playerError)
+        assertTrue("une erreur d'entrée-sortie : ${erreur.errorCodeName}", erreur.errorCode in ERREURS_D_ENTREE_SORTIE)
+    }
+
     // --- La lecture (D11, D14) ---
 
     @Test
@@ -338,6 +371,10 @@ class RadioHlsChainTest {
         const val STATION = "7"
         const val LISTE = "direct.m3u8"
         const val LISTE_SANS_SUFFIXE = "direct.m3u"
+
+        /** La liste de l'appareil : trois segments d'une seconde, finie. */
+        const val SEGMENTS_LOCAUX = 3L
+        const val SECONDES_LOCALES = 1
         const val SEMENCE = 24
         const val SEGMENT_S = 2
         const val SEGMENT_MS = SEGMENT_S * 1_000L

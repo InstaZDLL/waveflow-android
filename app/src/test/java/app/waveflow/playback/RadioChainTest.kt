@@ -140,6 +140,25 @@ class RadioChainTest {
     }
 
     @Test
+    fun `une adresse http sans identifiant de station n'entre pas dans le cache`() {
+        // D6 : un autre contrôleur pose une adresse http sous un identifiant
+        // quelconque. L'application n'en pose que pour une station : elle est
+        // lue comme une station, et n'écrit rien dans le cache des pistes.
+        repondre = {
+            MockResponse()
+                .setHeader("Content-Type", "audio/x-matroska")
+                .setBody(Buffer().write(mkv(LONG_FLUX_S)))
+        }
+        jouer(MediaItem.Builder().setMediaId("d-un-autre-controleur").setUri(station().streamUrl).build())
+        attendre("dix secondes chargées") { lecteur.bufferedPosition > 10_000L }
+
+        val ecrits = File(app.cacheDir, "media-serveur").walk()
+            .filter { it.isFile && it.name.endsWith(".exo") }
+            .sumOf { it.length() }
+        assertEquals("octets écrits dans le cache", 0L, ecrits)
+    }
+
+    @Test
     fun `une radio n'offre ni deplacement ni piste voisine, meme dans un format qui s'y prete`() {
         // D11 : un WAV dit sa durée et se déplace ; une radio, jamais.
         repondre = {
