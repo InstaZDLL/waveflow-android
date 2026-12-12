@@ -355,7 +355,12 @@ internal class SuiviDesSignets(
                     player.currentMediaItem?.mediaId == item.mediaId &&
                     player.currentPosition <= ReglesDesSignets.DEBUT_MS
             },
-            sauter = player::seekTo,
+            // Par le rang, comme la reprise de la file (PL23) : le saut dans
+            // la piste courante n'est offert qu'une fois sa source prête, et
+            // l'enveloppe ignore en silence une commande absente. Le saut vers
+            // un rang l'est toujours ; l'ExoPlayer le garde jusqu'à la
+            // préparation.
+            sauter = { player.seekTo(player.currentMediaItemIndex, it) },
         )
     }
 
