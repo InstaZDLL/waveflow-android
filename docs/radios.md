@@ -250,10 +250,8 @@ lire (D4).
   telle quelle : le lecteur l'ouvre et échoue comme aujourd'hui (« La station
   ne répond pas. », ou « Le flux de cette station n'a pas pu être lu. »).
 - Une adresse HLS (`.m3u8`), celle de la station ou celle que sa liste donne,
-  ne se joue pas tant que le module HLS de Media3 n'est pas une dépendance :
-  le lecteur la refuse (`IllegalStateException`, `HlsMediaSource$Factory`
-  introuvable) avant de toucher à la file, et la session rattrape l'erreur.
-  La file ne change pas, et rien n'est dit à l'utilisateur.
+  se joue en HLS (D24). Une liste `.m3u` qui est elle-même une liste de
+  lecture HLS n'est pas une liste de stations : voir D24.
 
 ### Android Auto (#161)
 
@@ -262,7 +260,8 @@ est ouvert.** Elle suit les playlists et précède « Toutes les pistes ». Sans
 compte, elle n'est pas montrée : la place manque à la racine (D21), et une
 section qui ne peut rien lister n'y a pas sa place, comme celle des playlists
 quand il n'y en a aucune. Elle apparaît quand un compte s'ouvre, disparaît
-quand il se ferme, et les navigateurs abonnés en sont prévenus (D22).
+quand il se ferme, et les navigateurs abonnés en sont prévenus (D22). Choix
+tranché par le mainteneur le 12/12 : la section ne s'affiche pas sans compte.
 Demandée par son identifiant, elle se résout pourtant en tout temps, et dit
 sans compte pourquoi elle ne liste rien (D20) : une voiture qui s'y réabonne au
 démarrage, avant que la session ne soit relue, n'est pas refusée.
@@ -307,11 +306,71 @@ qui dit qui suit encore un nœud.
 **D23. Une station se demande aussi de la voix**, par son nom. Les règles sont
 celles de `docs/recherche-vocale.md`, R13 et R14.
 
+### Le HLS (#160)
+
+**D24. Une station HLS se joue en direct, avec les règles de toutes les
+radios.** Le module HLS de Media3 (`media3-exoplayer-hls`, de la même version
+que les autres modules) est une dépendance ; `DefaultMediaSourceFactory` le
+trouve de lui-même.
+
+- **Reconnaître le HLS.** Une adresse dont le chemin finit par `.m3u8` est du
+  HLS : Media3 le reconnaît à ce suffixe, sans tenir compte de la casse
+  (`Util.inferContentType`), et aucun type MIME n'est posé. Une liste `.m3u`
+  dont une ligne commence par `#EXT-X-`, balise propre au HLS (RFC 8216), est
+  une liste de lecture HLS et non une liste de stations : ses entrées sont des
+  segments ou des variantes, qui ne se jouent pas seuls. La station se joue
+  alors sous l'adresse de cette liste, avec le type MIME du HLS
+  (`application/x-mpegURL`) que son suffixe ne dit pas à Media3. Une adresse
+  HLS qui ne dit rien de tel (`/live?format=hls`) n'est pas reconnue, et
+  échoue comme un format illisible.
+- **Aucun jeton, aucun cache (D5, D6).** La liste de lecture, ses relectures,
+  le segment d'initialisation et chaque segment passent par l'aiguillage des
+  radios : une adresse `http` ou `https` ne reçoit pas de jeton et n'entre
+  pas dans le cache, même si chaque segment annonce sa longueur.
+- **Aucun déplacement (D11).** Un direct HLS offre une fenêtre où Media3
+  saurait se déplacer ; la session ne l'offre pas plus que pour un autre
+  flux : les commandes sont retirées d'après l'identifiant de la station, pas
+  d'après le format.
+- **Le titre (D13).** Un flux HLS n'a pas d'ICY : son titre arrive dans un
+  cadre ID3 (`TIT2`), que Media3 rend comme une métadonnée. Il s'affiche
+  comme le `StreamTitle` d'ICY ; les autres cadres (l'artiste, `TPE1`) ne
+  disent rien du titre. Sans titre annoncé, la station montre son nom.
+- **La reprise après une pause (D14).** En pause, Media3 continue de relire
+  la liste et de charger les segments qui paraissent : repris tel quel, il
+  jouerait son tampon, aussi loin derrière le direct que la pause a duré. La
+  reprise de D14 s'applique sans rien de propre au HLS : elle relit la liste
+  et repart de la position par défaut, au début de la fenêtre publiée, dont
+  elle redemande les segments, même déjà chargés.
+- **Les coupures (D15).** Media3 relance de lui-même une liste ou un segment
+  qui échoue, selon sa politique par défaut, et rend la panne au-delà de ses
+  relances. Le compte des coupures rapprochées d'une station (D15) ne prend
+  que les chargements de son, pas les relectures de la liste : relue toutes
+  les quelques secondes sous la même adresse, une liste refusée une fois sur
+  deux, puis servie à la relance, aurait mis la station en panne à sa
+  huitième relecture refusée, alors qu'elle jouait. Chaque segment a son
+  adresse : ses relances s'y comptent, mais Media3 y renonce avant la
+  huitième.
+- **Le retard sur la fenêtre.** Une liste de lecture en direct ne garde que
+  ses derniers segments. Un lecteur qui a pris trop de retard — une liaison
+  qui a calé plus longtemps que la fenêtre — ne trouve plus le segment qu'il
+  voulait, et Media3 s'arrête sur `ERROR_CODE_BEHIND_LIVE_WINDOW` sans se
+  reprendre. Le lecteur repart alors de la position par défaut, près du
+  direct, et se prépare de nouveau, comme le recommande la documentation de
+  Media3 : la station continue, sans erreur dans la session. Ce rattrapage
+  n'a pas de limite : une station qui repartirait sans cesse hors de sa
+  propre fenêtre serait reprise sans fin (non éprouvé, aucune station connue
+  ne le fait).
+- **Ce qui n'est éprouvé que sur la chaîne de test.** La station factice sert
+  des segments fMP4 de PCM, que le moteur audio lit sous Robolectric. Les
+  segments MPEG-TS et l'AAC des vraies stations ne s'y décodent pas, et le
+  titre ID3 n'y est éprouvé que par l'enveloppe, un cadre `TIT2` reçu comme
+  métadonnée, pas par un vrai flux.
+
 ## Ce qui n'est pas fait
 
 - Ajouter, modifier ou supprimer une station depuis l'application.
-- Les flux HLS (`.m3u8`) : `media3-exoplayer-hls` n'est pas une dépendance.
-  Une station HLS ne se joue pas (D18).
+- Une adresse HLS qui ne finit pas par `.m3u8` et n'est pas une liste `.m3u`
+  (D24).
 - Une liste dont l'adresse ne finit pas par `.pls` ou `.m3u` (D18).
 - **Non vérifié** : l'image d'une station dans la liste de la voiture. Elle
   est servie par `/api/v2/artwork/`, qui demande le jeton de session ; Media3
