@@ -3,6 +3,7 @@ package app.waveflow.playback
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaBrowser
@@ -385,6 +386,75 @@ class PlaybackServiceRadiosAutoTest {
         }
 
         assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
+    }
+
+    @Test
+    fun `une station ajoutee a la file ne s'ajoute pas si son compte se ferme pendant sa liste`() {
+        // D20, par un ajout : rien d'autre que la fin de la traduction ne le garde.
+        ouvrirLeCompte()
+        val navigateur = navigateurConnecte()
+        navigateur.setMediaItem(song(1L).toMediaItem())
+        attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
+        val retenue = CountDownLatch(1).also { listeRetenue = it }
+
+        navigateur.addMediaItem(MediaItem.Builder().setMediaId("radio:5").build())
+        attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
+        fermerLeCompte()
+        retenue.countDown()
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
+
+        assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
+    }
+
+    @Test
+    fun `une station touchee ne se pose pas si son compte se ferme une fois sa liste lue`() {
+        // D20 : la liste est lue, et la file attend le fil du lecteur quand le
+        // compte se ferme. Elle n'y est plus posée.
+        ouvrirLeCompte()
+        val navigateur = navigateurConnecte()
+        navigateur.setMediaItem(song(1L).toMediaItem())
+        attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
+
+        fermerEntreLaListeEtLeFil { navigateur.setMediaItem(MediaItem.Builder().setMediaId("radio:5").build()) }
+
+        assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
+    }
+
+    @Test
+    fun `une station demandee de la voix du telephone ne se pose pas si son compte se ferme une fois sa liste lue`() {
+        ouvrirLeCompte()
+        val controleur = lectureConnectee()
+        temoin().setMediaItem(song(1L).toMediaItem())
+        attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
+
+        fermerEntreLaListeEtLeFil { controleur.playFromSearch(VoiceRequest("ma liste", VoiceFocus.Radio)) }
+
+        assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
+    }
+
+    /**
+     * Lance [demande], qui lit la liste `.pls` d'une station, puis ferme le
+     * compte une fois la liste lue, quand la file n'attend plus que le fil du
+     * lecteur. Ce fil est celui du test : il n'avance pas tant que le test ne
+     * l'écoule pas.
+     */
+    private fun fermerEntreLaListeEtLeFil(demande: () -> Unit) {
+        val retenue = CountDownLatch(1).also { listeRetenue = it }
+        demande()
+        attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
+        val filDuLecteur = shadowOf(Looper.getMainLooper())
+        retenue.countDown()
+        val echeance = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_S)
+        while (filDuLecteur.isIdle && System.nanoTime() < echeance) Thread.sleep(PAUSE_MS)
+        assertFalse("la file attend le fil du lecteur", filDuLecteur.isIdle)
+        fermerLeCompte()
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
     }
 
     // --- La voix (R13 à R15) ---

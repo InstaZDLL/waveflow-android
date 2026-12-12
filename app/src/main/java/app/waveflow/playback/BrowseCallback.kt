@@ -251,8 +251,10 @@ class BrowseCallback(
      * Une file dont la résolution attend — la bibliothèque (R11), le réseau
      * pour une station ou une phrase (D18, R14) — ne remplace la file que si
      * aucune autre n'a été demandée entre-temps (R15 de
-     * `docs/recherche-vocale.md`). La vérification se fait sur le fil de la
-     * session, où Media3 pose aussitôt la file qu'elle laisse passer.
+     * `docs/recherche-vocale.md`), et, si elle porte une station, que si le
+     * compte de la demande est encore ouvert (D20 de `docs/radios.md`). La
+     * vérification se fait sur le fil de la session, où Media3 pose aussitôt
+     * la file qu'elle laisse passer.
      */
     override fun onSetMediaItems(
         mediaSession: MediaSession,
@@ -262,11 +264,18 @@ class BrowseCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         val celleCi = ++demandes
+        val compte = radios?.compte()
         val resolue = super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
         if (resolue.isDone) return resolue
         return Futures.transformAsync(
             resolue,
-            { file -> if (demandes == celleCi) Futures.immediateFuture(file) else Futures.immediateCancelledFuture() },
+            { file ->
+                if (demandes == celleCi && posable(file.mediaItems, compte)) {
+                    Futures.immediateFuture(file)
+                } else {
+                    Futures.immediateCancelledFuture()
+                }
+            },
             surLeFilDe(mediaSession.player),
         )
     }
@@ -325,10 +334,15 @@ class BrowseCallback(
 
         val player = session.player
         val celleCi = ++demandes
+        val compte = radios?.compte()
         val played = Futures.transform(
             addMediaItems(listOf(voiceRequestOf(args).toSearchItem())),
             { items ->
-                if (demandes != celleCi) return@transform SessionResult(SessionError.INFO_CANCELLED)
+                if (demandes != celleCi ||
+                    !posable(items, compte)
+                ) {
+                    return@transform SessionResult(SessionError.INFO_CANCELLED)
+                }
                 player.setMediaItems(items)
                 player.prepare()
                 player.play()
@@ -476,6 +490,18 @@ class BrowseCallback(
     /** La station [item] telle qu'elle se joue : sa liste lue (D18). */
     private fun resoudreLaStation(item: MediaItem): ListenableFuture<List<MediaItem>> =
         Futures.transform(resoudreLaListe(item), { listOf(it) }, MoreExecutors.directExecutor())
+
+    /**
+     * Vrai si [file] peut se poser : elle ne porte aucune station, ou le compte
+     * sous lequel elle a été demandée, [compte], est encore ouvert (D20).
+     *
+     * Appelé sur le fil du lecteur, juste avant que la file se pose : la
+     * vérification faite à la fin de [translate] tourne sur le fil où la liste
+     * de la station s'est lue, et le compte peut se fermer avant que la file
+     * n'arrive ici.
+     */
+    private fun posable(file: List<MediaItem>, compte: String?): Boolean =
+        file.none { it.estUneRadio } || radios?.compte() == compte
 
     /** Exécute une tâche sur le fil de [player], aussitôt si l'on y est déjà. */
     private fun surLeFilDe(player: Player): Executor {
