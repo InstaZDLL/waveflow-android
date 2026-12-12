@@ -127,7 +127,13 @@ interface PlaybackController {
     /** Établit la liaison avec le service de lecture. Idempotent. */
     fun connect()
 
-    /** Charge [songs] comme file d'attente et démarre à [startIndex]. */
+    /**
+     * Charge [songs] comme file d'attente et démarre à [startIndex].
+     *
+     * Comme toute lecture, elle lance la liaison au service si rien ne l'a
+     * faite, et part dès qu'elle est établie : la dernière lecture demandée
+     * l'emporte. Les autres commandes, elles, sont ignorées sans liaison.
+     */
     fun play(songs: List<Song>, startIndex: Int)
 
     /**
@@ -173,9 +179,10 @@ interface PlaybackController {
      * Transmet une demande vocale du téléphone au service, qui la résout comme
      * celles d'Android Auto (R10 de `docs/recherche-vocale.md`).
      *
-     * Contrairement aux autres commandes, elle n'est **pas** ignorée avant la
-     * connexion : elle arrive le plus souvent au démarrage à froid, avant la
-     * liaison au service, et part dès que celle-ci est établie.
+     * Comme les lectures, elle n'est **pas** ignorée avant la connexion :
+     * elle arrive le plus souvent au démarrage à froid, avant la liaison au
+     * service, et part dès que celle-ci est établie. Elle ne la lance pas
+     * elle-même, à la différence des lectures (R10).
      */
     fun playFromSearch(request: VoiceRequest)
 

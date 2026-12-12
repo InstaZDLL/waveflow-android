@@ -63,13 +63,16 @@ class Media3PlaybackController(
 
     /**
      * La lecture choisie avant la liaison, lancée à la connexion : une radio,
-     * un épisode de podcast, ou une file du serveur.
+     * un épisode de podcast, une file du serveur ou de l'appareil.
      *
      * Seuls les écrans gardés par la permission audio lient le service ;
      * l'écran Serveur, d'où l'on choisit une radio ou un épisode, ne l'est
      * pas, ni la section du serveur des playlists
      * (`docs/playlists-du-serveur.md`, PL1). Sans la permission, la lecture
      * lance donc elle-même la liaison, et l'attend ici ([jouerOuAttendre]).
+     * Une file de l'appareil y passe aussi : touchée pendant que la liaison
+     * s'établit, elle doit l'emporter sur un contenu du serveur qui l'attendait
+     * déjà. Il en va de même après une session fermée ([oublierLeLecteur]).
      */
     private var pendingLecture: ((MediaController) -> Unit)? = null
 
@@ -117,6 +120,7 @@ class Media3PlaybackController(
             // toujours principal aujourd'hui, mais autant le fixer plutôt que
             // d'en dépendre.
             .setApplicationLooper(Looper.getMainLooper())
+            .setListener(ecouteurDeLaSession)
             .buildAsync()
         controllerFuture = future
         // Une nouvelle tentative : l'échec de la précédente est dit, et une
@@ -130,7 +134,11 @@ class Media3PlaybackController(
                 // Relâché entre-temps ([release]) : ce n'est plus la liaison en cours.
                 if (controllerFuture !== future) return@addListener
                 val ctrl = runCatching { future.get() }.getOrNull()
-                if (ctrl == null) {
+                // Déjà déconnecté : la session s'est fermée avant que cette
+                // réponse ne passe, et [oublierLeLecteur] l'a ignorée, faute
+                // de contrôleur retenu. Garde **non éprouvée** : la fenêtre
+                // tient entre deux messages de la boucle principale.
+                if (ctrl == null || !ctrl.isConnected) {
                     echecDeLaLiaison()
                     return@addListener
                 }
@@ -166,17 +174,46 @@ class Media3PlaybackController(
         if (enAttente) _state.value = _state.value.copy(failure = PlaybackFailure.ServiceUnavailable)
     }
 
+    /** Ce que la session dit du contrôleur lui-même, et non du lecteur. */
+    private val ecouteurDeLaSession = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) = oublierLeLecteur(controller)
+    }
+
+    /**
+     * La session a fermé la liaison (service détruit, session relâchée) alors
+     * que l'application vit encore : le contrôleur est mort, et toute commande
+     * passée par lui resterait sans effet. On l'oublie, avec sa liaison ;
+     * la lecture suivante relie le service ([jouerOuAttendre]), comme au
+     * premier jour. L'état redevient celui d'avant la liaison : la file que
+     * montrait l'écran n'existe plus.
+     *
+     * Media3 dit aussi la déconnexion d'un contrôleur qu'on relâche soi-même
+     * ([release], [echecDeLaLiaison]) : [ctrl] n'est alors plus celui qu'on
+     * retient, et rien ne se fait.
+     */
+    private fun oublierLeLecteur(ctrl: MediaController) {
+        if (ctrl !== controller) return
+        ctrl.removeListener(playerListener)
+        controller = null
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        stopPositionUpdates()
+        ordreAttendu = null
+        _state.value = PlaybackState()
+    }
+
     override fun play(songs: List<Song>, startIndex: Int) {
-        val ctrl = controller ?: return
         if (songs.isEmpty()) return
 
-        // Symétrique de [playShuffled] : démarrer explicitement sur un morceau
-        // veut dire « dans cet ordre ». Sans ça, un aléatoire laissé actif par
-        // une lecture précédente rendrait le bouton Lecture sans effet.
-        ctrl.shuffleModeEnabled = false
-        ctrl.setMediaItems(songs.map { it.toMediaItem() }, startIndex.coerceIn(songs.indices), 0L)
-        ctrl.prepare()
-        ctrl.play()
+        jouerOuAttendre { ctrl ->
+            // Symétrique de [playShuffled] : démarrer explicitement sur un morceau
+            // veut dire « dans cet ordre ». Sans ça, un aléatoire laissé actif par
+            // une lecture précédente rendrait le bouton Lecture sans effet.
+            ctrl.shuffleModeEnabled = false
+            ctrl.setMediaItems(songs.map { it.toMediaItem() }, startIndex.coerceIn(songs.indices), 0L)
+            ctrl.prepare()
+            ctrl.play()
+        }
     }
 
     override fun playRemote(songs: List<RemoteSong>, startIndex: Int) {
@@ -242,16 +279,17 @@ class Media3PlaybackController(
     }
 
     override fun playShuffled(songs: List<Song>) {
-        val ctrl = controller ?: return
         if (songs.isEmpty()) return
 
-        // Le mode aléatoire doit être posé avant la file : Media3 construit
-        // son ordre de lecture au moment où les items arrivent.
-        ctrl.shuffleModeEnabled = true
-        oublierOrdreAttendu()
-        ctrl.setMediaItems(songs.map { it.toMediaItem() }, songs.indices.random(), 0L)
-        ctrl.prepare()
-        ctrl.play()
+        jouerOuAttendre { ctrl ->
+            // Le mode aléatoire doit être posé avant la file : Media3 construit
+            // son ordre de lecture au moment où les items arrivent.
+            ctrl.shuffleModeEnabled = true
+            oublierOrdreAttendu()
+            ctrl.setMediaItems(songs.map { it.toMediaItem() }, songs.indices.random(), 0L)
+            ctrl.prepare()
+            ctrl.play()
+        }
     }
 
     override fun playRemoteShuffled(songs: List<RemoteSong>) {
@@ -442,8 +480,10 @@ class Media3PlaybackController(
         pendingLecture = null
         ordreAttendu = null
         controller?.removeListener(playerListener)
-        controllerFuture?.let { MediaController.releaseFuture(it) }
+        // Oublié avant d'être relâché : la déconnexion que Media3 en dit ne
+        // le vise plus ([oublierLeLecteur]).
         controller = null
+        controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         _state.value = PlaybackState()
     }
