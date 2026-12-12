@@ -1,12 +1,14 @@
 # La bibliothèque unifiée : un filtre de source, comme sur le bureau
 
-**Une conception, à valider avant le code.** Rien de ce qui suit n'est
-construit. Comme pour les données personnelles (`docs/donnees-personnelles.md`)
-et les playlists du serveur (`docs/playlists-du-serveur.md`), les règles sont
-écrites d'abord. Chaque règle dit ce qu'on doit observer, pour pouvoir
-s'éprouver par un test, et donne sa raison. Une règle qui change se change ici
-d'abord. Les choix qui reviennent au mainteneur sont rassemblés à la fin, dans
-« Les questions à trancher ».
+Règles arrêtées **avant le code**, comme celles des données personnelles
+(`docs/donnees-personnelles.md`) et des playlists du serveur
+(`docs/playlists-du-serveur.md`). Rien de ce qui suit n'est encore construit.
+Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver par un test,
+et donne sa raison. Une règle qui change se change ici d'abord.
+
+Les sept choix de produit que la conception laissait ouverts ont été tranchés
+par le mainteneur le 13/12, avant le code. Ils sont écrits dans « Les
+décisions du 13/12 », et les règles U1 à U24 les appliquent.
 
 Issue #176 (lot 25, vague 9). Ce qui est dit des trois dépôts a été lu dans
 leur code :
@@ -134,11 +136,12 @@ exclut un titre du serveur lié `confirmed` à un titre local disponible.
 L'en-tête de la RFC-006 dit encore « Implementation: none yet » : c'est lui
 qui est périmé.
 
-Ce lot ne dédoublonne pas : l'issue l'exclut, et Android n'a aucun des
+Ce chantier ne dédoublonne pas : l'issue l'exclut, et Android n'a aucun des
 prérequis (le hash complet des fichiers locaux, les liens prouvés). Mais
 « s'aligner sur le bureau » ne veut donc pas dire qu'un album présent des
 deux côtés apparaît deux fois sur le bureau : il n'y apparaît qu'une fois
-quand la preuve existe. Voir la question Q1.
+quand la preuve existe. Les prérequis de la RFC-006 sur Android ont leur
+issue, #177, qui dépend de la copie du catalogue (BU2) : voir la décision Q1.
 
 ## Ce qu'Android a aujourd'hui
 
@@ -252,12 +255,48 @@ les deux sources.**
   par bibliothèque** : *déduit*, un même artiste présent dans deux
   bibliothèques d'un compte paraît deux fois dans `/api/v2/artists`.
 
+## Les décisions du 13/12
+
+La conception posait sept questions. Le mainteneur les a tranchées le 13/12 ;
+chacune dit les règles qu'elle fixe.
+
+**Q1. Pas de dédoublonnage dans ce chantier.** U22 tient : un élément présent
+des deux côtés se montre deux fois sous « Tout ». Les prérequis de la RFC-006
+sur Android (le hash BLAKE3 du fichier entier de chaque titre de l'appareil,
+puis les liens prouvés) ont leur issue, #177, qui dépend de la copie du
+catalogue (BU2) : c'est la copie qui porte le `full_hash` des titres du
+serveur.
+
+**Q2. Le catalogue du serveur se copie dans Room** (l'option B de la partie
+suivante). Les règles U13 à U15 et le lot BU2 en découlent ; la fusion de
+pages au fil du défilement est écartée.
+
+**Q3. La pastille Serveur ne garde que les Radios, les Podcasts et le
+compte**, avec l'écran de connexion sans session. Les albums, les artistes et
+les titres du serveur passent dans les listes mêlées de la Bibliothèque, sous
+le filtre. Voir « La pastille Serveur » et le lot BU5.
+
+**Q4. Le premier relevé ne part que sur un réseau non facturé.** Ensuite, la
+relève par le flux d'événements suit sur tout réseau. Tant que le premier
+relevé n'a pas abouti, « Tout » montre l'appareil seul, avec un avis. Voir
+U13 et U14.
+
+**Q5. Les articles s'ignorent dans le tri des noms**, comme sur le bureau
+(« The », « Le », « Les »…), **sans réglage** pour l'éteindre. Voir U8.
+
+**Q6. Les playlists gardent PL1**, leurs deux sections séparées. Le filtre ne
+vaut que pour Albums, Artistes, Titres et la Recherche. Voir U3.
+
+**Q7. Les libellés sont « Tout », « Appareil » et « Serveur ».** Le troisième
+ne prend pas le nom d'hôte du serveur. Voir U1.
+
 ## 1. Le chargement sous « Tout »
 
 Deux façons de mêler une liste en mémoire, celle de l'appareil, et une liste
-qui arrive du serveur.
+qui arrive du serveur. La seconde, la copie, a été retenue le 13/12 (Q2) ;
+la première reste décrite pour la raison du choix.
 
-### Option A : fusionner des pages au fil du défilement
+### Option A, écartée : fusionner des pages au fil du défilement
 
 Les deux listes sont triées par la même clé, et on les fusionne comme deux
 paquets de cartes triés : à chaque pas, la plus petite des deux têtes. La
@@ -312,7 +351,7 @@ Les risques :
 - **Aucun pas vers la RFC-006**, qui demande les deux catalogues en entier
   sur l'appareil.
 
-### Option B : une copie du catalogue du serveur dans Room
+### Option B, retenue : une copie du catalogue du serveur dans Room
 
 Le catalogue du compte se copie dans Room, sous la clé du compte (D1),
 comme les playlists du serveur (PL3) : les albums, les artistes et les
@@ -340,7 +379,7 @@ Ce que ça demande :
   copie ne cite ne se montre plus**, et sort de la copie à la relève. Ses
   comptes (albums, titres) se comptent dans la copie, jamais sur la fiche
   du serveur, qui ne reçoit pas d'événement quand ils changent. Un `409`
-  refait le relevé complet de cette bibliothèque.
+  demande le relevé complet de cette bibliothèque (U14).
 - **Une migration** de Room (version 5 à 6) : trois tables et une table de
   curseurs, toutes sous la clé du compte.
 - **Son effacement** avec le reste du compte, par « Se déconnecter et effacer
@@ -369,14 +408,16 @@ Les risques :
 - **Un relevé interrompu ou décalé** : la pagination par `offset` n'est
   stable que si le catalogue ne bouge pas. Un relevé se vérifie donc par le
   curseur d'événements de sa bibliothèque, et se refait s'il a bougé (U15) ;
-  pendant ce temps, la liste montre ce qui est arrivé, en le disant (U13).
+  pendant ce temps, les listes montrent ce qu'elles montraient avant, et
+  l'avis de U13 le dit.
 - **Un catalogue que le serveur ne laisse plus voir** : la bibliothèque dont
   le compte n'est plus membre cesse de répondre ; sa copie se retire au
   relevé suivant. Ce que l'appareil a déjà reçu y reste jusque-là, ce que la
   RFC-007 accepte de tout cache (décision 2).
 - **La batterie et le forfait** : le premier relevé est gros. Il ne part
-  qu'avec une session ouverte et l'application au premier plan, ou sur un
-  réseau non facturé (question Q4).
+  que sur un réseau non facturé (décision Q4, U14) ; sur un téléphone qui
+  ne voit jamais de Wi-Fi, le serveur ne paraît pas dans les listes, et
+  l'avis de U13 le dit.
 
 Ce que ça rapporte :
 
@@ -406,7 +447,7 @@ raison écrite plus haut : l'ordre d'une page du serveur dépend de lignes pas
 encore reçues. Puis il a changé de collation (`FOLD`, `NAME`) pour un ordre
 de lecteur, ce qu'aucune fusion de pages du serveur actuel ne permet.
 
-### La recommandation : l'option B
+### La décision : l'option B (Q2, 13/12)
 
 **Une copie du catalogue dans Room, sous la clé du compte.** C'est le seul
 chemin qui donne à Android le même ordre que le bureau, les mêmes tris pour
@@ -414,25 +455,21 @@ les deux sources, des comptes justes et des listes hors ligne. Le serveur
 offre déjà tout ce qu'elle demande (`/api/v2/songs` trié et paginé, le flux
 d'événements, `full_hash`) : aucune demande au serveur n'est nécessaire. Le
 prix est un lot de données de la taille du lot A de la vague 7, découpé
-ci-dessous pour que le filtre arrive tôt.
-
-L'option A reste défendable si le mainteneur veut le filtre vite et accepte
-l'ordre `NOCASE` et l'absence de comptes et d'artistes triés autrement que
-par nom. Voir la question Q2.
+ci-dessous pour que le filtre arrive tôt. L'option A aurait livré le filtre
+plus vite, mais rangé par `NOCASE`, sans comptes, et sans tri des artistes
+autre que le nom.
 
 ## Les règles
-
-Les règles qui suivent supposent l'option B. Celles que l'option A
-changerait le disent.
 
 ### Le filtre
 
 **U1. Trois valeurs : « Tout », « Appareil » et « Serveur », « Tout » par
-défaut.** Le bureau dit « Tout », « Cet appareil » et « Serveur » ;
-« Appareil » tient mieux dans une pastille de téléphone et reprend le mot
-que l'application donne déjà à cette source (« Aucun morceau sur
-l'appareil »). Le défaut est celui du bureau : la bibliothèque montre tout
-ce qu'on a.
+défaut** (décision Q7). Le bureau dit « Tout », « Cet appareil » et
+« Serveur », ou le nom d'hôte du serveur quand il le connaît ; Android garde
+« Serveur », sans nom d'hôte. « Appareil » tient mieux dans une pastille de
+téléphone et reprend le mot que l'application donne déjà à cette source
+(« Aucun morceau sur l'appareil »). Le défaut est celui du bureau : la
+bibliothèque montre tout ce qu'on a.
 
 **U2. Le filtre se garde par compte**, sous la clé de compte de D1, dans le
 DataStore des réglages. Un compte qui n'a jamais choisi a « Tout ». Une
@@ -441,12 +478,13 @@ valeur écrite par une version plus récente ne doit pas cacher la moitié de
 la bibliothèque. La raison du « par compte » : le bureau le garde par profil,
 et sur Android le compte tient lieu de profil.
 
-**U3. Un seul filtre pour Albums, Artistes et Titres.** Le changer dans une
-vue le change dans les deux autres. Les Playlists gardent leur section « Sur
-le serveur » (PL1) et les Favoris restent ceux du serveur (D26) : ni l'une
-ni l'autre ne reçoit le filtre dans ce chantier. La raison : PL1 est une
-décision du 30/08 que ce lot ne rouvre pas ; le bureau, lui, applique le
-filtre aux playlists (question Q6).
+**U3. Un seul filtre pour Albums, Artistes, Titres et la Recherche**
+(décision Q6). Le changer dans une vue le change dans les autres. Les
+Playlists gardent leurs deux sections, celles de l'appareil puis « Sur le
+serveur » (PL1), et les Favoris restent ceux du serveur (D26) : ni l'une ni
+l'autre ne reçoit le filtre. C'est un écart voulu avec le bureau, qui
+applique le filtre aux playlists : PL1 est une décision du 30/08, confirmée
+le 13/12.
 
 **U4. Le filtre se montre dans la rangée du compte et du tri**, sous les
 pastilles, et reste visible quand il vide la liste. Une liste que le filtre
@@ -466,10 +504,11 @@ session, Albums, Artistes et Titres montrent la copie du serveur, sans
 filtre ni marque, et l'invite habituelle, avec son bouton, se pose au-dessus
 de la liste, à la place de ce que l'appareil y aurait mis. Le scan et la
 liaison au lecteur ne partent pas ; une lecture lancée d'un élément du
-serveur la lance elle-même, comme PL1 le fait pour les playlists. Sans
-session et sans permission, la vue reste la porte entière, comme
-aujourd'hui. La raison : rien de ce que montre le serveur ne lit l'appareil
-(PL1, décision du 11/12).
+serveur la lance elle-même, comme PL1 le fait pour les playlists. Tant que
+le premier relevé n'a pas abouti, la liste du serveur est vide et l'avis de
+U13 tient sa place, sous l'invite. Sans session et sans permission, la vue
+reste la porte entière, comme aujourd'hui. La raison : rien de ce que montre
+le serveur ne lit l'appareil (PL1, décision du 11/12).
 
 **U7. Un changement de compte change de filtre et de copie d'un même pas.**
 Le filtre gardé du nouveau compte et sa copie remplacent ceux de l'ancien ;
@@ -485,22 +524,23 @@ puis les accents sans la casse, puis le texte brut), `NAME` pour les noms
 d'albums et d'artistes, comparés sur la clé canonique du bureau
 (`normalize_name`, portée elle aussi) : `FOLD` sur la clé privée d'un
 article initial de la liste du bureau, puis `FOLD` sur la clé entière
-(« Kills » avant « The Kills », « Abba » avant « A-ha »). U10 ne départage qu'après tout cela. La règle est écrite en
-Kotlin, éprouvée sur les cas du bureau (« Émilie » avant « Zoé », « Björk » à côté de « bjork », « The Beatles »
-sous B, « Les Rita Mitsouko » sous R), et **elle s'applique aussi quand
-seul l'appareil est montré**. La raison : une règle par source ferait
+(« Kills » avant « The Kills », « Abba » avant « A-ha »). U10 ne départage
+qu'après tout cela. La règle est écrite en Kotlin, éprouvée sur les cas du
+bureau (« Émilie » avant « Zoé », « Björk » à côté de « bjork », « The
+Beatles » sous B, « Les Rita Mitsouko » sous R), et **elle s'applique aussi
+quand seul l'appareil est montré**. La raison : une règle par source ferait
 sauter un album de place quand on change de filtre. Cela change l'ordre
 actuel de l'appareil : « Émilie » quitte la fin de la liste.
 
+- **L'article initial s'écarte toujours, sans réglage** (décision Q5) : c'est
+  le comportement par défaut du bureau, et Android n'offre pas de quoi
+  l'éteindre. La liste des articles est celle du bureau, à garder alignée
+  avec elle (`collation.rs`, `src/lib/sortName.ts`).
 - Le SQLite du framework, celui de Room ici, ne laisse pas une application
   déclarer sa propre collation, et ses collations `UNICODE` et `LOCALIZED`
   (celles d'ICU) ne sont pas celles du bureau ni n'écartent d'article : le
-  tri se fait en mémoire, comme aujourd'hui pour les albums.
-  Une clé repliée peut se calculer à l'écriture de la copie pour l'accélérer.
-- L'article écarté suit le réglage par défaut du bureau ; Android n'a pas de
-  réglage pour l'éteindre (question Q5).
-- *Option A* : la règle serait `NOCASE`, puis l'identifiant, celle du
-  serveur, et non celle du bureau.
+  tri se fait en mémoire, comme aujourd'hui pour les albums. Une clé
+  repliée peut se calculer à l'écriture de la copie pour l'accélérer.
 
 **U9. Une valeur absente se range en dernier**, quel que soit le tri : un
 titre sans artiste après tous les artistes nommés, sous « Artiste inconnu ».
@@ -528,13 +568,12 @@ id`).
 | Artistes | Nombre de titres | compté | compté dans la copie |
 
 Aucun tri nouveau dans ce chantier : l'année, la durée ou la note du bureau
-viendront avec leur propre issue. Sous l'option B, aucun tri n'est « inconnu
-du serveur » : le client trie la copie. *Option A* : « Nombre de titres »
-n'existe pas sur le serveur ; il disparaîtrait sous « Tout » et « Serveur »
-et ne resterait que sous « Appareil ». L'ajout récent d'un album n'a pas
-tout à fait le même sens des deux côtés (la piste la plus récente sur
-l'appareil, la création de l'album sur le serveur) : l'écart est accepté,
-les deux disent « arrivé récemment ».
+viendront avec leur propre issue. Aucun tri n'est « inconnu du serveur » :
+le client trie la copie, et compte lui-même ce que le serveur ne trie pas
+(« Nombre de titres »). L'ajout récent d'un album n'a pas tout à fait le
+même sens des deux côtés (la piste la plus récente sur l'appareil, la
+création de l'album sur le serveur) : l'écart est accepté, les deux disent
+« arrivé récemment ».
 
 **U12. Le tri choisi se garde comme aujourd'hui**, par vue, dans l'état
 sauvé de sa route ; il ne dépend pas du filtre. La raison : changer de filtre
@@ -542,25 +581,57 @@ ne doit pas changer d'ordre.
 
 ### Le chargement
 
-**U13. Sous « Tout », une liste montre ce que les deux sources ont déjà**,
-sans attendre l'autre. Une copie jamais relevée, ou en cours de premier
-relevé, laisse l'appareil se montrer, avec une ligne discrète : « Catalogue
-du serveur en cours de lecture… ». Une relève en échec ne vide rien : la
-copie reste, et la ligne dit « Serveur injoignable » avec « Réessayer ». Une
-copie restée partielle (U15) le dit de même : « Catalogue du serveur
-incomplet ». Sous « Serveur », la même ligne se montre. La raison : le
-serveur ne doit jamais rendre la bibliothèque de l'appareil plus lente à
-paraître, et une liste incomplète ne doit pas passer pour entière.
+**U13. Tant que le premier relevé d'un compte n'a pas abouti, « Tout »
+montre l'appareil seul, avec un avis** (décision Q4). L'avis est une ligne
+discrète au-dessus de la liste, qui dit pourquoi le serveur n'y est pas :
+« Le catalogue du serveur se lira sur un réseau non facturé (Wi-Fi). » tant
+que le relevé attend ce réseau, « Catalogue du serveur en cours de
+lecture… » pendant qu'il se fait. Sous « Serveur », l'avis tient lieu de
+liste. La liste du serveur ne paraît qu'une fois le relevé complet (U15),
+jamais à moitié : un premier relevé interrompu ne montre rien de ce qu'il a
+déjà reçu.
 
-**U14. La copie se relève à l'ouverture d'une session, à l'ouverture de la
-Bibliothèque si la dernière relève date de plus de quinze minutes, et sur
-« Réessayer ».** Une seule relève à la fois, comme D11. La raison : le
-catalogue d'un serveur change peu ; le flux d'événements rend une relève
-sans changement presque gratuite. Le seuil est à confirmer (question Q4).
+Ensuite, les listes montrent la copie telle qu'elle est, sans attendre une
+relève. Une relève en échec ne vide rien : la copie reste, et l'avis dit
+« Serveur injoignable » avec « Réessayer ». Une copie restée partielle
+(U15), ou qui attend un relevé complet (U14), le dit de même : « Catalogue
+du serveur incomplet ». La raison : le serveur ne doit jamais rendre la
+bibliothèque de l'appareil plus lente à paraître, et une liste incomplète
+ne doit pas passer pour entière.
+
+**U14. Deux sortes de relève, deux règles de réseau** (décision Q4) :
+
+- **un relevé complet** (le premier relevé d'un compte, le relevé d'une
+  bibliothèque que le compte vient de rejoindre, celui qu'un `409` demande,
+  et celui qui suit trois essais décalés, U15) **ne part que sur un réseau
+  non facturé** (`NET_CAPABILITY_NOT_METERED`). Il attend ce réseau ; s'il
+  le perd en chemin, il s'arrête à sa page et reprend selon U15. La raison :
+  c'est le gros du réseau, des dizaines de Mo pour un grand catalogue ;
+- **une relève par le flux d'événements** part **sur tout réseau** : à
+  l'ouverture d'une session, à l'ouverture de la Bibliothèque si la
+  dernière relève date de plus de **quinze minutes**, et sur « Réessayer ».
+  La raison : le catalogue d'un serveur change peu, et une relève sans
+  changement ne coûte que la liste des bibliothèques et une requête par
+  bibliothèque.
+
+Un relevé complet qui échoue autrement que par la perte de son réseau (le
+serveur injoignable, un `5xx`) s'arrête à sa page, et l'avis de U13 dit
+« Serveur injoignable » avec « Réessayer », même avant le premier relevé
+abouti. « Réessayer », comme l'ouverture de la Bibliothèque passé le seuil,
+relance ce qui attend : le relevé complet si le réseau n'est pas facturé,
+la relève par le flux sinon. Un relevé complet n'attend donc jamais un
+réseau qu'il a déjà.
+
+Une seule relève à la fois, comme D11. Un relevé complet qui attend son
+réseau n'est pas en cours : il n'empêche pas les relèves par le flux des
+autres bibliothèques du compte.
 
 **U15. Un relevé ne vaut que si sa bibliothèque n'a pas bougé pendant
-lui.** Il se fait bibliothèque par bibliothèque (`library_id`), page par
-page, chaque page écrite dans sa transaction. La tête du flux de la
+lui.** Il se fait bibliothèque par bibliothèque, page par page, chaque page
+écrite dans sa transaction. Les trois listes du serveur prennent un filtre
+`library_id`, et chaque album, artiste et titre qu'elles rendent porte le
+sien : chaque ligne de la copie le garde, et le relevé d'une bibliothèque
+ne touche que ses lignes, jamais celles d'une autre bibliothèque du compte. La tête du flux de la
 bibliothèque (`events_cursor` de `GET /api/v2/libraries`) se lit **avant**
 le relevé et se relit **après**. Le curseur de départ est toujours cette
 tête, jamais un `0` posé par défaut : sur un flux élagué, `after=0` répond
@@ -575,9 +646,11 @@ suivantes :
 - **une tête plus avancée** : le relevé se refait, depuis la première page.
   Un retrait ou un titre renommé pendant le relevé décale l'`offset` des
   pages suivantes, et une ligne inchangée peut glisser dans une page déjà
-  lue : aucun événement ne la ramènerait. Après trois essais, la copie
-  garde ce qu'elle a, se dit partielle (U13), et la relève suivante refait
-  le relevé.
+  lue : aucun événement ne la ramènerait. Après trois essais, le relevé
+  s'arrête et repart à la prochaine occasion de U14 (ouverture de la
+  Bibliothèque passé le seuil, « Réessayer »), sur un réseau non facturé.
+  Une copie déjà montrée garde ce qu'elle a et se dit incomplète (U13) ; un
+  premier relevé ne montre toujours rien.
 
 Un relevé interrompu reprend à sa page si la tête n'a pas bougé depuis
 son début, et depuis la première sinon, pour la même raison. Le relevé qui
@@ -607,9 +680,10 @@ l'appareil. La raison : le lecteur n'a pas de file mixte (`playFrom` et
 
 ### La recherche
 
-**U19. La Recherche suit le filtre de la Bibliothèque**, avec la même marque
-de provenance. La raison : l'issue le demande (point 4). **C'est un écart
-avec le bureau**, dont la recherche ignore le filtre et ne lit que le local.
+**U19. La Recherche suit le filtre de la Bibliothèque** (U3), avec la même
+marque de provenance. La raison : l'issue le demande (point 4), et la
+décision Q6 le confirme. **C'est un écart avec le bureau**, dont la
+recherche ignore le filtre et ne lit que le local.
 
 **U20. Une seule règle de correspondance, celle de l'appareil**, appliquée
 à la copie comme à l'appareil : la requête et les champs repliés, un début de
@@ -619,49 +693,49 @@ recherche du serveur range par ordre alphabétique `NOCASE`, ne cherche que
 des débuts de mots et trouve un album par le genre de ses pistes ; mêler ses
 résultats à ceux de l'appareil ferait deux règles dans une même liste.
 
-**U21. Tant que la copie n'est pas relevée, la part du serveur vient de
-la copie déjà reçue et de `/api/v2/search`**, une page de 50 par type,
-réunies et sans doublon (un même identifiant ne paraît qu'une fois), puis
-classées par la règle de U20 ; un résultat que la règle de l'appareil ne
-retrouve pas dans ses champs passe après les autres. Cette part est **partielle, et le dit** par la ligne de
-U13 : le serveur ne cherche que des débuts de mots (« mil » ne trouve pas
-« Émilie », que la règle de l'appareil trouve), et seule sa première page
-est lue. Un « Plus de résultats du serveur » au bas de chaque section lit la
-page suivante de ce type (`song_offset`, `album_offset`, `artist_offset`).
-La raison de ne pas faire mieux : la copie, une fois relevée, rend cette
-étape inutile. *Option A* : c'est ainsi que la recherche marcherait
-toujours, avec ses limites.
+**U21. Tant que le premier relevé n'a pas abouti, la Recherche ne cherche
+que dans l'appareil**, avec l'avis de U13 au-dessus des résultats ; sous
+« Serveur », l'avis tient lieu de résultats. Elle n'interroge pas
+`/api/v2/search` en attendant. La raison : la décision Q4 montre l'appareil
+seul jusqu'au relevé, et la Recherche suit la règle de la Bibliothèque
+(U19) ; la recherche du serveur, elle, ne trouve que des débuts de mots
+(« mil » ne trouve pas « Émilie », que la règle de l'appareil trouve) et ne
+se mêlerait pas sous la règle de U20.
 
 ### Ce qui ne change pas
 
 **U22. Aucune fusion, aucun dédoublonnage.** Un album présent sur
 l'appareil et sur le serveur se montre deux fois sous « Tout », une fois par
 source, chacun avec sa page. Deux artistes du serveur de même nom, dans deux
-bibliothèques du compte, restent deux lignes. La raison : l'issue (point 5)
-et la décision du 30/08 ; le dédoublonnage demande les prérequis de la
-RFC-006, et c'est l'objet de la question Q1.
+bibliothèques du compte, restent deux lignes. La raison : l'issue (point 5),
+la décision du 30/08 et la décision Q1 du 13/12 ; le dédoublonnage demande
+les prérequis de la RFC-006, qui ont leur issue, #177, après la copie
+(BU2).
 
 ## La pastille Serveur
 
 Aujourd'hui, elle porte quatre vues (Albums, Artistes, Radios, Podcasts),
 l'écran de connexion sans session, l'entrée du compte et la recherche du
-serveur.
+serveur. Trois options étaient posées : la garder telle quelle (deux chemins
+vers les mêmes albums, rangés de deux façons), la retirer (les Radios, les
+Podcasts et le compte à reloger), ou la garder pour ce que le filtre ne
+couvre pas. La troisième a été retenue le 13/12 (décision Q3).
 
-- **Option 1 : la garder telle quelle.** Rien à déplacer. Mais ses Albums et
-  ses Artistes refont, avec une autre pagination et un autre ordre, ce que
-  montre le filtre « Serveur » : deux chemins vers les mêmes éléments, qui
-  ne se rangent pas pareil.
-- **Option 2 : la retirer.** Le filtre couvre les albums et les artistes.
-  Mais les Radios et les Podcasts doivent trouver une autre place (deux
-  pastilles à elles, ou l'Accueil), et l'écran de connexion et le compte
-  aussi (les réglages les portent déjà).
-- **Option 3, recommandée : la garder pour ce que le filtre ne couvre pas.**
-  Elle perd ses Albums et ses Artistes, et garde les Radios, les Podcasts,
-  la connexion et le compte. Son nom peut rester « Serveur ». Rien ne se
-  perd, et aucun élément n'a plus deux chemins.
+**U23. La pastille Serveur ne garde que les Radios, les Podcasts et le
+compte.** Ses vues Albums et Artistes, et sa recherche dans le catalogue,
+disparaissent : les albums, les artistes et les titres du serveur se
+trouvent dans Albums, Artistes et Titres sous « Tout » ou « Serveur », et
+dans la Recherche (U19). Sans session, elle montre toujours l'écran de
+connexion ; avec une session, l'entrée du compte reste où elle est. Son nom
+reste « Serveur ». Les pages d'album et d'artiste du serveur
+(`SERVER_ALBUM_DETAIL`, `SERVER_ARTIST_DETAIL`) restent : les listes mêlées
+y mènent (U17). La raison : aucun élément n'a plus deux chemins, et rien ne
+perd sa place.
 
-Le choix se fait au dernier lot : les premiers n'y touchent pas. Voir la
-question Q3.
+**U24. La pastille ne change qu'une fois les listes mêlées livrées.** Les
+vues Albums et Artistes de la pastille restent jusqu'au lot BU5, qui suit
+BU3 et BU4. La raison : sans la copie et le filtre, elles sont le seul
+chemin vers le catalogue du serveur.
 
 ## Le découpage en lots
 
@@ -675,56 +749,38 @@ bureau.
 
 **BU2. La copie du catalogue** (gros, données seulement). Les tables sous la
 clé du compte, la migration, le premier relevé par `/albums`, `/artists` et
-`/songs`, la relève par le flux d'événements, le `409`, l'effacement avec le
-compte (U13 à U15). Aucune interface. Éprouvé par
-`MockWebServer` et un vrai Room, comme la relève du lot A de la vague 7.
+`/songs` sur un réseau non facturé, la relève par le flux d'événements sur
+tout réseau, le `409`, l'effacement avec le compte (U14, U15). Aucune
+interface. Éprouvé par `MockWebServer` et un vrai Room, comme la relève du
+lot A de la vague 7.
 
 **BU3. Le filtre et les listes mêlées** (moyen). Le filtre gardé par compte
-(U1 à U7), les listes mêlées et triées (U10 à U12), la marque, l'appui et la
-file (U16 à U18), les états vides. Dépend de BU1 et BU2. Vérifié à
-l'émulateur sur le serveur réel.
+(U1 à U7), les listes mêlées et triées (U10 à U12), l'avis et l'attente du
+premier relevé (U13), la marque, l'appui et la file (U16 à U18), les états
+vides. Dépend de BU1 et BU2. Vérifié à l'émulateur sur le serveur réel.
 
 **BU4. La recherche** (petit). U19 à U21. Dépend de BU2 et BU3.
 
-**BU5. La pastille Serveur** (petit), selon la décision Q3.
+**BU5. La pastille Serveur** (petit). U23 et U24 : ses vues Albums et
+Artistes et sa recherche s'en vont. Dépend de BU3 et BU4.
 
 Hors de ce chantier : les pages d'album et d'artiste du serveur lues dans la
-copie hors ligne, les tris nouveaux (année, durée), le filtre des Playlists
-(Q6) et le dédoublonnage (Q1).
+copie hors ligne, les tris nouveaux (année, durée), et le dédoublonnage, qui
+a son issue (#177) et attend BU2. Le filtre des Playlists n'est pas prévu
+(décision Q6).
 
-*Option A* : BU2 disparaît, remplacé par la fusion de pages et la liste des
-titres du serveur, et BU1 devient le tri `NOCASE` du serveur.
+## Ce qui reste ouvert
 
-## Les questions à trancher
-
-**Q1. Le dédoublonnage.** Le bureau dédoublonne déjà les albums, artistes et
-titres prouvés identiques (WaveFlow#571), alors que l'issue et la décision du 30/08
-l'excluent. Garder Android sans dédoublonnage (recommandé pour ce chantier,
-U22), ou ouvrir une issue pour les prérequis de la RFC-006 : le hash BLAKE3
-du fichier entier de chaque titre de l'appareil, puis les liens prouvés ?
-Hacher des milliers de fichiers sur un téléphone a un coût qu'il faudrait
-mesurer. Et l'en-tête de la RFC-006 du bureau est à corriger
-(« Implementation: none yet »).
-
-**Q2. Le chargement.** La copie dans Room (option B, recommandée), ou la
-fusion de pages (option A), plus rapide à livrer mais rangée par `NOCASE`,
-sans comptes, et sans tri des artistes autre que le nom ?
-
-**Q3. La pastille Serveur.** La garder telle quelle, la retirer, ou la garder
-pour les Radios, les Podcasts et le compte seulement (recommandé) ?
-
-**Q4. Le premier relevé.** Sur tout réseau, ou seulement hors réseau
-facturé ? Et le seuil de relève à l'ouverture de la Bibliothèque : quinze
-minutes ?
-
-**Q5. Les articles.** Écarter « The », « Le », « Les »… du tri des noms
-comme le bureau par défaut (recommandé), avec ou sans réglage pour
-l'éteindre ?
-
-**Q6. Les playlists.** PL1 les montre en deux sections ; le bureau leur
-applique le filtre. Garder PL1 (recommandé pour ce chantier), ou les passer
-au filtre plus tard ?
-
-**Q7. Le libellé.** « Appareil » (recommandé, le mot de l'application) ou
-« Cet appareil », celui du bureau ? Et le troisième : « Serveur », ou le nom
-d'hôte du serveur comme le bureau quand il le connaît ?
+- **Un téléphone qui ne voit jamais de réseau non facturé** ne relève jamais
+  le catalogue du serveur. Avec les décisions Q3 et Q4 ensemble, une fois
+  BU5 livré, il n'a plus aucun chemin vers les albums, les artistes et les
+  titres du serveur : ni la pastille, ni les listes, ni la Recherche (U21).
+  Seuls l'avis de U13, les radios, les podcasts, les playlists, les favoris
+  et l'historique du serveur lui restent ; un album du serveur ne s'y ouvre
+  plus que depuis une playlist ou un favori. À confirmer avant BU5, ou à
+  corriger par un relevé que l'utilisateur lance lui-même sur son forfait.
+- **Le seuil de quinze minutes** de U14 est une valeur de départ, que la
+  décision Q4 n'a pas discutée : à revoir à l'usage.
+- **L'en-tête de la RFC-006 du bureau** dit encore « Implementation: none
+  yet » alors que WaveFlow#571 l'a mise en œuvre. Le corriger revient au
+  dépôt du bureau, pas à celui-ci.
