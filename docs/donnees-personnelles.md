@@ -233,6 +233,11 @@ avant le disque ne confirme rien.
   avant (l'utilisateur se reconnecte). Un fichier corrompu est dans ce cas :
   rien ne s'efface, et c'est voulu, parce qu'une lecture ratée ne dit pas
   qu'une fermeture a eu lieu.
+- **Une reprise qui échoue** ne bloque pas la session : la base qui refuse
+  arrête la reprise, et les comptes effacés jusque-là sortent des
+  fermetures. Toute autre panne (une base qui ne s'ouvre pas, par exemple)
+  laisse toutes les fermetures pour le démarrage suivant. Dans les deux cas,
+  la session relue se publie, celle d'un autre compte comprise.
 - **Une sauvegarde d'Android** ne restaure pas les fermetures : le fichier
   de la session est exclu de la sauvegarde et du transfert d'appareil
   (`data_extraction_rules.xml`). Les données restaurées restent jusqu'à

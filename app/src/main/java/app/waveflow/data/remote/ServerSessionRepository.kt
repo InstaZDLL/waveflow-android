@@ -162,8 +162,9 @@ class ServerSessionRepository(
      * ni renouvellement, qui attendent ce verrou, ni écran, qui attend
      * [restored].
      *
-     * @param reprendre ne lève pas : une panne s'y journalise, et rend les
-     *   comptes effacés jusque-là.
+     * @param reprendre journalise une panne de la base, et rend les comptes
+     *   effacés jusque-là. S'il lève autre chose, toutes les fermetures
+     *   restent pour le démarrage suivant, et la session se relit quand même.
      */
     suspend fun restore(reprendre: suspend (fermees: Set<String>) -> Set<String> = { emptySet() }) = mutex.withLock {
         try {
@@ -187,7 +188,21 @@ class ServerSessionRepository(
             Log.w(TAG, "Fermetures pour effacer illisibles, aucun effacement repris", illisible)
             emptySet()
         }
-        val effaces = if (fermees.isEmpty()) emptySet() else reprendre(fermees)
+        val effaces = if (fermees.isEmpty()) {
+            emptySet()
+        } else {
+            try {
+                reprendre(fermees)
+            } catch (annulation: CancellationException) {
+                throw annulation
+            } catch (panne: Exception) {
+                // Une reprise qui échoue n'empêche pas de relire la session,
+                // d'un autre compte peut-être : rien ne se dit effacé, et les
+                // fermetures attendent le démarrage suivant.
+                Log.w(TAG, "Effacements confirmés non repris", panne)
+                emptySet()
+            }
+        }
         if (effaces.isNotEmpty()) oublierLesFermetures(effaces)
     }
 

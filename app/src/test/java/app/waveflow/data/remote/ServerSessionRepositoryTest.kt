@@ -458,6 +458,25 @@ class ServerSessionRepositoryTest {
     }
 
     @Test
+    fun `une reprise qui leve hors de la base laisse les fermetures, et la session se publie`() = runTest {
+        // Bruno a été fermé pour être effacé, puis admin s'est connecté.
+        val store = FakeSessionStore()
+        store.fermerPourEffacer(BRUNO)
+        store.write(connectedSession())
+        val repository = repository(store = store)
+
+        repository.restore { throw IllegalStateException("base qui ne s'ouvre pas") }
+
+        assertEquals(
+            "la session d'admin ne dépend pas de l'effacement de bruno",
+            connectedSession(),
+            repository.session.value,
+        )
+        assertTrue(repository.restored.value)
+        assertEquals("l'effacement de bruno reste à reprendre", setOf(BRUNO), store.fermees)
+    }
+
+    @Test
     fun `l'effacement fait d'une session rouverte depuis laisse a reprendre la fermeture suivante`() = runTest {
         val store = FakeSessionStore()
         val repository = repository(store = store)
