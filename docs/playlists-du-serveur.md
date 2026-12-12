@@ -349,8 +349,16 @@ l'époque de la dernière file non vide que la file d'écritures a acceptée
 (une file refusée, faute de marque d'installation par exemple, ne compte
 pas), et seulement si aucune file de titres de l'appareil ne l'a remplacée
 depuis. Vider une file que la file d'écritures n'a jamais acceptée n'efface
-pas celle qu'un autre appareil a laissée ; une file acceptée mais pas encore
-partie, hors ligne, est une limite (plus bas). Un vidage que la file
+pas celle qu'un autre appareil a laissée. **Une file acceptée mais pas encore
+partie, hors ligne, n'efface rien non plus** : la file vide la remplace
+(D17), et la file d'écritures dit si l'écriture remplacée a été essayée.
+Jamais essayée, et sans autre file de ce compte encore à remettre (une file
+partie sans réponse qui tranche, qui repartira), le vidage sort avec elle :
+rien ne part, le serveur n'ayant rien reçu de ce téléphone depuis que le
+vidage aurait à effacer. Le vidage compte alors comme accepté, et le droit
+d'effacer se perd. La décision se prend dans la transaction de la mise en
+file : la tournée ne peut pas essayer l'écriture remplacée entre les deux.
+Une file essayée part, elle, suivie du vidage. Un vidage que la file
 d'écritures refuse garde ce droit : il se réessaie au prochain événement de
 la file vide (pause, arrêt du service).
 
@@ -383,12 +391,17 @@ données d'un compte (D8 bis) retire aussi ses playlists.
   saut par l'enveloppe après `setMediaItems` n'est vérifié que par lecture
   du code, comme le fait que ce saut précède la garde du signet (au-delà de
   5 s, le signet ne doit plus sauter).
-- **Une file acceptée hors ligne, puis vidée avant le retour du réseau** :
-  la file vide remplace la file jamais tentée (D17), et seule elle part. Elle
-  efface alors la file que le serveur garde, peut-être laissée par un autre
-  appareil. Il faudrait que la file d'écritures dise au suivi si l'écriture
-  remplacée a été tentée ; et même tentée, le `PUT` vide ne désigne aucune
-  version de la file, le contrat du serveur n'en ayant pas.
+- **Le vidage d'une file partie ne désigne aucune version** : le `PUT` vide
+  efface la file que le serveur garde, même si un autre appareil l'a
+  remplacée depuis. Le contrat du serveur n'a pas de précondition sur la
+  file (InstaZDLL/waveflow-server#515) ; une fois en place, le vidage la
+  portera et son refus sera un abandon, comme les écritures gardées des
+  playlists (#171).
+- **Une file partie, puis une autre acceptée hors ligne, puis vidée** : la
+  seconde n'a jamais été essayée, et rien ne part (PL25). Le serveur garde
+  alors la première, s'il n'en a pas reçu d'autre depuis. C'est le prix de ne
+  jamais effacer à l'aveugle la file d'un autre appareil, tant que le vidage
+  ne désigne aucune version.
 - **Une écriture remise pendant la relecture d'une playlist** (sa réponse
   arrivée après le relevé des remises de la page, mais le serveur l'ayant
   appliquée avant la relecture) peut se montrer deux fois jusqu'à la relève

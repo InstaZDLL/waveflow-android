@@ -284,7 +284,12 @@ L'envoi obtient d'abord un jeton du compte de l'écriture : sans lui (pas de
 session, renouvellement impossible hors ligne), elle n'est pas essayée et
 reste remplaçable. Puis il la marque « essayée » juste avant de partir ; si
 une nouvelle l'a remplacée entre sa lecture et cette marque, elle ne part
-pas, et la nouvelle passe ensuite.
+pas, et la nouvelle passe ensuite. Une écriture qui ne fait que défaire ce
+que sa cible a posé au serveur (une file de lecture vidée,
+`docs/playlists-du-serveur.md`, PL25) n'entre pas si elle remplace une
+écriture jamais essayée et qu'aucune autre de sa cible n'est encore à
+remettre : rien n'est parti qu'elle aurait à défaire. La file la tient pour
+acceptée.
 
 **D18. Une écriture ne part que vers le compte qui l'a faite**, comme une
 écoute (N3) : une autre session la laisse en file sans compter d'essai, et

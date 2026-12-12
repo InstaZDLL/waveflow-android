@@ -25,8 +25,15 @@ import kotlin.time.Duration.Companion.seconds
  * Une écriture vers le serveur, avant d'entrer en file : ce qu'elle change
  * ([cible]) et la requête qui le change. Les fabriques sont dans le
  * compagnon : elles seules savent les chemins et les corps du serveur.
+ *
+ * @property defaitSeulement elle ne fait que défaire, sur le serveur, ce que
+ *   les écritures d'avant sur sa cible y ont posé : une file de lecture vidée
+ *   (`docs/playlists-du-serveur.md`, PL25). Si elle remplace une écriture
+ *   jamais essayée et qu'aucune autre de sa cible n'est encore à remettre,
+ *   rien n'est parti qu'elle aurait à défaire : elle n'entre pas en file
+ *   (D17).
  */
-data class Ecriture(val cible: String, val requete: RequeteDEcriture) {
+data class Ecriture(val cible: String, val requete: RequeteDEcriture, val defaitSeulement: Boolean = false) {
 
     companion object {
 
@@ -164,7 +171,14 @@ class FileDesEcritures(
                 Log.w(TAG, "Écriture refusée, la file est fermée sans marque d'installation : ${ecriture.cible}")
                 return false
             }
-            file.ajouter(ligne, plafond = PLAFOND_FILE)
+            if (!ecriture.defaitSeulement) {
+                file.ajouter(ligne, plafond = PLAFOND_FILE)
+            } else if (!file.ajouterPourDefaire(ligne, plafond = PLAFOND_FILE)) {
+                // Prise en charge quand même : celle qu'elle remplaçait est
+                // sortie de la file, et le serveur n'a rien reçu à défaire.
+                Log.i(TAG, "Rien n'est parti que cette écriture aurait à défaire : ${ecriture.cible}")
+                return true
+            }
         } catch (panne: SQLiteException) {
             Log.w(TAG, "Écriture non mise en file", panne)
             return false

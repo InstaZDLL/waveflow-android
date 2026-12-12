@@ -23,6 +23,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -193,6 +194,61 @@ class FileDesEcrituresTest {
 
         assertEquals(listOf("DELETE", "PUT"), dao.toutes().map { it.methode })
     }
+
+    @Test
+    fun `une file de lecture acceptee hors ligne puis videe avant d'etre partie n'envoie rien`() = runTest {
+        val file = file()
+        val compte = compte()
+        // Hors ligne : la file part en file d'écritures, sans être essayée.
+        file.mettreEnFile(compte, fileDeLecture(PISTE))
+
+        // Vidée avant le retour du réseau : prise en charge, mais rien n'entre.
+        assertTrue(file.mettreEnFile(compte, fileDeLecture()))
+
+        assertTrue(dao.toutes().isEmpty())
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+        // Le serveur garde sa file, peut-être celle d'un autre appareil (PL25).
+        assertTrue(recues.isEmpty())
+    }
+
+    @Test
+    fun `une file de lecture partie puis videe part vide`() = runTest {
+        val file = file()
+        val compte = compte()
+        file.mettreEnFile(compte, fileDeLecture(PISTE))
+        file.tournee()
+
+        assertTrue(file.mettreEnFile(compte, fileDeLecture()))
+        file.tournee()
+
+        assertEquals(2, recues.size)
+        assertEquals("[]", JSONObject(recues.last().body.readUtf8()).getJSONArray("track_ids").toString())
+    }
+
+    @Test
+    fun `une file videe part apres une file essayee encore en file, meme si elle en remplace une jamais partie`() =
+        runTest {
+            val file = file()
+            val compte = compte()
+            // La première file part sans réponse qui tranche : elle repartira.
+            file.mettreEnFile(compte, fileDeLecture(PISTE))
+            reponse = 503 to "indisponible"
+            file.tournee()
+            // Une seconde, hors ligne, puis le vidage, qui la remplace.
+            file.mettreEnFile(compte, fileDeLecture(ALBUM))
+            assertTrue(file.mettreEnFile(compte, fileDeLecture()))
+
+            reponse = 204 to ""
+            file.tournee()
+
+            // La première repart, puis le vidage, qui l'efface.
+            val pistes = recues.map { JSONObject(it.body.readUtf8()).getJSONArray("track_ids").toString() }
+            assertEquals(listOf("[\"$PISTE\"]", "[\"$PISTE\"]", "[]"), pistes)
+        }
+
+    /** La file de lecture faite de [pistes], la première en cours ; vide sans piste. */
+    private fun fileDeLecture(vararg pistes: String): Ecriture =
+        Ecriture.fileDeLecture(pistes.toList(), pistes.firstOrNull(), 0L, "Pixel de test")!!
 
     @Test
     fun `un 404 ou un 422 abandonnent l'ecriture sans arreter la tournee`() = runTest {

@@ -86,6 +86,13 @@ internal class SuiviDeLaFile(
      * chaîne : une file encore en route est acceptée, ou refusée, d'abord. Le
      * droit d'effacer ne se perd qu'à l'acceptation du vidage : refusé, il se
      * réessaie au prochain événement de la file vide (pause, arrêt).
+     *
+     * La file d'écritures dit si l'écriture que le vidage remplace a été
+     * essayée : jamais partie, et sans autre file encore à remettre, elle
+     * sort avec le vidage, et rien ne part. Le serveur n'a rien reçu de ce
+     * téléphone que le vidage aurait à effacer, et la file qu'il garde, peut-
+     * être laissée par un autre appareil, reste. Le vidage compte alors comme
+     * accepté : le droit d'effacer se perd aussi.
      */
     private fun vider() = enchainer {
         val quiAvaitEnvoye = envoiNonVide ?: return@enchainer
