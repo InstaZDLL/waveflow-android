@@ -200,7 +200,9 @@ class PlaybackServiceSignetsTest {
         // Puis la source servie : la lecture part du signet, pas du début.
         retenu.countDown()
         fluxRetenu = null
-        attendre("la source relancée prête") { lecteurDuService().playbackState == Player.STATE_READY }
+        attendre("la source relancée prête", avancerHorloge = true) {
+            lecteurDuService().playbackState == Player.STATE_READY
+        }
         assertTrue(
             "la lecture au signet, ${positionDuService()}, et pas ailleurs",
             positionDuService() in reprise..reprise + MARGE_DU_SAUT_MS,
