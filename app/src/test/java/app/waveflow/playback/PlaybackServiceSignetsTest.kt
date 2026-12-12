@@ -11,6 +11,9 @@ import app.waveflow.WaveFlowApp
 import app.waveflow.model.EtatDEpisode
 import app.waveflow.model.PodcastEpisode
 import app.waveflow.model.StreamQuality
+import app.waveflow.testing.FREQUENCE
+import app.waveflow.testing.OCTETS_PAR_ECHANTILLON
+import app.waveflow.testing.TAILLE_ENTETE
 import app.waveflow.testing.mkv
 import app.waveflow.testing.remoteSong
 import app.waveflow.testing.wav
@@ -196,17 +199,16 @@ class PlaybackServiceSignetsTest {
         // contrôleur de l'écran n'accepte une position de la session que si
         // elle date d'après son dernier play() : l'horloge arrêtée, les deux
         // portent la même heure, et il garderait le début de la relance.
-        assertTrue("le saut à la reprise, avant la source : ${positionDuService()}", positionDuService() >= reprise)
-        // Puis la source servie : la lecture part du signet, pas du début.
+        assertEquals("le saut à la reprise, avant la source", reprise, positionDuService())
+        // Puis la source servie : elle se lit depuis l'octet du signet, pas
+        // depuis le début. La position ne le dirait pas : sous Robolectric,
+        // la lecture court au rythme des octets reçus, pas de l'horloge.
         retenu.countDown()
         fluxRetenu = null
-        attendre("la source relancée prête", avancerHorloge = true) {
-            lecteurDuService().playbackState == Player.STATE_READY
+        val octet = TAILLE_ENTETE + reprise * FREQUENCE * OCTETS_PAR_ECHANTILLON / 1_000
+        attendre("le flux relancé depuis l'octet du signet, $octet", avancerHorloge = true) {
+            flux().any { it.getHeader("Range")?.startsWith("bytes=$octet-") == true }
         }
-        assertTrue(
-            "la lecture au signet, ${positionDuService()}, et pas ailleurs",
-            positionDuService() in reprise..reprise + MARGE_DU_SAUT_MS,
-        )
 
         // Puis la même position remise au serveur.
         attendre("la position atteinte reçue par le serveur", avancerHorloge = true) {
@@ -253,9 +255,9 @@ class PlaybackServiceSignetsTest {
     private fun signetsDe(trackId: String) =
         requetes.filter { it.requestUrl!!.encodedPath == "/api/v2/bookmarks/$trackId" }
 
-    private fun fluxTranscodes() = requetes.filter {
-        it.requestUrl!!.encodedPath.startsWith("/api/v2/stream/") && it.requestUrl!!.queryParameter("format") != null
-    }
+    private fun flux() = requetes.filter { it.requestUrl!!.encodedPath.startsWith("/api/v2/stream/") }
+
+    private fun fluxTranscodes() = flux().filter { it.requestUrl!!.queryParameter("format") != null }
 
     /** Voir `PlaybackServiceEcoutesTest.controleurConnecte`. */
     private fun controleurConnecte(): Media3PlaybackController {
