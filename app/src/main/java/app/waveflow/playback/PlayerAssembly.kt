@@ -59,7 +59,12 @@ internal fun assemblerLaLecture(
     val politique = TranscodeRefusalPolicy(hasard)
     val exoPlayer = ExoPlayer.Builder(context, RenderersAvecTraitements(context, chaineAudio))
         .setMediaSourceFactory(
-            DefaultMediaSourceFactory(dataSourceFactory)
+            // Une station charge tout par sa propre source, hors de la chaîne
+            // des pistes du serveur (`docs/radios.md`, D6 et D24).
+            SourcesParElement(
+                radios = DefaultMediaSourceFactory(fluxDesRadios()),
+                autres = DefaultMediaSourceFactory(dataSourceFactory),
+            )
                 // Un transcodage refusé se retente quand le serveur le dit, et
                 // pas avant. Voir `docs/deplacement-dans-un-transcodage.md`, R17.
                 .setLoadErrorHandlingPolicy(politique),

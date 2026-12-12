@@ -122,7 +122,7 @@ class RadioChainTest {
         // D6 : un flux sans fin remplirait le cache des pistes du serveur.
         // Sans longueur, Media3 ne l'y écrit pas de lui-même
         // (FLAG_DONT_CACHE_IF_LENGTH_UNKNOWN) ; c'est la station qui annonce
-        // un Content-Length que seul l'aiguillage tient à l'écart.
+        // un Content-Length que seule sa propre source tient à l'écart.
         repondre = {
             MockResponse()
                 .setHeader("Content-Type", "audio/x-matroska")

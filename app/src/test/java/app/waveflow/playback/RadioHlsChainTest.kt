@@ -72,6 +72,10 @@ class RadioHlsChainTest {
     /** Les demandes de la liste reçues, pour en refuser une sur deux. */
     private val relectures = AtomicInteger()
 
+    /** L'adresse de l'initialisation que la liste donne. */
+    @Volatile
+    private var initialisation = "init.mp4"
+
     /** De combien de segments la fenêtre du direct a sauté en avant. */
     @Volatile
     private var saut: Long = 0
@@ -118,7 +122,7 @@ class RadioHlsChainTest {
                 val premier = (demande.heureMs - debut) / SEGMENT_MS + saut
                 MockResponse()
                     .setHeader("Content-Type", "application/vnd.apple.mpegurl")
-                    .setBody(listeHlsEnDirect(premier, SEGMENTS_DE_LA_FENETRE, SEGMENT_S))
+                    .setBody(listeHlsEnDirect(premier, SEGMENTS_DE_LA_FENETRE, SEGMENT_S, initialisation))
             }
             nom == "init.mp4" -> MockResponse().setHeader(
                 "Content-Type",
@@ -199,12 +203,28 @@ class RadioHlsChainTest {
 
     @Test
     fun `ni la liste ni les segments d'une station hls n'entrent dans le cache`() {
-        // D6 : chaque segment annonce sa longueur ; seul l'aiguillage des
+        // D6 : chaque segment annonce sa longueur ; seule la source des
         // radios le tient à l'écart du cache des pistes du serveur.
         jouer()
         attendre("dix secondes jouées") { positionDansLeDirect() > 10_000L }
 
         assertEquals("octets écrits dans le cache", 0L, octetsDansLeCache())
+    }
+
+    @Test
+    fun `une liste hls ne fait ouvrir aucun fichier de l'appareil`() {
+        // D24 : la liste vient d'un hôte tiers. Une initialisation en file://
+        // — ici un vrai segment, que le lecteur saurait lire — ne s'ouvre pas
+        // par la source des radios : la station tombe en panne d'entrée-sortie,
+        // sans rien lire, et rien ne joue.
+        val fichier = File(app.cacheDir, "fichier-de-l-appareil.mp4").apply { writeBytes(initHls()) }
+        initialisation = fichier.toURI().toString()
+        jouer()
+        attendre("la panne") { lecteur.playerError != null }
+
+        val erreur = checkNotNull(lecteur.playerError)
+        assertTrue("une erreur d'entrée-sortie : ${erreur.errorCodeName}", erreur.errorCode in ERREURS_D_ENTREE_SORTIE)
+        assertEquals("aucun segment demandé", emptyList<Long>(), segmentsDemandes())
     }
 
     // --- La lecture (D11, D14) ---
@@ -326,6 +346,9 @@ class RadioHlsChainTest {
         const val LONG_TIMEOUT_S = 60L
         const val SEGMENTS_EN_QUARANTE_S = 20L
         const val HTTP_INDISPONIBLE = 503
+
+        /** Les erreurs d'entrée-sortie de Media3, de 2000 à 2999. */
+        val ERREURS_D_ENTREE_SORTIE = 2_000..2_999
         const val PAUSE_LONGUE_MS = 20_000L
 
         const val SAUT = 50L

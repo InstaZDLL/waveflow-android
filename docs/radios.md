@@ -68,11 +68,11 @@ station est un hôte tiers, choisi par un utilisateur.
 remplirait les 200 Mo et chasserait les pistes du serveur déjà lues. Media3
 n'écrit pas de lui-même un flux progressif sans longueur
 (`FLAG_DONT_CACHE_IF_LENGTH_UNKNOWN`) ; une station qui annonce un
-`Content-Length` y entrerait pourtant, et c'est elle que l'aiguillage tient à
-l'écart. La chaîne
-de lecture reconnaît le flux d'une radio à son schéma : une adresse `http` ou
-`https` qui entre dans la chaîne ne vient jamais du serveur, dont les pistes y
-entrent sous leur marqueur.
+`Content-Length` y entrerait pourtant. Le lecteur reconnaît donc une station
+à son identifiant (`radio:`), et lui donne sa propre fabrique de sources, qui
+ne lit que par la source HTTP des radios : rien de ce qu'elle charge ne
+passe par la chaîne des pistes du serveur, ni par son cache, ni par son
+résolveur de tickets.
 
 **D7. La redirection de `http` vers `https` est suivie** (et l'inverse), ce
 que la source HTTP de Media3 refuse par défaut. Une station en `http` en clair
@@ -323,10 +323,16 @@ trouve de lui-même.
   (`application/x-mpegURL`) que son suffixe ne dit pas à Media3. Une adresse
   HLS qui ne dit rien de tel (`/live?format=hls`) n'est pas reconnue, et
   échoue comme un format illisible.
-- **Aucun jeton, aucun cache (D5, D6).** La liste de lecture, ses relectures,
-  le segment d'initialisation et chaque segment passent par l'aiguillage des
-  radios : une adresse `http` ou `https` ne reçoit pas de jeton et n'entre
-  pas dans le cache, même si chaque segment annonce sa longueur.
+- **Aucun jeton, aucun cache, aucun fichier (D5, D6).** La liste de lecture,
+  ses relectures, le segment d'initialisation et chaque segment passent par
+  la source des radios (D6) : sans jeton, hors du cache, même si chaque
+  segment annonce sa longueur. La liste vient d'un hôte tiers, et ses
+  entrées peuvent porter un autre schéma : la source HTTP de Media3 n'ouvre
+  qu'une adresse `http` ou `https`. Une entrée `file://`, `content://` ou
+  `waveflow://` ne lit donc ni un fichier de l'appareil ni une piste du
+  serveur : la station échoue en erreur d'entrée-sortie (« Le flux de cette
+  station n'a pas pu être lu. »). Éprouvé pour `file://` : Media3 échoue
+  sur la conversion de la connexion en connexion HTTP, sans relance.
 - **Aucun déplacement (D11).** Un direct HLS offre une fenêtre où Media3
   saurait se déplacer ; la session ne l'offre pas plus que pour un autre
   flux : les commandes sont retirées d'après l'identifiant de la station, pas

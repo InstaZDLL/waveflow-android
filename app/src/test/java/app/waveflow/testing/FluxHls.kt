@@ -75,14 +75,19 @@ internal fun segmentHls(numero: Long, secondes: Int): ByteArray {
 /**
  * La liste de lecture d'un direct : [nombre] segments de [secondes] secondes à
  * partir du numéro [premier], sans `#EXT-X-ENDLIST`. Les segments s'appellent
- * `segN.m4s`, l'initialisation `init.mp4`, à côté de la liste.
+ * `segN.m4s`, à côté de la liste ; l'initialisation est à l'adresse [init].
  */
-internal fun listeHlsEnDirect(premier: Long, nombre: Int, secondes: Int): String = buildString {
+internal fun listeHlsEnDirect(
+    premier: Long,
+    nombre: Int,
+    secondes: Int,
+    init: String = "init.mp4",
+): String = buildString {
     appendLine("#EXTM3U")
     appendLine("#EXT-X-VERSION:7")
     appendLine("#EXT-X-TARGETDURATION:$secondes")
     appendLine("#EXT-X-MEDIA-SEQUENCE:$premier")
-    appendLine("#EXT-X-MAP:URI=\"init.mp4\"")
+    appendLine("#EXT-X-MAP:URI=\"$init\"")
     for (n in premier until premier + nombre) {
         appendLine("#EXTINF:$secondes.0,")
         appendLine("seg$n.m4s")
