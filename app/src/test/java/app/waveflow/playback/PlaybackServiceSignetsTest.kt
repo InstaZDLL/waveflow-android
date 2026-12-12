@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Looper
+import androidx.media3.common.Player
 import androidx.media3.session.MediaSessionService
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.WaveFlowApp
@@ -37,6 +38,8 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowLooper
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Les signets d'une piste longue relancée, sur la vraie chaîne : le service,
@@ -62,6 +65,10 @@ class PlaybackServiceSignetsTest {
     private var service: ServiceController<PlaybackService>? = null
     private var controller: Media3PlaybackController? = null
 
+    /** Tant qu'il est fermé, le flux attend : la source relancée reste à préparer. */
+    @Volatile
+    private var fluxRetenu: CountDownLatch? = null
+
     @Before
     fun setUp() {
         server = MockWebServer()
@@ -69,6 +76,9 @@ class PlaybackServiceSignetsTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requetes += request
                 val chemin = request.requestUrl!!.encodedPath
+                if (chemin.startsWith("/api/v2/stream/") && !chemin.endsWith("/stream-ticket")) {
+                    fluxRetenu?.await(RETENUE_MAX_S, TimeUnit.SECONDS)
+                }
                 return when {
                     chemin == "/api/v2/auth/login" -> MockResponse().setBody(CONNEXION)
                     chemin.endsWith("/stream-ticket") ->
@@ -95,6 +105,7 @@ class PlaybackServiceSignetsTest {
 
     @After
     fun tearDown() {
+        fluxRetenu?.countDown()
         controller?.release()
         service?.destroy()
         server.shutdown()
@@ -162,12 +173,17 @@ class PlaybackServiceSignetsTest {
             controleur.currentPositionMs() > POSITION_ECRITE_MS
         }
         assertTrue("rien d'écrit avant la relance", signetsRecus(trackId).isEmpty())
-        val atteinte = controleur.currentPositionMs()
+        // Lue sur le lecteur du service, comme le suivi : celle du contrôleur
+        // s'extrapole, et peut le devancer.
+        val atteinte = positionDuService()
         val reprises = CopyOnWriteArrayList<RepriseAuSignet>()
         val ecoute = CoroutineScope(Dispatchers.Unconfined).launch {
             container.signetsDuLecteur.reprises.collect { reprises += it }
         }
 
+        // La source relancée reste à préparer jusqu'à la reprise : le signet
+        // revient avant elle, comme sur un réseau plus lent que la base.
+        val retenu = CountDownLatch(1).also { fluxRetenu = it }
         jouer(controleur)
 
         // D29 : la piste relancée commence, et reprend à la position qui
@@ -178,11 +194,16 @@ class PlaybackServiceSignetsTest {
         ecoute.cancel()
         val reprise = reprises.single().positionMs
         assertTrue("la position atteinte, $atteinte, et non une autre : $reprise", reprise >= atteinte)
-        attendre("le saut à la reprise") { controleur.currentPositionMs() >= reprise }
-        assertTrue(
-            "la lecture au signet, ${controleur.currentPositionMs()}, et pas au-delà",
-            controleur.currentPositionMs() <= reprise + MARGE_DU_SAUT_MS,
-        )
+        // Le saut se lit sur le lecteur de la session, où il se fait. Le
+        // contrôleur de l'écran n'accepte une position de la session que si
+        // elle date d'après son dernier play() : l'horloge arrêtée, les deux
+        // portent la même heure, et il garderait le début de la relance. Le
+        // flux retenu, la lecture n'avance pas, et le saut se lit exact ;
+        // servie, elle courrait au rythme des octets reçus, sous Robolectric,
+        // et non à celui de l'horloge.
+        assertEquals("le saut à la reprise, avant la source", reprise, positionDuService())
+        retenu.countDown()
+        fluxRetenu = null
 
         // Puis la même position remise au serveur.
         attendre("la position atteinte reçue par le serveur", avancerHorloge = true) {
@@ -191,6 +212,11 @@ class PlaybackServiceSignetsTest {
         val recu = signetsRecus(trackId).single()
         assertEquals(reprise, JSONObject(recu.body.clone().readUtf8()).getLong("position_ms"))
     }
+
+    /** Le lecteur de la session : l'enveloppe, que [SuiviDesSignets] fait sauter. */
+    private fun lecteurDuService(): Player = checkNotNull(service).get().sessions.single().player
+
+    private fun positionDuService(): Long = lecteurDuService().currentPosition
 
     /** Une position posée pour [TEMOIN], par le même suivi que les pistes jouées. */
     private fun ecrireLeTemoin() {
@@ -284,6 +310,7 @@ class PlaybackServiceSignetsTest {
 
         /** Ce que le saut de la reprise peut laisser de jeu, l'horloge arrêtée. */
         const val MARGE_DU_SAUT_MS = 1_000L
+        const val RETENUE_MAX_S = 10L
 
         const val TAILLE_DES_MORCEAUX = 4_096
         const val TOURS_MAX = 3_000
