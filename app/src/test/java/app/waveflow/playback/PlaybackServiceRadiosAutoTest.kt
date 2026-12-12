@@ -65,6 +65,10 @@ class PlaybackServiceRadiosAutoTest {
     @Volatile
     private var reponseDesStations: () -> MockResponse = { MockResponse().setBody(stationsJson()) }
 
+    /** Retient la réponse de la liste `.pls` tant qu'elle n'est pas relâchée. */
+    @Volatile
+    private var listeRetenue: CountDownLatch? = null
+
     private var service: ServiceController<PlaybackService>? = null
     private val connectes = mutableListOf<MediaController>()
     private var lecture: Media3PlaybackController? = null
@@ -81,7 +85,8 @@ class PlaybackServiceRadiosAutoTest {
                     chemin == "/api/v2/auth/login" -> MockResponse().setBody(CONNEXION)
                     chemin == "/api/v2/radio-stations" -> reponseDesStations()
                     chemin == "/ecoute.pls" ->
-                        MockResponse().setHeader("Content-Type", "audio/x-scpls")
+                        MockResponse().also { listeRetenue?.await(TIMEOUT_S, TimeUnit.SECONDS) }
+                            .setHeader("Content-Type", "audio/x-scpls")
                             .setBody("[playlist]\nNumberOfEntries=1\nFile1=${adresse()}/radio/5/flux\n")
                     chemin.startsWith("/radio/") ->
                         MockResponse()
@@ -329,6 +334,51 @@ class PlaybackServiceRadiosAutoTest {
 
         navigateur.setMediaItem(MediaItem.Builder().setMediaId("radio:99").build())
         attendre("la lecture des stations") { lecturesDesStations() == 1 }
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
+
+        assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
+    }
+
+    @Test
+    fun `une station dont la liste se lit encore ne joue pas si son compte se ferme`() {
+        // D20 : la station est touchée sous le compte, qui se ferme pendant
+        // que sa liste se lit. Elle ne remplace pas la file.
+        ouvrirLeCompte()
+        val navigateur = navigateurConnecte()
+        navigateur.setMediaItem(song(1L).toMediaItem())
+        attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
+        val retenue = CountDownLatch(1).also { listeRetenue = it }
+
+        navigateur.setMediaItem(MediaItem.Builder().setMediaId("radio:5").build())
+        attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
+        fermerLeCompte()
+        retenue.countDown()
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
+
+        assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
+        assertFalse("le flux de la liste n'est pas ouvert", "/radio/5/flux" in cheminsDemandes())
+    }
+
+    @Test
+    fun `une station de l'application dont le compte se ferme pendant sa liste ne vide pas la file`() {
+        // La même, posée par l'application avec son adresse : rien ne la
+        // remplace, et la file n'est pas vidée non plus (R9).
+        ouvrirLeCompte()
+        val controleur = lectureConnectee()
+        temoin().setMediaItem(song(1L).toMediaItem())
+        attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
+        val retenue = CountDownLatch(1).also { listeRetenue = it }
+
+        controleur.playRadio(RadioStation("5", "Ma Liste", "${adresse()}/ecoute.pls", artworkUri = null))
+        attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
+        fermerLeCompte()
+        retenue.countDown()
         repeat(ECOULEMENTS) {
             ecouler()
             Thread.sleep(PAUSE_MS)

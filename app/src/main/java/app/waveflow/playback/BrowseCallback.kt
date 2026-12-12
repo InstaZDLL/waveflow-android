@@ -384,11 +384,9 @@ class BrowseCallback(
     }
 
     private fun translate(mediaItems: List<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
-        // Une phrase, ou une station que l'hôte demande par son seul `mediaId`.
-        val cherchee = mediaItems.any {
-            it.voiceRequestOrNull() != null ||
-                (it.localConfiguration == null && it.estUneRadio)
-        }
+        // Une phrase, ou une station : demandée par son seul `mediaId`, elle
+        // peut ne plus exister ; avec son adresse, son compte a pu se fermer.
+        val cherchee = mediaItems.any { it.voiceRequestOrNull() != null || it.estUneRadio }
         val resolus = Futures.transform(
             Futures.allAsList(mediaItems.map(::traduire)),
             { it.flatten() },
@@ -421,14 +419,16 @@ class BrowseCallback(
      */
     private fun traduire(item: MediaItem): ListenableFuture<List<MediaItem>> {
         val voice = item.voiceRequestOrNull()
+        // Le compte sous lequel la station est demandée : voir [resoudreLaStation].
+        val compte = radios?.compte()
         return when {
-            voice != null -> chercher(voice)
+            voice != null -> chercher(voice, compte)
             item.localConfiguration != null ->
-                if (item.estUneRadio) resoudreLaStation(item) else Futures.immediateFuture(listOf(item))
+                if (item.estUneRadio) resoudreLaStation(item, compte) else Futures.immediateFuture(listOf(item))
             item.estUneRadio && radios != null -> Futures.transformAsync(
                 radios.station(item.mediaId.removePrefix(RADIO_PREFIX)),
                 { station ->
-                    station?.let { resoudreLaStation(it.toMediaItem()) }
+                    station?.let { resoudreLaStation(it.toMediaItem(), compte) }
                         ?: Futures.immediateFuture(emptyList())
                 },
                 MoreExecutors.directExecutor(),
@@ -442,7 +442,7 @@ class BrowseCallback(
      * et les stations du compte sinon (R13, R14). Une lecture des stations qui
      * échoue vaut une liste vide.
      */
-    private fun chercher(voice: VoiceRequest): ListenableFuture<List<MediaItem>> {
+    private fun chercher(voice: VoiceRequest, compte: String?): ListenableFuture<List<MediaItem>> {
         val bibliotheque = tree.library()
         if (radios == null || !bibliotheque.voiceSearchNeedsStations(voice)) {
             return Futures.immediateFuture(tree.search(voice))
@@ -453,16 +453,24 @@ class BrowseCallback(
                 val stations = (lecture as? RadiosDuServeur.Lecture.Stations)?.stations.orEmpty()
                 when (val choix = bibliotheque.voiceSearch(voice, stations)) {
                     is VoiceChoice.Songs -> Futures.immediateFuture(choix.songs.map { it.toMediaItem() })
-                    is VoiceChoice.Station -> resoudreLaStation(choix.station.toMediaItem())
+                    is VoiceChoice.Station -> resoudreLaStation(choix.station.toMediaItem(), compte)
                 }
             },
             MoreExecutors.directExecutor(),
         )
     }
 
-    /** La station [item] telle qu'elle se joue : sa liste lue (D18). */
-    private fun resoudreLaStation(item: MediaItem): ListenableFuture<List<MediaItem>> =
-        Futures.transform(resoudreLaListe(item), { listOf(it) }, MoreExecutors.directExecutor())
+    /**
+     * La station [item] telle qu'elle se joue : sa liste lue (D18). Rien si le
+     * compte ouvert n'est plus [compte], celui sous lequel elle a été demandée :
+     * une liste lente à lire ne pose pas la station d'un compte fermé (D20).
+     */
+    private fun resoudreLaStation(item: MediaItem, compte: String?): ListenableFuture<List<MediaItem>> =
+        Futures.transform(
+            resoudreLaListe(item),
+            { jouable -> if (radios?.compte() == compte) listOf(jouable) else emptyList() },
+            MoreExecutors.directExecutor(),
+        )
 
     /** Exécute une tâche sur le fil de [player], aussitôt si l'on y est déjà. */
     private fun surLeFilDe(player: Player): Executor {
