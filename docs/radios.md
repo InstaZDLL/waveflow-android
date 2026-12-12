@@ -238,7 +238,9 @@ lire (D4).
   compte comme illisible. Deux listes au plus se lisent à la fois, les
   autres attendent leur tour : une file de centaines de stations, qu'un
   contrôleur quelconque peut poser, n'occupe pas les fils d'entrée-sortie
-  de l'application. Quand la limite coupe la liste, sa dernière ligne,
+  de l'application. Une nouvelle demande annule les listes de la
+  précédente qui attendent encore leur tour : elles ne se lisent plus, et ne
+  retardent pas celles qui suivent. Celles déjà en lecture finissent. Quand la limite coupe la liste, sa dernière ligne,
   inachevée, est écartée : `…/flux.mp3` coupé après `/flux` serait une autre
   adresse valide. Les lignes reçues en entier restent, et la dernière aussi
   quand la liste finit pile à la limite.
@@ -287,7 +289,8 @@ pour une réponse d'un autre compte, même s'il a été rouvert depuis : un
 jeton refusé se renouvelle et la requête repart sous la session du moment,
 qui a pu basculer vers un autre compte du même serveur. Le catalogue dit
 quel compte a répondu. Le service de lecture accepte tout contrôleur : une
-seule lecture est en vol par compte, et une ouverture moins de cinq secondes
+seule lecture est en vol par compte, et un passage A, B, puis A la retrouve
+pendant qu'elle court ; une ouverture moins de cinq secondes
 après la dernière lecture du compte la rend sans relire. Une application qui
 demanderait la section en boucle ne multiplie pas les requêtes avec jeton. Les pages suivent la demande de l'hôte
 (`page`, `pageSize`) ; une page hors bornes est vide, comme pour les autres
@@ -300,9 +303,10 @@ nœuds.
   s'il y a lieu (D18). Une station qui n'existe plus ne change pas la file.
   Une station dont le compte se ferme, ou change, pendant que sa liste se
   lit ne la change pas non plus : touchée dans la voiture, demandée de la
-  voix ou posée par l'application. Le compte se compare une fois la liste
-  lue, puis de nouveau sur le fil du lecteur, juste avant que la file ne se
-  pose : un compte fermé entre les deux ne laisse pas passer la station.
+  voix, posée ou ajoutée à la file. Le compte se compare sur le fil du
+  lecteur, juste avant que la file ne se pose ou que l'ajout ne se fasse :
+  la liste se lit sur un autre fil, et un compte fermé pendant cette
+  lecture comme après elle ne laisse pas passer la station.
 - La lancer remplace la file par elle seule (D10).
 - Si la lecture échoue, ou qu'aucun compte n'est ouvert quand l'hôte la
   demande, la section rend **un seul nœud**, en première page, ni navigable
@@ -395,7 +399,9 @@ trouve de lui-même.
   se fait au plus huit fois de suite sans que la station joue entre deux : une
   station toujours hors de sa propre fenêtre ne fait pas relire sa liste sans
   fin, en arrière-plan. Au-delà, l'erreur reste et la station s'arrête comme
-  pour une autre panne. Le compte repart de zéro dès qu'elle joue.
+  pour une autre panne. Le compte repart de zéro dès qu'elle joue, et dès
+  qu'une station est posée, fût-ce la même relancée par l'utilisateur : le
+  rattrapage, lui, ne pose rien.
 - **Ce qui n'est éprouvé que sur la chaîne de test.** La station factice sert
   des segments fMP4 de PCM, que le moteur audio lit sous Robolectric. Les
   segments MPEG-TS et l'AAC des vraies stations ne s'y décodent pas, et le
