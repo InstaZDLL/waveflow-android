@@ -484,17 +484,24 @@ class ServerSessionRepositoryTest {
         val acquittement = CompletableDeferred<Unit>()
         store.acquittement = acquittement
         val fermeture = launch { repository.disconnect(demandee, pourEffacer = true) }
-        runCurrent()
-        assertEquals("la fermeture est sur le disque", setOf(ADMIN), store.fermees)
+        try {
+            runCurrent()
+            assertEquals("la fermeture est sur le disque", setOf(ADMIN), store.fermees)
 
-        // La portée de l'écran meurt pendant que DataStore acquitte.
-        fermeture.cancel()
-        acquittement.complete(Unit)
-        fermeture.join()
+            // La portée de l'écran meurt pendant que DataStore acquitte.
+            fermeture.cancel()
+            acquittement.complete(Unit)
+            fermeture.join()
 
-        // Sinon le compte resterait ouvert en mémoire, et ce qu'il écrirait
-        // serait effacé au démarrage suivant.
-        assertEquals(ServerSession.Disconnected, repository.session.value)
+            // Sinon le compte resterait ouvert en mémoire, et ce qu'il écrirait
+            // serait effacé au démarrage suivant.
+            assertEquals(ServerSession.Disconnected, repository.session.value)
+        } finally {
+            // Une assertion ratée avant l'acquittement laisserait la fermeture
+            // attendre sans fin, hors d'atteinte de l'annulation : le test
+            // finirait sur le délai de runTest, pas sur l'assertion.
+            acquittement.complete(Unit)
+        }
     }
 
     private companion object {
