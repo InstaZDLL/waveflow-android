@@ -31,11 +31,14 @@ a prononcés. Ils peuvent manquer : seule la phrase est garantie.
 
 ## Les règles
 
-**R1 — La bibliothèque de l'appareil, et elle seule.** La recherche lit
-l'instantané qui sert déjà l'arbre de navigation (`BrowseTree`), pour la même
-raison que lui : le catalogue du serveur se demande par le réseau, et une
-réponse lente ou vide au volant est pire qu'une absence. Les playlists n'y sont
-pas cherchées : le moteur existant ne les couvre pas.
+**R1 — La bibliothèque de l'appareil, et les stations du compte.** La
+recherche lit l'instantané qui sert déjà l'arbre de navigation (`BrowseTree`),
+pour la même raison que lui : le catalogue du serveur se demande par le réseau,
+et une réponse lente ou vide au volant est pire qu'une absence. Les playlists
+n'y sont pas cherchées : le moteur existant ne les couvre pas. Seules les
+stations de radio du compte ouvert s'y ajoutent, et seulement quand la
+bibliothèque ne répond pas déjà exactement (R13, R14) : une station n'existe
+que sur le serveur.
 
 **R2 — Le moteur existant, pas un second.** Les comparaisons passent par
 `Library.search` (`model/Search.kt`) : sans casse ni accents, les débuts de
@@ -142,6 +145,41 @@ morceaux. Si l'indice n'écarte pas tout, il s'applique ; s'il écarte tout, il
 est ignoré — l'hôte découpe parfois mal la phrase, et mieux vaut un homonyme
 que rien.
 
+**R13 — Une station demandée joue la station.** Sous le focus radio
+(`MediaStore.Audio.Radio.ENTRY_CONTENT_TYPE`), la phrase se cherche parmi les
+stations du compte ouvert, lues à ce moment (D20 de `docs/radios.md`) : la
+station dont le nom **est** la phrase, à défaut la première dont le nom
+**commence par** elle, à défaut la première qui la **contient** — sur la forme
+comparable de R2, dans l'ordre du serveur. Elle se joue seule (D10), après la
+lecture de sa liste s'il y a lieu (D18). Sans compte, sans station qui
+convienne, ou si le serveur ne répond pas, le focus n'est pas satisfait : la
+demande retombe sur R8 et R14.
+
+**R14 — Sans focus, une station passe après les noms exacts de la
+bibliothèque.** L'ordre de R8 devient :
+
+1. à 3. les étapes exactes de R8 (album, artiste, morceau dont le nom **est**
+   la phrase) ;
+4. une station dont le nom **est** la phrase ;
+5. à 7. les étapes 4 à 6 de R8 ;
+8. une station dont le nom commence par la phrase, puis qui la contient.
+
+Les stations ne se lisent que si aucune des trois premières étapes ne trouve
+de résultat, et qu'un compte est ouvert : une phrase qui nomme un album de l'appareil
+ne part pas sur le réseau. « Joue FIP » joue la station FIP plutôt que le
+premier morceau dont le titre contient « fip ».
+
+**R15 — Une file demandée pendant l'attente l'emporte, d'où qu'elle vienne.**
+Une phrase qui attend les stations, ou une station dont la liste se lit (D18),
+peut attendre le réseau plusieurs secondes, et non plus seulement la première
+lecture de la bibliothèque (R11). Toute file posée par `onSetMediaItems` dont
+la résolution n'est pas immédiate se compte comme une demande ; quand elle
+aboutit, elle ne remplace la file que si aucune autre n'a été demandée
+entre-temps, piste, station ou phrase, par la voiture ou par le téléphone. Sinon
+Media3 ignore la demande, comme en R9. La vérification et le remplacement se
+font sur le fil de la session, d'un seul tenant : Media3 pose la file dans le
+même passage quand le résultat arrive sur ce fil.
+
 ## Ce qui n'est pas fait
 
 - La **liste de résultats** que la voiture affiche quand on tape une recherche
@@ -152,12 +190,6 @@ que rien.
   R12) ; sinon, il faudrait chercher mot à mot, ce qui changerait aussi l'écran
   de recherche, qui partage le moteur.
 - **Aucun message** quand rien n'est trouvé (R9).
-- Une phrase **d'Android Auto** qui attend la première lecture de la
-  bibliothèque (R11) s'applique à son terme, même si une autre file a été posée
-  entre-temps : elle arrive par `setMediaItem`, et c'est Media3 qui pose la
-  file une fois la phrase résolue. Celle du téléphone s'efface devant une file
-  plus récente. La fenêtre est celle du démarrage à froid, le temps d'une
-  requête au MediaStore.
 - Une file se compte quand Media3 la confie à `onSetMediaItems`, pas à son
   arrivée : Media3 fait attendre les commandes d'un même contrôleur derrière la
   précédente, mais pas une phrase. Deux stations touchées à la suite pendant

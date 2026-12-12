@@ -208,12 +208,113 @@ Une panne se dit d'une station, pas du serveur : « La station ne répond
 pas. », ou « Le flux de cette station n'a pas pu être lu. » pour un format
 que l'application ne lit pas.
 
+### Les listes `.pls` et `.m3u` (#160)
+
+**D18. Une station dont l'adresse est une liste joue la première adresse
+jouable de cette liste.** Beaucoup de stations publient un `.pls` ou un `.m3u`
+qui renvoie au vrai flux ; le serveur l'accepte comme `stream_url` sans le
+lire (D4).
+
+- Une liste se reconnaît au **suffixe du chemin** de l'adresse, `.pls` ou
+  `.m3u`, sans tenir compte de la casse. Une adresse sans ce suffixe n'est
+  jamais sondée : une station en `/stream` n'ouvre toujours son flux qu'une
+  fois (D14). Une liste servie sous une adresse qui ne le dit pas
+  (`/listen?format=pls`) n'est donc pas lue, et échoue comme un format
+  illisible.
+- La session lit la liste **avant de poser la file**, dans
+  `onAddMediaItems` : par l'application, par Android Auto ou par une phrase,
+  la station passe par le même chemin. Le lecteur ne reçoit que l'adresse
+  trouvée.
+- La liste se lit **par la même source que le flux** (`fluxDesRadios`) : sans
+  jeton WaveFlow ni cookie (D5), en suivant les redirections d'un protocole à
+  l'autre (D7). Seuls ses 64 premiers Kio sont lus, en dix secondes au plus,
+  en plus des délais de connexion et de lecture de la source : une adresse en
+  `.m3u` qui serait un flux sans fin, ou une liste qui arrive au
+  goutte-à-goutte, ne fait pas attendre la session. Une liste trop lente
+  compte comme illisible.
+- Une liste qui commence par `[playlist]` est un PLS : ses entrées `FileN=`
+  se prennent dans l'ordre de leur numéro, celles sans adresse (`File1=`)
+  écartées. Toute autre est un M3U : ses lignes
+  non vides qui ne commencent pas par `#`, dans l'ordre. Une entrée relative
+  se lit par rapport à l'adresse de la liste, redirections suivies. La
+  première entrée `http` ou `https` est retenue, sous la forme qu'OkHttp en
+  écrit, comme l'adresse d'une station (D4) ; les autres schémas sont écartés.
+- Une entrée qui est elle-même une liste se lit à son tour, **trois listes au
+  plus** : une liste qui renverrait à elle-même ne fait pas tourner la
+  session.
+- La station garde son `mediaId`, son nom et son image ; seule son adresse
+  change. L'adresse trouvée vaut pour toute la lecture : la reprise après une
+  pause (D14) et celle d'une coupure (D15) la rouvrent, sans relire la liste.
+  Choisie de nouveau, la station relit sa liste.
+- Une liste injoignable, illisible ou sans entrée jouable laisse la station
+  telle quelle : le lecteur l'ouvre et échoue comme aujourd'hui (« La station
+  ne répond pas. », ou « Le flux de cette station n'a pas pu être lu. »).
+- Une adresse HLS (`.m3u8`), celle de la station ou celle que sa liste donne,
+  ne se joue pas tant que le module HLS de Media3 n'est pas une dépendance :
+  le lecteur la refuse (`IllegalStateException`, `HlsMediaSource$Factory`
+  introuvable) avant de toucher à la file, et la session rattrape l'erreur.
+  La file ne change pas, et rien n'est dit à l'utilisateur.
+
+### Android Auto (#161)
+
+**D19. Une section « Radios » à la racine de la voiture, tant qu'un compte
+est ouvert.** Elle suit les playlists et précède « Toutes les pistes ». Sans
+compte, elle n'est pas montrée : la place manque à la racine (D21), et une
+section qui ne peut rien lister n'y a pas sa place, comme celle des playlists
+quand il n'y en a aucune. Elle apparaît quand un compte s'ouvre, disparaît
+quand il se ferme, et les navigateurs abonnés en sont prévenus (D22).
+Demandée par son identifiant, elle se résout pourtant en tout temps, et dit
+sans compte pourquoi elle ne liste rien (D20) : une voiture qui s'y réabonne au
+démarrage, avant que la session ne soit relue, n'est pas refusée.
+
+**D20. La section liste les stations du compte, relues à chaque ouverture.**
+Comme dans l'écran Serveur (D2), sans table Room : la première page demandée
+(`page` 0) relit `GET /api/v2/radio-stations`. Les pages suivantes se
+découpent dans ce que cette lecture a rendu, tant que le compte n'a pas
+changé ; à défaut, elles relisent. Après une lecture en échec, elles sont
+vides. Une lecture qui se termine sous un autre compte que celui qui l'a
+lancée ne se rend pas : elle est refaite pour le compte ouvert. Les pages suivent la demande de l'hôte
+(`page`, `pageSize`) ; une page hors bornes est vide, comme pour les autres
+nœuds.
+
+- Chaque station est une feuille jouable `radio:<id>`, ni navigable, avec le
+  nom de la station et l'image que sert le serveur (D3). Comme une piste de
+  l'arbre, elle n'a pas d'URI : la session la retrouve quand l'hôte la
+  demande, dans la dernière liste lue ou en la relisant, puis lit sa liste
+  s'il y a lieu (D18). Une station qui n'existe plus ne change pas la file.
+- La lancer remplace la file par elle seule (D10).
+- Si la lecture échoue, ou qu'aucun compte n'est ouvert quand l'hôte la
+  demande, la section rend **un seul nœud**, en première page, ni navigable
+  ni jouable, qui dit pourquoi : « Aucun compte ouvert », avec « Connectez-vous
+  à votre serveur depuis le téléphone. » en sous-titre ; sinon la phrase de
+  l'écran Serveur, « Session expirée. Reconnectez-vous. », « Serveur
+  injoignable. » ou « Le serveur n'a pas pu répondre. ».
+
+**D21. La racine reste dans la limite de l'hôte, sans la lire.** Android Auto
+annonce combien d'enfants de la racine il montre
+(`MediaConstants.EXTRAS_KEY_ROOT_CHILDREN_LIMIT`, quatre d'ordinaire) ; ceux
+de trop sont « omis ou rendus moins visibles ». Avec des playlists et un
+compte ouvert, la racine en a cinq : c'est le dernier, « Toutes les pistes »,
+qui en pâtit. Les albums et les artistes y mènent aussi, et une liste de
+milliers de pistes se parcourt mal au volant.
+
+**D22. Les navigateurs abonnés apprennent l'ouverture et la fermeture d'un
+compte**, et seulement elles pour la section des radios : une relecture
+réseau à chaque changement de la bibliothèque de l'appareil serait du gaspillage.
+Le registre des nœuds suivis reste une liste de candidats : c'est la session
+qui dit qui suit encore un nœud.
+
+**D23. Une station se demande aussi de la voix**, par son nom. Les règles sont
+celles de `docs/recherche-vocale.md`, R13 et R14.
+
 ## Ce qui n'est pas fait
 
 - Ajouter, modifier ou supprimer une station depuis l'application.
 - Les flux HLS (`.m3u8`) : `media3-exoplayer-hls` n'est pas une dépendance.
-  Ni les listes `.pls` et `.m3u`, que le serveur accepte comme adresse. Une
-  telle station échoue comme une piste illisible.
-- Parcourir les radios dans Android Auto. `BrowseTree` ne sert que la
-  bibliothèque de l'appareil ; Auto montre une radio lancée depuis le
-  téléphone, sans pouvoir en choisir une.
+  Une station HLS ne se joue pas (D18).
+- Une liste dont l'adresse ne finit pas par `.pls` ou `.m3u` (D18).
+- **Non vérifié** : l'image d'une station dans la liste de la voiture. Elle
+  est servie par `/api/v2/artwork/`, qui demande le jeton de session ; Media3
+  la transmet à l'hôte comme une adresse, qu'Android Auto lit lui-même, sans
+  jeton. La notification et l'écran de lecture de la voiture, eux, passent
+  par le chargeur d'images de la session, qui le porte.
