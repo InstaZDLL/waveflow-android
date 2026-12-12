@@ -16,6 +16,12 @@ import androidx.media3.common.Player
  * Seul un flux en direct peut lever cette erreur : aucune autre piste n'est
  * concernée.
  *
+ * **Au plus [RATTRAPAGES_AU_PLUS] de suite** sans que la station joue entre
+ * deux : une station toujours hors de sa propre fenêtre ferait sinon relire sa
+ * liste sans fin, en arrière-plan. Au-delà, l'erreur reste, et la station
+ * s'arrête comme pour une autre panne. Le compte repart de zéro dès qu'elle
+ * joue.
+ *
  * **Écouté sur l'ExoPlayer, pas sur l'enveloppe**, comme les reprises d'un
  * transcodage : réparée dans ce rappel, l'erreur n'atteint pas la session.
  */
@@ -23,9 +29,23 @@ internal class RattrapageDuDirect(
     private val lecteur: Player,
 ) : Player.Listener {
 
+    /** Les rattrapages depuis que la station a joué pour la dernière fois. Sur le fil du lecteur. */
+    private var deSuite = 0
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) deSuite = 0
+    }
+
     override fun onPlayerError(error: PlaybackException) {
         if (error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) return
+        if (deSuite >= RATTRAPAGES_AU_PLUS) return
+        deSuite++
         lecteur.seekToDefaultPosition()
         lecteur.prepare()
+    }
+
+    internal companion object {
+        /** Le seuil des coupures rapprochées d'une station (D15), repris ici. */
+        const val RATTRAPAGES_AU_PLUS = 8
     }
 }
