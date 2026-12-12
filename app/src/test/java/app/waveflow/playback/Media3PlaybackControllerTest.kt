@@ -97,13 +97,11 @@ class Media3PlaybackControllerTest {
         // Les gardes sur `controller` ne sont pas décoratives : l'UI peut
         // appeler n'importe quelle commande pendant que la liaison s'établit
         // encore. Elles y passent toutes, faute de quoi celle qu'on oublierait
-        // de garder ne se signalerait qu'à l'usage.
+        // de garder ne se signalerait qu'à l'usage. Les lectures n'en sont
+        // pas : elles attendent la liaison et la lancent
+        // (`PlaybackServiceLiaisonTest`).
         val controleur = Media3PlaybackController(app).also { controller = it }
 
-        controleur.play(listOf(song(1)), startIndex = 0)
-        controleur.playRemote(listOf(remoteSong("uuid-1")), startIndex = 0)
-        controleur.playShuffled(listOf(song(1), song(2)))
-        controleur.playRemoteShuffled(listOf(remoteSong("uuid-1"), remoteSong("uuid-2")))
         controleur.playPause()
         controleur.skipNext()
         controleur.skipPrevious()

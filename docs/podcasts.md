@@ -136,12 +136,13 @@ s'exclut **par son `mediaId`**, comme une radio (D8 de `docs/radios.md`).
 seuils (D29 de `docs/donnees-personnelles.md`) : un épisode long (10 minutes
 au moins) qui commence reprend à sa position si elle est à 30 s au moins du
 début et à plus de 60 s de la fin, et l'écran le dit (« Repris à… », avec
-« Depuis le début ») ; la position s'écrit à la pause, quand on le quitte et à
-l'arrêt du lecteur ; elle s'efface quand il va à son terme ou qu'on demande le
-début. Elle s'écrit sous le compte ouvert quand l'épisode a commencé (N3), et
-pas sur des données effacées depuis (D8 bis). Un épisode dont le flux
-n'annonce pas la durée n'a ni position ni reprise, comme une piste du serveur
-sans durée.
+« Depuis le début ») ; la position s'écrit à la pause, quand on le quitte,
+quand on le relance (touché de nouveau, il reprend alors à la position qu'il
+vient d'écrire) et à l'arrêt du lecteur ; elle s'efface quand il va à son
+terme ou qu'on demande le début. Elle s'écrit sous le compte ouvert quand
+l'épisode a commencé (N3), et pas sur des données effacées depuis (D8 bis).
+Un épisode dont le flux n'annonce pas la durée n'a ni position ni reprise,
+comme une piste du serveur sans durée.
 
 **P9. Elle s'écrit par la file d'écritures du lot 18** (D14 à D22) :
 `PUT /api/v2/bookmarks/<id>` avec `{"position_ms": …}`, ou `DELETE`, hors

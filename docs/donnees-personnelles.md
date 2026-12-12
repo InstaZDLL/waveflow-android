@@ -457,7 +457,11 @@ seuils :
 - **la reprise** : une piste longue du serveur qui commence (un changement de
   piste, à 5 s au plus de son début) reprend à son signet, s'il est placé à
   30 s au moins du début et à plus de 60 s de la fin. Le saut passe par
-  l'enveloppe (R16 de `docs/deplacement-dans-un-transcodage.md`). Plus près
+  l'enveloppe (R16 de `docs/deplacement-dans-un-transcodage.md`), vers le
+  rang de la piste (`seekTo(index, position)`) : le saut dans la piste
+  courante n'est offert qu'une fois sa source prête, et un signet lu avant
+  serait perdu ; l'ExoPlayer garde le saut vers un rang jusqu'à la
+  préparation. Plus près
   de la fin, la piste était écoutée : rien ne reprend ;
 - **l'avis** : la reprise le dit (« Repris à 1:23:45 »), avec l'action «
   Depuis le début ». Cette demande explicite ramène la piste à 0:00 et
@@ -482,8 +486,11 @@ seuils :
   aussi, que tant que la lecture reprise est en cours. Sous le lecteur plein
   écran, les avis se posent sur lui ;
 - **l'écriture** : le téléphone pose le signet d'une piste longue du
-  serveur à la pause, quand on la quitte pour une autre et à l'arrêt du
-  lecteur, à la position atteinte, si elle est à 30 s au moins du début.
+  serveur à la pause, quand on la quitte pour une autre, quand on la relance
+  (la même piste touchée de nouveau, qui remplace la file par elle-même) et à
+  l'arrêt du lecteur, à la position atteinte, si elle est à 30 s au moins du
+  début. Relancée, elle commence ensuite : elle reprend donc à la position
+  qu'elle vient d'écrire, et non à un signet plus ancien.
   Plus près du début, il n'écrit rien. À 60 s de la fin ou moins, ou quand
   la piste va à son terme, la piste est écoutée : son signet s'efface. D17
   fond ces écritures en une ;
