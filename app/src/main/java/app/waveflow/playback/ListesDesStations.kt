@@ -122,7 +122,8 @@ private class OctetsLus(val octets: ByteArray, val complete: Boolean) {
      */
     fun texteEntier(): String {
         val texte = String(octets, Charsets.UTF_8)
-        return if (complete) texte else texte.substringBeforeLast('\n', missingDelimiterValue = "")
+        // Une fin de ligne en \r seul compte aussi : `lines()` la reconnaît.
+        return if (complete) texte else texte.take(texte.lastIndexOfAny(charArrayOf('\n', '\r')).coerceAtLeast(0))
     }
 }
 

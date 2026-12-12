@@ -295,6 +295,19 @@ class ListesDesStationsTest {
     }
 
     @Test
+    fun `une liste coupee par la limite garde ses lignes finies par un retour chariot`() {
+        // Des fins de ligne en \r seul : l'entrée complète, avant la limite,
+        // reste ; seule la dernière ligne, coupée, est écartée.
+        val entree = adresse("/flux.mp3")
+        val corps = entree + "\r" + "#".repeat(TAILLE_MAX) + "\r"
+        reponses["/mac.m3u"] = MockResponse().setHeader("Content-Type", "audio/x-mpegurl").setBody(corps)
+
+        val jouable = element("/mac.m3u").depuisSaListe(fluxDesRadios())
+
+        assertEquals(entree, jouable.localConfiguration?.uri.toString())
+    }
+
+    @Test
     fun `une liste qui finit pile a la limite de 64 Kio garde sa derniere ligne`() {
         val entree = adresse("/flux.mp3")
         val corps = "#".repeat(TAILLE_MAX - entree.length - 1) + "\n" + entree
