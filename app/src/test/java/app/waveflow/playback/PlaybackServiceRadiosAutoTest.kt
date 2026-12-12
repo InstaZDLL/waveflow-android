@@ -476,7 +476,8 @@ class PlaybackServiceRadiosAutoTest {
     @Test
     fun `les listes d'une demande remplacee ne prennent pas leur tour`() {
         // D18 : six stations posées, deux listes en lecture, quatre qui
-        // attendent leur tour. Une autre demande les remplace : celles qui
+        // attendent leur tour. La demande d'un autre contrôleur les remplace
+        // (celle du même attendrait que Media3 les résolve) : celles qui
         // attendaient ne se lisent plus. Les listes se lisent dans l'ordre où
         // elles sont demandées : celle d'une troisième demande ne passerait
         // qu'après elles.
@@ -496,15 +497,39 @@ class PlaybackServiceRadiosAutoTest {
         assertEquals("listes lues pour la demande remplacée", 2, cheminsDemandes().count { it == "/ecoute.pls" })
     }
 
+    @Test
+    fun `une demande qui en remplace une autre laisse passer la suivante de son controleur`() {
+        // Annuler la station du navigateur fait passer aussitôt, pendant
+        // l'annulation, la pose qu'il avait envoyée ensuite. La demande de
+        // l'application, arrivée après, l'emporte.
+        ouvrirLeCompte()
+        val navigateur = navigateurConnecte()
+        val controleur = lectureConnectee()
+        val retenue = CountDownLatch(1).also { listeRetenue = it }
+        navigateur.setMediaItem(MediaItem.Builder().setMediaId("radio:5").build())
+        attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
+        navigateur.setMediaItems(emptyList())
+        ecouler()
+
+        controleur.playRadio(RadioStation("3", "Nova", "${adresse()}/radio/3", artworkUri = null))
+        attendre("la station de l'application") { idsDe(temoin()) == listOf("radio:3") }
+        retenue.countDown()
+        apresSesCommandes(navigateur)
+
+        assertEquals(listOf("radio:3"), idsDe(temoin()))
+    }
+
     /**
      * Attend que la session ait traité les commandes que [controleur] a
      * envoyées avant : elle les exécute dans l'ordre, chacune une fois la
-     * précédente résolue, acceptée ou non. Le mode de répétition sert de
-     * témoin.
+     * précédente résolue, acceptée ou non. Le témoin est `playWhenReady`,
+     * basculé : la commande est permise pour une station comme pour une
+     * piste, la répétition ne l'est pas pour une station (D10).
      */
     private fun apresSesCommandes(controleur: MediaController) {
-        controleur.repeatMode = Player.REPEAT_MODE_ONE
-        attendre("les commandes d'avant traitées") { temoin().repeatMode == Player.REPEAT_MODE_ONE }
+        val voulu = !temoin().playWhenReady
+        controleur.playWhenReady = voulu
+        attendre("les commandes d'avant traitées") { temoin().playWhenReady == voulu }
     }
 
     // --- La voix (R13 à R15) ---

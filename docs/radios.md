@@ -240,7 +240,11 @@ lire (D4).
   contrôleur quelconque peut poser, n'occupe pas les fils d'entrée-sortie
   de l'application. Une nouvelle demande annule les listes de la
   précédente qui attendent encore leur tour : elles ne se lisent plus, et ne
-  retardent pas celles qui suivent. Celles déjà en lecture finissent. Quand la limite coupe la liste, sa dernière ligne,
+  retardent pas celles qui suivent. Celles déjà en lecture finissent. Cela
+  vaut pour la demande d'un autre contrôleur, ou pour une phrase : Media3
+  ne passe la demande suivante d'un même contrôleur qu'une fois la
+  précédente résolue, et son seul rappel d'avant, `onPlayerCommandRequest`,
+  ne distingue pas une pose d'un ajout. Quand la limite coupe la liste, sa dernière ligne,
   inachevée, est écartée : `…/flux.mp3` coupé après `/flux` serait une autre
   adresse valide. Les lignes reçues en entier restent, et la dernière aussi
   quand la liste finit pile à la limite.

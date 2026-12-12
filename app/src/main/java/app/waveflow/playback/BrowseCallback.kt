@@ -272,13 +272,22 @@ class BrowseCallback(
      * autre arrive. Une liste de station qui attend encore son tour ne le
      * prend plus (D18) : elle laisserait sinon attendre celles de la demande
      * suivante. Sur le fil de la session.
+     *
+     * Une demande n'arrive ici qu'une fois résolue celle d'avant du même
+     * contrôleur : Media3 les traite dans l'ordre. Seule la demande d'un autre
+     * contrôleur, ou une phrase, annule donc des résolutions en attente.
      */
     private val resolutionsEnCours = mutableListOf<ListenableFuture<*>>()
 
     /** Une nouvelle demande : celles d'avant n'ont plus de destinataire. */
     private fun nouvelleDemande(): Int {
-        resolutionsEnCours.forEach { it.cancel(false) }
+        // Annuler la demande d'un contrôleur fait passer aussitôt, sur ce fil,
+        // la suivante qu'il avait envoyée : Media3 reprend sa file en ligne.
+        // Elle repasse ici pendant l'annulation. La liste est donc vidée
+        // avant, et le numéro pris après : celle-ci reste la plus récente.
+        val perimees = resolutionsEnCours.toList()
         resolutionsEnCours.clear()
+        perimees.forEach { it.cancel(false) }
         return ++demandes
     }
 
