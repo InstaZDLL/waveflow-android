@@ -40,6 +40,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -230,6 +232,9 @@ class PlaybackServiceRadiosAutoTest {
 
         assertEquals(STATIONS.map { it.second }, titresDesEnfants(navigateur, BrowseTree.RADIOS_ID))
         assertEquals(STATIONS.map { it.second }, titresDesEnfants(navigateur, BrowseTree.RADIOS_ID))
+        assertEquals("rouverte aussitôt, la section rend la même lecture", 1, lecturesDesStations())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(RadiosDuServeur.INTERVALLE_MIN_MS))
+        assertEquals(STATIONS.map { it.second }, titresDesEnfants(navigateur, BrowseTree.RADIOS_ID))
 
         assertEquals(2, lecturesDesStations())
     }
@@ -269,6 +274,7 @@ class PlaybackServiceRadiosAutoTest {
         val navigateur = navigateurConnecte()
         enfants(navigateur, BrowseTree.RADIOS_ID, page = 0, taille = 2)
         reponseDesStations = { MockResponse().setResponseCode(HTTP_PANNE) }
+        ShadowSystemClock.advanceBy(Duration.ofMillis(RadiosDuServeur.INTERVALLE_MIN_MS))
 
         val premiere = enfants(navigateur, BrowseTree.RADIOS_ID, page = 0, taille = 2)
         val seconde = enfants(navigateur, BrowseTree.RADIOS_ID, page = 1, taille = 2)

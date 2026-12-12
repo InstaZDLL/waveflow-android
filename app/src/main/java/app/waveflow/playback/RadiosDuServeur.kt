@@ -1,5 +1,6 @@
 package app.waveflow.playback
 
+import android.os.SystemClock
 import android.util.Log
 import app.waveflow.data.remote.ServerException
 import app.waveflow.model.RadioStation
@@ -25,11 +26,13 @@ import kotlin.coroutines.cancellation.CancellationException
  *   `CatalogRepository.radioStationsDuCompte`.
  * @param portee la portée des lectures : elles n'ont plus de destinataire une
  *   fois le service détruit.
+ * @param maintenant l'horloge des relectures, en millisecondes monotones.
  */
 class RadiosDuServeur internal constructor(
     private val compteOuvert: () -> String?,
     private val lire: suspend () -> Pair<String, List<RadioStation>>,
     private val portee: CoroutineScope,
+    private val maintenant: () -> Long = SystemClock::elapsedRealtime,
 ) {
 
     /** Ce qu'une lecture a rendu : les stations, ou la raison de l'échec. */
@@ -47,7 +50,14 @@ class RadiosDuServeur internal constructor(
      * la coroutine de lecture, lue du fil de la session.
      */
     @Volatile
-    private var derniere: Pair<String, Lecture>? = null
+    private var derniere: Lue? = null
+
+    /** La lecture en cours, et le compte qui l'a lancée. */
+    @Volatile
+    private var enVol: Pair<String, ListenableFuture<Lecture>>? = null
+
+    /** Une lecture rangée : son compte, ce qu'elle a rendu, et quand. */
+    private class Lue(val compte: String, val lecture: Lecture, val aMs: Long)
 
     /**
      * Relit les stations du compte ouvert. Une lecture finie sous un autre
@@ -56,10 +66,30 @@ class RadiosDuServeur internal constructor(
      * même s'il est rouvert depuis : la session a pu basculer pendant l'appel
      * et revenir. Le futur se termine toujours, même si [portee] est annulée
      * avant la réponse.
+     *
+     * Une lecture déjà en vol pour le compte ouvert est rendue au lieu d'en
+     * lancer une autre, et une lecture de moins de [INTERVALLE_MIN_MS] aussi
+     * (D20).
      */
     fun relire(): ListenableFuture<Lecture> {
         val compte = compteOuvert() ?: return Futures.immediateFuture(Lecture.Echec(Raison.AucunCompte))
+        return dejaLueOuEnVol(compte) ?: lancer(compte)
+    }
+
+    /**
+     * La lecture en vol pour [compte], ou sa dernière lecture si elle a moins de
+     * [INTERVALLE_MIN_MS] : le service est ouvert à tout contrôleur, et un
+     * navigateur qui demande la section en boucle ne fait pas partir une
+     * requête avec jeton par appel.
+     */
+    private fun dejaLueOuEnVol(compte: String): ListenableFuture<Lecture>? =
+        enVol?.takeIf { (qui, lecture) -> qui == compte && !lecture.isDone }?.second
+            ?: derniere?.takeIf { it.compte == compte && maintenant() - it.aMs < INTERVALLE_MIN_MS }
+                ?.let { Futures.immediateFuture(it.lecture) }
+
+    private fun lancer(compte: String): ListenableFuture<Lecture> {
         val futur = SettableFuture.create<Lecture>()
+        enVol = compte to futur
         portee.launch {
             // Un échec n'a pas de compte qui réponde : il vaut pour celui qui a lancé la lecture.
             var repondant = compte
@@ -78,8 +108,10 @@ class RadiosDuServeur internal constructor(
                 Log.w(TAG, "Lecture des stations en échec", echec)
                 Lecture.Echec(Raison.Refus)
             }
+            // Avant de relire : sans quoi la relecture rendrait cette lecture-ci.
+            if (enVol?.second === futur) enVol = null
             if (compteOuvert() == compte && repondant == compte) {
-                derniere = compte to lecture
+                derniere = Lue(compte, lecture, maintenant())
                 futur.set(lecture)
             } else {
                 futur.setFuture(relire())
@@ -92,7 +124,7 @@ class RadiosDuServeur internal constructor(
     fun compte(): String? = compteOuvert()
 
     /** La dernière lecture sous le compte ouvert, échec compris ; `null` s'il n'y en a pas. */
-    fun derniereLecture(): Lecture? = derniere?.takeIf { it.first == compteOuvert() }?.second
+    fun derniereLecture(): Lecture? = derniere?.takeIf { it.compte == compteOuvert() }?.lecture
 
     /** La dernière liste lue sous le compte ouvert, `null` s'il n'y en a pas ou si elle a échoué. */
     fun dejaLues(): List<RadioStation>? = (derniereLecture() as? Lecture.Stations)?.stations
@@ -117,7 +149,10 @@ class RadiosDuServeur internal constructor(
         else -> Raison.Refus
     }
 
-    private companion object {
-        const val TAG = "RadiosDuServeur"
+    internal companion object {
+        private const val TAG = "RadiosDuServeur"
+
+        /** Le délai sous lequel une nouvelle ouverture rend la dernière lecture du compte (D20). */
+        const val INTERVALLE_MIN_MS = 5_000L
     }
 }

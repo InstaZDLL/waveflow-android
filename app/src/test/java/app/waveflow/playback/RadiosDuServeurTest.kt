@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,11 +26,42 @@ class RadiosDuServeurTest {
 
     // `Unconfined` : chaque lecture part et reprend dans le fil du test, sans
     // ordonnanceur à faire avancer.
+
+    /** L'horloge des relectures. */
+    private var horlogeMs = 0L
+
     private val radios = RadiosDuServeur(
         compteOuvert = { compte },
         lire = { CompletableDeferred<Pair<String, List<RadioStation>>>().also(enAttente::addLast).await() },
         portee = CoroutineScope(Dispatchers.Unconfined),
+        maintenant = { horlogeMs },
     )
+
+    @Test
+    fun `une lecture en vol est rendue au lieu d'en lancer une autre`() {
+        // Le service est ouvert à tout contrôleur : des ouvertures en boucle
+        // ne font partir qu'une requête.
+        val premiere = radios.relire()
+        val seconde = radios.relire()
+
+        assertEquals("une seule lecture partie", 1, enAttente.size)
+        enAttente.removeFirst().complete(ALICE to listOf(DU_PREMIER))
+        assertEquals(premiere.get(), seconde.get())
+    }
+
+    @Test
+    fun `une relecture rend la derniere lecture du compte pendant cinq secondes`() {
+        radios.relire()
+        enAttente.removeFirst().complete(ALICE to listOf(DU_PREMIER))
+
+        horlogeMs += RadiosDuServeur.INTERVALLE_MIN_MS - 1
+        val tot = radios.relire()
+        assertTrue("rendue sans relire", tot.isDone && enAttente.isEmpty())
+
+        horlogeMs += 1
+        radios.relire()
+        assertEquals("relue passé le délai", 1, enAttente.size)
+    }
 
     @Test
     fun `une lecture finie sous un autre compte est refaite pour le compte ouvert`() {
