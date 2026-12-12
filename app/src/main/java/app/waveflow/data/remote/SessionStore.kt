@@ -3,11 +3,13 @@ package app.waveflow.data.remote
 import android.content.Context
 import android.util.Log
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.waveflow.model.ServerSession
 import kotlinx.coroutines.flow.catch
@@ -22,8 +24,35 @@ import java.io.IOException
  */
 interface SessionStore {
     suspend fun read(): ServerSession
+
+    /**
+     * Écrit [session]. Une session ouverte retire son compte des fermetures
+     * pour effacer, dans la même écriture : une reconnexion annule
+     * l'effacement confirmé de ce compte, et de lui seul
+     * (`docs/donnees-personnelles.md`, D8 ter).
+     */
     suspend fun write(session: ServerSession)
+
+    /** Ferme la session ; les fermetures pour effacer restent. */
     suspend fun clear()
+
+    /**
+     * Ferme la session et range [compte] parmi les fermetures pour effacer,
+     * en une seule écriture : la fermeture et la confirmation de l'effacement
+     * atteignent le disque ensemble, ou pas du tout (D8 ter).
+     */
+    suspend fun fermerPourEffacer(compte: String)
+
+    /**
+     * Les comptes fermés pour être effacés, et pas rouverts depuis.
+     *
+     * @throws IOException si le fichier ne se lit pas : la lecture ne sait
+     *   pas quels comptes sont fermés, et ne doit pas répondre « aucun ».
+     */
+    suspend fun fermeesPourEffacer(): Set<String>
+
+    /** Retire [comptes] des fermetures pour effacer : leurs données sont effacées. */
+    suspend fun oublierLesFermetures(comptes: Set<String>)
 }
 
 /**
@@ -38,9 +67,9 @@ interface SessionStore {
  * Hors de Room à dessein : ce n'est pas de la donnée relationnelle, et surtout
  * ça n'a rien à faire dans une sauvegarde de playlists.
  */
-class DataStoreSessionStore(context: Context) : SessionStore {
+class DataStoreSessionStore internal constructor(private val dataStore: DataStore<Preferences>) : SessionStore {
 
-    private val dataStore: DataStore<Preferences> = context.applicationContext.sessionDataStore
+    constructor(context: Context) : this(context.applicationContext.sessionDataStore)
 
     override suspend fun read(): ServerSession = dataStore.data
         // Un fichier illisible ou corrompu remonte en IOException. La lecture a
@@ -61,6 +90,9 @@ class DataStoreSessionStore(context: Context) : SessionStore {
         when (session) {
             is ServerSession.Disconnected -> clear()
             is ServerSession.Connected -> dataStore.edit {
+                it[FERMEES_POUR_EFFACER]?.let { fermees ->
+                    it[FERMEES_POUR_EFFACER] = fermees - cleDuCompte(session.serverUrl, session.username)
+                }
                 it[SERVER_URL] = session.serverUrl
                 it[USERNAME] = session.username
                 it[ACCESS_TOKEN] = session.accessToken
@@ -72,7 +104,27 @@ class DataStoreSessionStore(context: Context) : SessionStore {
     }
 
     override suspend fun clear() {
-        dataStore.edit { it.clear() }
+        dataStore.edit { it.oublierLaSession() }
+    }
+
+    override suspend fun fermerPourEffacer(compte: String) {
+        dataStore.edit {
+            it.oublierLaSession()
+            it[FERMEES_POUR_EFFACER] = (it[FERMEES_POUR_EFFACER] ?: emptySet()) + compte
+        }
+    }
+
+    // Sans le repli de [read] : une lecture ratée n'est pas une liste vide.
+    override suspend fun fermeesPourEffacer(): Set<String> = dataStore.data.first()[FERMEES_POUR_EFFACER] ?: emptySet()
+
+    override suspend fun oublierLesFermetures(comptes: Set<String>) {
+        dataStore.edit { prefs ->
+            prefs[FERMEES_POUR_EFFACER]?.let { prefs[FERMEES_POUR_EFFACER] = it - comptes }
+        }
+    }
+
+    private fun MutablePreferences.oublierLaSession() {
+        SESSION.forEach { remove(it) }
     }
 
     /**
@@ -106,6 +158,12 @@ class DataStoreSessionStore(context: Context) : SessionStore {
         val REFRESH_TOKEN = stringPreferencesKey("refresh_token")
         val DEVICE_ID = stringPreferencesKey("device_id")
         val ACCESS_EXPIRES_AT = longPreferencesKey("access_expires_at")
+
+        /** Les clés de la session : une fermeture les retire, et elles seules. */
+        val SESSION = listOf(SERVER_URL, USERNAME, ACCESS_TOKEN, REFRESH_TOKEN, DEVICE_ID, ACCESS_EXPIRES_AT)
+
+        /** Les comptes fermés pour être effacés (D8 ter), sous leur clé ([cleDuCompte]). */
+        val FERMEES_POUR_EFFACER = stringSetPreferencesKey("fermees_pour_effacer")
     }
 }
 

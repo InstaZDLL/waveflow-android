@@ -130,21 +130,29 @@ class ServerViewModel(
      * l'effacement des données de son compte, qui ne doit venir qu'une fois
      * la session fermée (`docs/donnees-personnelles.md`, D8 bis). Rien si la
      * fermeture échoue, sauf le dire ([deconnexionsRatees]).
+     *
+     * Avec [pourEffacer], la fermeture confirme sur le disque l'effacement
+     * du compte, dans la même écriture : si le processus meurt avant
+     * [ensuite], le démarrage suivant efface (D8 ter).
      */
-    fun disconnect(ensuite: suspend (fermee: SessionDesignee) -> Unit = {}) =
-        fermer(sessionRepository.designee(), ensuite)
+    fun disconnect(pourEffacer: Boolean = false, ensuite: suspend (fermee: SessionDesignee) -> Unit = {}) =
+        fermer(sessionRepository.designee(), pourEffacer, ensuite)
 
     /**
      * [demandee] est désignée à la demande et gardée pour le réessai : une
      * reconnexion entre les deux en fait une autre session, que le réessai ne
      * ferme pas, et dont [ensuite] n'efface rien.
      */
-    private fun fermer(demandee: SessionDesignee?, ensuite: suspend (fermee: SessionDesignee) -> Unit) {
+    private fun fermer(
+        demandee: SessionDesignee?,
+        pourEffacer: Boolean,
+        ensuite: suspend (fermee: SessionDesignee) -> Unit,
+    ) {
         viewModelScope.launch {
             // La session fermée d'abord : sans elle, rien ne s'efface.
             var fermee = false
             try {
-                if (!sessionRepository.disconnect(demandee)) {
+                if (!sessionRepository.disconnect(demandee, pourEffacer)) {
                     Log.i(TAG, "Déconnexion abandonnée : la session a changé depuis la demande")
                     return@launch
                 }
@@ -158,7 +166,7 @@ class ServerViewModel(
                 // sur disque peut échouer. Sans ce filet, l'exception quitterait
                 // `viewModelScope` et ferait tomber l'application.
                 Log.w(TAG, "Déconnexion incomplète", error)
-                if (!fermee) _deconnexionsRatees.trySend(DeconnexionRatee { fermer(demandee, ensuite) })
+                if (!fermee) _deconnexionsRatees.trySend(DeconnexionRatee { fermer(demandee, pourEffacer, ensuite) })
                 local.value = local.value.copy(
                     errorMessage = if (fermee) {
                         "Déconnecté, mais les données du compte n'ont pas pu être effacées."

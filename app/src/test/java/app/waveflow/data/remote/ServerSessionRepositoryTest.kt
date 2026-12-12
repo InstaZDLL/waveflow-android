@@ -419,4 +419,63 @@ class ServerSessionRepositoryTest {
         assertEquals(ServerSession.Disconnected, repository.session.value)
         assertTrue(store.cleared)
     }
+
+    @Test
+    fun `les effacements confirmes se reprennent avant que la session relue soit publiee`() = runTest {
+        // Bruno a été fermé pour être effacé, puis admin s'est connecté.
+        val store = FakeSessionStore()
+        store.fermerPourEffacer(BRUNO)
+        store.write(connectedSession())
+        val repository = repository(store = store)
+        var vuPendantLaReprise: Pair<Boolean, ServerSession>? = null
+
+        repository.restore { fermees ->
+            vuPendantLaReprise = repository.restored.value to repository.session.value
+            fermees
+        }
+
+        // Rien de publié : ni écran ni relève ni déconnexion ne passe avant.
+        assertEquals(false to ServerSession.Disconnected, vuPendantLaReprise)
+        assertEquals(connectedSession(), repository.session.value)
+        assertEquals("les comptes effacés ne sont plus à reprendre", emptySet<String>(), store.fermees)
+    }
+
+    @Test
+    fun `des fermetures pour effacer illisibles n'effacent rien, et la session se publie`() = runTest {
+        val store = FakeSessionStore(stored = connectedSession(), fermeesFailure = IOException("illisible"))
+        val repository = repository(store = store)
+        var reprises = 0
+
+        repository.restore { fermees ->
+            reprises++
+            fermees
+        }
+
+        assertEquals(0, reprises)
+        assertEquals(connectedSession(), repository.session.value)
+        assertTrue(repository.restored.value)
+    }
+
+    @Test
+    fun `l'effacement fait d'une session rouverte depuis laisse a reprendre la fermeture suivante`() = runTest {
+        val store = FakeSessionStore()
+        val repository = repository(store = store)
+        repository.restore()
+        repository.connect("https://musique.test", "admin", "secret")
+        val premiere = repository.designee()
+        assertTrue(repository.disconnect(premiere, pourEffacer = true))
+        // Avant que l'effacement de la première se dise fait, admin se
+        // reconnecte, puis se déconnecte de nouveau pour effacer.
+        repository.connect("https://musique.test", "admin", "secret")
+        assertTrue(repository.disconnect(repository.designee(), pourEffacer = true))
+
+        repository.effacementFait(requireNotNull(premiere))
+
+        assertEquals("la seconde fermeture reste à reprendre", setOf(ADMIN), store.fermees)
+    }
+
+    private companion object {
+        val ADMIN = cleDuCompte("https://musique.test", "admin")
+        val BRUNO = cleDuCompte("https://musique.test", "bruno")
+    }
 }

@@ -702,7 +702,10 @@ private fun WaveFlowRoot(
                             // déconnexion a fermée, désignée à la demande.
                             onDisconnectAndErase = serverState.connected?.let {
                                 {
-                                    serverViewModel.disconnect(ensuite = persoViewModel::effacerLesDonnees)
+                                    serverViewModel.disconnect(
+                                        pourEffacer = true,
+                                        ensuite = persoViewModel::effacerLesDonnees,
+                                    )
                                     navController.popBackStack()
                                 }
                             },

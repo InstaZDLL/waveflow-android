@@ -152,9 +152,20 @@ class ServerSessionRepository(
      * Une lecture qui échoue compte comme faite : la session reste fermée, et
      * les écrans qui attendaient [restored] le disent, au lieu d'attendre une
      * relecture qui ne viendra plus.
+     *
+     * Avant de publier quoi que ce soit, [reprendre] efface les comptes
+     * fermés pour être effacés dont le processus est mort avant l'effacement
+     * (`docs/donnees-personnelles.md`, D8 ter), et rend ceux qu'il a
+     * effacés. Rien ne passe entre les deux : ni connexion, ni déconnexion,
+     * ni renouvellement, qui attendent ce verrou, ni écran, qui attend
+     * [restored].
+     *
+     * @param reprendre ne lève pas : une panne s'y journalise, et rend les
+     *   comptes effacés jusque-là.
      */
-    suspend fun restore() = mutex.withLock {
+    suspend fun restore(reprendre: suspend (fermees: Set<String>) -> Set<String> = { emptySet() }) = mutex.withLock {
         try {
+            reprendreLesEffacements(reprendre)
             val relue = store.read()
             designeePubliee = designer(relue)
             _session.value = relue
@@ -162,6 +173,43 @@ class ServerSessionRepository(
             // Après la session : qui voit le drapeau voit aussi la session relue.
             _restored.value = true
         }
+    }
+
+    /** À n'appeler que sous [mutex], avant que la session relue soit publiée. */
+    private suspend fun reprendreLesEffacements(reprendre: suspend (fermees: Set<String>) -> Set<String>) {
+        val fermees = try {
+            store.fermeesPourEffacer()
+        } catch (illisible: IOException) {
+            // Sans savoir quels comptes sont fermés, rien ne s'efface : les
+            // fermetures attendent un démarrage qui sait les lire.
+            Log.w(TAG, "Fermetures pour effacer illisibles, aucun effacement repris", illisible)
+            emptySet()
+        }
+        val effaces = if (fermees.isEmpty()) emptySet() else reprendre(fermees)
+        if (effaces.isNotEmpty()) oublierLesFermetures(effaces)
+    }
+
+    /**
+     * Retire [comptes] des fermetures pour effacer. Un échec du disque les
+     * laisse : le démarrage suivant les efface de nouveau, sans rien y
+     * trouver. À n'appeler que sous [mutex].
+     */
+    private suspend fun oublierLesFermetures(comptes: Set<String>) {
+        try {
+            store.oublierLesFermetures(comptes)
+        } catch (disque: IOException) {
+            Log.w(TAG, "Fermetures pour effacer non retirées", disque)
+        }
+    }
+
+    /**
+     * Dit que les données de [fermee] sont effacées : sa fermeture pour
+     * effacer n'est plus à reprendre (D8 ter). Rien si son compte s'est
+     * rouvert depuis : la fermeture d'une session plus récente du même
+     * compte reste à reprendre.
+     */
+    suspend fun effacementFait(fermee: SessionDesignee) = mutex.withLock {
+        if (ouvertures(fermee.compte) == fermee.ouvertures) oublierLesFermetures(setOf(fermee.compte))
     }
 
     /**
@@ -203,16 +251,20 @@ class ServerSessionRepository(
      *
      * @return faux, sans rien fermer, si la session a changé depuis la demande.
      */
-    suspend fun disconnect(attendue: SessionDesignee?): Boolean = mutex.withLock {
+    suspend fun disconnect(attendue: SessionDesignee?, pourEffacer: Boolean = false): Boolean = mutex.withLock {
         val enCours = designeePubliee
         val inchangee = enCours == attendue ||
             (enCours == null && attendue != null && ouvertures(attendue.compte) == attendue.ouvertures)
-        if (inchangee) fermer()
+        if (inchangee) fermer(attendue?.compte?.takeIf { pourEffacer })
         inchangee
     }
 
-    /** À n'appeler que sous [mutex]. */
-    private suspend fun fermer() {
+    /**
+     * À n'appeler que sous [mutex]. Avec [pourEffacer], la fermeture
+     * confirme sur le disque l'effacement de ce compte, dans la même
+     * écriture (`docs/donnees-personnelles.md`, D8 ter).
+     */
+    private suspend fun fermer(pourEffacer: String? = null) {
         val current = _session.value
         if (current is ServerSession.Connected) {
             try {
@@ -223,7 +275,11 @@ class ServerSessionRepository(
                 Log.i(TAG, "Révocation impossible, session oubliée localement", error)
             }
         }
-        persist(ServerSession.Disconnected)
+        if (pourEffacer == null) {
+            persist(ServerSession.Disconnected)
+        } else {
+            persist(ServerSession.Disconnected, ecrire = { store.fermerPourEffacer(pourEffacer) })
+        }
     }
 
     /**
@@ -288,10 +344,14 @@ class ServerSessionRepository(
     }
 
     /** À n'appeler que sous [mutex]. */
-    private suspend fun persist(session: ServerSession, avantDePublier: () -> Unit = {}) {
+    private suspend fun persist(
+        session: ServerSession,
+        ecrire: suspend () -> Unit = { store.write(session) },
+        avantDePublier: () -> Unit = {},
+    ) {
         // Le disque d'abord : l'état en mémoire ne doit jamais annoncer une
         // session que le prochain démarrage ne retrouverait pas.
-        store.write(session)
+        ecrire()
         avantDePublier()
         designeePubliee = designer(session)
         _session.value = session
