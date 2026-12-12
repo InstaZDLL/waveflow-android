@@ -244,7 +244,20 @@ class BrowseCallback(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
         mediaItems: MutableList<MediaItem>,
-    ): ListenableFuture<MutableList<MediaItem>> = addMediaItems(mediaItems)
+    ): ListenableFuture<MutableList<MediaItem>> {
+        val compte = radios?.compte()
+        val resolus = addMediaItems(mediaItems)
+        if (resolus.isDone) return resolus
+        // D20 : sur le fil du lecteur, une station dont le compte a changé ne
+        // s'ajoute pas, ni ne se pose : la pose de Media3 passe par ici.
+        return Futures.transformAsync(
+            resolus,
+            { items ->
+                if (posable(items, compte)) Futures.immediateFuture(items) else Futures.immediateCancelledFuture()
+            },
+            surLeFilDe(mediaSession.player),
+        )
+    }
 
     /**
      * Le nombre de files demandées à la session, par un contrôleur ou par une
@@ -263,9 +276,9 @@ class BrowseCallback(
      * pour une station ou une phrase (D18, R14) — ne remplace la file que si
      * aucune autre n'a été demandée entre-temps (R15 de
      * `docs/recherche-vocale.md`), et, si elle porte une station, que si le
-     * compte de la demande est encore ouvert (D20 de `docs/radios.md`). La
-     * vérification se fait sur le fil de la session, où Media3 pose aussitôt
-     * la file qu'elle laisse passer.
+     * compte de la demande est encore ouvert (D20 de `docs/radios.md`,
+     * vérifié dans [onAddMediaItems]). Les vérifications se font sur le fil
+     * de la session, où Media3 pose aussitôt la file qu'elles laissent passer.
      */
     override fun onSetMediaItems(
         mediaSession: MediaSession,
@@ -275,13 +288,14 @@ class BrowseCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         val celleCi = ++demandes
-        val compte = radios?.compte()
+        // Le compte se vérifie dans [onAddMediaItems], par où passe
+        // super.onSetMediaItems, sur le même fil et dans la même tâche.
         val resolue = super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
         if (resolue.isDone) return resolue
         return Futures.transformAsync(
             resolue,
             { file ->
-                if (demandes == celleCi && posable(file.mediaItems, compte)) {
+                if (demandes == celleCi) {
                     Futures.immediateFuture(file)
                 } else {
                     Futures.immediateCancelledFuture()
@@ -400,18 +414,18 @@ class BrowseCallback(
      * qu'on voulait ménager.
      */
     internal fun addMediaItems(mediaItems: List<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
-        if (mediaItems.none { it.voiceRequestOrNull() != null }) return translate(mediaItems)
-
-        // R11 : chercher dans une bibliothèque pas encore lue ne trouverait
-        // rien. Le cas est celui du démarrage à froid, où la demande arrive
-        // avec la liaison qui crée le service.
-        return Futures.transformAsync(libraryRead(), { translate(mediaItems) }, MoreExecutors.directExecutor())
+        val resolus = if (mediaItems.none { it.voiceRequestOrNull() != null }) {
+            translate(mediaItems)
+        } else {
+            // R11 : chercher dans une bibliothèque pas encore lue ne trouverait
+            // rien. Le cas est celui du démarrage à froid, où la demande arrive
+            // avec la liaison qui crée le service.
+            Futures.transformAsync(libraryRead(), { translate(mediaItems) }, MoreExecutors.directExecutor())
+        }
+        return resolus
     }
 
     private fun translate(mediaItems: List<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
-        // Le compte sous lequel la demande arrive : une station ne se pose pas
-        // sous un autre, vérifié après la dernière attente (D20).
-        val compte = radios?.compte()
         // Une phrase, ou une station que l'hôte demande par son seul `mediaId`.
         val cherchee = mediaItems.any {
             it.voiceRequestOrNull() != null ||
@@ -431,19 +445,9 @@ class BrowseCallback(
                 if (cherchee && resolved.isEmpty()) {
                     Futures.immediateFailedFuture(NoSuchElementException("Rien ne correspond à la demande"))
                 } else {
-                    Futures.transformAsync(
+                    Futures.transform(
                         rendering(),
-                        { choisi ->
-                            // Une liste lente, ou le réglage de qualité : le
-                            // compte a pu se fermer pendant l'une ou l'autre.
-                            if (resolved.any { it.estUneRadio } && radios?.compte() != compte) {
-                                Futures.immediateFailedFuture(
-                                    NoSuchElementException("Le compte de la station a changé"),
-                                )
-                            } else {
-                                Futures.immediateFuture(resolved.map { it.withRendering(choisi) }.toMutableList())
-                            }
-                        },
+                        { choisi -> resolved.map { it.withRendering(choisi) }.toMutableList() },
                         MoreExecutors.directExecutor(),
                     )
                 }
@@ -506,10 +510,9 @@ class BrowseCallback(
      * Vrai si [file] peut se poser : elle ne porte aucune station, ou le compte
      * sous lequel elle a été demandée, [compte], est encore ouvert (D20).
      *
-     * Appelé sur le fil du lecteur, juste avant que la file se pose : la
-     * vérification faite à la fin de [translate] tourne sur le fil où la liste
-     * de la station s'est lue, et le compte peut se fermer avant que la file
-     * n'arrive ici.
+     * Appelé sur le fil du lecteur, juste avant que la file se pose ou que
+     * l'ajout se fasse : la liste d'une station se lit sur un autre fil, et le
+     * compte peut se fermer pendant cette lecture comme après elle.
      */
     private fun posable(file: List<MediaItem>, compte: String?): Boolean =
         file.none { it.estUneRadio } || radios?.compte() == compte

@@ -3,13 +3,14 @@ package app.waveflow.playback
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
-import android.os.Looper
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionToken
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.WaveFlowApp
@@ -215,6 +216,8 @@ class PlaybackServiceRadiosAutoTest {
         runBlocking { container.playlistRepository.create("Sur la route") }
 
         attendre("la racine annoncée à cinq sections") { Annonce(BrowseTree.ROOT_ID, 5) in recues }
+        // Une absence n'a pas de signal de fin : on laisse le temps à une
+        // annonce de trop d'arriver.
         repeat(ECOULEMENTS) {
             ecouler()
             Thread.sleep(PAUSE_MS)
@@ -361,11 +364,7 @@ class PlaybackServiceRadiosAutoTest {
         attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
 
         navigateur.setMediaItem(MediaItem.Builder().setMediaId("radio:99").build())
-        attendre("la lecture des stations") { lecturesDesStations() == 1 }
-        repeat(ECOULEMENTS) {
-            ecouler()
-            Thread.sleep(PAUSE_MS)
-        }
+        apresSesCommandes(navigateur)
 
         assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
     }
@@ -384,10 +383,7 @@ class PlaybackServiceRadiosAutoTest {
         attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
         fermerLeCompte()
         retenue.countDown()
-        repeat(ECOULEMENTS) {
-            ecouler()
-            Thread.sleep(PAUSE_MS)
-        }
+        apresSesCommandes(navigateur)
 
         assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
         assertFalse("le flux de la liste n'est pas ouvert", "/radio/5/flux" in cheminsDemandes())
@@ -407,11 +403,47 @@ class PlaybackServiceRadiosAutoTest {
         attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
         fermerLeCompte()
         retenue.countDown()
-        repeat(ECOULEMENTS) {
-            ecouler()
-            Thread.sleep(PAUSE_MS)
-        }
+        controleur.cycleRepeatMode()
+        attendre("les commandes d'avant traitées") { temoin().repeatMode != Player.REPEAT_MODE_OFF }
 
+        assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
+    }
+
+    @Test
+    fun `une station ajoutee a la file ne s'ajoute pas si son compte se ferme pendant sa liste`() {
+        // D20, par un ajout : gardé sur le fil du lecteur, comme une file posée.
+        ouvrirLeCompte()
+        val navigateur = navigateurConnecte()
+        navigateur.setMediaItem(song(1L).toMediaItem())
+        attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
+        val retenue = CountDownLatch(1).also { listeRetenue = it }
+
+        navigateur.addMediaItem(MediaItem.Builder().setMediaId("radio:5").build())
+        attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
+        fermerLeCompte()
+        retenue.countDown()
+        apresSesCommandes(navigateur)
+
+        assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
+    }
+
+    @Test
+    fun `une station demandee de la voix du telephone ne se pose pas si son compte se ferme pendant sa liste`() {
+        ouvrirLeCompte()
+        val telephone = temoin()
+        telephone.setMediaItem(song(1L).toMediaItem())
+        attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
+        val retenue = CountDownLatch(1).also { listeRetenue = it }
+
+        val reponse = telephone.sendCustomCommand(
+            PLAY_FROM_SEARCH,
+            VoiceRequest("ma liste", VoiceFocus.Radio).toExtras(),
+        )
+        attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
+        fermerLeCompte()
+        retenue.countDown()
+
+        assertEquals(SessionError.INFO_CANCELLED, reponse.attendu("la réponse à la phrase").resultCode)
         assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
     }
 
@@ -419,7 +451,8 @@ class PlaybackServiceRadiosAutoTest {
     fun `une file de stations ne lit que deux listes a la fois`() {
         // D18 : un contrôleur quelconque peut poser des centaines de stations,
         // dont chaque liste peut faire attendre son fil. Deux seulement se
-        // lisent à la fois, les autres attendent leur tour.
+        // lisent à la fois, les autres attendent leur tour. Aucun signal ne dit
+        // qu'une troisième ne viendra pas : on lui en laisse le temps.
         ouvrirLeCompte()
         val navigateur = navigateurConnecte()
         val retenue = CountDownLatch(1).also { listeRetenue = it }
@@ -437,73 +470,15 @@ class PlaybackServiceRadiosAutoTest {
         attendre("toutes les listes lues") { cheminsDemandes().count { it == "/ecoute.pls" } == STATIONS_EN_FILE }
     }
 
-    @Test
-    fun `une station ajoutee a la file ne s'ajoute pas si son compte se ferme pendant sa liste`() {
-        // D20, par un ajout : rien d'autre que la fin de la traduction ne le garde.
-        ouvrirLeCompte()
-        val navigateur = navigateurConnecte()
-        navigateur.setMediaItem(song(1L).toMediaItem())
-        attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
-        val retenue = CountDownLatch(1).also { listeRetenue = it }
-
-        navigateur.addMediaItem(MediaItem.Builder().setMediaId("radio:5").build())
-        attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
-        fermerLeCompte()
-        retenue.countDown()
-        repeat(ECOULEMENTS) {
-            ecouler()
-            Thread.sleep(PAUSE_MS)
-        }
-
-        assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
-    }
-
-    @Test
-    fun `une station touchee ne se pose pas si son compte se ferme une fois sa liste lue`() {
-        // D20 : la liste est lue, et la file attend le fil du lecteur quand le
-        // compte se ferme. Elle n'y est plus posée.
-        ouvrirLeCompte()
-        val navigateur = navigateurConnecte()
-        navigateur.setMediaItem(song(1L).toMediaItem())
-        attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
-
-        fermerEntreLaListeEtLeFil { navigateur.setMediaItem(MediaItem.Builder().setMediaId("radio:5").build()) }
-
-        assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
-    }
-
-    @Test
-    fun `une station demandee de la voix du telephone ne se pose pas si son compte se ferme une fois sa liste lue`() {
-        ouvrirLeCompte()
-        val controleur = lectureConnectee()
-        temoin().setMediaItem(song(1L).toMediaItem())
-        attendre("la file de départ") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
-
-        fermerEntreLaListeEtLeFil { controleur.playFromSearch(VoiceRequest("ma liste", VoiceFocus.Radio)) }
-
-        assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
-    }
-
     /**
-     * Lance [demande], qui lit la liste `.pls` d'une station, puis ferme le
-     * compte une fois la liste lue, quand la file n'attend plus que le fil du
-     * lecteur. Ce fil est celui du test : il n'avance pas tant que le test ne
-     * l'écoule pas.
+     * Attend que la session ait traité les commandes que [controleur] a
+     * envoyées avant : elle les exécute dans l'ordre, chacune une fois la
+     * précédente résolue, acceptée ou non. Le mode de répétition sert de
+     * témoin.
      */
-    private fun fermerEntreLaListeEtLeFil(demande: () -> Unit) {
-        val retenue = CountDownLatch(1).also { listeRetenue = it }
-        demande()
-        attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
-        val filDuLecteur = shadowOf(Looper.getMainLooper())
-        retenue.countDown()
-        val echeance = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_S)
-        while (filDuLecteur.isIdle && System.nanoTime() < echeance) Thread.sleep(PAUSE_MS)
-        assertFalse("la file attend le fil du lecteur", filDuLecteur.isIdle)
-        fermerLeCompte()
-        repeat(ECOULEMENTS) {
-            ecouler()
-            Thread.sleep(PAUSE_MS)
-        }
+    private fun apresSesCommandes(controleur: MediaController) {
+        controleur.repeatMode = Player.REPEAT_MODE_ONE
+        attendre("les commandes d'avant traitées") { temoin().repeatMode == Player.REPEAT_MODE_ONE }
     }
 
     // --- La voix (R13 à R15) ---
@@ -536,10 +511,7 @@ class PlaybackServiceRadiosAutoTest {
         telephone.setMediaItem(song(1L).toMediaItem())
         attendre("le morceau dans la file") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
         retenue.countDown()
-        repeat(ECOULEMENTS) {
-            ecouler()
-            Thread.sleep(PAUSE_MS)
-        }
+        apresSesCommandes(voiture)
 
         assertEquals(listOf(MORCEAU.toMediaItem().mediaId), idsDe(temoin()))
     }
