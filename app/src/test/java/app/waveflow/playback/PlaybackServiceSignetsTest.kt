@@ -178,10 +178,14 @@ class PlaybackServiceSignetsTest {
         ecoute.cancel()
         val reprise = reprises.single().positionMs
         assertTrue("la position atteinte, $atteinte, et non une autre : $reprise", reprise >= atteinte)
-        attendre("le saut à la reprise") { controleur.currentPositionMs() >= reprise }
+        // Le saut se lit sur le lecteur de la session, où il se fait. Le
+        // contrôleur de l'écran n'accepte une position de la session que si
+        // elle date d'après son dernier play() : l'horloge arrêtée, les deux
+        // portent la même heure, et il garderait le début de la relance.
+        attendre("le saut à la reprise") { positionDuService() >= reprise }
         assertTrue(
-            "la lecture au signet, ${controleur.currentPositionMs()}, et pas au-delà",
-            controleur.currentPositionMs() <= reprise + MARGE_DU_SAUT_MS,
+            "la lecture au signet, ${positionDuService()}, et pas au-delà",
+            positionDuService() <= reprise + MARGE_DU_SAUT_MS,
         )
 
         // Puis la même position remise au serveur.
@@ -191,6 +195,9 @@ class PlaybackServiceSignetsTest {
         val recu = signetsRecus(trackId).single()
         assertEquals(reprise, JSONObject(recu.body.clone().readUtf8()).getLong("position_ms"))
     }
+
+    /** La position du lecteur de la session, l'enveloppe que [SignetsDuLecteur] fait sauter. */
+    private fun positionDuService(): Long = checkNotNull(service).get().sessions.single().player.currentPosition
 
     /** Une position posée pour [TEMOIN], par le même suivi que les pistes jouées. */
     private fun ecrireLeTemoin() {
