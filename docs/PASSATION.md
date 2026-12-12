@@ -380,6 +380,17 @@ regroupés en quatre lots plutôt qu'une PR par route (décision du mainteneur).
 
 Les paroles du serveur étaient déjà branchées (`HttpCatalogApi.lyrics`).
 
+**La vague 8 est lancée le 12/12** (label `vague: 8`) : les suites des vagues 6
+et 7, regroupées en trois lots parallèles (décision du mainteneur).
+- **Lot 22, le lecteur** : #162 (il reste `onDisconnected`), #169, #170. Branche
+  `fix/lecteur-liaison-et-signets`.
+- **Lot 23, les données** : #164, #165, #171 (côté client ; la précondition
+  attend waveflow-server#515), #166. Branche `fix/donnees-suites-de-la-synchro`.
+- **Lot 24, les radios** : #160 (HLS, listes ; la dépendance
+  `media3-exoplayer-hls` attend l'accord du mainteneur), #161 (Android Auto).
+  Branche `feat/radios-hls-et-android-auto`.
+- Restent à part : #61 (sur appareil, avec le mainteneur) et #32 (F-Droid).
+
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
 
 ## Ce qui a changé autour du client le 24/11
