@@ -408,9 +408,11 @@ données d'un compte (D8 bis) retire aussi ses playlists.
   trouve alors rien à remplacer : il ne distingue pas une file jamais partie
   d'une file remise puis relevée, et il part (PL25). Il efface la file du
   serveur, celle d'un autre appareil comprise, alors que ce téléphone n'en a
-  rien envoyé. Il faut plus de mille écritures en attente derrière la file,
-  hors ligne ; la précondition attendue du serveur (#171) referme aussi ce
-  cas.
+  rien envoyé. Il suffit que mille écritures plus récentes, tous comptes
+  confondus, entrent en file avant que la file ne parte, hors ligne :
+  qu'elles soient remises puis relevées avant le vidage n'y change rien,
+  l'éviction est faite. La précondition attendue du serveur (#171) referme
+  aussi ce cas.
 - **Une écriture remise pendant la relecture d'une playlist** (sa réponse
   arrivée après le relevé des remises de la page, mais le serveur l'ayant
   appliquée avant la relecture) peut se montrer deux fois jusqu'à la relève
