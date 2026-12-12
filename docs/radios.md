@@ -238,9 +238,11 @@ lire (D4).
   compte comme illisible. Deux listes au plus se lisent à la fois, les
   autres attendent leur tour : une file de centaines de stations, qu'un
   contrôleur quelconque peut poser, n'occupe pas les fils d'entrée-sortie
-  de l'application. Une nouvelle demande annule les listes de la
-  précédente qui attendent encore leur tour : elles ne se lisent plus, et ne
-  retardent pas celles qui suivent. Celles déjà en lecture finissent. Cela
+  de l'application. Une nouvelle demande — une pose, un ajout à la file ou
+  une phrase — annule les listes de la précédente qui attendent encore leur
+  tour : elles ne se lisent plus, et ne retardent pas celles qui suivent.
+  Celles déjà en lecture finissent, et une demande résolue ne change la file
+  que si aucune autre n'est arrivée depuis. Cela
   vaut pour la demande d'un autre contrôleur, ou pour une phrase : Media3
   ne passe la demande suivante d'un même contrôleur qu'une fois la
   précédente résolue, et son seul rappel d'avant, `onPlayerCommandRequest`,
