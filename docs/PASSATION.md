@@ -14,13 +14,14 @@ les radios du serveur (#159), puis le lot 18 a fermé #155, la synchronisation
 des données personnelles (#163), puis le lot 20 a fermé #157, les playlists
 du serveur (#167), puis le lot 21 a fermé #158, les podcasts du serveur
 (#168) : **la vague 7 est achevée**. La vague 8 a commencé : le lot 22 a fermé
-#162, #169 et #170, le lecteur (#172). `main` = `7d2b126`. La revue d'avant
+#162, #169 et #170, le lecteur (#172), puis le lot 23 a fermé #164, #165 et
+#166, les données (#173). `main` = `515a3c1`. La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `7d2b126`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `515a3c1`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -29,10 +30,10 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1802 tests verts** au dernier `checks.sh` complet du lot 22 (`84039158`,
+- **1812 tests verts** au dernier `checks.sh` complet du lot 23 (`35e3f641`,
   la tête fusionnée, sur le VPS). La base Room est en **version 5** (le lot 21
   n'en ajoute aucune). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
@@ -392,8 +393,18 @@ et 7, regroupées en trois lots parallèles (décision du mainteneur).
   elle saute désormais par le rang (`seekTo(index, position)`). « Depuis le
   début » a le même défaut : confié au lot 24. Deux tours sur Bitbucket (PR
   10). Rien n'a été vu à l'écran.
-- **Lot 23, les données** : #164, #165, #171 (côté client ; la précondition
-  attend waveflow-server#515), #166. Branche `fix/donnees-suites-de-la-synchro`.
+- **Lot 23, les données** : #164, #165, #166. **Fusionné le 12/12 (#173).**
+  « Se déconnecter et effacer » inscrit la session fermée et le compte à
+  effacer en une seule écriture du magasin de session ; au démarrage, la
+  relecture efface ces comptes avant de rien publier, et une reconnexion
+  annule l'effacement dans la même écriture. Un fichier illisible n'efface
+  rien ; l'écriture et la publication d'une session ne s'annulent pas ; une
+  reprise qui lève hors de SQLite n'empêche pas de relire la session. Pas de
+  migration Room. Les écoutes repartent sur le premier jeton différent après
+  un refus. #171 reste ouverte : le client n'envoie plus un vidage qui ne
+  remplace que des écritures jamais parties, mais la précondition attend
+  waveflow-server#515. Quatre tours sur Bitbucket (PR 11). La garde contre un
+  retour à un ancien binaire viendra avec le premier `versionCode` distribué.
 - **Lot 24, les radios** : #160 (HLS, listes ; la dépendance
   `media3-exoplayer-hls` acceptée par le mainteneur le 12/12), #161 (Android
   Auto ; la section Radios ne paraît qu'avec un compte ouvert, tranché le
