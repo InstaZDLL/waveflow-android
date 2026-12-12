@@ -268,6 +268,21 @@ class BrowseCallback(
     private var demandes = 0
 
     /**
+     * Les résolutions lancées depuis la dernière demande : annulées quand une
+     * autre arrive. Une liste de station qui attend encore son tour ne le
+     * prend plus (D18) : elle laisserait sinon attendre celles de la demande
+     * suivante. Sur le fil de la session.
+     */
+    private val resolutionsEnCours = mutableListOf<ListenableFuture<*>>()
+
+    /** Une nouvelle demande : celles d'avant n'ont plus de destinataire. */
+    private fun nouvelleDemande(): Int {
+        resolutionsEnCours.forEach { it.cancel(false) }
+        resolutionsEnCours.clear()
+        return ++demandes
+    }
+
+    /**
      * Une file posée par un contrôleur — une piste, une station, une liste —
      * compte comme une demande : voir [onCustomCommand]. Le reste est celui de
      * Media3, qui passe par [onAddMediaItems].
@@ -287,7 +302,7 @@ class BrowseCallback(
         startIndex: Int,
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-        val celleCi = ++demandes
+        val celleCi = nouvelleDemande()
         // Le compte se vérifie dans [onAddMediaItems], par où passe
         // super.onSetMediaItems, sur le même fil et dans la même tâche.
         val resolue = super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
@@ -358,7 +373,7 @@ class BrowseCallback(
         }
 
         val player = session.player
-        val celleCi = ++demandes
+        val celleCi = nouvelleDemande()
         val compte = radios?.compte()
         val played = Futures.transform(
             addMediaItems(listOf(voiceRequestOf(args).toSearchItem())),
@@ -422,6 +437,8 @@ class BrowseCallback(
             // avec la liaison qui crée le service.
             Futures.transformAsync(libraryRead(), { translate(mediaItems) }, MoreExecutors.directExecutor())
         }
+        resolutionsEnCours.removeAll { it.isDone }
+        if (!resolus.isDone) resolutionsEnCours += resolus
         return resolus
     }
 

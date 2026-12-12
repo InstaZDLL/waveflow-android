@@ -88,6 +88,9 @@ class PlaybackServiceRadiosAutoTest {
                 return when {
                     chemin == "/api/v2/auth/login" -> MockResponse().setBody(CONNEXION)
                     chemin == "/api/v2/radio-stations" -> reponseDesStations()
+                    chemin == "/autre.pls" ->
+                        MockResponse().setHeader("Content-Type", "audio/x-scpls")
+                            .setBody("[playlist]\nNumberOfEntries=1\nFile1=${adresse()}/radio/6/flux\n")
                     chemin == "/ecoute.pls" ->
                         MockResponse().also { listeRetenue?.await(TIMEOUT_S, TimeUnit.SECONDS) }
                             .setHeader("Content-Type", "audio/x-scpls")
@@ -468,6 +471,29 @@ class PlaybackServiceRadiosAutoTest {
 
         assertEquals("listes lues à la fois", 2, enMemeTemps)
         attendre("toutes les listes lues") { cheminsDemandes().count { it == "/ecoute.pls" } == STATIONS_EN_FILE }
+    }
+
+    @Test
+    fun `les listes d'une demande remplacee ne prennent pas leur tour`() {
+        // D18 : six stations posées, deux listes en lecture, quatre qui
+        // attendent leur tour. Une autre demande les remplace : celles qui
+        // attendaient ne se lisent plus. Les listes se lisent dans l'ordre où
+        // elles sont demandées : celle d'une troisième demande ne passerait
+        // qu'après elles.
+        ouvrirLeCompte()
+        val navigateur = navigateurConnecte()
+        val controleur = lectureConnectee()
+        val retenue = CountDownLatch(1).also { listeRetenue = it }
+        navigateur.setMediaItems(List(STATIONS_EN_FILE) { MediaItem.Builder().setMediaId("radio:5").build() })
+        attendre("deux listes en lecture") { cheminsDemandes().count { it == "/ecoute.pls" } == 2 }
+
+        controleur.playRadio(RadioStation("3", "Nova", "${adresse()}/radio/3", artworkUri = null))
+        attendre("la station de la seconde demande") { idsDe(temoin()) == listOf("radio:3") }
+        retenue.countDown()
+        controleur.playRadio(RadioStation("6", "Autre liste", "${adresse()}/autre.pls", artworkUri = null))
+        attendre("la station de la troisième demande") { idsDe(temoin()) == listOf("radio:6") }
+
+        assertEquals("listes lues pour la demande remplacée", 2, cheminsDemandes().count { it == "/ecoute.pls" })
     }
 
     /**

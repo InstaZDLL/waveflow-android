@@ -18,6 +18,7 @@ import app.waveflow.playback.audio.ChaineAudio
 import coil.imageLoader
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,12 +103,16 @@ class PlaybackService : MediaLibraryService() {
      * attendent leur tour : une file de centaines de stations, qu'un contrôleur
      * quelconque peut poser, n'occupe pas les fils d'entrée-sortie de toute
      * l'application, chaque lecture pouvant durer plusieurs dizaines de secondes.
+     *
+     * Le futur annulé — sa demande en a remplacé une autre — annule la lecture :
+     * si elle attend encore son tour, elle ne le prend pas.
      */
     private fun resoudreLaListe(item: MediaItem): ListenableFuture<MediaItem> {
         if (!estUneListe(item.localConfiguration?.uri)) return Futures.immediateFuture(item)
         val futur = SettableFuture.create<MediaItem>()
-        artworkScope.launch(lectureDesListes) { futur.set(item.depuisSaListe(fluxDesRadios())) }
-            .invokeOnCompletion { cause -> if (cause != null) futur.setException(cause) }
+        val lecture = artworkScope.launch(lectureDesListes) { futur.set(item.depuisSaListe(fluxDesRadios())) }
+        lecture.invokeOnCompletion { cause -> if (cause != null) futur.setException(cause) }
+        futur.addListener({ if (futur.isCancelled) lecture.cancel() }, MoreExecutors.directExecutor())
         return futur
     }
 
