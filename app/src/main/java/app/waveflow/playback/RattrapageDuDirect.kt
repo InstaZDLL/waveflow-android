@@ -1,5 +1,6 @@
 package app.waveflow.playback
 
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 
@@ -20,7 +21,9 @@ import androidx.media3.common.Player
  * deux : une station toujours hors de sa propre fenêtre ferait sinon relire sa
  * liste sans fin, en arrière-plan. Au-delà, l'erreur reste, et la station
  * s'arrête comme pour une autre panne. Le compte repart de zéro dès qu'elle
- * joue.
+ * joue, et quand une station est posée, même la même, relancée par
+ * l'utilisateur : le rattrapage lui-même ne pose rien, il ne fait que se
+ * replacer et préparer.
  *
  * **Écouté sur l'ExoPlayer, pas sur l'enveloppe**, comme les reprises d'un
  * transcodage : réparée dans ce rappel, l'erreur n'atteint pas la session.
@@ -34,6 +37,10 @@ internal class RattrapageDuDirect(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (isPlaying) deSuite = 0
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        deSuite = 0
     }
 
     override fun onPlayerError(error: PlaybackException) {
