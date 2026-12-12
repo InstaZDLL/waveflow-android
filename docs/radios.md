@@ -330,9 +330,13 @@ trouve de lui-même.
   entrées peuvent porter un autre schéma : la source HTTP de Media3 n'ouvre
   qu'une adresse `http` ou `https`. Une entrée `file://`, `content://` ou
   `waveflow://` ne lit donc ni un fichier de l'appareil ni une piste du
-  serveur : la station échoue en erreur d'entrée-sortie (« Le flux de cette
-  station n'a pas pu être lu. »). Éprouvé pour `file://` : Media3 échoue
-  sur la conversion de la connexion en connexion HTTP, sans relance.
+  serveur : la station échoue en erreur d'entrée-sortie, sans rien lire.
+  Éprouvé pour `file://` : Media3 échoue sur la conversion de la connexion
+  en connexion HTTP, sans relance, et l'écran dit « Le flux de cette station
+  n'a pas pu être lu. ». Lu dans le code de Media3, pas éprouvé : un schéma
+  que Java ne connaît pas (`content://`, `waveflow://`) échoue dès la
+  lecture de l'adresse (`MalformedURLException`), rangée en échec de
+  connexion, et l'écran dit « La station ne répond pas. ».
 - **Aucun déplacement (D11).** Un direct HLS offre une fenêtre où Media3
   saurait se déplacer ; la session ne l'offre pas plus que pour un autre
   flux : les commandes sont retirées d'après l'identifiant de la station, pas
