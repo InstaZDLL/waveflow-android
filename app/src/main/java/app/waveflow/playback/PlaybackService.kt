@@ -11,10 +11,14 @@ import app.waveflow.WaveFlowApp
 import app.waveflow.data.PlayHistoryRepository
 import app.waveflow.data.PreferencesStore
 import app.waveflow.data.remote.EnvoiDesEcoutes
+import app.waveflow.data.remote.cleDuCompte
+import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamRendering
 import app.waveflow.playback.audio.ChaineAudio
 import coil.imageLoader
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -77,7 +81,30 @@ class PlaybackService : MediaLibraryService() {
         ::renduDemande,
         ::bibliothequeLue,
         lectureEnCours = { (application as WaveFlowApp).container.signetsDuLecteur.lecture.value?.numero },
+        radios = RadiosDuServeur(
+            compteOuvert = ::compteOuvert,
+            lire = { (application as WaveFlowApp).container.catalogRepository.radioStations() },
+            portee = artworkScope,
+        ),
+        resoudreLaListe = ::resoudreLaListe,
     )
+
+    /** La clé du compte ouvert, `null` sans compte : la section des radios en dépend (D19). */
+    private fun compteOuvert(): String? =
+        (application as WaveFlowApp).container.serverSessionRepository.session.value.compte()
+
+    /**
+     * La station [item] rendue jouable : sa liste lue, si son adresse en est
+     * une (D18 de `docs/radios.md`), hors du fil de la session. Le futur se
+     * termine toujours, même si le service est détruit avant la réponse.
+     */
+    private fun resoudreLaListe(item: MediaItem): ListenableFuture<MediaItem> {
+        if (!estUneListe(item.localConfiguration?.uri)) return Futures.immediateFuture(item)
+        val futur = SettableFuture.create<MediaItem>()
+        artworkScope.launch(Dispatchers.IO) { futur.set(item.depuisSaListe(fluxDesRadios())) }
+            .invokeOnCompletion { cause -> if (cause != null) futur.setException(cause) }
+        return futur
+    }
 
     /**
      * `Unit` dès que [browseSnapshot] porte une bibliothèque lue — ou en échec,
@@ -376,8 +403,10 @@ class PlaybackService : MediaLibraryService() {
                 container.libraryStore.library,
                 container.playlistRepository.observePlaylists(),
                 container.playlistRepository.observeEntries(),
-            ) { library, playlists, entries ->
-                BrowseSnapshot(library, playlists, entries)
+                // La section des radios suit le compte ouvert (D19, D22).
+                container.serverSessionRepository.session.map { it.compte() }.distinctUntilChanged(),
+            ) { library, playlists, entries, compte ->
+                BrowseSnapshot(library, playlists, entries, compte)
             }.collect { snapshot ->
                 browseSnapshot = snapshot
                 if (!snapshot.library.isLoading) premiereLecture.value = Unit
@@ -424,6 +453,11 @@ class PlaybackService : MediaLibraryService() {
          */
         const val DELAI_ECOUTE_MS = 20_000L
     }
+}
+
+/** La clé du compte de cette session, `null` sans session ouverte. */
+private fun ServerSession.compte(): String? = (this as? ServerSession.Connected)?.let {
+    cleDuCompte(it.serverUrl, it.username)
 }
 
 /**
