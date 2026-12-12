@@ -179,6 +179,27 @@ class PlaybackServiceRadiosAutoTest {
     }
 
     @Test
+    fun `un compte ouvert annonce la section sans la dire vide`() {
+        // D22 : les stations du compte ne sont pas encore lues. Leur nombre
+        // est inconnu, et l'annonce ne le fait pas passer pour zéro.
+        val recues = CopyOnWriteArrayList<Annonce>()
+        val navigateur = navigateurConnecte(recues)
+        navigateur.abonneA(BrowseTree.RADIOS_ID, recues)
+
+        ouvrirLeCompte()
+
+        attendre("la section annoncée") { recues.any { it.parentId == BrowseTree.RADIOS_ID } }
+        assertEquals(
+            listOf(Annonce(BrowseTree.RADIOS_ID, Int.MAX_VALUE)),
+            recues.filter {
+                it.parentId ==
+                    BrowseTree.RADIOS_ID
+            },
+        )
+        assertEquals("aucune relecture pour l'annonce", 0, lecturesDesStations())
+    }
+
+    @Test
     fun `un changement de la bibliotheque ne fait pas relire les stations`() {
         // D22 : seule l'ouverture ou la fermeture d'un compte touche la section.
         ouvrirLeCompte()

@@ -108,12 +108,23 @@ class BrowseCallback(
             if (parentId != BrowseTree.RADIOS_ID) {
                 session.notifyChildrenChanged(parentId, tree.children(parentId).size, /* params = */ null)
             } else if (compteChange) {
-                // D22 : la section ne change qu'avec le compte. Le compte des
-                // enfants n'est qu'une indication : le nœud d'échec sans
-                // compte, sinon ce qu'on en sait déjà.
-                val enfants = if (compte == null) 1 else radios?.dejaLues()?.size ?: 0
-                session.notifyChildrenChanged(parentId, enfants, /* params = */ null)
+                // D22 : la section ne change qu'avec le compte, et ne se relit
+                // pas pour autant. Le nombre annoncé est le nœud d'échec sans
+                // compte, sinon ce qu'en dit la dernière lecture du compte ;
+                // sans lecture encore, il est inconnu, ce que Media3 note
+                // `Int.MAX_VALUE`, et non vide.
+                session.notifyChildrenChanged(parentId, enfantsAnnonces(compte), /* params = */ null)
             }
+        }
+    }
+
+    /** Le nombre d'enfants de la section des radios, tel que [notifySubscribers] l'annonce. */
+    private fun enfantsAnnonces(compte: String?): Int {
+        if (compte == null) return 1
+        return when (val lue = radios?.derniereLecture()) {
+            is RadiosDuServeur.Lecture.Stations -> lue.stations.size
+            is RadiosDuServeur.Lecture.Echec -> 1
+            null -> Int.MAX_VALUE
         }
     }
 
