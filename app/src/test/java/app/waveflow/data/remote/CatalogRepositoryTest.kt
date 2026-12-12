@@ -147,6 +147,25 @@ class CatalogRepositoryTest {
     }
 
     @Test
+    fun `les stations rejouees apres un refus disent le compte qui a repondu`() = runTest {
+        // Le jeton est refusé et, pendant l'appel, un autre compte du même
+        // serveur s'ouvre : le rejeu part sous lui, et ses stations ne
+        // doivent pas passer pour celles du premier (docs/radios.md, D20).
+        val catalog = FakeCatalogApi(failuresBeforeSuccess = 1)
+        val sessions = connectedSessionRepository()
+        catalog.pendantLAppel = {
+            catalog.pendantLAppel = null
+            sessions.connect("https://musique.test", "bruno", "secret")
+        }
+        val repository = CatalogRepository(catalog, sessions)
+
+        val (compte, _) = repository.radioStationsDuCompte()
+
+        assertEquals("rejoué sous le second compte", 2, catalog.calls)
+        assertEquals(cleDuCompte("https://musique.test", "bruno"), compte)
+    }
+
+    @Test
     fun `une panne reseau n'est pas prise pour un jeton perime`() = runTest {
         val catalog = FakeCatalogApi(failure = ServerException.Unreachable("coupure"))
         val serverApi = FakeServerApi()

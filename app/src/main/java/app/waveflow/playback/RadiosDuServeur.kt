@@ -21,13 +21,14 @@ import kotlin.coroutines.cancellation.CancellationException
  * l'hôte demande ; elle ne vaut que pour le compte qui l'a lue.
  *
  * @param compteOuvert la clé du compte ouvert, `null` sans compte.
- * @param lire la lecture des stations, `CatalogRepository.radioStations`.
+ * @param lire la lecture des stations, et le compte qui a répondu,
+ *   `CatalogRepository.radioStationsDuCompte`.
  * @param portee la portée des lectures : elles n'ont plus de destinataire une
  *   fois le service détruit.
  */
 class RadiosDuServeur internal constructor(
     private val compteOuvert: () -> String?,
-    private val lire: suspend () -> List<RadioStation>,
+    private val lire: suspend () -> Pair<String, List<RadioStation>>,
     private val portee: CoroutineScope,
 ) {
 
@@ -51,15 +52,21 @@ class RadiosDuServeur internal constructor(
     /**
      * Relit les stations du compte ouvert. Une lecture finie sous un autre
      * compte que celui qui l'a lancée ne se rend pas : elle est refaite pour le
-     * compte ouvert. Le futur se termine toujours, même si [portee] est
-     * annulée avant la réponse.
+     * compte ouvert. De même pour une réponse d'un autre compte que celui-là,
+     * même s'il est rouvert depuis : la session a pu basculer pendant l'appel
+     * et revenir. Le futur se termine toujours, même si [portee] est annulée
+     * avant la réponse.
      */
     fun relire(): ListenableFuture<Lecture> {
         val compte = compteOuvert() ?: return Futures.immediateFuture(Lecture.Echec(Raison.AucunCompte))
         val futur = SettableFuture.create<Lecture>()
         portee.launch {
+            // Un échec n'a pas de compte qui réponde : il vaut pour celui qui a lancé la lecture.
+            var repondant = compte
             val lecture = try {
-                Lecture.Stations(lire())
+                val (qui, stations) = lire()
+                repondant = qui
+                Lecture.Stations(stations)
             } catch (echec: ServerException) {
                 Lecture.Echec(echec.raison())
             } catch (annulation: CancellationException) {
@@ -71,7 +78,7 @@ class RadiosDuServeur internal constructor(
                 Log.w(TAG, "Lecture des stations en échec", echec)
                 Lecture.Echec(Raison.Refus)
             }
-            if (compteOuvert() == compte) {
+            if (compteOuvert() == compte && repondant == compte) {
                 derniere = compte to lecture
                 futur.set(lecture)
             } else {
@@ -80,6 +87,9 @@ class RadiosDuServeur internal constructor(
         }.invokeOnCompletion { cause -> if (cause != null) futur.setException(cause) }
         return futur
     }
+
+    /** La clé du compte ouvert, `null` sans compte. */
+    fun compte(): String? = compteOuvert()
 
     /** La dernière lecture sous le compte ouvert, échec compris ; `null` s'il n'y en a pas. */
     fun derniereLecture(): Lecture? = derniere?.takeIf { it.first == compteOuvert() }?.second

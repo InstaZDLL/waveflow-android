@@ -83,7 +83,7 @@ class PlaybackService : MediaLibraryService() {
         lectureEnCours = { (application as WaveFlowApp).container.signetsDuLecteur.lecture.value?.numero },
         radios = RadiosDuServeur(
             compteOuvert = ::compteOuvert,
-            lire = { (application as WaveFlowApp).container.catalogRepository.radioStations() },
+            lire = { (application as WaveFlowApp).container.catalogRepository.radioStationsDuCompte() },
             portee = artworkScope,
         ),
         resoudreLaListe = ::resoudreLaListe,

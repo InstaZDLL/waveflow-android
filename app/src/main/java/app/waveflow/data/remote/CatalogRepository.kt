@@ -91,6 +91,18 @@ class CatalogRepository(
         authorized { url, token -> api.radioStations(url, token) }
 
     /**
+     * [radioStations], et le compte qui a répondu. La session a pu basculer
+     * avant l'appel, ou entre un refus et son rejeu, vers un autre compte du
+     * même serveur : qui garde les stations doit savoir à qui elles sont
+     * (`docs/radios.md`, D20).
+     */
+    suspend fun radioStationsDuCompte(): Pair<String, List<RadioStation>> =
+        authorizedDuCompte { url, token -> api.radioStations(url, token) }.let { (stations, compte) ->
+            compte to
+                stations
+        }
+
+    /**
      * Exécute [call] avec un jeton valide, en réessayant une fois sur refus.
      *
      * [ServerSessionRepository.authorize] renouvelle déjà avant l'échéance,
@@ -106,7 +118,13 @@ class CatalogRepository(
     private suspend fun <T> authorized(
         fiches: ((T, String) -> List<FicheEntity>)? = null,
         call: suspend (String, String) -> T,
-    ): T {
+    ): T = authorizedDuCompte(fiches, call).first
+
+    /** [authorized], et le compte de la session qui a répondu. */
+    private suspend fun <T> authorizedDuCompte(
+        fiches: ((T, String) -> List<FicheEntity>)? = null,
+        call: suspend (String, String) -> T,
+    ): Pair<T, String> {
         val first = sessionRepository.authorize()
             ?: throw ServerException.Unauthorized(SESSION_CLOSED)
         // Avant la requête : sa réponse ne range rien sous un compte effacé
@@ -134,7 +152,7 @@ class CatalogRepository(
         if (fiches != null && appel.compte == first.compte) {
             garder(appel.compte, effacementAuDepart, fiches(resultat, appel.compte))
         }
-        return resultat
+        return resultat to appel.compte
     }
 
     /** Range [fiches] ; un disque qui refuse n'empêche pas d'afficher le catalogue. */
