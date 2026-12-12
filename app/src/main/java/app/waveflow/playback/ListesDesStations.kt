@@ -83,11 +83,11 @@ private fun lireLaListe(uri: Uri, sources: DataSource.Factory, delaiMs: Long): L
     val source = sources.createDataSource()
     return try {
         source.open(DataSpec(uri))
-        val octets = source.lireAuPlus(TAILLE_MAX_D_UNE_LISTE, echeance)
+        val lue = source.lireAuPlus(TAILLE_MAX_D_UNE_LISTE, echeance)
         // L'adresse après les redirections : une entrée relative s'y rapporte.
         val base = source.uri ?: uri
         source.close()
-        val texte = String(octets, Charsets.UTF_8)
+        val texte = lue.texteEntier()
         if (estDuHls(texte)) {
             ListeLue(uri, hls = true)
         } else {
@@ -111,21 +111,38 @@ private fun fermer(source: DataSource) {
     }
 }
 
+/** Les octets lus d'une liste, et s'ils sont toute la liste ([complete]) ou s'arrêtent à la limite. */
+private class OctetsLus(val octets: ByteArray, val complete: Boolean) {
+
+    /**
+     * Le texte de la liste, sans la ligne que la limite a coupée : un début
+     * d'adresse (`…/flux` pour `…/flux.mp3`) serait une autre adresse valide.
+     * Les lignes reçues en entier restent, et la dernière ligne aussi quand la
+     * liste finit vraiment là.
+     */
+    fun texteEntier(): String {
+        val texte = String(octets, Charsets.UTF_8)
+        return if (complete) texte else texte.substringBeforeLast('\n', missingDelimiterValue = "")
+    }
+}
+
 /**
  * Les [limite] premiers octets de la source ouverte, ou moins si elle finit
  * avant. Passé [echeance] (`System.nanoTime`), la lecture échoue : vérifiée
- * entre deux lectures, que le délai de lecture de la source borne déjà.
+ * entre deux lectures, que le délai de lecture de la source borne déjà. La
+ * limite atteinte, un octet de plus dit si la liste finissait là.
  */
-private fun DataSource.lireAuPlus(limite: Int, echeance: Long): ByteArray {
+private fun DataSource.lireAuPlus(limite: Int, echeance: Long): OctetsLus {
     val lus = ByteArrayOutputStream()
     val tampon = ByteArray(TAILLE_DU_TAMPON)
     while (lus.size() < limite) {
         if (System.nanoTime() > echeance) throw IOException("Liste trop lente")
         val n = read(tampon, 0, minOf(tampon.size, limite - lus.size()))
-        if (n == C.RESULT_END_OF_INPUT) break
+        if (n == C.RESULT_END_OF_INPUT) return OctetsLus(lus.toByteArray(), complete = true)
         lus.write(tampon, 0, n)
     }
-    return lus.toByteArray()
+    val complete = read(tampon, 0, 1) == C.RESULT_END_OF_INPUT
+    return OctetsLus(lus.toByteArray(), complete)
 }
 
 /**

@@ -281,6 +281,32 @@ class ListesDesStationsTest {
     }
 
     @Test
+    fun `une adresse coupee par la limite de 64 Kio est ecartee`() {
+        // Coupée après « /flux », « …/flux.mp3 » serait une autre adresse
+        // valide, que la station sert aussi : la ligne inachevée est écartée.
+        val entree = "${adresse("/flux.mp3")}\n"
+        val coupe = entree.indexOf("/flux") + "/flux".length
+        val corps = "#".repeat(TAILLE_MAX - coupe - 1) + "\n" + entree
+        reponses["/longue.m3u"] = MockResponse().setHeader("Content-Type", "audio/x-mpegurl").setBody(corps)
+        reponses["/flux"] = texte("autre chose")
+        val item = element("/longue.m3u")
+
+        assertSame(item, item.depuisSaListe(fluxDesRadios()))
+    }
+
+    @Test
+    fun `une liste qui finit pile a la limite de 64 Kio garde sa derniere ligne`() {
+        val entree = adresse("/flux.mp3")
+        val corps = "#".repeat(TAILLE_MAX - entree.length - 1) + "\n" + entree
+        assertEquals(TAILLE_MAX, corps.toByteArray().size)
+        reponses["/pile.m3u"] = MockResponse().setHeader("Content-Type", "audio/x-mpegurl").setBody(corps)
+
+        val jouable = element("/pile.m3u").depuisSaListe(fluxDesRadios())
+
+        assertEquals(entree, jouable.localConfiguration?.uri.toString())
+    }
+
+    @Test
     fun `une liste qui arrive au goutte-a-goutte est abandonnee apres son delai`() {
         // 4 Kio de commentaires à 256 octets par dixième de seconde : 1,6 s
         // pour arriver à l'adresse, bien au-delà du délai accordé.
@@ -303,6 +329,9 @@ class ListesDesStationsTest {
         const val HTTP_NOT_FOUND = 404
         const val TLS_POIGNEE_DE_MAIN = 0x16
         const val DELAI_MS = 5_000L
+
+        /** Ce que la session lit d'une liste au plus : 64 Kio. */
+        const val TAILLE_MAX = 64 * 1024
 
         /** 1 Kio par ligne, 65 lignes : au-delà des 64 Kio lus. */
         const val TAILLE_LIGNE = 1_023
