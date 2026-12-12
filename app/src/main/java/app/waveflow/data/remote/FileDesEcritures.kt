@@ -153,6 +153,10 @@ class FileDesEcritures(
      * Refusée tant que la file est fermée, sans marque d'installation : la
      * purge de l'ouverture suivante l'emporterait (D21 bis).
      *
+     * Une écriture qui ne fait que défaire ([Ecriture.defaitSeulement])
+     * peut être prise en charge sans entrer en file : rien n'est parti
+     * qu'elle aurait à défaire (D17).
+     *
      * @return faux si la file est fermée ou que la base l'a refusée : rien
      *   n'est en file.
      */
@@ -165,26 +169,27 @@ class FileDesEcritures(
             corps = ecriture.requete.corps,
             cible = ecriture.cible,
         )
-        try {
+        // Vrai si elle est entrée en file, faux si elle est prise en charge
+        // sans y entrer, null si elle est refusée.
+        val entree: Boolean? = try {
             // Dans le try : demander si la file est ouverte ouvre la base, qui peut refuser.
-            if (!ouverte()) {
-                Log.w(TAG, "Écriture refusée, la file est fermée sans marque d'installation : ${ecriture.cible}")
-                return false
-            }
-            if (!ecriture.defaitSeulement) {
-                file.ajouter(ligne, plafond = PLAFOND_FILE)
-            } else if (!file.ajouterPourDefaire(ligne, plafond = PLAFOND_FILE)) {
-                // Prise en charge quand même : celle qu'elle remplaçait est
-                // sortie de la file, et le serveur n'a rien reçu à défaire.
-                Log.i(TAG, "Rien n'est parti que cette écriture aurait à défaire : ${ecriture.cible}")
-                return true
+            when {
+                !ouverte() -> null.also {
+                    Log.w(TAG, "Écriture refusée, la file est fermée sans marque d'installation : ${ecriture.cible}")
+                }
+                !ecriture.defaitSeulement -> true.also { file.ajouter(ligne, plafond = PLAFOND_FILE) }
+                // Prise en charge même sans entrer : celle qu'elle remplaçait
+                // est sortie de la file, et le serveur n'a rien reçu à défaire.
+                else -> file.ajouterPourDefaire(ligne, plafond = PLAFOND_FILE).also { entree ->
+                    if (!entree) Log.i(TAG, "Rien n'est parti que cette écriture aurait à défaire : ${ecriture.cible}")
+                }
             }
         } catch (panne: SQLiteException) {
             Log.w(TAG, "Écriture non mise en file", panne)
-            return false
+            null
         }
-        reveiller()
-        return true
+        if (entree == true) reveiller()
+        return entree != null
     }
 
     /** Relance une tournée sans attendre (D19). */
