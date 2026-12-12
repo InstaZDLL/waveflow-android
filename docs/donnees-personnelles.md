@@ -163,7 +163,8 @@ envoyée par ce téléphone (N1) y revient par le journal comme les autres.
 curseur. **Effacer les données d'un compte** est une action à part, proposée
 à la déconnexion (« Se déconnecter et effacer ses données ») : elle retire,
 en une transaction, le curseur, les favoris, les notes, l'historique, les
-signets, les fiches et les écritures en attente de ce compte, et de lui
+signets, les fiches, les écritures en attente et la révision de la file de
+lecture (PL36 de `docs/playlists-du-serveur.md`) de ce compte, et de lui
 seul. Les écoutes en attente (N5) restent : ce sont des écoutes faites, pas
 une copie du serveur, et la décision du lot 13 les garde à la déconnexion.
 Une piste du compte effacé peut jouer encore : rien de ce qu'elle écrit
@@ -358,6 +359,7 @@ pas.
 | `404` : l'entité n'est plus visible du compte | sort, abandonnée | — |
 | `409` `conflict` : l'identifiant sert déjà à autre chose | reçoit un nouvel identifiant, reste | oui |
 | `422` : le serveur refuse la requête elle-même | sort, abandonnée | — |
+| `412` `queue_revision_moved` : la file de lecture a bougé depuis la révision nommée | sort, abandonnée, avec les écritures de file de son compte encore à remettre (`docs/playlists-du-serveur.md`, PL33) | — |
 | `401` ou `403` | jeton renouvelé et un second essai, si elle est encore en file (l'effacement de son compte a pu la retirer, D8 bis) ; refusé encore, elle reste | non |
 | pas de session ouverte, ou un autre compte | reste | non |
 | injoignable, `502`, `503`, `504`, `429`, `3xx` | reste | non |
@@ -365,8 +367,10 @@ pas.
 | toute autre : `500`, `400`, réponse illisible | reste | oui |
 
 Un `409` `conflict` ne vient pas d'un corps changé, que la file ne change
-jamais : il dit que l'identifiant a servi ailleurs, et RFC-003 demande alors
-un nouvel identifiant. Un `422` ne changera pas en renvoyant : le client
+jamais une fois l'écriture essayée (la file de lecture reçoit sa révision à
+ce moment-là, avant de partir : PL31 de `docs/playlists-du-serveur.md`) :
+il dit que l'identifiant a servi ailleurs, et RFC-003 demande alors un
+nouvel identifiant. Un `422` ne changera pas en renvoyant : le client
 n'envoie ni note hors de 0 à 5, ni position négative, ni appareil (D22).
 Une écriture abandonnée quitte aussi l'affichage (D16) : le cœur revient à
 ce que dit la projection.
@@ -381,10 +385,10 @@ son identifiant d'opération ne la fait pas reconnaître comme un rejeu si
 elle n'a jamais atteint le serveur. Chaque installation pose donc une
 marque dans `noBackupFilesDir`, que la sauvegarde n'emporte jamais. À
 l'ouverture de la base, avant toute requête, une installation sans marque —
-neuve, ou dont la base revient d'une sauvegarde — vide la file, puis pose la
-marque : une écriture restaurée ne part ni ne s'affiche. Les écritures
-retirées se notent au journal, sans avis : l'intention n'est plus celle de
-l'utilisateur. Une purge que la base refuse fait échouer l'ouverture. Une
+neuve, ou dont la base revient d'une sauvegarde — vide la file et les
+révisions de la file de lecture (PL36), puis pose la marque : une
+écriture restaurée ne part ni ne s'affiche. Les écritures retirées se
+notent au journal, sans avis : l'intention n'est plus celle de l'utilisateur. Une purge que la base refuse fait échouer l'ouverture. Une
 marque qui ne se pose pas (plus de place, par exemple) laisse la base
 ouverte pour le reste, mais ferme la file : toute écriture est refusée, et
 le journal le dit, jusqu'à ce que la marque se pose, retentée à chaque

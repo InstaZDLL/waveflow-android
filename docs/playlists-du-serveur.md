@@ -10,7 +10,8 @@ la projection par compte, la relève et la file d'écritures. Les règles D1 à
 D30 de `docs/donnees-personnelles.md` valent ici aussi ; celles qui suivent
 les complètent.
 
-Ce qui est dit du serveur a été lu dans son code, au commit `1a28ae8d` :
+Ce qui est dit du serveur a été lu dans son code, au commit `1a28ae8d` (la
+révision de la file, au commit `0dd9d431`) :
 `docs/rfcs/RFC-020*` (playlists et partages), `RFC-025` (playlists
 intelligentes), `src/api/playlists.rs`, `src/api/playlist_moves.rs`,
 `src/services/playlists/`, `src/services/playlist_order/mod.rs`,
@@ -104,6 +105,29 @@ playlists : une playlist créée avant ce lot ne reviendrait jamais par
   "client"?}`, réponse `204`. 10 000 pistes au plus ; une piste invisible
   répond `404`, une position négative `422`. Il honore l'identifiant
   d'opération.
+- **La révision de la file** (InstaZDLL/waveflow-server#520, commit
+  `0dd9d431`, lu dans `src/api/playback.rs`,
+  `PlaybackService::save_queue_with_context`, la migration
+  `migrations-v2/20261219000000_queue_revision.sql` et
+  `docs/guides/api-v2-guide.md`) : le `GET` porte `revision`, un entier que
+  chaque écriture de la file avance d'un cran, depuis n'importe quelle
+  surface (cette route, le client web, `savePlayQueue` de Subsonic). Un
+  compte sans file répond `null`, qui vaut la révision 0 ; la première file
+  enregistrée vaut 1. Une file vidée n'est pas `null` : c'est une file vide,
+  à sa révision.
+- Le `PUT` prend une `revision` facultative, celle de la file qu'il
+  remplace. Encore la bonne : `204`, et la révision vaut la nommée plus un.
+  Elle a bougé : `412` `queue_revision_moved`, rien n'est écrit. Absente : la
+  file est remplacée comme avant. Négative : `422`.
+- Un rejeu (même `X-WaveFlow-Operation-Id`, même corps) répond `204`, jamais
+  `412`, même si sa propre écriture a depuis avancé la révision. Le même
+  identifiant avec une autre `revision` répond `409` `conflict`. Un `412`
+  n'est pas enregistré : son identifiant reste libre. Le journal porte la
+  révision laissée dans `payload.revision` de l'événement `queue`.
+- Le guide demande de nommer, dans chaque écriture gardée hors ligne, la
+  révision tenue **au moment de l'envoi**, jamais une révision prédite d'une
+  écriture encore en attente : l'écriture d'un autre appareil prend le
+  numéro suivant, et une révision prédite tomberait dessus.
 
 ## Les règles
 
@@ -360,7 +384,9 @@ d'effacer se perd. La décision se prend dans la transaction de la mise en
 file : la tournée ne peut pas essayer l'écriture remplacée entre les deux.
 Une file essayée part, elle, suivie du vidage. Un vidage que la file
 d'écritures refuse garde ce droit : il se réessaie au prochain événement de
-la file vide (pause, arrêt du service).
+la file vide (pause, arrêt du service). Tout ce qui part nomme la révision
+de la file qu'il remplace (PL29 à PL35) : un vidage parti tard, après la
+file d'un autre appareil, reçoit un `412` et ne l'efface pas.
 
 **PL26. La file part sous le compte de sa piste en cours**, celui qui était
 ouvert quand elle a commencé (N3), avec l'époque de ce compte (D8 bis) : une
@@ -373,12 +399,111 @@ redémarrage) et n'est pas implémenté dans l'application (R16). Le brancher
 sur la file du serveur demanderait le réseau au démarrage de l'appareil :
 écarté de ce lot.
 
+### La révision de la file
+
+Issue #171 (lot 27, vague 9). Une file vidée, acceptée hors ligne puis
+partie tard, effaçait la file qu'un autre appareil avait enregistrée
+entre-temps. PL25 a réglé ce que le client pouvait régler seul : un vidage
+qui ne remplace que des files jamais parties n'envoie rien. Les règles qui
+suivent posent la précondition du serveur sur tout ce qui part encore.
+
+**PL29. Toute file part avec la révision que le téléphone tient pour le
+compte.** Cette révision vient de deux sources, et de deux seulement :
+- la dernière écriture réussie de ce téléphone : la révision qu'elle
+  nommait, plus un (PL32) ;
+- faute de mieux, un `GET /api/v2/queue` fait par la file d'écritures juste
+  avant d'envoyer une file non vide, avec le jeton de l'envoi (`null` vaut
+  0).
+
+Ni le journal (PL7) ni la file laissée ailleurs (PL22) ne la changent. Tous
+deux disent la révision courante, quel qu'en soit l'auteur. La retenir
+donnerait à un vidage le droit d'effacer une file que le téléphone n'a fait
+que voir. Après une reprise (PL22), la première file envoyée nomme donc
+encore l'ancienne révision : refusée (PL33), elle ne coûte rien, puisque le
+serveur garde la file même que le téléphone vient de reprendre.
+
+**PL30. Un vidage ne relit jamais la révision.** Il n'efface que la file que
+ce téléphone a laissée : il nomme la révision tenue. S'il n'en tient aucune
+(rien de ce téléphone n'est parti, ou un `412` l'a fait oublier), il sort de
+la file d'écritures sans partir, et la file du serveur reste. Un `GET` lui
+donnerait la révision de la file d'un autre appareil, et c'est exactement
+celle qu'il ne doit pas effacer. Seul un serveur sans révision fait
+exception (PL34).
+
+**PL31. La révision se fixe au premier envoi, et ne change plus.** Elle
+entre dans le corps de l'écriture quand la file d'écritures la marque
+essayée, dans la même écriture Room que la marque. Jamais avant : une
+écriture qui attend prend la révision tenue au moment de partir, pas une
+révision prédite (le guide du serveur). Jamais après : une écriture coupée
+(injoignable, `503`, jeton renouvelé) repart avec le même identifiant
+d'opération et le même corps, et le serveur reconnaît le rejeu (`204`). Un
+autre corps sous le même identifiant répondrait `409`. Une écriture que le
+`GET` de PL29 ne peut pas faire (hors ligne, jeton refusé) n'est pas
+essayée, et reste remplaçable (D17), comme celle qui n'a pas de jeton. Une
+écriture de file essayée avant cette version repart telle quelle, sans
+révision.
+
+**PL32. Ce que fait un `204` de la révision tenue.** Une écriture qui
+nommait une révision la laisse à celle-ci plus un, dans la même transaction
+que la marque de la remise : un processus tué entre les deux renvoie
+l'écriture, que le serveur reconnaît (`204`), et la révision revient la
+même. Une écriture qui n'en nommait aucune fait oublier la révision tenue :
+le serveur a avancé d'un cran depuis une révision inconnue. Un rejeu répond
+`204` même si un autre appareil a écrit depuis : la révision tenue est alors
+dépassée, et l'écriture suivante l'apprend par un `412`.
+
+**PL33. Un `412` `queue_revision_moved` abandonne, sans boucle et sans
+rien dire.** La file d'un autre appareil est sur le serveur depuis que la
+révision tenue a été lue. L'écriture refusée sort de la file d'écritures,
+avec toutes les écritures de file de ce compte encore à remettre : elles ont
+été décidées sur une file qui n'est plus là (le guide du serveur). La
+révision tenue s'oublie. Aucun essai ne compte, rien ne repart, la relève
+n'est pas réveillée (la file n'a pas de projection, PL7), rien ne s'affiche :
+le serveur garde une file valable, celle de l'autre appareil. La file
+suivante que le lecteur envoie (piste suivante, pause, arrêt du service) est
+une décision prise après : elle relit la révision (PL29) et remplace la file
+du serveur, comme toute file depuis PL24. Un vidage, lui, ne part plus
+(PL30). Un `412` d'un autre code suit D20 (« toute autre »).
+
+**PL34. Face à un serveur sans révision, la file part comme avant.** Le
+`GET` de PL29 qui rend une file sans `revision` vient d'un serveur d'avant
+waveflow-server#520 : la file part sans révision, vidage compris, que seule
+la règle de PL25 garde alors. La file d'écritures le retient pour ce compte
+jusqu'à la fin du processus, pour ne pas relire toute la file, fiches
+comprises, avant chaque envoi. Un vidage ne fait pas ce `GET` (PL30) : il
+part sans révision si la file d'écritures sait déjà, dans ce processus, que
+le serveur n'en a pas ; sinon, sans révision tenue, il ne part pas. Un `GET` qui répond `null` ne distingue pas
+les deux serveurs : le téléphone nomme 0, qu'un ancien serveur ignore. La
+révision tenue y avance alors sans rien garder ; mis à jour, le serveur
+refuse le premier écart par un `412` (PL33), puis la révision se relit.
+
+**PL35. Un `409` `conflict` sur la file suit D20** : un nouvel identifiant
+d'opération, un essai compté, le même corps, donc la même révision. Le
+rejeu exact ne le provoque jamais (PL31). Si l'écriture avait atteint le
+serveur sous l'ancien identifiant, le nouvel envoi trouve la révision qu'elle
+a elle-même avancée, et reçoit un `412` : la file de ce téléphone reste sur
+le serveur, et les écritures de file qui la suivaient sont abandonnées
+(PL33).
+
 ### La base
 
 **PL28. Une migration, de la version 4 à la 5**, la seule de la vague 7
 après celle du lot A : deux tables à côté des autres (les playlists du
 serveur, leurs pistes), et l'effacement des curseurs (PL6). Effacer les
 données d'un compte (D8 bis) retire aussi ses playlists.
+
+**PL36. La révision tenue se garde dans Room, par compte**, dans la table
+`revisions_de_la_file` (le compte, la révision), à côté de la file
+d'écritures et sous ses transactions (PL32, PL33). Elle survit au
+redémarrage : sans elle, une file jamais essayée avant la mort du processus
+relirait au démarrage la révision d'un autre appareil et l'écraserait. Elle
+s'efface avec les données du compte (D8 bis). Une base restaurée l'oublie
+avec sa file (D21 bis) : elle disait la file d'un autre téléphone.
+
+**PL37. Une migration, de la version 5 à la 6** : la table
+`revisions_de_la_file`, et rien d'autre. Les écritures en file ne gagnent
+pas de colonne : leur révision vit dans leur corps (PL31), qui part tel
+quel.
 
 ## Ce qui n'est pas éprouvé
 
@@ -391,28 +516,29 @@ données d'un compte (D8 bis) retire aussi ses playlists.
   saut par l'enveloppe après `setMediaItems` n'est vérifié que par lecture
   du code, comme le fait que ce saut précède la garde du signet (au-delà de
   5 s, le signet ne doit plus sauter).
-- **Le vidage d'une file partie ne désigne aucune version** : le `PUT` vide
-  efface la file que le serveur garde, même si un autre appareil l'a
-  remplacée depuis. Le contrat du serveur n'a pas de précondition sur la
-  file (InstaZDLL/waveflow-server#515) ; une fois en place, le vidage la
-  portera et son refus sera un abandon, comme les écritures gardées des
-  playlists (#171).
 - **Une file partie, puis une autre acceptée hors ligne, puis vidée** : la
   seconde n'a jamais été essayée, et rien ne part (PL25). Le serveur garde
-  alors la première, s'il n'en a pas reçu d'autre depuis. C'est le prix de ne
-  jamais effacer à l'aveugle la file d'un autre appareil, tant que le vidage
-  ne désigne aucune version.
+  alors la première, s'il n'en a pas reçu d'autre depuis. La révision (PL30)
+  permettrait maintenant d'envoyer ce vidage sans risque pour la file d'un
+  autre appareil ; la règle de PL25 reste telle quelle, parce qu'elle
+  protège encore un serveur sans révision (PL34).
 - **Une file sortie par le plafond avant de partir, puis vidée** : le
   plafond de la file d'écritures (D21, 1 000 écritures, tous comptes
-  confondus) retire les plus anciennes sans laisser de trace. Le vidage ne
-  trouve alors rien à remplacer : il ne distingue pas une file jamais partie
-  d'une file remise puis relevée, et il part (PL25). Il efface la file du
-  serveur, celle d'un autre appareil comprise, alors que ce téléphone n'en a
-  rien envoyé. Il suffit que mille écritures plus récentes, tous comptes
-  confondus, entrent en file avant que la file ne parte, hors ligne :
-  qu'elles soient remises puis relevées avant le vidage n'y change rien,
-  l'éviction est faite. La précondition attendue du serveur (#171) referme
-  aussi ce cas.
+  confondus) retire les plus anciennes sans laisser de trace, et le vidage
+  part (PL25). Il nomme la révision tenue (PL30) : celle de la dernière file
+  que ce téléphone a laissée, qu'il efface si personne n'a écrit depuis. S'il
+  n'en tient aucune, il ne part pas. La file d'un autre appareil reste. Sur
+  un serveur sans révision (PL34), le cas reste ouvert.
+- **La révision (PL29 à PL37) n'est éprouvée que contre `MockWebServer`**,
+  qui rejoue le contrat lu dans le code de waveflow-server#520 (précondition,
+  rejeu, `412` non enregistré). Les courses entre la boucle des écritures et
+  le suivi du lecteur ne s'éprouvent pas sous `runTest` : la révision tenue
+  n'est lue et écrite que par la boucle, une tournée à la fois, et le retrait
+  des écritures derrière un `412` se fait dans une transaction.
+- **Un téléphone mis à jour depuis une version sans révision** ne tient
+  aucune révision : sa première file non vide relit la révision (PL29), mais
+  un vidage fait avant elle ne part pas (PL30), et la file qu'il avait
+  laissée reste sur le serveur jusqu'à la suivante.
 - **Une écriture remise pendant la relecture d'une playlist** (sa réponse
   arrivée après le relevé des remises de la page, mais le serveur l'ayant
   appliquée avant la relecture) peut se montrer deux fois jusqu'à la relève
