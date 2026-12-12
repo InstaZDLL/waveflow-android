@@ -245,6 +245,9 @@ class BrowseCallback(
         controller: MediaSession.ControllerInfo,
         mediaItems: MutableList<MediaItem>,
     ): ListenableFuture<MutableList<MediaItem>> {
+        // Un ajout venu d'un contrôleur est une demande (D18) ; la pose de
+        // Media3, qui passe par ici, a déjà pris la sienne.
+        if (!dansUnePose) nouvelleDemande()
         val compte = radios?.compte()
         val resolus = addMediaItems(mediaItems)
         if (resolus.isDone) return resolus
@@ -253,11 +256,22 @@ class BrowseCallback(
         return Futures.transformAsync(
             resolus,
             { items ->
-                if (posable(items, compte)) Futures.immediateFuture(items) else Futures.immediateCancelledFuture()
+                if (posable(items, compte)) {
+                    Futures.immediateFuture(items)
+                } else {
+                    Futures.immediateCancelledFuture()
+                }
             },
             surLeFilDe(mediaSession.player),
         )
     }
+
+    /**
+     * Vrai pendant que [onSetMediaItems] délègue à Media3, qui appelle
+     * [onAddMediaItems] : cet appel-là n'est pas un ajout, mais la pose
+     * elle-même. Sur le fil de la session.
+     */
+    private var dansUnePose = false
 
     /**
      * Le nombre de files demandées à la session, par un contrôleur ou par une
@@ -273,9 +287,10 @@ class BrowseCallback(
      * prend plus (D18) : elle laisserait sinon attendre celles de la demande
      * suivante. Sur le fil de la session.
      *
-     * Une demande n'arrive ici qu'une fois résolue celle d'avant du même
-     * contrôleur : Media3 les traite dans l'ordre. Seule la demande d'un autre
-     * contrôleur, ou une phrase, annule donc des résolutions en attente.
+     * Une demande — une pose, un ajout ou une phrase — n'arrive ici qu'une
+     * fois résolue celle d'avant du même contrôleur : Media3 les traite dans
+     * l'ordre. Seule la demande d'un autre contrôleur, ou une phrase, annule
+     * donc des résolutions en attente.
      */
     private val resolutionsEnCours = mutableListOf<ListenableFuture<*>>()
 
@@ -318,7 +333,12 @@ class BrowseCallback(
         val celleCi = nouvelleDemande()
         // Le compte se vérifie dans [onAddMediaItems], par où passe
         // super.onSetMediaItems, sur le même fil et dans la même tâche.
-        val resolue = super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+        dansUnePose = true
+        val resolue = try {
+            super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+        } finally {
+            dansUnePose = false
+        }
         if (resolue.isDone) return resolue
         return Futures.transformAsync(
             resolue,

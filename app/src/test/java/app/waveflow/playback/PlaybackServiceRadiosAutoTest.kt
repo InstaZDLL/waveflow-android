@@ -498,6 +498,27 @@ class PlaybackServiceRadiosAutoTest {
     }
 
     @Test
+    fun `un ajout d'un autre controleur remplace une pose dont les listes attendent`() {
+        // D18 : un ajout est une demande. Six stations posées, deux listes en
+        // lecture ; un autre contrôleur ajoute une station : les quatre qui
+        // attendaient ne prennent pas leur tour devant la sienne.
+        ouvrirLeCompte()
+        val navigateur = navigateurConnecte()
+        val retenue = CountDownLatch(1).also { listeRetenue = it }
+        navigateur.setMediaItems(List(STATIONS_EN_FILE) { MediaItem.Builder().setMediaId("radio:5").build() })
+        attendre("deux listes en lecture") { cheminsDemandes().count { it == "/ecoute.pls" } == 2 }
+
+        temoin().addMediaItem(
+            MediaItem.Builder().setMediaId("radio:6").setUri("${adresse()}/autre.pls").build(),
+        )
+        ecouler()
+        retenue.countDown()
+        attendre("la station ajoutée") { idsDe(temoin()) == listOf("radio:6") }
+
+        assertEquals("listes lues pour la pose remplacée", 2, cheminsDemandes().count { it == "/ecoute.pls" })
+    }
+
+    @Test
     fun `une demande qui en remplace une autre laisse passer la suivante de son controleur`() {
         // Annuler la station du navigateur fait passer aussitôt, pendant
         // l'annulation, la file qu'il avait envoyée ensuite. La demande de
@@ -517,6 +538,8 @@ class PlaybackServiceRadiosAutoTest {
         attendre("la station de l'application") { idsDe(temoin()) == listOf("radio:3") }
         retenue.countDown()
         apresSesCommandes(navigateur)
+        // Une absence n'a pas de signal de fin : on laisse le temps aux
+        // listes de la file annulée de se lire, si elles le devaient.
         repeat(ECOULEMENTS) {
             ecouler()
             Thread.sleep(PAUSE_MS)
