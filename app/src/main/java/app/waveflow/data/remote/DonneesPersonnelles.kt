@@ -362,7 +362,8 @@ class DonneesPersonnelles(
      * effacées depuis [epoque] : une lecture commencée avant l'effacement ne
      * recrée rien (D8 bis). Une simple déconnexion ne change pas l'époque :
      * l'écriture attend la reconnexion du compte (D18). Les signets passent par
-     * là, et la file du lecteur (`docs/playlists-du-serveur.md`, PL26).
+     * là, la file du lecteur (`docs/playlists-du-serveur.md`, PL26), et les
+     * positions des épisodes de podcast (P9 de `docs/podcasts.md`).
      */
     suspend fun mettreEnFileDepuis(compte: String, epoque: Int, ecriture: Ecriture): Boolean =
         bascule.withLock {

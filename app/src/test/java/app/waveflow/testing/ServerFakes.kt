@@ -39,6 +39,9 @@ class FakeServerApi(
     private val refreshGate: CompletableDeferred<Unit>? = null,
 ) : ServerApi {
 
+    /** Si non nul, `login` attend ce signal : la connexion tient la session pendant ce temps. */
+    var loginGate: CompletableDeferred<Unit>? = null
+
     var refreshCalls = 0
         private set
     var lastDeviceName: String? = null
@@ -58,6 +61,7 @@ class FakeServerApi(
         deviceName: String,
     ): AuthTokens {
         lastDeviceName = deviceName
+        loginGate?.await()
         loginFailure?.let { throw it }
         this.username = username
         return nextTokens(username)

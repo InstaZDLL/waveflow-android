@@ -52,9 +52,10 @@ internal fun listeningListener(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             onTrackChanged(mediaItem?.mediaId)
             // Une radio ne se compte pas : ni historique, ni écoute envoyée
-            // (D8 de `docs/radios.md`). Le compteur la tient pour une absence
-            // de piste.
-            val comptee = mediaItem?.mediaId?.takeUnless(::estUneRadio)
+            // (D8 de `docs/radios.md`). Un épisode de podcast non plus : ce
+            // n'est pas une écoute de musique (P7 de `docs/podcasts.md`). Le
+            // compteur les tient pour une absence de piste.
+            val comptee = mediaItem?.mediaId?.takeUnless { estUneRadio(it) || estUnEpisode(it) }
             compteur.trackChanged(comptee, debutAnnonce ?: player.currentPosition)
         }
 

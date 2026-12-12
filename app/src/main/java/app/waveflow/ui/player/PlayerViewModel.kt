@@ -9,6 +9,7 @@ import app.waveflow.WaveFlowApp
 import app.waveflow.data.PreferencesStore
 import app.waveflow.data.lyrics.LyricsRepository
 import app.waveflow.data.remote.FileDuServeur
+import app.waveflow.model.PodcastEpisode
 import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
@@ -208,6 +209,9 @@ class PlayerViewModel(
 
     /** Joue [station] en direct : elle remplace la file (D10 de docs/radios.md). */
     fun playRadio(station: RadioStation) = playbackController.playRadio(station)
+
+    /** Joue [episode], seul dans la file (P5 de docs/podcasts.md). */
+    fun playEpisode(episode: PodcastEpisode) = playbackController.playEpisode(episode)
 
     fun togglePlayPause() = playbackController.playPause()
 

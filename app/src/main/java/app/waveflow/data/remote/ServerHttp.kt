@@ -90,6 +90,18 @@ class ServerHttp(
     }
 
     /**
+     * Un `DELETE` qui ne part qu'une fois, comme [postUneFois] : son corps
+     * vide ne se rejoue pas.
+     */
+    suspend fun supprimerUneFois(
+        serverUrl: String,
+        path: String,
+        accessToken: String,
+    ): String = execute(serverUrl, path, accessToken) {
+        delete(ByteArray(0).toRequestBody().nonRejouable())
+    }
+
+    /**
      * Une écriture des données personnelles : `PUT`, `DELETE`, et le `POST` et
      * le `PATCH` des playlists du serveur (`docs/playlists-du-serveur.md`).
      *

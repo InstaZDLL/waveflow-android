@@ -97,9 +97,10 @@ le téléphone ne pouvait en poser aucun.
   `conflict`. Sans l'en-tête, le serveur en tire un.
 - `X-WaveFlow-Device-Id` est facultatif ; un appareil révoqué ou d'un autre
   compte y répond `422`.
-- Hors du périmètre mais à savoir pour #158 : **un signet d'épisode de
-  podcast n'est ni dans le journal ni dans `/bookmarks`** (RFC-025,
-  décision 13). Il passe par la même route d'écriture, mais se lit ailleurs.
+- **Un signet d'épisode de podcast n'est ni dans le journal ni dans
+  `/bookmarks`** (RFC-025, décision 13). Il passe par la même route
+  d'écriture, mais se lit dans le `position_ms` de l'épisode : P8 à P10 de
+  `docs/podcasts.md`.
 
 ## Les règles
 
@@ -490,6 +491,10 @@ seuils :
   reprise lit les signets de ce compte ;
 - une radio du serveur (`radio:`) n'a jamais de signet, ni cœur ni note : le
   lecteur ne retient que les pistes `remote:` (D9 de `docs/radios.md`) ;
+- un épisode de podcast (`episode:`) suit ces seuils, mais n'a ni cœur ni
+  note ; sa position s'écrit par la file sous sa propre cible, et ne se lit
+  pas dans la table des signets (P8 à P10 de `docs/podcasts.md`). La section
+  « Reprendre » ne le montre pas ;
 - une section « Reprendre » sur la page des favoris liste les signets ; une
   piste s'y lance et reprend à son signet par la même règle.
 
