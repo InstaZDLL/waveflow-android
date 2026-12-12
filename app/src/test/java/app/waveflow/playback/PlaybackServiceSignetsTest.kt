@@ -9,6 +9,8 @@ import androidx.test.core.app.ApplicationProvider
 import app.waveflow.WaveFlowApp
 import app.waveflow.model.EtatDEpisode
 import app.waveflow.model.PodcastEpisode
+import app.waveflow.model.StreamQuality
+import app.waveflow.testing.mkv
 import app.waveflow.testing.remoteSong
 import app.waveflow.testing.wav
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +73,12 @@ class PlaybackServiceSignetsTest {
                     chemin == "/api/v2/auth/login" -> MockResponse().setBody(CONNEXION)
                     chemin.endsWith("/stream-ticket") ->
                         MockResponse().setBody("""{"url":"/api/v2/stream/ticket-1","expires_at":4102444800000}""")
+                    // Un transcodage en direct, sans durée ni index, comme dans
+                    // `TranscodeRelaunchChainTest` ; l'original, en WAV.
+                    chemin.startsWith("/api/v2/stream/") && request.requestUrl!!.queryParameter("format") != null ->
+                        MockResponse()
+                            .setHeader("Content-Type", "audio/x-matroska")
+                            .setChunkedBody(Buffer().write(mkv(DUREE_S)), TAILLE_DES_MORCEAUX)
                     chemin.startsWith("/api/v2/stream/") ->
                         MockResponse().setHeader("Content-Type", "audio/wav").setBody(Buffer().write(wav(DUREE_S)))
                     chemin == "/api/v2/scrobbles" -> MockResponse().setResponseCode(204)
@@ -90,6 +98,9 @@ class PlaybackServiceSignetsTest {
         controller?.release()
         service?.destroy()
         server.shutdown()
+        // Le magasin des préférences vit autant que la machine virtuelle : un
+        // autre test relirait la qualité laissée ici.
+        runBlocking { container.preferencesStore.setStreamQuality(StreamQuality.Original) }
     }
 
     @Test
@@ -99,6 +110,34 @@ class PlaybackServiceSignetsTest {
     @Test
     fun `relancer le meme episode long ecrit d'abord la position atteinte, et la reprend`() =
         relancer(EPISODE) { it.playEpisode(episode()) }
+
+    @Test
+    fun `un saut dans une piste longue transcodee n'ecrit ni n'efface de signet`() {
+        // Le saut relance le flux à son décalage : l'ExoPlayer remplace la
+        // source, sous une période neuve. L'enveloppe rend aux écouteurs celle
+        // d'avant (R5) : pour le suivi des signets, ce n'est pas une relance.
+        runBlocking { container.preferencesStore.setStreamQuality(StreamQuality.Economie) }
+        val controleur = controleurConnecte()
+        controleur.playRemote(listOf(remoteSong(id = PISTE, durationMs = LONGUE_MS)), startIndex = 0)
+        attendre("la piste jouée au-delà de 30 s", avancerHorloge = true) {
+            controleur.currentPositionMs() > POSITION_ECRITE_MS
+        }
+        assertTrue("un transcodage", fluxTranscodes().isNotEmpty())
+
+        controleur.seekTo(CIBLE_DU_SAUT_MS)
+        attendre("le flux relancé au décalage du saut", avancerHorloge = true) {
+            fluxTranscodes().any {
+                (it.requestUrl!!.queryParameter("offset_ms")?.toLong() ?: 0L) >= CIBLE_DU_SAUT_MS - MARGE_DU_SAUT_MS
+            }
+        }
+        repeat(TOURS_SILENCE) { ecouler(avancerHorloge = true) }
+
+        assertEquals(emptyList<String>(), signetsDe(PISTE).map { "${it.method} ${it.path}" })
+        assertTrue(
+            "la lecture reste au saut : ${controleur.currentPositionMs()}",
+            controleur.currentPositionMs() >= CIBLE_DU_SAUT_MS,
+        )
+    }
 
     /**
      * [jouer] une première fois, au-delà des 30 s sous lesquelles rien ne
@@ -130,6 +169,12 @@ class PlaybackServiceSignetsTest {
         attendre("la reprise annoncée") { reprises.isNotEmpty() }
         ecoute.cancel()
         assertEquals(position, reprises.single().positionMs)
+        // Et le saut fait : l'horloge arrêtée, la lecture n'avance pas d'elle-même.
+        attendre("le saut à la reprise") { controleur.currentPositionMs() >= position }
+        assertTrue(
+            "la lecture au signet, ${controleur.currentPositionMs()}, et pas au-delà",
+            controleur.currentPositionMs() <= position + MARGE_DU_SAUT_MS,
+        )
     }
 
     private fun episode() = PodcastEpisode(
@@ -144,8 +189,14 @@ class PlaybackServiceSignetsTest {
         artworkUri = null,
     )
 
-    private fun signetsRecus(trackId: String) = requetes.filter {
-        it.method == "PUT" && it.requestUrl!!.encodedPath == "/api/v2/bookmarks/$trackId"
+    private fun signetsRecus(trackId: String) = signetsDe(trackId).filter { it.method == "PUT" }
+
+    /** Les écritures du signet de [trackId], poses et effacements. */
+    private fun signetsDe(trackId: String) =
+        requetes.filter { it.requestUrl!!.encodedPath == "/api/v2/bookmarks/$trackId" }
+
+    private fun fluxTranscodes() = requetes.filter {
+        it.requestUrl!!.encodedPath.startsWith("/api/v2/stream/") && it.requestUrl!!.queryParameter("format") != null
     }
 
     /** Voir `PlaybackServiceEcoutesTest.controleurConnecte`. */
@@ -195,6 +246,16 @@ class PlaybackServiceSignetsTest {
 
         /** Au-delà des 30 s sous lesquelles rien ne s'écrit (D29). */
         const val POSITION_ECRITE_MS = 35_000L
+
+        /** Un saut au milieu de la piste longue, loin de sa fin (D29). */
+        const val CIBLE_DU_SAUT_MS = 10 * 60_000L
+
+        /** Ce que le saut de la reprise peut laisser de jeu, l'horloge arrêtée. */
+        const val MARGE_DU_SAUT_MS = 1_000L
+
+        /** Une absence ne s'attend pas : un temps borné, où une écriture aurait le temps de partir. */
+        const val TOURS_SILENCE = 100
+        const val TAILLE_DES_MORCEAUX = 4_096
         const val TOURS_MAX = 3_000
         const val PAUSE_MS = 5L
         const val TICK_MS = 100L
