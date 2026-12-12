@@ -402,6 +402,15 @@ données d'un compte (D8 bis) retire aussi ses playlists.
   alors la première, s'il n'en a pas reçu d'autre depuis. C'est le prix de ne
   jamais effacer à l'aveugle la file d'un autre appareil, tant que le vidage
   ne désigne aucune version.
+- **Une file sortie par le plafond avant de partir, puis vidée** : le
+  plafond de la file d'écritures (D21, 1 000 écritures, tous comptes
+  confondus) retire les plus anciennes sans laisser de trace. Le vidage ne
+  trouve alors rien à remplacer : il ne distingue pas une file jamais partie
+  d'une file remise puis relevée, et il part (PL25). Il efface la file du
+  serveur, celle d'un autre appareil comprise, alors que ce téléphone n'en a
+  rien envoyé. Il faut plus de mille écritures en attente derrière la file,
+  hors ligne ; la précondition attendue du serveur (#171) referme aussi ce
+  cas.
 - **Une écriture remise pendant la relecture d'une playlist** (sa réponse
   arrivée après le relevé des remises de la page, mais le serveur l'ayant
   appliquée avant la relecture) peut se montrer deux fois jusqu'à la relève
