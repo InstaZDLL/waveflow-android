@@ -97,11 +97,16 @@ class PlaybackService : MediaLibraryService() {
      * La station [item] rendue jouable : sa liste lue, si son adresse en est
      * une (D18 de `docs/radios.md`), hors du fil de la session. Le futur se
      * termine toujours, même si le service est détruit avant la réponse.
+     *
+     * Au plus [LISTES_EN_MEME_TEMPS] listes se lisent à la fois, les autres
+     * attendent leur tour : une file de centaines de stations, qu'un contrôleur
+     * quelconque peut poser, n'occupe pas les fils d'entrée-sortie de toute
+     * l'application, chaque lecture pouvant durer plusieurs dizaines de secondes.
      */
     private fun resoudreLaListe(item: MediaItem): ListenableFuture<MediaItem> {
         if (!estUneListe(item.localConfiguration?.uri)) return Futures.immediateFuture(item)
         val futur = SettableFuture.create<MediaItem>()
-        artworkScope.launch(Dispatchers.IO) { futur.set(item.depuisSaListe(fluxDesRadios())) }
+        artworkScope.launch(lectureDesListes) { futur.set(item.depuisSaListe(fluxDesRadios())) }
             .invokeOnCompletion { cause -> if (cause != null) futur.setException(cause) }
         return futur
     }
@@ -452,6 +457,12 @@ class PlaybackService : MediaLibraryService() {
          * peu pour qu'une piste courte compte quand même.
          */
         const val DELAI_ECOUTE_MS = 20_000L
+
+        /** Voir [resoudreLaListe]. */
+        const val LISTES_EN_MEME_TEMPS = 2
+
+        /** Les fils d'entrée-sortie que la lecture des listes peut prendre, à elle toute (D18). */
+        val lectureDesListes = Dispatchers.IO.limitedParallelism(LISTES_EN_MEME_TEMPS)
     }
 }
 

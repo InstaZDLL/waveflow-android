@@ -416,6 +416,28 @@ class PlaybackServiceRadiosAutoTest {
     }
 
     @Test
+    fun `une file de stations ne lit que deux listes a la fois`() {
+        // D18 : un contrôleur quelconque peut poser des centaines de stations,
+        // dont chaque liste peut faire attendre son fil. Deux seulement se
+        // lisent à la fois, les autres attendent leur tour.
+        ouvrirLeCompte()
+        val navigateur = navigateurConnecte()
+        val retenue = CountDownLatch(1).also { listeRetenue = it }
+
+        navigateur.setMediaItems(List(STATIONS_EN_FILE) { MediaItem.Builder().setMediaId("radio:5").build() })
+        attendre("deux listes en lecture") { cheminsDemandes().count { it == "/ecoute.pls" } >= 2 }
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
+        val enMemeTemps = cheminsDemandes().count { it == "/ecoute.pls" }
+        retenue.countDown()
+
+        assertEquals("listes lues à la fois", 2, enMemeTemps)
+        attendre("toutes les listes lues") { cheminsDemandes().count { it == "/ecoute.pls" } == STATIONS_EN_FILE }
+    }
+
+    @Test
     fun `une station ajoutee a la file ne s'ajoute pas si son compte se ferme pendant sa liste`() {
         // D20, par un ajout : rien d'autre que la fin de la traduction ne le garde.
         ouvrirLeCompte()
@@ -639,6 +661,7 @@ class PlaybackServiceRadiosAutoTest {
         )
 
         const val TAILLE_DE_PAGE = 50
+        const val STATIONS_EN_FILE = 6
         const val HTTP_NOT_FOUND = 404
         const val HTTP_PANNE = 500
         const val DUREE_S = 60
