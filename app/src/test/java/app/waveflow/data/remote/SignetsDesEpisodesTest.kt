@@ -28,6 +28,17 @@ class SignetsDesEpisodesTest {
     )
 
     @Test
+    fun `une ecriture acceptee avant un effacement ne remplace pas ce qui a ete lu depuis`() {
+        file.epoque = 1
+        positions.lues(COMPTE, mapOf(EPISODE to 60_000L), positions.marque(COMPTE))
+
+        // Acceptée par la file sous l'époque d'avant l'effacement.
+        positions.ecrite(COMPTE, EPISODE, 90_000L, epoque = 0)
+
+        assertEquals(PositionConnue(60_000L), positions.connue(COMPTE, EPISODE))
+    }
+
+    @Test
     fun `une position s'ecrit sous la cible des episodes, par la route des signets`() = runTest {
         assertTrue(signets.poserSignet(COMPTE, 0, EPISODE, 754_000L))
 

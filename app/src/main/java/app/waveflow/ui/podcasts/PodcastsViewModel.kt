@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.remote.PodcastsRepository
 import app.waveflow.data.remote.ServerException
+import app.waveflow.data.remote.adresseDuCompte
 import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.model.EtatDEpisode
 import app.waveflow.model.PodcastChannel
@@ -127,14 +128,17 @@ class PodcastsViewModel(
      * après la mort du processus ne le prend pas du compte ouvert. Le même
      * identifiant venu d'un autre serveur est un autre abonnement, donc une
      * autre page ; sans [serveur], la page garde l'origine qu'elle avait.
+     * L'adresse se compare normalisée, comme la clé d'un compte : une « / »
+     * finale ne compte pas, le schéma, le port et le chemin si.
      */
     fun ouvrirAbonnement(channelId: String, serveur: String? = null) {
-        val autreOrigine = serveur != null && serveurDeLaPage != null && serveur != serveurDeLaPage
+        val origine = serveur?.let(::adresseDuCompte)
+        val autreOrigine = origine != null && serveurDeLaPage != null && origine != serveurDeLaPage
         if (_page.value.id != channelId || autreOrigine) {
             _page.value = PageDAbonnement(id = channelId)
-            serveurDeLaPage = serveur
+            serveurDeLaPage = origine
         } else if (serveurDeLaPage == null) {
-            serveurDeLaPage = serveur
+            serveurDeLaPage = origine
         }
         // La page tient ses actions de gestion de l'aperçu, que seule la vue
         // lit : rouverte seule (après la mort du processus), elle le demande.
@@ -389,7 +393,7 @@ class PodcastsViewModel(
         else -> messageDeGestion(echec)
     }
 
-    /** Un compte : le serveur et l'utilisateur. Le jeton n'en est pas. */
+    /** Un compte : le serveur, son adresse normalisée, et l'utilisateur. Le jeton n'en est pas. */
     private data class Compte(val serveur: String, val utilisateur: String) {
         /** Sa clé, celle de la session ([cleDuCompte]). */
         val cle: String get() = cleDuCompte(serveur, utilisateur)
@@ -420,7 +424,7 @@ class PodcastsViewModel(
         }
 
         private fun compteDe(session: ServerSession): Compte? =
-            (session as? ServerSession.Connected)?.let { Compte(it.serverUrl, it.username) }
+            (session as? ServerSession.Connected)?.let { Compte(adresseDuCompte(it.serverUrl), it.username) }
     }
 }
 

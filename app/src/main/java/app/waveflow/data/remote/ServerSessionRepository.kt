@@ -67,7 +67,7 @@ internal fun cleDuCompteRelue(cle: String): String =
  * final. Une adresse que [ServerHttp.parseBase] refuse n'a pu ouvrir de
  * session : elle reste telle quelle.
  */
-private fun adresseDuCompte(serverUrl: String): String = try {
+internal fun adresseDuCompte(serverUrl: String): String = try {
     ServerHttp.parseBase(serverUrl).newBuilder().fragment(null).build().toString().trimEnd('/')
 } catch (_: ServerException) {
     serverUrl

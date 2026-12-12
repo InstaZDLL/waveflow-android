@@ -63,10 +63,12 @@ class PositionsDesEpisodes(private val epoqueDe: (compte: String) -> Int = { 0 }
     /**
      * Le téléphone vient d'écrire la position de [episodeId] sous [compte] :
      * [positionMs], ou effacée. [epoque] est celle sous laquelle la file l'a
-     * acceptée : un effacement survenu depuis l'emporte déjà.
+     * acceptée : un effacement survenu depuis l'a déjà emportée, et elle ne
+     * remplace pas ce qu'une lecture a rangé depuis.
      */
     @Synchronized
     fun ecrite(compte: String, episodeId: String, positionMs: Long?, epoque: Int) {
+        if (epoque != epoqueDe(compte)) return
         horloge++
         entrees[compte to episodeId] = Entree(PositionConnue(positionMs), ecriteA = horloge, epoque = epoque)
     }

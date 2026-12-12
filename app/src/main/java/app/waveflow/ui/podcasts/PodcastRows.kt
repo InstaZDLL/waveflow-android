@@ -14,7 +14,9 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
@@ -302,8 +304,9 @@ private fun RangeeDeGestion(demande: DemandeDAbonnement, actions: PodcastActions
                 actions.onOuvrirLeFormulaire()
             },
             compact = true,
+            fullTouchTarget = true,
         )
-        SonicPill(text = "Actualiser", onClick = actions.onActualiser, compact = true)
+        SonicPill(text = "Actualiser", onClick = actions.onActualiser, compact = true, fullTouchTarget = true)
     }
     if (formulaire) {
         FormulaireDAbonnement(
@@ -333,7 +336,12 @@ internal fun FormulaireDAbonnement(demande: DemandeDAbonnement, onSAbonner: (Str
         onDismissRequest = onFermer,
         title = { Text("S'abonner à un podcast") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Défilante : sur un petit écran, clavier ouvert, le champ et le
+            // refus restent à portée.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
                 OutlinedTextField(
                     value = adresse,
                     onValueChange = { adresse = it },

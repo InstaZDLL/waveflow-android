@@ -267,6 +267,19 @@ class PodcastsViewModelTest {
         }
 
     @Test
+    fun `une origine qui ne differe que d'une barre finale est le meme serveur`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val vm = viewModel()
+            advanceUntilIdle()
+
+            vm.ouvrirAbonnement("abonnement-1", serveur = connected.serverUrl.trimEnd('/') + "/")
+            advanceUntilIdle()
+
+            assertFalse(vm.page.value.autreServeur)
+            assertEquals("abonnement-1", vm.page.value.detail?.abonnement?.id)
+        }
+
+    @Test
     fun `sans session, la page le dit`() =
         runTest(mainDispatcherRule.dispatcher) {
             val vm = viewModel()

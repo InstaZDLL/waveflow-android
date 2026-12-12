@@ -2,6 +2,7 @@ package app.waveflow.ui.podcasts
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -182,6 +184,14 @@ class PodcastsScreenTest {
         compose.onNodeWithText("S'abonner").assertHasClickAction()
         compose.onNodeWithText("Actualiser").assertHasClickAction()
         assertTrue(demandes.isEmpty())
+    }
+
+    @Test
+    fun `S'abonner et Actualiser repondent chacune sur 48 dp`() {
+        afficher(vue(gestion = true))
+
+        compose.onNodeWithText("S'abonner").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("Actualiser").assertHeightIsAtLeast(48.dp)
     }
 
     @Test
