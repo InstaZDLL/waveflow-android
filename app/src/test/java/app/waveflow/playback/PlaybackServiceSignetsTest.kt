@@ -125,12 +125,24 @@ class PlaybackServiceSignetsTest {
         assertTrue("un transcodage", fluxTranscodes().isNotEmpty())
 
         controleur.seekTo(CIBLE_DU_SAUT_MS)
+        // Le flux redemandé dit la relance faite, et vue du suivi : le service
+        // remplace la source sur son fil, et l'ExoPlayer prévient aussitôt ses
+        // écouteurs, enveloppe et suivi compris ; il ne charge la nouvelle
+        // source qu'ensuite.
         attendre("le flux relancé au décalage du saut", avancerHorloge = true) {
             fluxTranscodes().any {
                 (it.requestUrl!!.queryParameter("offset_ms")?.toLong() ?: 0L) >= CIBLE_DU_SAUT_MS - MARGE_DU_SAUT_MS
             }
         }
-        repeat(TOURS_SILENCE) { ecouler(avancerHorloge = true) }
+        // Une barrière plutôt qu'une durée : une écriture témoin, demandée après
+        // la relance. Le suivi passe ses écritures l'une après l'autre, la file
+        // les remet au serveur dans cet ordre, une à une : quand le témoin est
+        // reçu, une écriture faite à tort pour la relance l'a été avant lui.
+        // Une autre piste, sans quoi la file fondrait les deux (D17).
+        ecrireLeTemoin()
+        attendre("l'écriture témoin reçue par le serveur", avancerHorloge = true) {
+            signetsRecus(TEMOIN).isNotEmpty()
+        }
 
         assertEquals(emptyList<String>(), signetsDe(PISTE).map { "${it.method} ${it.path}" })
         assertTrue(
@@ -158,22 +170,39 @@ class PlaybackServiceSignetsTest {
 
         jouer(controleur)
 
+        // D29 : la piste relancée commence, et reprend à la position qui
+        // vient de s'écrire, plutôt qu'au début ou à un signet plus ancien. La
+        // reprise attend l'écriture locale, pas sa remise au serveur : tout se
+        // vérifie l'horloge arrêtée, la lecture n'avance pas d'elle-même.
+        attendre("la reprise annoncée") { reprises.isNotEmpty() }
+        ecoute.cancel()
+        val reprise = reprises.single().positionMs
+        assertTrue("la position atteinte, $atteinte, et non une autre : $reprise", reprise >= atteinte)
+        attendre("le saut à la reprise") { controleur.currentPositionMs() >= reprise }
+        assertTrue(
+            "la lecture au signet, ${controleur.currentPositionMs()}, et pas au-delà",
+            controleur.currentPositionMs() <= reprise + MARGE_DU_SAUT_MS,
+        )
+
+        // Puis la même position remise au serveur.
         attendre("la position atteinte reçue par le serveur", avancerHorloge = true) {
             signetsRecus(trackId).isNotEmpty()
         }
-        val recu = signetsRecus(trackId).first()
-        val position = JSONObject(recu.body.clone().readUtf8()).getLong("position_ms")
-        assertTrue("la position atteinte, $atteinte, et non une autre : $position", position >= atteinte)
-        // D29 : la piste relancée commence, et reprend à la position qui
-        // vient de s'écrire, plutôt qu'au début ou à un signet plus ancien.
-        attendre("la reprise annoncée") { reprises.isNotEmpty() }
-        ecoute.cancel()
-        assertEquals(position, reprises.single().positionMs)
-        // Et le saut fait : l'horloge arrêtée, la lecture n'avance pas d'elle-même.
-        attendre("le saut à la reprise") { controleur.currentPositionMs() >= position }
-        assertTrue(
-            "la lecture au signet, ${controleur.currentPositionMs()}, et pas au-delà",
-            controleur.currentPositionMs() <= position + MARGE_DU_SAUT_MS,
+        val recu = signetsRecus(trackId).single()
+        assertEquals(reprise, JSONObject(recu.body.clone().readUtf8()).getLong("position_ms"))
+    }
+
+    /** Une position posée pour [TEMOIN], par le même suivi que les pistes jouées. */
+    private fun ecrireLeTemoin() {
+        val compte = checkNotNull(container.envoiDesEcoutes.compteOuvert())
+        container.signetsDuLecteur.pisteLaissee(
+            PisteJouee(
+                mediaId = "remote:$TEMOIN",
+                compte = compte,
+                epoque = container.signetsDuLecteur.epoque(compte),
+                dureeMs = LONGUE_MS,
+                positionMs = POSITION_ECRITE_MS,
+            ),
         )
     }
 
@@ -235,6 +264,9 @@ class PlaybackServiceSignetsTest {
     private companion object {
         /** Des UUID : sans eux, la piste ne serait pas reconnue du serveur. */
         const val PISTE = "3a1f5c7e-2b4d-4e6f-8a9b-0c1d2e3f4a5b"
+
+        /** La piste de l'écriture témoin, qu'aucun test ne joue. */
+        const val TEMOIN = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b"
         const val EPISODE = "7d2c1b9a-3e4f-4a5b-8c6d-1e2f3a4b5c6d"
         const val ABONNEMENT = "0b6f3c2e-5c1a-4f4e-9a57-3e1f2d9c8b10"
 
@@ -253,8 +285,6 @@ class PlaybackServiceSignetsTest {
         /** Ce que le saut de la reprise peut laisser de jeu, l'horloge arrêtée. */
         const val MARGE_DU_SAUT_MS = 1_000L
 
-        /** Une absence ne s'attend pas : un temps borné, où une écriture aurait le temps de partir. */
-        const val TOURS_SILENCE = 100
         const val TAILLE_DES_MORCEAUX = 4_096
         const val TOURS_MAX = 3_000
         const val PAUSE_MS = 5L
