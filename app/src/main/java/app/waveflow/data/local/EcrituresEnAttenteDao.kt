@@ -30,6 +30,35 @@ interface EcrituresEnAttenteDao {
     @Query("DELETE FROM ecritures_en_attente WHERE compte = :compte AND cible = :cible AND essayee = 0")
     suspend fun retirerJamaisEssayee(compte: String, cible: String)
 
+    /**
+     * Met en file [ecriture], qui ne fait que défaire ce que les écritures
+     * d'avant sur sa cible ont posé au serveur (une file de lecture vidée,
+     * `docs/playlists-du-serveur.md`, PL25). Elle remplace celle qui n'a
+     * jamais été essayée, comme [ajouter] (D17). Mais si elle en remplace
+     * une, et qu'aucune autre écriture de sa cible n'est encore à remettre,
+     * rien n'est parti qu'elle aurait à défaire : elle n'entre pas. Sous une
+     * transaction : la tournée ne peut pas essayer l'écriture remplacée entre
+     * la question et la réponse.
+     *
+     * @return vrai si [ecriture] est entrée en file.
+     */
+    @Transaction
+    suspend fun ajouterPourDefaire(ecriture: EcritureEnAttenteEntity, plafond: Int): Boolean {
+        val remplacees = retirerLesJamaisEssayees(ecriture.compte, ecriture.cible)
+        if (remplacees > 0 && aRemettre(ecriture.compte, ecriture.cible) == 0) return false
+        inserer(ecriture)
+        retirerAuDelaDe(plafond)
+        return true
+    }
+
+    /** [retirerJamaisEssayee], qui dit combien de lignes sont sorties. */
+    @Query("DELETE FROM ecritures_en_attente WHERE compte = :compte AND cible = :cible AND essayee = 0")
+    suspend fun retirerLesJamaisEssayees(compte: String, cible: String): Int
+
+    /** Les écritures de [compte] sur [cible] pas encore remises. */
+    @Query("SELECT COUNT(*) FROM ecritures_en_attente WHERE compte = :compte AND cible = :cible AND remise = 0")
+    suspend fun aRemettre(compte: String, cible: String): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun inserer(ecriture: EcritureEnAttenteEntity)
 

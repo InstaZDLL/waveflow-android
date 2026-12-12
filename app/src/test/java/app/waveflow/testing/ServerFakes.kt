@@ -5,6 +5,7 @@ import app.waveflow.data.remote.CatalogApi
 import app.waveflow.data.remote.ServerApi
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.SessionStore
+import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.model.Lyrics
 import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
@@ -450,19 +451,40 @@ class PagingCatalogApi(
         drop(offset).take(limit)
 }
 
-/** Persistance en mémoire, qui retient ce qu'on lui a demandé d'écrire. */
+/**
+ * Persistance en mémoire, qui retient ce qu'on lui a demandé d'écrire.
+ *
+ * Les fermetures pour effacer suivent les règles du vrai magasin
+ * (`DataStoreSessionStoreTest`) : une session ouverte retire son compte, une
+ * fermeture simple les garde.
+ */
 class FakeSessionStore(
     private var stored: ServerSession = ServerSession.Disconnected,
     /** Si non nul, toute écriture ou effacement échoue avec cette exception. */
     var writeFailure: Throwable? = null,
     /** Si non nul, la lecture échoue avec cette exception, comme le vrai magasin hors IOException. */
     private val readFailure: Throwable? = null,
+    /** Si non nul, la lecture des fermetures pour effacer échoue avec cette exception. */
+    var fermeesFailure: Throwable? = null,
 ) : SessionStore {
+
+    /** Les comptes fermés pour être effacés, et pas rouverts depuis. */
+    var fermees: Set<String> = emptySet()
+        private set
 
     var written: ServerSession? = null
         private set
     var cleared = false
         private set
+
+    /**
+     * Si non nul, une écriture faite attend cet acquittement avant de rendre
+     * la main, comme DataStore, qui écrit dans sa propre portée et n'attend
+     * l'acquittement que dans celle de l'appelant : annulé pendant cette
+     * attente, l'appelant voit une `CancellationException` alors que
+     * l'écriture est faite.
+     */
+    var acquittement: CompletableDeferred<Unit>? = null
 
     override suspend fun read(): ServerSession {
         readFailure?.let { throw it }
@@ -474,8 +496,10 @@ class FakeSessionStore(
             is ServerSession.Disconnected -> clear()
             is ServerSession.Connected -> {
                 writeFailure?.let { throw it }
+                fermees = fermees - cleDuCompte(session.serverUrl, session.username)
                 stored = session
                 written = session
+                acquittement?.await()
             }
         }
     }
@@ -484,5 +508,25 @@ class FakeSessionStore(
         writeFailure?.let { throw it }
         stored = ServerSession.Disconnected
         cleared = true
+        acquittement?.await()
+    }
+
+    override suspend fun fermerPourEffacer(compte: String) {
+        writeFailure?.let { throw it }
+        stored = ServerSession.Disconnected
+        fermees = fermees + compte
+        cleared = true
+        acquittement?.await()
+    }
+
+    override suspend fun fermeesPourEffacer(): Set<String> {
+        fermeesFailure?.let { throw it }
+        return fermees
+    }
+
+    override suspend fun oublierLesFermetures(comptes: Set<String>) {
+        writeFailure?.let { throw it }
+        fermees = fermees - comptes
+        acquittement?.await()
     }
 }

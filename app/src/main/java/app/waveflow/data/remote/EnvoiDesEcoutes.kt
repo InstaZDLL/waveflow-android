@@ -9,6 +9,7 @@ import app.waveflow.suggestion.pisteDuServeurDe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -69,6 +70,13 @@ class EnvoiDesEcoutes(
 
     /** L'attente après le prochain échec (N11). Lue et écrite par la seule boucle. */
     private var attente = attenteMin
+
+    /**
+     * Le jeton que le serveur a refusé à la dernière tournée, après son
+     * renouvellement ; `null` si elle n'a pas fini sur un refus (N12). Lu
+     * et écrit par la seule boucle.
+     */
+    private var jetonRefuse: String? = null
 
     /** Comment finit une tournée. */
     enum class Issue {
@@ -209,7 +217,9 @@ class EnvoiDesEcoutes(
      * Une tournée part tout de suite (le démarrage de l'application, N12), puis
      * à chaque réveil : une écoute notée, une session qui s'ouvre. Après un
      * échec, la suivante part au premier réveil, au retour du réseau ou au bout
-     * de l'attente (N11) ; sans session, au premier réveil seulement.
+     * de l'attente (N11) ; sans session, au premier réveil seulement ; après
+     * un refus du serveur, aussi sur le premier jeton différent du jeton
+     * refusé (N12).
      *
      * Le réseau n'est suivi que tant qu'une écoute attend d'être prise : de
      * son premier envoi jusqu'à ce que la file soit vide. L'application n'a
@@ -247,12 +257,33 @@ class EnvoiDesEcoutes(
                         attente = (attente * 2).coerceAtMost(attenteMax)
                     } else {
                         arreterDeSuivreLeReseau()
-                        reveil.receive()
+                        attendreUnReveil(jetonRefuse)
                     }
                 }
             } finally {
                 arreterDeSuivreLeReseau()
             }
+        }
+    }
+
+    /**
+     * Attend une écoute notée, un autre compte ou, après un refus du serveur,
+     * une session qui n'a plus le jeton refusé : renouvelée par un autre
+     * appel, ou rouverte (N12). Le jeton refusé lui-même ne relance rien :
+     * l'envoi ne tourne pas en boucle sur lui.
+     */
+    private suspend fun attendreUnReveil(refuse: String?) {
+        if (refuse == null) {
+            reveil.receive()
+            return
+        }
+        coroutineScope {
+            val autreJeton = async { session.session.first { jetonDe(it).let { j -> j != null && j != refuse } } }
+            select {
+                reveil.onReceive {}
+                autreJeton.onAwait {}
+            }
+            autreJeton.cancel()
         }
     }
 
@@ -284,6 +315,8 @@ class EnvoiDesEcoutes(
         suivi = null
     }
 
+    private fun jetonDe(session: ServerSession): String? = (session as? ServerSession.Connected)?.accessToken
+
     /** Le compte de [session], ou `null` sans session ouverte (N3). */
     private fun compteDe(session: ServerSession): String? =
         (session as? ServerSession.Connected)?.let(SuggestionsDuCatalogue::compteDe)
@@ -297,6 +330,7 @@ class EnvoiDesEcoutes(
      * serveur ne compterait qu'une fois, mais pour une requête de trop.
      */
     internal suspend fun tournee(): Issue {
+        jetonRefuse = null
         var issue: Issue? = null
         while (issue == null) issue = envoyerLaPremiere()
         return issue
@@ -398,8 +432,17 @@ class EnvoiDesEcoutes(
             // Périmer d'abord, sinon le second essai reprendrait le jeton
             // refusé, que l'horloge locale croit bon.
             session.expireAccessToken(premier.accessToken)
-            val renouvele = autorisePour(ecoute) ?: throw refuse
-            poster(renouvele, ecoute)
+            val renouvele = autorisePour(ecoute)
+            if (renouvele == null) {
+                jetonRefuse = premier.accessToken
+                throw refuse
+            }
+            try {
+                poster(renouvele, ecoute)
+            } catch (encore: ServerException.Unauthorized) {
+                jetonRefuse = renouvele.accessToken
+                throw encore
+            }
         }
     }
 

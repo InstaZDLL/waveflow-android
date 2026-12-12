@@ -160,9 +160,14 @@ elle lit déjà la session et toute la file du moment. Ainsi, au démarrage, ni 
 session relue ni une écoute notée avant la boucle n'écourtent l'attente qui
 suit le premier échec ; seul ce qui arrive pendant une tournée en relance une
 autre. Sans
-session, ou quand la session est refusée, la tournée ne reprend qu'à une
-écoute notée ou à une session ouverte : rien ne sert de réessayer à
-l'aveugle.
+session, la tournée ne reprend qu'à une écoute notée ou à une session
+ouverte : rien ne sert de réessayer à l'aveugle. Quand le serveur refuse la
+session (le jeton d'origine, puis le renouvelé), la tournée retient le jeton
+refusé, et reprend aussi au premier jeton différent : renouvelé par un autre
+appel (le catalogue, la relève), ou d'une session rouverte, même au même
+compte. Le jeton refusé lui-même ne relance rien : l'envoi ne tourne pas en
+boucle sur lui. C'est la règle de la file d'écritures
+(`docs/donnees-personnelles.md`, D19).
 
 **N13. L'envoi vit dans l'application**, dans la portée du processus, et non
 dans un `WorkManager`. Une écoute part tant que le processus vit ; ce qui reste

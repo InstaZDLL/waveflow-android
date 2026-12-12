@@ -32,7 +32,8 @@ reviews:
       instructions: >-
         Modèle métier pur, sans dépendance à une source de données. Refuse
         toute référence à `MediaStore`, `Cursor`, Media3 ou au réseau : ce
-        paquet doit rester réutilisable quand la sync serveur arrivera.
+        paquet sert la bibliothèque de l'appareil comme les données du
+        serveur.
     - path: "app/src/main/java/app/waveflow/data/**"
       instructions: >-
         Couche données. `MusicRepository` doit rester une abstraction
@@ -52,15 +53,20 @@ reviews:
         de s'arrêter). Signale tout accès direct à ExoPlayer depuis l'UI.
     - path: "app/src/main/java/app/waveflow/ui/**"
       instructions: >-
-        UI Jetpack Compose + Material 3. Vérifie les recompositions inutiles
-        (lambdas et objets recréés, état lu trop haut), les `remember`/`key`
+        UI Jetpack Compose, composants Material 3 habillés par le thème Sonic
+        Editorial (`ui/theme`). Vérifie les recompositions inutiles (lambdas
+        et objets recréés, état lu trop haut), les `remember`/`key`
         manquants ou mal scopés, les effets (`LaunchedEffect`,
         `DisposableEffect`) mal clés, l'accessibilité (`contentDescription`,
         taille de cible tactile >= 48dp, contraste), la gestion des insets
-        edge-to-edge, et le respect du thème (couleurs prises dans
-        `MaterialTheme.colorScheme`, pas de valeurs codées en dur). Les
-        composables de rendu doivent rester pilotés par un état immuable, sans
-        dépendance directe au ViewModel.
+        edge-to-edge, et le respect du thème : couleurs prises dans
+        `WaveFlowTheme.colors` (thème Sonic Editorial, `SonicColors.kt`),
+        formes dans `WaveFlowTheme.shapes`, pas de valeurs codées en dur.
+        `MaterialTheme.colorScheme` porte les mêmes couleurs sur les rôles de
+        Material 3 : il reste admis pour régler un composant Material, pas
+        pour colorer un composant de Sonic. La typographie passe par
+        `MaterialTheme.typography`. Les composables de rendu doivent rester
+        pilotés par un état immuable, sans dépendance directe au ViewModel.
     - path: "app/src/main/java/app/waveflow/ui/**/*ViewModel.kt"
       instructions: >-
         Les ViewModels sont des orchestrateurs : pas de requête MediaStore ni

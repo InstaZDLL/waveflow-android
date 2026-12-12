@@ -334,9 +334,16 @@ class AppContainer(app: Application) {
         )
     }
 
-    /** Relit la session persistée, sans bloquer le démarrage. */
+    /**
+     * Relit la session persistée, sans bloquer le démarrage. Avant de la
+     * publier, elle efface les comptes fermés pour être effacés dont le
+     * processus est mort avant l'effacement (`docs/donnees-personnelles.md`,
+     * D8 ter).
+     */
     fun restoreServerSession() {
-        applicationScope.launch { serverSessionRepository.restore() }
+        applicationScope.launch {
+            serverSessionRepository.restore(reprendre = donneesPersonnelles::reprendreLesEffacements)
+        }
     }
 
     /** Lance l'envoi des écoutes, pour la vie du processus (N12, N13). */

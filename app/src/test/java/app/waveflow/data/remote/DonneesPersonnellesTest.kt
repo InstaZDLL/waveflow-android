@@ -2,6 +2,7 @@ package app.waveflow.data.remote
 
 import android.content.Context
 import android.database.sqlite.SQLiteException
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.data.local.DonneesPersoDao
 import app.waveflow.data.local.SignetEntity
@@ -9,7 +10,10 @@ import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +28,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
@@ -38,8 +44,14 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(RobolectricTestRunner::class)
 class DonneesPersonnellesTest {
 
+    @get:Rule
+    val dossier = TemporaryFolder()
+
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var base: WaveFlowDatabase
+
+    /** La portée des magasins de session : sur le disque, comme le vrai. */
+    private val portee = CoroutineScope(Job() + Dispatchers.IO)
 
     @Before
     fun setUp() {
@@ -49,6 +61,7 @@ class DonneesPersonnellesTest {
 
     @After
     fun tearDown() {
+        portee.cancel()
         base.close()
         effacerLaBase()
     }
@@ -121,6 +134,59 @@ class DonneesPersonnellesTest {
         // La demande de cette déconnexion-ci efface.
         assertTrue(donnees.effacerLesDonnees(COMPTE, donnees.ouvertures(COMPTE)))
         assertTrue(base.ecrituresEnAttenteDao().toutes().isEmpty())
+    }
+
+    @Test
+    fun `un effacement confirme puis interrompu par la fin du processus est repris au demarrage`() = runTest {
+        val magasin = magasin()
+        val session = sessionSur(magasin).also {
+            it.restore()
+            it.connect(URL_DU_SERVEUR, "admin", "secret")
+        }
+        assertTrue(donnees(session).basculerFavori(COMPTE, EntiteDuServeur(SORTE_PISTE, PISTE)))
+        // « Se déconnecter et effacer » : le processus meurt après la fermeture.
+        assertTrue(session.disconnect(session.designee(), pourEffacer = true))
+
+        val relue = sessionSur(magasin)
+        relue.restore(reprendre = donnees(relue)::reprendreLesEffacements)
+
+        assertTrue(base.ecrituresEnAttenteDao().toutes().isEmpty())
+        assertEquals("rien à reprendre au démarrage d'après", emptySet<String>(), magasin.fermeesPourEffacer())
+    }
+
+    @Test
+    fun `une reconnexion au compte annule son effacement confirme`() = runTest {
+        val magasin = magasin()
+        val session = sessionSur(magasin).also {
+            it.restore()
+            it.connect(URL_DU_SERVEUR, "admin", "secret")
+        }
+        assertTrue(session.disconnect(session.designee(), pourEffacer = true))
+        // Avant l'effacement, admin se reconnecte, touche un cœur, puis se
+        // déconnecte simplement ; le processus meurt.
+        session.connect(URL_DU_SERVEUR, "admin", "secret")
+        assertTrue(donnees(session).basculerFavori(COMPTE, EntiteDuServeur(SORTE_PISTE, PISTE)))
+        session.disconnect()
+
+        val relue = sessionSur(magasin)
+        relue.restore(reprendre = donnees(relue)::reprendreLesEffacements)
+
+        assertEquals(listOf(COMPTE), base.ecrituresEnAttenteDao().toutes().map { it.compte })
+    }
+
+    @Test
+    fun `un effacement fait n'est plus a reprendre au demarrage`() = runTest {
+        val magasin = magasin()
+        val session = sessionSur(magasin).also {
+            it.restore()
+            it.connect(URL_DU_SERVEUR, "admin", "secret")
+        }
+        val donnees = donnees(session)
+        assertTrue(session.disconnect(session.designee(), pourEffacer = true))
+
+        assertTrue(donnees.effacerLesDonnees(COMPTE, donnees.ouvertures(COMPTE)))
+
+        assertEquals(emptySet<String>(), magasin.fermeesPourEffacer())
     }
 
     @Test
@@ -215,6 +281,19 @@ class DonneesPersonnellesTest {
         deviceName = "Pixel de test",
         now = { 0L },
     ).also { it.restore() }
+
+    /** Un magasin de session sur un fichier neuf : le disque que retrouve un « redémarrage ». */
+    private fun magasin() = DataStoreSessionStore(
+        PreferenceDataStoreFactory.create(scope = portee) { dossier.newFolder().resolve("session.preferences_pb") },
+    )
+
+    /** Une session sur [magasin], pas encore relue : au test de dire ce que la relecture reprend. */
+    private fun sessionSur(magasin: SessionStore) = ServerSessionRepository(
+        api = FakeServerApi(),
+        store = magasin,
+        deviceName = "Pixel de test",
+        now = { 0L },
+    )
 
     private fun effacerLaBase() {
         val fichier = context.getDatabasePath("waveflow.db")

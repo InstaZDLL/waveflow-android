@@ -199,6 +199,50 @@ efface. L'effacement vaut pour la session désignée à la demande, pas pour
 celle du réessai. La page du compte s'est déjà fermée, et le formulaire de
 connexion ne se montre pas tant que la session reste ouverte.
 
+**D8 ter. L'effacement confirmé survit à la mort du processus.** « Se
+déconnecter et effacer ses données » ferme la session, puis efface : si le
+processus meurt entre les deux, le démarrage suivant efface. La fermeture
+le confirme elle-même : elle écrit, **dans la même écriture que la session
+fermée**, le compte parmi les *fermetures pour effacer*, dans le fichier de
+la session (`SessionStore`). Les deux atteignent le disque ensemble, ou pas
+du tout. Il n'y a pas de demande à part, écrite avant la fermeture : c'est
+la fermeture qui fait foi, et une fermeture refusée, abandonnée ou annulée
+avant le disque ne confirme rien.
+
+- **Au démarrage**, la relecture de la session lit les fermetures pour
+  effacer et efface chacun de ces comptes (`reprendreLesEffacements`),
+  **avant de publier la session relue**, sous le verrou de la session :
+  aucune connexion, déconnexion ni renouvellement ne passe pendant ce temps,
+  aucun écran ne voit de session, et la relève, l'envoi des écoutes et la
+  file d'écritures n'ont rien à faire sans elle. Les comptes effacés sortent
+  des fermetures.
+- **Une reconnexion au compte annule son effacement**, durablement : la
+  session ouverte s'écrit en retirant son compte des fermetures, dans la
+  même écriture. Ses données sont de nouveau celles d'une session, avec ses
+  écritures pas encore envoyées (D8 bis). Une session d'un autre compte, un
+  renouvellement, une fermeture simple ou un renouvellement refusé, qui
+  ferment la session sans effacer, laissent les fermetures en place.
+- **Un effacement fait sur le moment** retire son compte des fermetures,
+  sauf si le compte s'est rouvert depuis la fermeture : la fermeture d'une
+  session plus récente du même compte reste alors à reprendre. Un effacement
+  que la base refuse (« Réessayer », D8 bis) laisse la fermeture : si
+  l'utilisateur ne réessaie pas, le démarrage suivant efface.
+- **Un fichier de session illisible** ne reprend rien : sans savoir quels
+  comptes sont fermés, rien ne s'efface, et les fermetures attendent un
+  démarrage qui sait les lire. La session, elle, se relit fermée, comme
+  avant (l'utilisateur se reconnecte). Un fichier corrompu est dans ce cas :
+  rien ne s'efface, et c'est voulu, parce qu'une lecture ratée ne dit pas
+  qu'une fermeture a eu lieu.
+- **Une reprise qui échoue** ne bloque pas la session : la base qui refuse
+  arrête la reprise, et les comptes effacés jusque-là sortent des
+  fermetures. Toute autre panne (une base qui ne s'ouvre pas, par exemple)
+  laisse toutes les fermetures pour le démarrage suivant. Dans les deux cas,
+  la session relue se publie, celle d'un autre compte comprise.
+- **Une sauvegarde d'Android** ne restaure pas les fermetures : le fichier
+  de la session est exclu de la sauvegarde et du transfert d'appareil
+  (`data_extraction_rules.xml`). Les données restaurées restent jusqu'à
+  ce qu'on les efface de nouveau.
+
 **D9. Les partages et la file du serveur s'ignorent** : ni l'instantané ni
 les changements n'en gardent rien (décision du mainteneur). Les playlists,
 ignorées par ce lot, sont gardées depuis #157 (`docs/playlists-du-serveur.md`,
@@ -284,7 +328,12 @@ L'envoi obtient d'abord un jeton du compte de l'écriture : sans lui (pas de
 session, renouvellement impossible hors ligne), elle n'est pas essayée et
 reste remplaçable. Puis il la marque « essayée » juste avant de partir ; si
 une nouvelle l'a remplacée entre sa lecture et cette marque, elle ne part
-pas, et la nouvelle passe ensuite.
+pas, et la nouvelle passe ensuite. Une écriture qui ne fait que défaire ce
+que sa cible a posé au serveur (une file de lecture vidée,
+`docs/playlists-du-serveur.md`, PL25) n'entre pas si elle remplace une
+écriture jamais essayée et qu'aucune autre de sa cible n'est encore à
+remettre : rien n'est parti qu'elle aurait à défaire. La file la tient pour
+acceptée.
 
 **D18. Une écriture ne part que vers le compte qui l'a faite**, comme une
 écoute (N3) : une autre session la laisse en file sans compter d'essai, et
@@ -541,12 +590,22 @@ ne part pas (D21 bis).
   posées ; `runTest` ne les éprouve pas. Le cas testé de D8 bis est celui
   d'un signet écrit après l'effacement, celui de D18 d'une session déjà
   ouverte sur un autre compte.
-- **L'effacement inachevé.** « Se déconnecter et effacer ses données »
-  ferme la session, puis efface. Si la base refuse, l'avis propose de
-  réessayer ; mais si le processus meurt entre les deux, rien ne retient la
-  demande : les données du compte restent, et l'action ne s'offre plus sans
-  session. Une demande d'effacement durable, reprise au démarrage, est
-  proposée à part.
+- **L'effacement inachevé (D8 ter)** est éprouvé par un « redémarrage » : un
+  nouveau dépôt de session sur le même magasin (le vrai, sur un fichier) et
+  la même base. La mort réelle du processus ne l'est pas ; l'écriture
+  commune de la session fermée et de sa fermeture pour effacer repose sur
+  l'atomicité d'une écriture de DataStore. L'écriture d'une session et sa
+  publication ne s'annulent pas, puisque DataStore acquitte dans la portée
+  de l'appelant une écriture déjà faite dans la sienne : c'est éprouvé sur
+  un faux magasin qui imite cet acquittement, pas sur DataStore.
+- **Le retour à un binaire d'avant D8 ter** ne connaît pas les fermetures
+  pour effacer : il ne les reprend pas, une reconnexion ne les retire pas,
+  et sa déconnexion vide tout le fichier de session, elles comprises. Ce
+  n'est pas un chemin d'utilisateur : rien n'est distribué (`versionCode`
+  vaut encore 1, et un même `versionCode` se réinstalle par-dessus), et une
+  distribution le fera avancer. Android refusera alors d'installer un
+  `versionCode` plus ancien sans désinstaller, ce qui efface les données ;
+  seul `adb install -d` sur une application débogable le contourne.
 - **Le retour à un binaire d'avant la version 4 de la base** n'est pas
   prévu. Le binaire de version 3 (celui de `main`) ne configure aucun repli
   destructif : devant une base plus récente que lui, Room lève une erreur à

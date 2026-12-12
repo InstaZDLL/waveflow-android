@@ -1,5 +1,6 @@
 package app.waveflow.data.remote
 
+import android.database.sqlite.SQLiteException
 import android.util.Log
 import app.waveflow.data.local.ChangementPerso
 import app.waveflow.data.local.DonneesPersoDao
@@ -396,17 +397,49 @@ class DonneesPersonnelles(
      * sont de nouveau celles d'une session, et ses écritures pas encore
      * envoyées.
      *
+     * Fait, l'effacement n'est plus à reprendre au démarrage (D8 ter) ;
+     * hors de [bascule], que la relecture de la session prend après le
+     * verrou de la session.
+     *
      * @return faux si la demande est abandonnée.
      */
-    suspend fun effacerLesDonnees(compte: String, ouvertures: Int): Boolean = bascule.withLock {
-        if (compteDe(session.session.value) == compte || session.ouvertures(compte) != ouvertures) {
-            Log.i(TAG, "Effacement abandonné : le compte s'est rouvert depuis la demande")
-            false
-        } else {
-            epoques.merge(compte, 1, Int::plus)
-            releve.effacerLeCompte(compte)
-            true
+    suspend fun effacerLesDonnees(compte: String, ouvertures: Int): Boolean {
+        val efface = bascule.withLock {
+            if (compteDe(session.session.value) == compte || session.ouvertures(compte) != ouvertures) {
+                Log.i(TAG, "Effacement abandonné : le compte s'est rouvert depuis la demande")
+                false
+            } else {
+                epoques.merge(compte, 1, Int::plus)
+                releve.effacerLeCompte(compte)
+                true
+            }
         }
+        if (efface) session.effacementFait(SessionDesignee(compte, ouvertures))
+        return efface
+    }
+
+    /**
+     * Efface [fermees], les comptes fermés pour être effacés dont le
+     * processus est mort avant l'effacement (D8 ter). Appelé par la
+     * relecture de la session, avant qu'elle la publie : aucune écriture,
+     * aucune relève ne passe pendant ce temps.
+     *
+     * @return les comptes effacés ; une panne de la base arrête là, et les
+     *   autres attendent le démarrage suivant.
+     */
+    suspend fun reprendreLesEffacements(fermees: Set<String>): Set<String> = bascule.withLock {
+        val effaces = mutableSetOf<String>()
+        try {
+            for (compte in fermees) {
+                epoques.merge(compte, 1, Int::plus)
+                releve.effacerLeCompte(compte)
+                effaces += compte
+                Log.i(TAG, "Effacement interrompu par la fin du processus : repris")
+            }
+        } catch (panne: SQLiteException) {
+            Log.w(TAG, "Effacements confirmés non repris", panne)
+        }
+        effaces
     }
 
     private fun compteDe(session: ServerSession): String? =

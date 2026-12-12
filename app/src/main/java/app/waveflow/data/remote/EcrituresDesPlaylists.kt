@@ -141,8 +141,9 @@ fun Ecriture.Companion.suppression(playlistId: String): Ecriture? {
 /**
  * La file de lecture du téléphone, telle que le serveur la garde (PL25) :
  * [trackIds] dans l'ordre du lecteur, [courante] et sa position ; vide, elle
- * efface celle du serveur. `null` si elle n'est pas faite que de titres du
- * serveur, ou trop longue.
+ * efface celle du serveur, et seulement si une file de ce téléphone y est
+ * partie ([Ecriture.defaitSeulement]). `null` si elle n'est pas faite que de
+ * titres du serveur, ou trop longue.
  */
 fun Ecriture.Companion.fileDeLecture(
     trackIds: List<String>,
@@ -160,6 +161,7 @@ fun Ecriture.Companion.fileDeLecture(
     return Ecriture(
         cible = CIBLE_DE_LA_FILE,
         requete = RequeteDEcriture(MethodeDEcriture.PUT, "api/v2/queue", corps.toString()),
+        defaitSeulement = trackIds.isEmpty(),
     )
 }
 

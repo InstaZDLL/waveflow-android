@@ -302,6 +302,25 @@ class ServerViewModelTest {
             assertEquals("ses données ne s'effacent pas", emptyList<SessionDesignee>(), effacees)
         }
 
+    @Test
+    fun `se deconnecter pour effacer confirme l'effacement dans la fermeture, pas une deconnexion simple`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = magasinQuiRefuse().apply { writeFailure = null }
+            val viewModel = ServerViewModel(sessionRelue(FakeServerApi(), store))
+
+            viewModel.disconnect()
+            advanceUntilIdle()
+            assertEquals("une déconnexion simple ne confirme rien", emptySet<String>(), store.fermees)
+
+            viewModel.connect("https://musique.example", "admin", "secret")
+            advanceUntilIdle()
+            viewModel.disconnect(pourEffacer = true)
+            advanceUntilIdle()
+            assertFalse(viewModel.state.value.isConnected)
+            // Le processus peut mourir ici : le démarrage suivant efface (D8 ter).
+            assertEquals(setOf(COMPTE), store.fermees)
+        }
+
     private companion object {
         const val COMPTE = "https://musique.example#admin"
     }

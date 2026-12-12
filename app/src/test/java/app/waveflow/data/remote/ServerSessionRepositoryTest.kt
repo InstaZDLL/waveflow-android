@@ -6,6 +6,7 @@ import app.waveflow.testing.FakeSessionStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -418,5 +419,112 @@ class ServerSessionRepositoryTest {
 
         assertEquals(ServerSession.Disconnected, repository.session.value)
         assertTrue(store.cleared)
+    }
+
+    @Test
+    fun `les effacements confirmes se reprennent avant que la session relue soit publiee`() = runTest {
+        // Bruno a été fermé pour être effacé, puis admin s'est connecté.
+        val store = FakeSessionStore()
+        store.fermerPourEffacer(BRUNO)
+        store.write(connectedSession())
+        val repository = repository(store = store)
+        var vuPendantLaReprise: Pair<Boolean, ServerSession>? = null
+
+        repository.restore { fermees ->
+            vuPendantLaReprise = repository.restored.value to repository.session.value
+            fermees
+        }
+
+        // Rien de publié : ni écran ni relève ni déconnexion ne passe avant.
+        assertEquals(false to ServerSession.Disconnected, vuPendantLaReprise)
+        assertEquals(connectedSession(), repository.session.value)
+        assertEquals("les comptes effacés ne sont plus à reprendre", emptySet<String>(), store.fermees)
+    }
+
+    @Test
+    fun `des fermetures pour effacer illisibles n'effacent rien, et la session se publie`() = runTest {
+        val store = FakeSessionStore(stored = connectedSession(), fermeesFailure = IOException("illisible"))
+        val repository = repository(store = store)
+        var reprises = 0
+
+        repository.restore { fermees ->
+            reprises++
+            fermees
+        }
+
+        assertEquals(0, reprises)
+        assertEquals(connectedSession(), repository.session.value)
+        assertTrue(repository.restored.value)
+    }
+
+    @Test
+    fun `une reprise qui leve hors de la base laisse les fermetures, et la session se publie`() = runTest {
+        // Bruno a été fermé pour être effacé, puis admin s'est connecté.
+        val store = FakeSessionStore()
+        store.fermerPourEffacer(BRUNO)
+        store.write(connectedSession())
+        val repository = repository(store = store)
+
+        repository.restore { throw IllegalStateException("base qui ne s'ouvre pas") }
+
+        assertEquals(
+            "la session d'admin ne dépend pas de l'effacement de bruno",
+            connectedSession(),
+            repository.session.value,
+        )
+        assertTrue(repository.restored.value)
+        assertEquals("l'effacement de bruno reste à reprendre", setOf(BRUNO), store.fermees)
+    }
+
+    @Test
+    fun `l'effacement fait d'une session rouverte depuis laisse a reprendre la fermeture suivante`() = runTest {
+        val store = FakeSessionStore()
+        val repository = repository(store = store)
+        repository.restore()
+        repository.connect("https://musique.test", "admin", "secret")
+        val premiere = repository.designee()
+        assertTrue(repository.disconnect(premiere, pourEffacer = true))
+        // Avant que l'effacement de la première se dise fait, admin se
+        // reconnecte, puis se déconnecte de nouveau pour effacer.
+        repository.connect("https://musique.test", "admin", "secret")
+        assertTrue(repository.disconnect(repository.designee(), pourEffacer = true))
+
+        repository.effacementFait(requireNotNull(premiere))
+
+        assertEquals("la seconde fermeture reste à reprendre", setOf(ADMIN), store.fermees)
+    }
+
+    @Test
+    fun `une fermeture pour effacer annulee apres son ecriture est publiee quand meme`() = runTest {
+        val store = FakeSessionStore(stored = connectedSession())
+        val repository = repository(store = store)
+        repository.restore()
+        val demandee = repository.designee()
+        val acquittement = CompletableDeferred<Unit>()
+        store.acquittement = acquittement
+        val fermeture = launch { repository.disconnect(demandee, pourEffacer = true) }
+        try {
+            runCurrent()
+            assertEquals("la fermeture est sur le disque", setOf(ADMIN), store.fermees)
+
+            // La portée de l'écran meurt pendant que DataStore acquitte.
+            fermeture.cancel()
+            acquittement.complete(Unit)
+            fermeture.join()
+
+            // Sinon le compte resterait ouvert en mémoire, et ce qu'il écrirait
+            // serait effacé au démarrage suivant.
+            assertEquals(ServerSession.Disconnected, repository.session.value)
+        } finally {
+            // Une assertion ratée avant l'acquittement laisserait la fermeture
+            // attendre sans fin, hors d'atteinte de l'annulation : le test
+            // finirait sur le délai de runTest, pas sur l'assertion.
+            acquittement.complete(Unit)
+        }
+    }
+
+    private companion object {
+        val ADMIN = cleDuCompte("https://musique.test", "admin")
+        val BRUNO = cleDuCompte("https://musique.test", "bruno")
     }
 }

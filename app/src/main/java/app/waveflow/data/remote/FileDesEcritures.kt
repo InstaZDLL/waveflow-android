@@ -25,8 +25,15 @@ import kotlin.time.Duration.Companion.seconds
  * Une écriture vers le serveur, avant d'entrer en file : ce qu'elle change
  * ([cible]) et la requête qui le change. Les fabriques sont dans le
  * compagnon : elles seules savent les chemins et les corps du serveur.
+ *
+ * @property defaitSeulement elle ne fait que défaire, sur le serveur, ce que
+ *   les écritures d'avant sur sa cible y ont posé : une file de lecture vidée
+ *   (`docs/playlists-du-serveur.md`, PL25). Si elle remplace une écriture
+ *   jamais essayée et qu'aucune autre de sa cible n'est encore à remettre,
+ *   rien n'est parti qu'elle aurait à défaire : elle n'entre pas en file
+ *   (D17).
  */
-data class Ecriture(val cible: String, val requete: RequeteDEcriture) {
+data class Ecriture(val cible: String, val requete: RequeteDEcriture, val defaitSeulement: Boolean = false) {
 
     companion object {
 
@@ -146,6 +153,10 @@ class FileDesEcritures(
      * Refusée tant que la file est fermée, sans marque d'installation : la
      * purge de l'ouverture suivante l'emporterait (D21 bis).
      *
+     * Une écriture qui ne fait que défaire ([Ecriture.defaitSeulement])
+     * peut être prise en charge sans entrer en file : rien n'est parti
+     * qu'elle aurait à défaire (D17).
+     *
      * @return faux si la file est fermée ou que la base l'a refusée : rien
      *   n'est en file.
      */
@@ -158,19 +169,27 @@ class FileDesEcritures(
             corps = ecriture.requete.corps,
             cible = ecriture.cible,
         )
-        try {
+        // Vrai si elle est entrée en file, faux si elle est prise en charge
+        // sans y entrer, null si elle est refusée.
+        val entree: Boolean? = try {
             // Dans le try : demander si la file est ouverte ouvre la base, qui peut refuser.
-            if (!ouverte()) {
-                Log.w(TAG, "Écriture refusée, la file est fermée sans marque d'installation : ${ecriture.cible}")
-                return false
+            when {
+                !ouverte() -> null.also {
+                    Log.w(TAG, "Écriture refusée, la file est fermée sans marque d'installation : ${ecriture.cible}")
+                }
+                !ecriture.defaitSeulement -> true.also { file.ajouter(ligne, plafond = PLAFOND_FILE) }
+                // Prise en charge même sans entrer : celle qu'elle remplaçait
+                // est sortie de la file, et le serveur n'a rien reçu à défaire.
+                else -> file.ajouterPourDefaire(ligne, plafond = PLAFOND_FILE).also { entree ->
+                    if (!entree) Log.i(TAG, "Rien n'est parti que cette écriture aurait à défaire : ${ecriture.cible}")
+                }
             }
-            file.ajouter(ligne, plafond = PLAFOND_FILE)
         } catch (panne: SQLiteException) {
             Log.w(TAG, "Écriture non mise en file", panne)
-            return false
+            null
         }
-        reveiller()
-        return true
+        if (entree == true) reveiller()
+        return entree != null
     }
 
     /** Relance une tournée sans attendre (D19). */
