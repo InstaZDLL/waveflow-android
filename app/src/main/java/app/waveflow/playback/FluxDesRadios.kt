@@ -1,10 +1,13 @@
 package app.waveflow.playback
 
-import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 
 /**
  * La source HTTP du flux d'une radio (`docs/radios.md`, D5 et D7).
@@ -20,45 +23,53 @@ internal fun fluxDesRadios(): DataSource.Factory =
     DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
 
 /**
- * Envoie le flux d'une radio à sa propre source, et tout le reste à la chaîne
- * des pistes du serveur (D6).
+ * Choisit la fabrique d'un élément d'après ce qu'il est, et non d'après les
+ * adresses qu'il charge ensuite : une station passe par [radios], et aussi
+ * tout élément qui n'est ni une piste du serveur ni un fichier de l'appareil
+ * (D6 et D24). Seuls ceux-là passent par [autres].
  *
- * Le flux d'une radio ne passe ainsi ni par le cache, qu'un flux sans fin
- * remplirait en chassant les pistes déjà lues, ni par le résolveur de
- * tickets. L'aiguillage se décide à l'ouverture, sur le seul schéma de
- * l'adresse ([estUnFluxDeRadio]), comme celui d'un segment
- * ([SegmentCacheBypass]).
+ * L'application ne pose d'adresse `http` ou `https` que pour une station, et
+ * aucun HLS ailleurs. Un tel élément sans identifiant de station vient donc
+ * d'un autre contrôleur : il est lu comme une station, sans entrer dans le
+ * cache des pistes ni en chasser les entrées, et sans que les adresses filles
+ * d'un HLS atteignent les sources locales ou le résolveur. Un HLS désigné
+ * par un autre schéma échoue : la source des radios ne l'ouvre pas.
+ *
+ * Une station ne touche ainsi jamais la chaîne des pistes du serveur — ni le
+ * cache, qu'un flux sans fin remplirait (D6), ni le résolveur de tickets, ni
+ * les sources locales —, même par une adresse que sa liste HLS lui donne
+ * (D24) : [radios] ne lit que par [fluxDesRadios], et la source HTTP de Media3
+ * n'ouvre rien d'autre qu'une adresse `http` ou `https`. Une liste qui
+ * désigne un `file://` fait échouer la station en erreur d'entrée-sortie,
+ * sans lire le fichier. Les deux réglages qu'exige l'interface valent pour
+ * les deux ; l'ExoPlayer n'en pose aucun lui-même.
  */
-internal class AiguillageDesRadios(
-    private val radio: DataSource,
-    private val serveur: DataSource,
-) : DataSource {
+internal class SourcesParElement(
+    private val radios: MediaSource.Factory,
+    private val autres: MediaSource.Factory,
+) : MediaSource.Factory {
 
-    private var ouverte: DataSource? = null
-
-    override fun addTransferListener(transferListener: TransferListener) {
-        radio.addTransferListener(transferListener)
-        serveur.addTransferListener(transferListener)
+    override fun setDrmSessionManagerProvider(drmSessionManagerProvider: DrmSessionManagerProvider) = apply {
+        radios.setDrmSessionManagerProvider(drmSessionManagerProvider)
+        autres.setDrmSessionManagerProvider(drmSessionManagerProvider)
     }
 
-    override fun open(dataSpec: DataSpec): Long {
-        val source = if (estUnFluxDeRadio(dataSpec.uri)) radio else serveur
-        ouverte = source
-        return source.open(dataSpec)
+    override fun setLoadErrorHandlingPolicy(loadErrorHandlingPolicy: LoadErrorHandlingPolicy) = apply {
+        radios.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+        autres.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
     }
 
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-        checkNotNull(ouverte) { "lecture d'une source fermée" }.read(buffer, offset, length)
+    override fun getSupportedTypes(): IntArray = (autres.supportedTypes + radios.supportedTypes).distinct().toIntArray()
 
-    override fun getUri(): Uri? = ouverte?.uri
+    override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+        val fabrique = if (seLitCommeUneStation(mediaItem)) radios else autres
+        return fabrique.createMediaSource(mediaItem)
+    }
 
-    override fun getResponseHeaders(): Map<String, List<String>> = ouverte?.responseHeaders.orEmpty()
-
-    override fun close() {
-        try {
-            ouverte?.close()
-        } finally {
-            ouverte = null
-        }
+    private fun seLitCommeUneStation(item: MediaItem): Boolean {
+        val config = item.localConfiguration ?: return item.estUneRadio
+        return item.estUneRadio ||
+            estUnFluxDeRadio(config.uri) ||
+            Util.inferContentTypeForUriAndMimeType(config.uri, config.mimeType) == C.CONTENT_TYPE_HLS
     }
 }

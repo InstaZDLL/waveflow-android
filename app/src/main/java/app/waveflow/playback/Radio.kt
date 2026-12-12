@@ -6,6 +6,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Metadata
 import androidx.media3.common.Player
 import androidx.media3.extractor.metadata.icy.IcyInfo
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import app.waveflow.model.RadioStation
 
 /*
@@ -20,7 +21,9 @@ import app.waveflow.model.RadioStation
  * le cache (D6).
  *
  * Le nom est le titre de l'élément, et l'artiste de la session y ajoute le nom
- * de la station sous le titre diffusé (D13, voir [duDirect]).
+ * de la station sous le titre diffusé (D13, voir [duDirect]). Un flux HLS en
+ * `.m3u8` n'a pas besoin de son type MIME : Media3 le reconnaît à son suffixe
+ * (D24).
  */
 fun RadioStation.toMediaItem(): MediaItem =
     MediaItem.Builder()
@@ -54,9 +57,10 @@ internal val MediaItem.estUneRadio: Boolean
     get() = estUneRadio(mediaId)
 
 /**
- * Ce que le flux annonce de son titre (`StreamTitle`) dans [metadata].
+ * Ce que le flux annonce de son titre dans [metadata] : le `StreamTitle` d'un
+ * bloc ICY, ou le titre (`TIT2`) d'un cadre ID3, que porte un flux HLS (D13).
  *
- * - `null` : rien sur le titre — pas d'annonce ICY, ou une annonce sans
+ * - `null` : rien sur le titre — aucune annonce, ou une annonce ICY sans
  *   `StreamTitle` (une `StreamUrl` seule). Le titre retenu reste.
  * - `""` : un titre vide annoncé (`StreamTitle=''`), que le décodeur de Media3
  *   rend tel quel. Plus rien ne passe : le titre retenu s'efface, et la
@@ -66,9 +70,15 @@ internal val MediaItem.estUneRadio: Boolean
 internal fun titreDiffuseDe(metadata: Metadata): String? =
     (0 until metadata.length())
         .map { metadata.get(it) }
-        .filterIsInstance<IcyInfo>()
+        .filter { it is IcyInfo || (it is TextInformationFrame && it.id == CADRE_DU_TITRE) }
         .lastOrNull()
-        ?.title
+        ?.let { annonce ->
+            when (annonce) {
+                is IcyInfo -> annonce.title
+                is TextInformationFrame -> annonce.values.firstOrNull()
+                else -> null
+            }
+        }
         ?.trim()
 
 /**
@@ -122,6 +132,9 @@ private val COMMANDES_SANS_DIRECT = listOf(
 )
 
 internal const val RADIO_PREFIX = "radio:"
+
+/** Le cadre ID3 du titre. */
+private const val CADRE_DU_TITRE = "TIT2"
 
 /** La vitesse d'une radio, quel que soit le réglage (D12). */
 internal const val VITESSE_DU_DIRECT = 1f

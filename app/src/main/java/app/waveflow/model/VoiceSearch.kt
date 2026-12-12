@@ -3,7 +3,7 @@ package app.waveflow.model
 /*
  * Ce qu'une demande vocale — « joue Nevermind » — fait jouer.
  *
- * Les règles sont dans `docs/recherche-vocale.md` ; les renvois R4 à R9
+ * Les règles sont dans `docs/recherche-vocale.md` ; les renvois R4 à R14
  * ci-dessous y mènent. Tout passe par le moteur de l'écran de recherche
  * ([search]) et sa forme comparable ([searchKey]) : la voiture et le téléphone
  * trouvent ce que l'écran trouverait.
@@ -14,6 +14,9 @@ enum class VoiceFocus {
     Album,
     Artist,
     Song,
+
+    /** Une station de radio (R13). */
+    Radio,
 
     /** Pas de précision, ou une que la recherche ne couvre pas (playlist, genre). */
     Unspecified,
@@ -44,7 +47,74 @@ fun Library.voiceSearch(request: VoiceRequest): List<Song> {
     // R4 : « mets de la musique ».
     if (request.query.isBlank()) return songs
 
-    val focused = when (request.focus) {
+    // Un focus que rien ne satisfait retombe sur R8, avec la phrase entière.
+    return focusedSearch(request)?.takeIf { it.isNotEmpty() } ?: bestMatch(request.query)
+}
+
+/** Ce qu'une demande vocale fait jouer : des morceaux, ou une station seule (R13, R14). */
+sealed interface VoiceChoice {
+    /** Les morceaux, dans l'ordre de lecture ; vide si rien ne correspond (R9). */
+    data class Songs(val songs: List<Song>) : VoiceChoice
+
+    /** La station, jouée seule (D10 de `docs/radios.md`). */
+    data class Station(val station: RadioStation) : VoiceChoice
+}
+
+/**
+ * Vrai si [request] demande de lire les stations du compte : sous le focus
+ * radio (R13), ou quand la bibliothèque ne répond pas exactement (R14). Une
+ * phrase qui nomme un album de l'appareil ne part pas sur le réseau.
+ */
+fun Library.voiceSearchNeedsStations(request: VoiceRequest): Boolean = request.query.isNotBlank() &&
+    (
+        request.focus == VoiceFocus.Radio ||
+            (focusedSearch(request).isNullOrEmpty() && exactMatch(request.query) == null)
+        )
+
+/**
+ * [voiceSearch], avec les [stations] du compte : une station passe après les
+ * noms exacts de la bibliothèque, et avant tout le reste si son nom **est** la
+ * phrase (R13, R14).
+ */
+fun Library.voiceSearch(request: VoiceRequest, stations: List<RadioStation>): VoiceChoice {
+    val query = request.query
+    // R4 : « mets de la musique ».
+    if (query.isBlank()) return VoiceChoice.Songs(songs)
+
+    // R13 : sans station qui convienne, le focus retombe sur R8 et R14.
+    val parLeFocus =
+        stations.takeIf { request.focus == VoiceFocus.Radio }?.bestStation(query)?.let(VoiceChoice::Station)
+            ?: focusedSearch(request)?.takeIf { it.isNotEmpty() }?.let(VoiceChoice::Songs)
+
+    // R14 : les étapes exactes de R8, la station nommée, le reste de R8, puis
+    // les stations qui ressemblent.
+    val key = query.searchKey()
+    return parLeFocus
+        ?: exactMatch(query)?.let(VoiceChoice::Songs)
+        ?: stations.firstOrNull { it.name.searchKey() == key }?.let(VoiceChoice::Station)
+        ?: looseMatch(query).takeIf { it.isNotEmpty() }?.let(VoiceChoice::Songs)
+        ?: stations.bestStation(query)?.let(VoiceChoice::Station)
+        ?: VoiceChoice.Songs(emptyList())
+}
+
+/**
+ * R13 : la station dont le nom **est** la phrase, à défaut la première dont le
+ * nom commence par elle, à défaut la première qui la contient, dans l'ordre du
+ * serveur.
+ */
+private fun List<RadioStation>.bestStation(query: String): RadioStation? {
+    val key = query.searchKey()
+    val names = map { it to it.name.searchKey() }
+    return (
+        names.firstOrNull { it.second == key }
+            ?: names.firstOrNull { it.second.startsWith(key) }
+            ?: names.firstOrNull { it.second.contains(key) }
+        )?.first
+}
+
+/** R5 à R7 : ce que le focus de [request] désigne, `null` sans focus de la bibliothèque. */
+private fun Library.focusedSearch(request: VoiceRequest): List<Song>? =
+    when (request.focus) {
         // R5 et R6 : l'album ou l'artiste nommé exactement, à défaut le premier
         // que rend le moteur.
         VoiceFocus.Album -> request.album.orIfBlank(request.query).let { name ->
@@ -61,28 +131,33 @@ fun Library.voiceSearch(request: VoiceRequest): List<Song> {
         VoiceFocus.Song -> songsBestFirst(request.title.orIfBlank(request.query))
             .preferring(request.artist) { it.displayArtist }
             .preferring(request.album) { it.displayAlbum }
-        VoiceFocus.Unspecified -> null
+        VoiceFocus.Radio, VoiceFocus.Unspecified -> null
     }
-
-    // Un focus que rien ne satisfait retombe sur R8, avec la phrase entière.
-    return focused?.takeIf { it.isNotEmpty() } ?: bestMatch(request.query)
-}
 
 /**
  * R8 : le meilleur résultat quand l'hôte ne dit pas ce qu'on cherche — la
  * première des six étapes qui trouve quelque chose, dans l'ordre de la règle.
  */
-private fun Library.bestMatch(query: String): List<Song> {
+private fun Library.bestMatch(query: String): List<Song> = exactMatch(query) ?: looseMatch(query)
+
+/** Les trois premières étapes de R8, celles où un nom **est** la phrase ; `null` si aucune ne trouve. */
+private fun Library.exactMatch(query: String): List<Song>? {
     val key = query.searchKey()
     val results = search(query)
-    val songs = songsBestFirst(query)
 
     return results.albums.firstOrNull { it.title.searchKey() == key }?.let { songsOfAlbum(it.id) }
         ?: results.artists.firstOrNull { it.name.searchKey() == key }?.let { songsOfArtist(it.id) }
-        ?: songs.takeIf { it.firstOrNull()?.title?.searchKey() == key }
-        ?: results.albums.firstOrNull { it.title.searchKey().startsWith(key) }?.let { songsOfAlbum(it.id) }
+        ?: songsBestFirst(query).takeIf { it.firstOrNull()?.title?.searchKey() == key }
+}
+
+/** Les trois dernières étapes de R8 : un nom qui **commence par** la phrase, puis le moteur. */
+private fun Library.looseMatch(query: String): List<Song> {
+    val key = query.searchKey()
+    val results = search(query)
+
+    return results.albums.firstOrNull { it.title.searchKey().startsWith(key) }?.let { songsOfAlbum(it.id) }
         ?: results.artists.firstOrNull { it.name.searchKey().startsWith(key) }?.let { songsOfArtist(it.id) }
-        ?: songs
+        ?: songsBestFirst(query)
 }
 
 /**

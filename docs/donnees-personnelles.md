@@ -514,7 +514,10 @@ seuils :
   de la fin, la piste était écoutée : rien ne reprend ;
 - **l'avis** : la reprise le dit (« Repris à 1:23:45 »), avec l'action «
   Depuis le début ». Cette demande explicite ramène la piste à 0:00 et
-  efface son signet : la prochaine fois, elle part du début. Elle ne vaut
+  efface son signet : la prochaine fois, elle part du début. Le retour au
+  début passe lui aussi par le rang de la piste (`seekTo(index, 0)`) :
+  touché avant que la source soit prête, un saut dans la piste courante
+  serait ignoré en silence par l'enveloppe. Elle ne vaut
   que pour la lecture reprise : chaque changement de piste, chaque
   répétition et l'arrêt en commencent une autre, numérotée par le service.
   Si une autre lecture est en cours quand on la touche — une autre piste, ou

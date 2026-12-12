@@ -105,6 +105,7 @@ internal fun voiceRequestOf(query: String, extras: Bundle?): VoiceRequest = Voic
         MediaStore.Audio.Albums.ENTRY_CONTENT_TYPE -> VoiceFocus.Album
         MediaStore.Audio.Artists.ENTRY_CONTENT_TYPE -> VoiceFocus.Artist
         MediaStore.Audio.Media.ENTRY_CONTENT_TYPE -> VoiceFocus.Song
+        MediaStore.Audio.Radio.ENTRY_CONTENT_TYPE -> VoiceFocus.Radio
         else -> VoiceFocus.Unspecified
     },
     album = extras?.getString(MediaStore.EXTRA_MEDIA_ALBUM),
@@ -116,5 +117,6 @@ private fun VoiceFocus.contentType(): String? = when (this) {
     VoiceFocus.Album -> MediaStore.Audio.Albums.ENTRY_CONTENT_TYPE
     VoiceFocus.Artist -> MediaStore.Audio.Artists.ENTRY_CONTENT_TYPE
     VoiceFocus.Song -> MediaStore.Audio.Media.ENTRY_CONTENT_TYPE
+    VoiceFocus.Radio -> MediaStore.Audio.Radio.ENTRY_CONTENT_TYPE
     VoiceFocus.Unspecified -> null
 }

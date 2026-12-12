@@ -12,6 +12,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.Util
 import androidx.media3.extractor.metadata.icy.IcyInfo
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import app.waveflow.model.RadioStation
 import app.waveflow.model.StreamRendering
 import app.waveflow.testing.remoteSong
@@ -698,6 +699,26 @@ class TranscodeSeekingPlayerTest {
     }
 
     @Test
+    fun `le titre ID3 d'un flux HLS devient le titre, les autres cadres ne touchent a rien`() {
+        // D13 : un flux HLS annonce son titre dans un cadre ID3 (TIT2), et non
+        // par ICY. L'artiste (TPE1) seul ne dit rien du titre.
+        val emetteur = EmetteurDeMetadonnees(faux)
+        val enveloppe = TranscodeSeekingPlayer(emetteur)
+        enveloppe.setMediaItems(listOf(radio("a")), 0, 0L)
+        ecouler()
+
+        emetteur.annoncerId3("TIT2", " Groupe - Morceau ")
+        ecouler()
+        assertEquals("Groupe - Morceau", enveloppe.mediaMetadata.title?.toString())
+        assertEquals("Station a", enveloppe.mediaMetadata.artist?.toString())
+
+        emetteur.annoncerId3("TPE1", "Groupe")
+        ecouler()
+        assertEquals("Groupe - Morceau", enveloppe.mediaMetadata.title?.toString())
+        assertEquals("ni déplacement ni remplacement", emptyList<Any>(), faux.sauts + faux.remplacements)
+    }
+
+    @Test
     fun `un titre vide annonce rend son nom a la station, une annonce sans titre ne touche a rien`() {
         // D13 : `StreamTitle=''` dit que plus rien ne passe, et le morceau fini
         // ne reste pas affiché. Une annonce sans `StreamTitle` (une
@@ -790,6 +811,12 @@ private class EmetteurDeMetadonnees(lecteur: Player) : ForwardingPlayer(lecteur)
      */
     fun annoncer(titre: String?, url: String? = null) {
         val bloc = Metadata(IcyInfo(ByteArray(0), titre, url))
+        ecouteurs.toList().forEach { it.onMetadata(bloc) }
+    }
+
+    /** Un cadre ID3 de texte [cadre] portant [texte], comme `Id3Decoder` le rend d'un flux HLS. */
+    fun annoncerId3(cadre: String, texte: String) {
+        val bloc = Metadata(TextInformationFrame(cadre, null, listOf(texte)))
         ecouteurs.toList().forEach { it.onMetadata(bloc) }
     }
 }
