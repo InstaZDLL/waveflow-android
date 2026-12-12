@@ -278,6 +278,36 @@ class EnvoiDesEcoutesTest {
     }
 
     @Test
+    fun `un envoi refuse repart quand un autre appel renouvelle la session, pas sur le jeton refuse`() =
+        runBlocking {
+            val session = sessionOuverte()
+            val envoi = envoi(session = session)
+            val boucle = tournerEnFond(envoi)
+            reponse = 401
+
+            envoi.noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
+            // Le jeton d'origine, puis le renouvelé : refusés tous les deux.
+            attendre("les deux refus") { recues.size >= 2 }
+            // En temps réel : une boucle relancée par son propre renouvellement aurait renvoyé.
+            Thread.sleep(REFUS_SANS_SUITE_MS)
+            assertEquals("le jeton refusé ne relance rien", 2, recues.size)
+
+            // Un autre appel (le catalogue, la relève) renouvelle la session du même compte.
+            reponse = 204
+            val refuse = (session.session.value as ServerSession.Connected).accessToken
+            session.expireAccessToken(refuse)
+            val neuf = session.authorize()!!.accessToken
+            assertTrue(neuf != refuse)
+
+            attendre("l'écoute reçue sous le jeton neuf et sortie de la file") {
+                recues.size >= 3 && base.ecoutesEnAttenteDao().toutes().isEmpty()
+            }
+            boucle.cancelAndJoin()
+            assertEquals("Bearer $neuf", recues[2].getHeader("Authorization"))
+            assertEquals(3, recues.size)
+        }
+
+    @Test
     fun `une ecoute ne part que vers le compte qui l'a notee`() = runTest {
         envoi().noter(PISTE_DU_SERVEUR, ecouteeLeMs = ECOUTEE_LE)
 
@@ -668,5 +698,8 @@ class EnvoiDesEcoutesTest {
         val ATTENTE_MAX_TEST = 10.seconds
         const val PAUSE_MS = 10L
         const val PAGE_DE_CONNEXION = "/login"
+
+        /** Le temps laissé à une boucle fautive pour renvoyer sur le jeton refusé. */
+        const val REFUS_SANS_SUITE_MS = 300L
     }
 }
