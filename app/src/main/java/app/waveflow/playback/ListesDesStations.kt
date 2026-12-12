@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -30,7 +31,9 @@ internal fun estUneListe(uri: Uri?): Boolean {
 /**
  * La station, son adresse remplacée par la première adresse jouable de sa
  * liste ; elle-même si ce n'est pas une liste, ou si la liste ne mène à rien
- * (D18). Le `mediaId`, le nom et l'image ne changent pas.
+ * (D18). Une liste qui est elle-même une liste de lecture HLS se joue en HLS,
+ * sous sa propre adresse, avec le type MIME du HLS que son suffixe ne dit pas
+ * (D24). Le `mediaId`, le nom et l'image ne changent pas.
  *
  * Bloquant : à appeler hors du fil de la session.
  *
@@ -44,21 +47,38 @@ internal fun MediaItem.depuisSaListe(
     delaiMs: Long = DELAI_D_UNE_LISTE_MS,
 ): MediaItem {
     var adresse = localConfiguration?.uri
+    var hls = false
     var listes = 0
     while (adresse != null && estUneListe(adresse) && listes < LISTES_AU_PLUS) {
-        adresse = lireLaListe(adresse, sources, delaiMs)
+        val lue = lireLaListe(adresse, sources, delaiMs)
+        adresse = lue?.adresse
         listes++
+        // Une liste de lecture HLS se joue elle-même : rien de plus à lire.
+        hls = lue?.hls == true
+        if (hls) break
     }
-    // Une liste qui ne mène à rien, ou encore une liste après la dernière
-    // permise : la station telle quelle.
-    return if (listes == 0 || adresse == null || estUneListe(adresse)) this else buildUpon().setUri(adresse).build()
+    return when {
+        // Une liste qui ne mène à rien, ou encore une liste après la dernière
+        // permise : la station telle quelle.
+        listes == 0 || adresse == null -> this
+        hls -> buildUpon().setUri(adresse).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+        estUneListe(adresse) -> this
+        else -> buildUpon().setUri(adresse).build()
+    }
 }
 
 /**
- * La première adresse jouable de la liste [uri], `null` si elle est
- * injoignable, illisible ou n'en contient aucune.
+ * Ce qu'une liste donne : la première adresse jouable, ou la liste elle-même
+ * quand [hls] dit qu'elle est une liste de lecture HLS.
  */
-private fun lireLaListe(uri: Uri, sources: DataSource.Factory, delaiMs: Long): Uri? {
+private class ListeLue(val adresse: Uri, val hls: Boolean)
+
+/**
+ * La première adresse jouable de la liste [uri], ou [uri] elle-même si c'est une
+ * liste de lecture HLS ; `null` si elle est injoignable, illisible ou ne
+ * contient aucune adresse.
+ */
+private fun lireLaListe(uri: Uri, sources: DataSource.Factory, delaiMs: Long): ListeLue? {
     val echeance = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delaiMs)
     val source = sources.createDataSource()
     return try {
@@ -67,7 +87,12 @@ private fun lireLaListe(uri: Uri, sources: DataSource.Factory, delaiMs: Long): U
         // L'adresse après les redirections : une entrée relative s'y rapporte.
         val base = source.uri ?: uri
         source.close()
-        premiereAdresseDe(String(octets, Charsets.UTF_8), base)
+        val texte = String(octets, Charsets.UTF_8)
+        if (estDuHls(texte)) {
+            ListeLue(uri, hls = true)
+        } else {
+            premiereAdresseDe(texte, base)?.let { ListeLue(it, hls = false) }
+        }
     } catch (echec: Exception) {
         // Toute erreur, pas seulement d'entrée-sortie : lue dans une coroutine du
         // service, elle le ferait tomber. La station se joue alors telle quelle.
@@ -124,6 +149,13 @@ internal fun premiereAdresseDe(texte: String, base: Uri): Uri? {
     return entrees.firstNotNullOfOrNull { entree -> depart?.resolve(entree)?.toString()?.toUri() }
 }
 
+/**
+ * Vrai si la liste [texte] est une liste de lecture HLS : une de ses lignes
+ * commence par `#EXT-X-`, que seul le HLS emploie (RFC 8216). Ses entrées sont
+ * des segments ou des variantes, qui ne se jouent pas seuls.
+ */
+internal fun estDuHls(texte: String): Boolean = texte.lineSequence().any { it.trim().startsWith(BALISE_HLS) }
+
 /** `FileN=adresse` : le numéro et l'adresse ; `null` pour toute autre ligne. */
 private fun entreePls(ligne: String): Pair<Int, String>? {
     val cle = ligne.substringBefore('=', missingDelimiterValue = "")
@@ -137,6 +169,7 @@ private val SUFFIXES_DES_LISTES = listOf(".pls", ".m3u")
 private const val EN_TETE_PLS = "[playlist]"
 private const val CLE_PLS = "File"
 private const val BOM = "\uFEFF"
+private const val BALISE_HLS = "#EXT-X-"
 
 /** Une liste qui renverrait à elle-même ne fait pas tourner la session. */
 private const val LISTES_AU_PLUS = 3

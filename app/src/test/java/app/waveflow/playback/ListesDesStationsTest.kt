@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
@@ -199,6 +200,23 @@ class ListesDesStationsTest {
             assertEquals(TLS_POIGNEE_DE_MAIN, premierOctet.get(DELAI_MS, TimeUnit.MILLISECONDS))
             assertSame("la poignée de main échoue : la station reste telle quelle", item, jouable)
         }
+    }
+
+    @Test
+    fun `une liste qui est elle-meme du HLS se joue en HLS, sous sa propre adresse`() {
+        // D24 : ses entrées sont des segments, qui ne se jouent pas seuls, et
+        // son suffixe ne dit pas à Media3 que c'est du HLS.
+        reponses["/direct.m3u"] = texte(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:2.0,\nseg40.ts\n",
+        )
+        val item = element("/direct.m3u")
+
+        val jouable = item.depuisSaListe(fluxDesRadios())
+
+        assertEquals(adresse("/direct.m3u"), jouable.localConfiguration?.uri.toString())
+        assertEquals(MimeTypes.APPLICATION_M3U8, jouable.localConfiguration?.mimeType)
+        assertEquals(item.mediaId, jouable.mediaId)
+        assertEquals("la liste seule, pas ses segments", listOf("/direct.m3u"), cheminsDemandes())
     }
 
     @Test

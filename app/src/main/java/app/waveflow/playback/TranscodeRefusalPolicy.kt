@@ -37,7 +37,9 @@ import kotlin.random.Random
  * rouverte sans fin. Les coupures rapprochées d'une même station se comptent
  * donc ici, et la huitième rend la panne ([coupureDeRadioDeTrop]). Ce compte
  * appartient à une lecture : la station choisie de nouveau, ou relancée après
- * sa panne, repart avec un compte neuf ([lectures]).
+ * sa panne, repart avec un compte neuf ([lectures]). Seuls les chargements de
+ * son (`DATA_TYPE_MEDIA`) comptent, pas les relectures de la liste d'une
+ * station HLS (D24).
  *
  * Toute autre erreur garde le comportement de Media3, délais et abandon compris.
  *
@@ -69,8 +71,12 @@ internal class TranscodeRefusalPolicy(
         val uri = loadErrorInfo.loadEventInfo.dataSpec.uri
         return when {
             // D15 : une station qui coupe sans cesse finit en panne, comme une
-            // station muette, au lieu d'être rouverte sans fin.
-            estUnFluxDeRadio(uri) && coupureDeRadioDeTrop(uri) -> C.TIME_UNSET
+            // station muette, au lieu d'être rouverte sans fin. Seul son flux
+            // compte : la liste d'une station HLS, relue sans cesse sous la
+            // même adresse, prendrait des refus isolés pour des coupures (D24).
+            estUnFluxDeRadio(uri) &&
+                loadErrorInfo.mediaLoadData.dataType == C.DATA_TYPE_MEDIA &&
+                coupureDeRadioDeTrop(uri) -> C.TIME_UNSET
 
             // R25 : un transcodage coupé en route ne se reprend ni à l'octet
             // atteint — le serveur refuse la plage — ni du début, ce que Media3
