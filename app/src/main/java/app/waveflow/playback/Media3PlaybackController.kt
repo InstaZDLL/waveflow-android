@@ -187,6 +187,11 @@ class Media3PlaybackController(
      * premier jour. L'état redevient celui d'avant la liaison : la file que
      * montrait l'écran n'existe plus.
      *
+     * Rien n'attend la liaison à cet instant : une lecture ou une demande
+     * vocale n'attend que sans contrôleur, et la connexion envoie aussitôt
+     * celle qui attendait. Une demande reçue après la déconnexion attend la
+     * liaison suivante, comme au démarrage à froid (R10).
+     *
      * Media3 dit aussi la déconnexion d'un contrôleur qu'on relâche soi-même
      * ([release], [echecDeLaLiaison]) : [ctrl] n'est alors plus celui qu'on
      * retient, et rien ne se fait.
