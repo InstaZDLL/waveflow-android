@@ -235,7 +235,10 @@ lire (D4).
   en plus des délais de connexion et de lecture de la source : une adresse en
   `.m3u` qui serait un flux sans fin, ou une liste qui arrive au
   goutte-à-goutte, ne fait pas attendre la session. Une liste trop lente
-  compte comme illisible. Quand la limite coupe la liste, sa dernière ligne,
+  compte comme illisible. Deux listes au plus se lisent à la fois, les
+  autres attendent leur tour : une file de centaines de stations, qu'un
+  contrôleur quelconque peut poser, n'occupe pas les fils d'entrée-sortie
+  de l'application. Quand la limite coupe la liste, sa dernière ligne,
   inachevée, est écartée : `…/flux.mp3` coupé après `/flux` serait une autre
   adresse valide. Les lignes reçues en entier restent, et la dernière aussi
   quand la liste finit pile à la limite.
@@ -283,7 +286,10 @@ lancée ne se rend pas : elle est refaite pour le compte ouvert. De même
 pour une réponse d'un autre compte, même s'il a été rouvert depuis : un
 jeton refusé se renouvelle et la requête repart sous la session du moment,
 qui a pu basculer vers un autre compte du même serveur. Le catalogue dit
-quel compte a répondu. Les pages suivent la demande de l'hôte
+quel compte a répondu. Le service de lecture accepte tout contrôleur : une
+seule lecture est en vol par compte, et une ouverture moins de cinq secondes
+après la dernière lecture du compte la rend sans relire. Une application qui
+demanderait la section en boucle ne multiplie pas les requêtes avec jeton. Les pages suivent la demande de l'hôte
 (`page`, `pageSize`) ; une page hors bornes est vide, comme pour les autres
 nœuds.
 
@@ -294,7 +300,9 @@ nœuds.
   s'il y a lieu (D18). Une station qui n'existe plus ne change pas la file.
   Une station dont le compte se ferme, ou change, pendant que sa liste se
   lit ne la change pas non plus : touchée dans la voiture, demandée de la
-  voix ou posée par l'application.
+  voix ou posée par l'application. Le compte se compare une fois la liste
+  lue, puis de nouveau sur le fil du lecteur, juste avant que la file ne se
+  pose : un compte fermé entre les deux ne laisse pas passer la station.
 - La lancer remplace la file par elle seule (D10).
 - Si la lecture échoue, ou qu'aucun compte n'est ouvert quand l'hôte la
   demande, la section rend **un seul nœud**, en première page, ni navigable
@@ -315,7 +323,10 @@ milliers de pistes se parcourt mal au volant.
 compte**, et seulement elles pour la section des radios : une relecture
 réseau à chaque changement de la bibliothèque de l'appareil serait du gaspillage.
 Le registre des nœuds suivis reste une liste de candidats : c'est la session
-qui dit qui suit encore un nœud.
+qui dit qui suit encore un nœud. L'annonce ne relit rien : elle donne le
+nombre que la dernière lecture du compte connaît, un pour le nœud qui dit
+pourquoi la section est vide, et, sans lecture encore, le nombre que Media3
+réserve à l'inconnu (`Int.MAX_VALUE`), et non zéro.
 
 **D23. Une station se demande aussi de la voix**, par son nom. Les règles sont
 celles de `docs/recherche-vocale.md`, R13 et R14.
@@ -380,10 +391,11 @@ trouve de lui-même.
   voulait, et Media3 s'arrête sur `ERROR_CODE_BEHIND_LIVE_WINDOW` sans se
   reprendre. Le lecteur repart alors de la position par défaut, près du
   direct, et se prépare de nouveau, comme le recommande la documentation de
-  Media3 : la station continue, sans erreur dans la session. Ce rattrapage
-  n'a pas de limite : une station qui repartirait sans cesse hors de sa
-  propre fenêtre serait reprise sans fin (non éprouvé, aucune station connue
-  ne le fait).
+  Media3 : la station continue, sans erreur dans la session. Le rattrapage
+  se fait au plus huit fois de suite sans que la station joue entre deux : une
+  station toujours hors de sa propre fenêtre ne fait pas relire sa liste sans
+  fin, en arrière-plan. Au-delà, l'erreur reste et la station s'arrête comme
+  pour une autre panne. Le compte repart de zéro dès qu'elle joue.
 - **Ce qui n'est éprouvé que sur la chaîne de test.** La station factice sert
   des segments fMP4 de PCM, que le moteur audio lit sous Robolectric. Les
   segments MPEG-TS et l'AAC des vraies stations ne s'y décodent pas, et le
