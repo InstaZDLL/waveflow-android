@@ -305,8 +305,8 @@ data class PisteJouee(
 
 /**
  * Ce que le lecteur dit des pistes, traduit pour [SignetsDuLecteur] (D29) :
- * une piste commence, est mise en pause, quittée pour une autre, finie, ou
- * le service s'arrête ([arreter]).
+ * une piste commence, est mise en pause, quittée pour une autre ou relancée,
+ * finie, ou le service s'arrête ([arreter]).
  *
  * Le lecteur est l'enveloppe : la position est logique, et le saut de la
  * reprise passe par elle (R16 de `docs/deplacement-dans-un-transcodage.md`).
@@ -372,9 +372,15 @@ internal class SuiviDesSignets(
                 jouee(item, oldPosition.positionMs),
             )
             // Quittée pour une autre, même remplacée à la même place de la
-            // file : sa position atteinte.
+            // file, ou relancée : sa position atteinte. Une file remplacée
+            // par le même élément, au même rang, ne change ni l'un ni
+            // l'autre ; seule la période le dit, neuve (`REMOVE`, mesuré sur
+            // media3 1.11.1). L'enveloppe garde la sienne à une piste
+            // transcodée qu'elle relance pour un saut (R5) : ce n'est pas
+            // une relance.
             oldPosition.mediaItemIndex != newPosition.mediaItemIndex ||
-                newPosition.mediaItem?.mediaId != item.mediaId ->
+                newPosition.mediaItem?.mediaId != item.mediaId ||
+                oldPosition.periodUid != newPosition.periodUid ->
                 signets.pisteLaissee(jouee(item, oldPosition.positionMs))
         }
     }
