@@ -353,7 +353,7 @@ class BrowseCallback(
     private fun depuisLeDebut(player: Player, args: Bundle): SessionResult {
         val visee = lectureVisee(args)
         if (visee == null || visee != lectureEnCours()) return SessionResult(SessionError.ERROR_INVALID_STATE)
-        player.seekTo(0L)
+        player.revenirAuDebut()
         return SessionResult(SessionResult.RESULT_SUCCESS)
     }
 
@@ -488,3 +488,14 @@ internal fun <T> List<T>.page(page: Int, pageSize: Int): List<T> {
     val to = (from.toLong() + pageSize).coerceAtMost(size.toLong()).toInt()
     return subList(from, to)
 }
+
+/**
+ * Ramène la piste en cours à 0:00 (« Depuis le début », D29), **par son rang**.
+ *
+ * `seekTo(0)` passe par `COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM`, que l'ExoPlayer
+ * n'offre qu'une fois la source prête ; l'enveloppe ([TranscodeSeekingPlayer],
+ * un `SimpleBasePlayer`) ignore en silence une commande absente. Touché avant
+ * la préparation, le bouton ne faisait rien. Le saut vers le rang est toujours
+ * offert, et l'ExoPlayer le garde jusqu'à la préparation.
+ */
+internal fun Player.revenirAuDebut() = seekTo(currentMediaItemIndex, 0L)
