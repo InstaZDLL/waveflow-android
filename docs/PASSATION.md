@@ -361,6 +361,11 @@ Les règles P1 à P13 sont dans `docs/podcasts.md`.
 - Trois tours sur Bitbucket (PR 9), deux sur GitHub (Greptile, puis
   CodeRabbit : 4 constats corrigés, 2 renvoyés à des suites). Rien n'a été vu à
   l'écran ni essayé contre un vrai serveur.
+- **Suites ouvertes le 12/12** : #169 (une file de l'appareil touchée avant la
+  liaison, hors de `jouerOuAttendre`), #170 (relancer la même piste longue
+  n'écrit pas la position atteinte, à mesurer), #171 (une file acceptée hors
+  ligne puis vidée efface celle d'un autre appareil), et côté serveur
+  InstaZDLL/waveflow-server#515 (`PUT /api/v2/queue` sans précondition).
 
 **La vague 7 est tracée le 10/12** (label `vague: 7`) : les données
 personnelles et les contenus du serveur que le client n'utilisait pas,
