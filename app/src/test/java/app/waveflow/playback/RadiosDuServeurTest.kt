@@ -50,6 +50,31 @@ class RadiosDuServeurTest {
     }
 
     @Test
+    fun `un passage A, B, puis A retrouve la lecture de A encore en vol`() {
+        val pourAlice = radios.relire()
+        compte = BOB
+        radios.relire()
+        compte = ALICE
+
+        val deNouveau = radios.relire()
+
+        assertEquals("deux lectures parties, une par compte", 2, enAttente.size)
+        enAttente.removeFirst().complete(ALICE to listOf(DU_PREMIER))
+        assertEquals(pourAlice.get(), deNouveau.get())
+    }
+
+    @Test
+    fun `annuler une lecture rendue n'annule pas celle que d'autres attendent`() {
+        val premiere = radios.relire()
+        val seconde = radios.relire()
+
+        premiere.cancel(false)
+        enAttente.removeFirst().complete(ALICE to listOf(DU_PREMIER))
+
+        assertEquals(RadiosDuServeur.Lecture.Stations(listOf(DU_PREMIER)), seconde.get())
+    }
+
+    @Test
     fun `une relecture rend la derniere lecture du compte pendant cinq secondes`() {
         radios.relire()
         enAttente.removeFirst().complete(ALICE to listOf(DU_PREMIER))

@@ -10,6 +10,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -52,9 +53,11 @@ class RadiosDuServeur internal constructor(
     @Volatile
     private var derniere: Lue? = null
 
-    /** La lecture en cours, et le compte qui l'a lancée. */
-    @Volatile
-    private var enVol: Pair<String, ListenableFuture<Lecture>>? = null
+    /**
+     * Les lectures en cours, par compte : un passage A, B, puis A pendant que
+     * celle de A est en vol la retrouve au lieu d'en lancer une autre.
+     */
+    private val enVol = ConcurrentHashMap<String, ListenableFuture<Lecture>>()
 
     /** Une lecture rangée : son compte, ce qu'elle a rendu, et quand. */
     private class Lue(val compte: String, val lecture: Lecture, val aMs: Long)
@@ -69,7 +72,8 @@ class RadiosDuServeur internal constructor(
      *
      * Une lecture déjà en vol pour le compte ouvert est rendue au lieu d'en
      * lancer une autre, et une lecture de moins de [INTERVALLE_MIN_MS] aussi
-     * (D20).
+     * (D20). Le futur rendu est à l'appelant seul : l'annuler n'annule pas la
+     * lecture que d'autres attendent.
      */
     fun relire(): ListenableFuture<Lecture> {
         val compte = compteOuvert() ?: return Futures.immediateFuture(Lecture.Echec(Raison.AucunCompte))
@@ -83,13 +87,13 @@ class RadiosDuServeur internal constructor(
      * requête avec jeton par appel.
      */
     private fun dejaLueOuEnVol(compte: String): ListenableFuture<Lecture>? =
-        enVol?.takeIf { (qui, lecture) -> qui == compte && !lecture.isDone }?.second
+        enVol[compte]?.let(Futures::nonCancellationPropagating)
             ?: derniere?.takeIf { it.compte == compte && maintenant() - it.aMs < INTERVALLE_MIN_MS }
                 ?.let { Futures.immediateFuture(it.lecture) }
 
     private fun lancer(compte: String): ListenableFuture<Lecture> {
         val futur = SettableFuture.create<Lecture>()
-        enVol = compte to futur
+        enVol[compte] = futur
         portee.launch {
             // Un échec n'a pas de compte qui réponde : il vaut pour celui qui a lancé la lecture.
             var repondant = compte
@@ -109,15 +113,21 @@ class RadiosDuServeur internal constructor(
                 Lecture.Echec(Raison.Refus)
             }
             // Avant de relire : sans quoi la relecture rendrait cette lecture-ci.
-            if (enVol?.second === futur) enVol = null
+            // Seulement elle : une autre a pu partir pour ce compte depuis.
+            enVol.remove(compte, futur)
             if (compteOuvert() == compte && repondant == compte) {
                 derniere = Lue(compte, lecture, maintenant())
                 futur.set(lecture)
             } else {
                 futur.setFuture(relire())
             }
-        }.invokeOnCompletion { cause -> if (cause != null) futur.setException(cause) }
-        return futur
+        }.invokeOnCompletion { cause ->
+            if (cause != null) {
+                enVol.remove(compte, futur)
+                futur.setException(cause)
+            }
+        }
+        return Futures.nonCancellationPropagating(futur)
     }
 
     /** La clé du compte ouvert, `null` sans compte. */
