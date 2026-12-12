@@ -151,3 +151,15 @@ data class EcritureEnAttenteEntity(
     val essais: Int = 0,
     val remise: Boolean = false,
 )
+
+/**
+ * La révision de la file de lecture que ce téléphone tient pour [compte]
+ * (`docs/playlists-du-serveur.md`, PL29 à PL36) : celle que la dernière file
+ * qu'il a remise au serveur y a laissée, la révision nommée plus un. Sans
+ * ligne, il n'en tient aucune.
+ */
+@Entity(tableName = "revisions_de_la_file")
+data class RevisionDeLaFileEntity(
+    @PrimaryKey val compte: String,
+    val revision: Long,
+)

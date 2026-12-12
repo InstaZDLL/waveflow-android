@@ -3,6 +3,7 @@ package app.waveflow.data.remote
 import app.waveflow.model.RemoteSong
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -47,6 +48,15 @@ interface SynchroApi {
      * @return `null` sur un `404` : elle n'est plus au compte.
      */
     suspend fun playlist(serverUrl: String, accessToken: String, id: String): PlaylistDuServeur?
+
+    /**
+     * `GET /api/v2/queue`, pour la seule révision de la file de lecture
+     * (`docs/playlists-du-serveur.md`, PL29 et PL34).
+     *
+     * @return `0` si le serveur ne garde pas de file pour le compte, `null`
+     *   s'il en garde une sans révision : un serveur d'avant la révision.
+     */
+    suspend fun revisionDeLaFile(serverUrl: String, accessToken: String): Long?
 }
 
 /**
@@ -205,8 +215,21 @@ class HttpSynchroApi(
         )
     }
 
+    override suspend fun revisionDeLaFile(serverUrl: String, accessToken: String): Long? {
+        val reponse = http.get(serverUrl = serverUrl, path = QUEUE, accessToken = accessToken)
+        val file = try {
+            http.json.decodeFromString<RevisionDeLaFileDto?>(reponse)
+        } catch (illisible: SerializationException) {
+            // Une page de connexion d'un mandataire, par exemple : une panne, pas un ancien serveur.
+            throw ServerException.Unexpected("Réponse illisible : ${illisible.message}", illisible)
+        }
+        // `null` : le compte n'a pas de file, la révision 0.
+        return if (file == null) 0L else file.revision
+    }
+
     private companion object {
         const val SNAPSHOT = "api/v2/sync/snapshot"
+        const val QUEUE = "api/v2/queue"
         const val CHANGES = "api/v2/sync/changes"
         const val ACK = "api/v2/sync/ack"
         const val PLAYLISTS = "api/v2/playlists"
@@ -217,6 +240,10 @@ class HttpSynchroApi(
         val PLAFOND_INSTANTANE = 2.minutes
     }
 }
+
+/** La file de `GET /api/v2/queue`, réduite à sa révision : absente d'un serveur d'avant elle. */
+@Serializable
+internal data class RevisionDeLaFileDto(val revision: Long? = null)
 
 @Serializable
 internal data class SnapshotResponse(

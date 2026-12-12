@@ -15,7 +15,8 @@ import java.io.IOException
  * Chaque installation pose une marque dans [dossierHorsSauvegarde]
  * (`noBackupFilesDir`, que la sauvegarde n'emporte jamais). À l'ouverture de
  * la base, une installation sans marque — neuve, ou dont la base revient
- * d'une sauvegarde — vide la file, puis pose la marque. Room appelle [onOpen]
+ * d'une sauvegarde — vide la file et les révisions de la file de lecture
+ * (`docs/playlists-du-serveur.md`, PL36), puis pose la marque. Room appelle [onOpen]
  * avant de servir la moindre requête : une écriture restaurée ne part ni ne
  * s'affiche.
  *
@@ -42,6 +43,8 @@ internal class OubliDeLaFileRestauree(private val dossierHorsSauvegarde: () -> F
             return
         }
         val retirees = db.delete(TABLE, null, null)
+        // La révision tenue disait la file du téléphone sauvegardé (PL36).
+        db.delete(TABLE_DES_REVISIONS, null, null)
         if (retirees > 0) Log.i(TAG, "$retirees écritures d'avant cette installation retirées sans partir")
         purgee = true
         posee = poser()
@@ -76,6 +79,7 @@ internal class OubliDeLaFileRestauree(private val dossierHorsSauvegarde: () -> F
     internal companion object {
         private const val TAG = "OubliDeLaFileRestauree"
         private const val TABLE = "ecritures_en_attente"
+        private const val TABLE_DES_REVISIONS = "revisions_de_la_file"
 
         /** Le nom du fichier de la marque, dans le dossier hors sauvegarde. */
         const val MARQUE = "installation"

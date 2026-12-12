@@ -95,6 +95,55 @@ interface EcrituresEnAttenteDao {
     @Query("UPDATE ecritures_en_attente SET essayee = 1 WHERE id = :id")
     suspend fun marquerEssayee(id: Long): Int
 
+    /**
+     * [marquerEssayee], et son corps devient [corps] dans la même écriture :
+     * une file de lecture y reçoit sa révision, qu'elle garde pour tous ses
+     * envois (`docs/playlists-du-serveur.md`, PL31).
+     *
+     * @return 0 si une écriture plus récente l'a remplacée depuis qu'on l'a lue.
+     */
+    @Query("UPDATE ecritures_en_attente SET essayee = 1, corps = :corps WHERE id = :id")
+    suspend fun marquerEssayeeAvec(id: Long, corps: String?): Int
+
+    /**
+     * La révision de la file de lecture que le téléphone tient pour
+     * [compte] ; `null` s'il n'en tient aucune (PL29).
+     */
+    @Query("SELECT revision FROM revisions_de_la_file WHERE compte = :compte")
+    suspend fun revisionDeLaFile(compte: String): Long?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun retenirLaRevision(revision: RevisionDeLaFileEntity)
+
+    @Query("DELETE FROM revisions_de_la_file WHERE compte = :compte")
+    suspend fun oublierLaRevision(compte: String)
+
+    /**
+     * Une file de lecture de [compte] remise : elle laisse sur le serveur la
+     * révision [laissee], ou une révision inconnue (`null`) si elle n'en
+     * nommait aucune (PL32). Sous une transaction avec la marque de la
+     * remise : l'une ne se fait jamais sans l'autre.
+     */
+    @Transaction
+    suspend fun marquerRemiseDeLaFile(id: Long, compte: String, laissee: Long?) {
+        if (laissee == null) oublierLaRevision(compte) else retenirLaRevision(RevisionDeLaFileEntity(compte, laissee))
+        marquerRemise(id)
+    }
+
+    /**
+     * Un `412` : la file de lecture a bougé sur le serveur (PL33). Les
+     * écritures de [cible] de [compte] encore à remettre sortent, celle qui
+     * a été refusée comprise, et la révision tenue s'oublie, ensemble.
+     */
+    @Transaction
+    suspend fun abandonnerLaFile(compte: String, cible: String) {
+        oublierLaRevision(compte)
+        retirerARemettre(compte, cible)
+    }
+
+    @Query("DELETE FROM ecritures_en_attente WHERE compte = :compte AND cible = :cible AND remise = 0")
+    suspend fun retirerARemettre(compte: String, cible: String)
+
     @Query("DELETE FROM ecritures_en_attente WHERE id = :id")
     suspend fun retirer(id: Long)
 
