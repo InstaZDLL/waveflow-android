@@ -12,13 +12,14 @@ les redirections (#153). Le lot 17 a fermé #148 : la piste en cours d'écoute
 remonte au serveur (#154). La vague 7 a commencé : le lot 19 a fermé #156,
 les radios du serveur (#159), puis le lot 18 a fermé #155, la synchronisation
 des données personnelles (#163), puis le lot 20 a fermé #157, les playlists
-du serveur (#167). `main` = `e2f28a9`. La revue d'avant
+du serveur (#167), puis le lot 21 a fermé #158, les podcasts du serveur
+(#168) : **la vague 7 est achevée**. `main` = `e0b3abf`. La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `e2f28a9`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `e0b3abf`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -27,12 +28,12 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1691 tests verts** au dernier `checks.sh` complet du lot 20 (`eb3dae7f`,
-  sur le VPS) ; `bad75fe9`, la tête fusionnée, n'y ajoute qu'un test de reprise.
-  La base Room est en **version 5**. La CI
+- **1795 tests verts** au dernier `checks.sh` complet du lot 21 (`24adc40c`,
+  la tête fusionnée, sur le VPS). La base Room est en **version 5** (le lot 21
+  n'en ajoute aucune). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
@@ -336,6 +337,31 @@ sont dans `docs/playlists-du-serveur.md`.
   acceptée hors ligne puis vidée n'envoie que la file vide ; le `PUT /me/queue`
   ne porte pas de version.
 
+**Le lot 21 (#158, fusionné le 12/12 par #168)** : les podcasts du serveur.
+Les règles P1 à P13 sont dans `docs/podcasts.md`.
+- **Tout en mémoire**, sans migration ni table : l'aperçu, les derniers
+  épisodes et la page d'un abonnement se relisent à chaque ouverture. Une
+  4e pastille « Podcasts » dans l'écran Serveur, et une route
+  `server/podcasts/{channelId}?serveur=` qui garde le serveur d'origine,
+  comparé normalisé comme la clé d'un compte.
+- **Un épisode se joue comme une piste** (`episode:<id>`,
+  `waveflow://track/<id>`) : ticket, cache, qualité et transcodage sont ceux
+  d'une piste, et la vitesse et la reprise sont celles de Media3, sans
+  mécanisme maison. Ce n'est pas une écoute : le serveur répond 404 aux
+  scrobbles d'un épisode, que le compteur écarte par son `mediaId`.
+- **La position d'un épisode** passe par les seuils et le pilote des signets
+  (`SignetsDuLecteur`), et un second magasin, `SignetsDesEpisodes`. Elle part
+  par la file du lot 18 sous la cible `podcast-bookmark:<id>`. Le serveur ne
+  la rend que dans le `position_ms` de l'épisode, d'où un ordre de lecture et
+  des époques tenus en mémoire.
+- **Gérer** seulement avec `can_manage` et la fonction allumée : s'abonner,
+  actualiser, se désabonner, télécharger sur le serveur. Écritures directes,
+  sans file. Les épisodes joués avant la liaison au service passent par
+  `jouerOuAttendre`, le mécanisme du lot 20.
+- Trois tours sur Bitbucket (PR 9), deux sur GitHub (Greptile, puis
+  CodeRabbit : 4 constats corrigés, 2 renvoyés à des suites). Rien n'a été vu à
+  l'écran ni essayé contre un vrai serveur.
+
 **La vague 7 est tracée le 10/12** (label `vague: 7`) : les données
 personnelles et les contenus du serveur que le client n'utilisait pas,
 regroupés en quatre lots plutôt qu'une PR par route (décision du mainteneur).
@@ -344,8 +370,8 @@ regroupés en quatre lots plutôt qu'une PR par route (décision du mainteneur).
 - **#156, lot C** : les radios du serveur. **Fusionné le 11/12 (#159).**
 - **#157, lot B** : les playlists du serveur, intelligentes, les partages et la
   file synchronisée. **Fusionné le 12/12 (#167).**
-- **#158, lot D** : les podcasts du serveur. En revue sur GitHub (#168), à
-  rebaser sur #167.
+- **#158, lot D** : les podcasts du serveur. **Fusionné le 12/12 (#168).**
+  **La vague 7 est achevée.**
 
 Les paroles du serveur étaient déjà branchées (`HttpCatalogApi.lyrics`).
 
