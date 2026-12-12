@@ -477,6 +477,15 @@ class FakeSessionStore(
     var cleared = false
         private set
 
+    /**
+     * Si non nul, une écriture faite attend cet acquittement avant de rendre
+     * la main, comme DataStore, qui écrit dans sa propre portée et n'attend
+     * l'acquittement que dans celle de l'appelant : annulé pendant cette
+     * attente, l'appelant voit une `CancellationException` alors que
+     * l'écriture est faite.
+     */
+    var acquittement: CompletableDeferred<Unit>? = null
+
     override suspend fun read(): ServerSession {
         readFailure?.let { throw it }
         return stored
@@ -490,6 +499,7 @@ class FakeSessionStore(
                 fermees = fermees - cleDuCompte(session.serverUrl, session.username)
                 stored = session
                 written = session
+                acquittement?.await()
             }
         }
     }
@@ -498,6 +508,7 @@ class FakeSessionStore(
         writeFailure?.let { throw it }
         stored = ServerSession.Disconnected
         cleared = true
+        acquittement?.await()
     }
 
     override suspend fun fermerPourEffacer(compte: String) {
@@ -505,6 +516,7 @@ class FakeSessionStore(
         stored = ServerSession.Disconnected
         fermees = fermees + compte
         cleared = true
+        acquittement?.await()
     }
 
     override suspend fun fermeesPourEffacer(): Set<String> {
@@ -515,5 +527,6 @@ class FakeSessionStore(
     override suspend fun oublierLesFermetures(comptes: Set<String>) {
         writeFailure?.let { throw it }
         fermees = fermees - comptes
+        acquittement?.await()
     }
 }

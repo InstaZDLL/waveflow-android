@@ -6,6 +6,7 @@ import app.waveflow.testing.FakeSessionStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -472,6 +473,28 @@ class ServerSessionRepositoryTest {
         repository.effacementFait(requireNotNull(premiere))
 
         assertEquals("la seconde fermeture reste à reprendre", setOf(ADMIN), store.fermees)
+    }
+
+    @Test
+    fun `une fermeture pour effacer annulee apres son ecriture est publiee quand meme`() = runTest {
+        val store = FakeSessionStore(stored = connectedSession())
+        val repository = repository(store = store)
+        repository.restore()
+        val demandee = repository.designee()
+        val acquittement = CompletableDeferred<Unit>()
+        store.acquittement = acquittement
+        val fermeture = launch { repository.disconnect(demandee, pourEffacer = true) }
+        runCurrent()
+        assertEquals("la fermeture est sur le disque", setOf(ADMIN), store.fermees)
+
+        // La portée de l'écran meurt pendant que DataStore acquitte.
+        fermeture.cancel()
+        acquittement.complete(Unit)
+        fermeture.join()
+
+        // Sinon le compte resterait ouvert en mémoire, et ce qu'il écrirait
+        // serait effacé au démarrage suivant.
+        assertEquals(ServerSession.Disconnected, repository.session.value)
     }
 
     private companion object {

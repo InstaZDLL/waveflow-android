@@ -3,11 +3,13 @@ package app.waveflow.data.remote
 import android.util.Log
 import app.waveflow.model.ServerSession
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -348,9 +350,16 @@ class ServerSessionRepository(
         session: ServerSession,
         ecrire: suspend () -> Unit = { store.write(session) },
         avantDePublier: () -> Unit = {},
-    ) {
+    ) = withContext(NonCancellable) {
         // Le disque d'abord : l'état en mémoire ne doit jamais annoncer une
         // session que le prochain démarrage ne retrouverait pas.
+        //
+        // L'écriture et la publication ne s'annulent pas : DataStore écrit
+        // dans sa propre portée et n'attend l'acquittement que dans la nôtre.
+        // Annulée pendant cette attente, une écriture faite resterait sans
+        // publication, et la mémoire contredirait le disque — une session
+        // fermée pour effacer resterait ouverte, ses nouvelles écritures
+        // effacées au démarrage suivant.
         ecrire()
         avantDePublier()
         designeePubliee = designer(session)

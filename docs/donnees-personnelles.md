@@ -582,7 +582,18 @@ ne part pas (D21 bis).
   nouveau dépôt de session sur le même magasin (le vrai, sur un fichier) et
   la même base. La mort réelle du processus ne l'est pas ; l'écriture
   commune de la session fermée et de sa fermeture pour effacer repose sur
-  l'atomicité d'une écriture de DataStore.
+  l'atomicité d'une écriture de DataStore. L'écriture d'une session et sa
+  publication ne s'annulent pas, puisque DataStore acquitte dans la portée
+  de l'appelant une écriture déjà faite dans la sienne : c'est éprouvé sur
+  un faux magasin qui imite cet acquittement, pas sur DataStore.
+- **Le retour à un binaire d'avant D8 ter** ne connaît pas les fermetures
+  pour effacer : il ne les reprend pas, une reconnexion ne les retire pas,
+  et sa déconnexion vide tout le fichier de session, elles comprises. Ce
+  n'est pas un chemin d'utilisateur : rien n'est distribué (`versionCode`
+  vaut encore 1, et un même `versionCode` se réinstalle par-dessus), et une
+  distribution le fera avancer. Android refusera alors d'installer un
+  `versionCode` plus ancien sans désinstaller, ce qui efface les données ;
+  seul `adb install -d` sur une application débogable le contourne.
 - **Le retour à un binaire d'avant la version 4 de la base** n'est pas
   prévu. Le binaire de version 3 (celui de `main`) ne configure aucun repli
   destructif : devant une base plus récente que lui, Room lève une erreur à
