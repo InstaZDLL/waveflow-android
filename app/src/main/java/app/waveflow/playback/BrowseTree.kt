@@ -7,6 +7,7 @@ import androidx.media3.session.MediaConstants
 import app.waveflow.model.Library
 import app.waveflow.model.Playlist
 import app.waveflow.model.PlaylistEntry
+import app.waveflow.model.RadioStation
 import app.waveflow.model.Song
 import app.waveflow.model.VoiceRequest
 import app.waveflow.model.voiceSearch
@@ -14,11 +15,16 @@ import app.waveflow.model.voiceSearch
 /**
  * Ce qu'un hôte extérieur — Android Auto, Assistant — voit de la bibliothèque.
  *
- * L'arbre ne sert que la bibliothèque de l'appareil. Le catalogue du serveur en
- * est absent à dessein : il se demande par le réseau, page par page, et une
+ * L'arbre sert la bibliothèque de l'appareil. Le catalogue du serveur en est
+ * absent à dessein : il se demande par le réseau, page par page, et une
  * branche qui met deux secondes à répondre ou qui se vide hors couverture est
  * pire, au volant, qu'une branche qui n'existe pas. Le local, lui, est déjà en
  * mémoire quand la question arrive.
+ *
+ * Seules les radios du compte font exception (`docs/radios.md`, D19 à D23) :
+ * elles n'existent que sur le serveur. L'arbre en donne la section, les
+ * feuilles et le nœud d'erreur ; leur lecture, qui passe par le réseau, est
+ * celle de [BrowseCallback].
  *
  * Les identifiants de navigation portent le préfixe [BROWSE_PREFIX], que rien
  * d'autre n'emploie : une feuille garde le `mediaId` que [toMediaItem] lui
@@ -66,6 +72,10 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
     /** Le nœud ou la feuille que désigne [mediaId], `null` s'il n'existe pas. */
     fun item(mediaId: String): MediaItem? {
         if (mediaId == ROOT_ID) return root()
+        // En tout temps, et non seulement quand la racine la montre : un hôte
+        // qui se réabonne au démarrage, avant que la session ne soit relue,
+        // serait refusé. Sans compte, elle dit pourquoi (D20).
+        if (mediaId == RADIOS_ID) return radiosNode()
 
         val state = snapshot()
         return rootSections(state).firstOrNull { it.mediaId == mediaId }
@@ -109,6 +119,49 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
     fun search(request: VoiceRequest): List<MediaItem> =
         snapshot().library.voiceSearch(request).map { it.toMediaItem() }
 
+    /** La bibliothèque de l'instantané, pour une demande vocale qui lit aussi les stations (R14). */
+    fun library(): Library = snapshot().library
+
+    /** Le compte ouvert de l'instantané, `null` sans compte (D19). */
+    fun compte(): String? = snapshot().compte
+
+    /**
+     * Une station telle que l'hôte la liste (D20) : jouable, sans URI, comme
+     * une piste de l'arbre. Elle porte le `mediaId` de l'élément jouable,
+     * `radio:<id>`, par lequel la session la retrouve.
+     */
+    fun stationLeaf(station: RadioStation): MediaItem = MediaItem.Builder()
+        .setMediaId(station.mediaId)
+        .setMediaMetadata(station.toMediaItem().mediaMetadata)
+        .build()
+
+    /**
+     * Ce que la section des radios montre quand elle ne peut rien lister
+     * (D20) : un nœud ni navigable ni jouable, qui dit pourquoi.
+     */
+    fun radiosEnEchec(raison: RadiosDuServeur.Raison): MediaItem {
+        val (titre, detail) = when (raison) {
+            RadiosDuServeur.Raison.AucunCompte ->
+                "Aucun compte ouvert" to
+                    "Connectez-vous à votre serveur depuis le téléphone."
+            RadiosDuServeur.Raison.SessionExpiree -> "Session expirée. Reconnectez-vous." to null
+            RadiosDuServeur.Raison.Injoignable -> "Serveur injoignable." to null
+            RadiosDuServeur.Raison.Refus -> "Le serveur n'a pas pu répondre." to null
+        }
+        return MediaItem.Builder()
+            .setMediaId(RADIOS_EN_ECHEC_ID)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(titre)
+                    .setSubtitle(detail)
+                    .setIsBrowsable(false)
+                    .setIsPlayable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_MIXED)
+                    .build(),
+            )
+            .build()
+    }
+
     private fun rootSections(state: BrowseSnapshot): List<MediaItem> = buildList {
         add(browsableNode(ALBUMS_ID, "Albums", childrenStyle = GRILLE_DE_POCHETTES))
         add(browsableNode(ARTISTS_ID, "Artistes", childrenStyle = GRILLE_DE_POCHETTES))
@@ -117,8 +170,14 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
         if (state.playlists.isNotEmpty()) {
             add(browsableNode(PLAYLISTS_ID, "Playlists", childrenStyle = LISTE_DE_NOEUDS))
         }
+        // D19 : les radios du compte, tant qu'il y en a un. Avant « Toutes les
+        // pistes », dernier de la racine : au-delà de la limite de l'hôte,
+        // c'est lui qui en pâtit (D21).
+        if (state.compte != null) add(radiosNode())
         add(browsableNode(SONGS_ID, "Toutes les pistes", childrenStyle = LISTE_DE_PISTES))
     }
+
+    private fun radiosNode(): MediaItem = browsableNode(RADIOS_ID, "Radios", childrenStyle = LISTE_DE_PISTES)
 
     private fun albumNode(album: app.waveflow.model.Album): MediaItem = browsableNode(
         mediaId = albumId(album.id),
@@ -258,6 +317,12 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
         private const val PLAYLISTS_ID = "${BROWSE_PREFIX}playlists"
         private const val SONGS_ID = "${BROWSE_PREFIX}songs"
 
+        /** La section des radios du compte (D19). */
+        const val RADIOS_ID = "${BROWSE_PREFIX}radios"
+
+        /** Le nœud qui dit pourquoi la section des radios ne liste rien (D20). */
+        const val RADIOS_EN_ECHEC_ID = "${BROWSE_PREFIX}radios/echec"
+
         private const val ALBUM_PREFIX = "${BROWSE_PREFIX}album/"
         private const val ARTIST_PREFIX = "${BROWSE_PREFIX}artist/"
         private const val PLAYLIST_PREFIX = "${BROWSE_PREFIX}playlist/"
@@ -309,4 +374,6 @@ data class BrowseSnapshot(
     val library: Library = Library(),
     val playlists: List<Playlist> = emptyList(),
     val playlistEntries: List<PlaylistEntry> = emptyList(),
+    /** La clé du compte ouvert, `null` sans compte : la section des radios en dépend (D19). */
+    val compte: String? = null,
 )

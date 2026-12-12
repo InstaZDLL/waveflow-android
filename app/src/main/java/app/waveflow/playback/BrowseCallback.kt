@@ -13,11 +13,16 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import app.waveflow.model.StreamRendering
+import app.waveflow.model.VoiceChoice
+import app.waveflow.model.VoiceRequest
+import app.waveflow.model.voiceSearch
+import app.waveflow.model.voiceSearchNeedsStations
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 
 /**
  * Le pont entre [BrowseTree] et ce que Media3 attend d'une bibliothèque.
@@ -26,9 +31,11 @@ import java.util.concurrent.ConcurrentHashMap
  * est de la traduction, et une traduction se vérifie.
  *
  * Les réponses de navigation sont immédiates. L'arbre lit un instantané déjà en
- * mémoire ; rien ici ne part sur le réseau ni sur le disque, et un hôte comme
- * Android Auto n'attend pas. Seul l'ajout à la file peut attendre, et seulement
- * au démarrage à froid — voir [addMediaItems].
+ * mémoire ; rien ici ne part sur le disque, et un hôte comme Android Auto
+ * n'attend pas. Seule la section des radios du compte se lit sur le réseau, à
+ * chaque ouverture (`docs/radios.md`, D20). L'ajout à la file peut attendre la
+ * première lecture de la bibliothèque, au démarrage à froid, et le réseau pour
+ * une station ou une phrase qui la cherche — voir [addMediaItems].
  *
  * @param rendering le rendu à demander au serveur pour les pistes distantes,
  *   dès qu'il est connu.
@@ -41,6 +48,10 @@ class BrowseCallback(
     private val libraryRead: () -> ListenableFuture<*> = { Futures.immediateVoidFuture() },
     /** Le numéro de la lecture en cours ([LectureEnCours]), lu sur le fil du lecteur. */
     private val lectureEnCours: () -> Long? = { null },
+    /** Les stations du compte, pour la voiture et la voix (D19 à D23) ; `null` sans radios. */
+    private val radios: RadiosDuServeur? = null,
+    /** La station dont l'adresse est une liste, rendue jouable (D18). */
+    private val resoudreLaListe: (MediaItem) -> ListenableFuture<MediaItem> = { Futures.immediateFuture(it) },
 ) : MediaLibrarySession.Callback {
 
     /**
@@ -89,11 +100,28 @@ class BrowseCallback(
      * navigateurs suivent reste suivi quand l'un des deux s'en va.
      */
     fun notifySubscribers(session: MediaLibrarySession) {
+        val compte = tree.compte()
+        val compteChange = compte != compteNotifie
+        compteNotifie = compte
         watched.removeAll { session.getSubscribedControllers(it).isEmpty() }
         watched.forEach { parentId ->
-            session.notifyChildrenChanged(parentId, tree.children(parentId).size, /* params = */ null)
+            if (parentId != BrowseTree.RADIOS_ID) {
+                session.notifyChildrenChanged(parentId, tree.children(parentId).size, /* params = */ null)
+            } else if (compteChange) {
+                // D22 : la section ne change qu'avec le compte. Le compte des
+                // enfants n'est qu'une indication : le nœud d'échec sans
+                // compte, sinon ce qu'on en sait déjà.
+                val enfants = if (compte == null) 1 else radios?.dejaLues()?.size ?: 0
+                session.notifyChildrenChanged(parentId, enfants, /* params = */ null)
+            }
         }
     }
+
+    /**
+     * Le compte que [notifySubscribers] a vu la dernière fois. Sur le fil
+     * principal, d'où l'instantané se publie.
+     */
+    private var compteNotifie: String? = null
 
     /**
      * La racine, avec le style par défaut de l'arbre joint aux extras reçus.
@@ -127,10 +155,42 @@ class BrowseCallback(
         pageSize: Int,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+        if (parentId == BrowseTree.RADIOS_ID && radios != null) return enfantsDesRadios(radios, page, pageSize, params)
         val slice = tree.children(parentId).page(page, pageSize)
 
         return Futures.immediateFuture(
             LibraryResult.ofItemList(ImmutableList.copyOf(slice), params),
+        )
+    }
+
+    /**
+     * Les stations du compte (D20) : relues à la première page, découpées dans
+     * la dernière lecture pour les suivantes. Un échec rend un seul nœud qui
+     * dit pourquoi, en première page, et des pages suivantes vides.
+     */
+    private fun enfantsDesRadios(
+        radios: RadiosDuServeur,
+        page: Int,
+        pageSize: Int,
+        params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+        val derniere = radios.derniereLecture()
+        val lecture = if (page > 0 && derniere != null) {
+            Futures.immediateFuture(derniere)
+        } else {
+            radios.relire()
+        }
+        return Futures.transform(
+            lecture,
+            { lue: RadiosDuServeur.Lecture ->
+                val enfants = when (lue) {
+                    is RadiosDuServeur.Lecture.Stations -> lue.stations.map(tree::stationLeaf).page(page, pageSize)
+                    is RadiosDuServeur.Lecture.Echec ->
+                        if (page == 0) listOf(tree.radiosEnEchec(lue.raison)) else emptyList()
+                }
+                LibraryResult.ofItemList(ImmutableList.copyOf(enfants), params)
+            },
+            MoreExecutors.directExecutor(),
         )
     }
 
@@ -139,6 +199,16 @@ class BrowseCallback(
         browser: MediaSession.ControllerInfo,
         mediaId: String,
     ): ListenableFuture<LibraryResult<MediaItem>> {
+        if (estUneRadio(mediaId) && radios != null) {
+            return Futures.transform(
+                radios.station(mediaId.removePrefix(RADIO_PREFIX)),
+                { station ->
+                    station?.let { LibraryResult.ofItem(tree.stationLeaf(it), null) }
+                        ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+                },
+                MoreExecutors.directExecutor(),
+            )
+        }
         val item = tree.item(mediaId)
             ?: return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
 
@@ -177,6 +247,12 @@ class BrowseCallback(
      * Une file posée par un contrôleur — une piste, une station, une liste —
      * compte comme une demande : voir [onCustomCommand]. Le reste est celui de
      * Media3, qui passe par [onAddMediaItems].
+     *
+     * Une file dont la résolution attend — la bibliothèque (R11), le réseau
+     * pour une station ou une phrase (D18, R14) — ne remplace la file que si
+     * aucune autre n'a été demandée entre-temps (R15 de
+     * `docs/recherche-vocale.md`). La vérification se fait sur le fil de la
+     * session, où Media3 pose aussitôt la file qu'elle laisse passer.
      */
     override fun onSetMediaItems(
         mediaSession: MediaSession,
@@ -185,8 +261,14 @@ class BrowseCallback(
         startIndex: Int,
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-        demandes++
-        return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+        val celleCi = ++demandes
+        val resolue = super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+        if (resolue.isDone) return resolue
+        return Futures.transformAsync(
+            resolue,
+            { file -> if (demandes == celleCi) Futures.immediateFuture(file) else Futures.immediateCancelledFuture() },
+            surLeFilDe(mediaSession.player),
+        )
     }
 
     /**
@@ -242,7 +324,6 @@ class BrowseCallback(
         }
 
         val player = session.player
-        val playerThread = Handler(player.applicationLooper)
         val celleCi = ++demandes
         val played = Futures.transform(
             addMediaItems(listOf(voiceRequestOf(args).toSearchItem())),
@@ -253,7 +334,7 @@ class BrowseCallback(
                 player.play()
                 SessionResult(SessionResult.RESULT_SUCCESS)
             },
-            { task -> if (Looper.myLooper() == playerThread.looper) task.run() else playerThread.post(task) },
+            surLeFilDe(player),
         )
         return Futures.catching(
             played,
@@ -303,27 +384,90 @@ class BrowseCallback(
     }
 
     private fun translate(mediaItems: List<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
-        var voiceSearch = false
-        val resolved = mediaItems.flatMap { item ->
-            val voice = item.voiceRequestOrNull()
-            when {
-                item.localConfiguration != null -> listOf(item)
-                voice != null -> tree.search(voice).also { voiceSearch = true }
-                else -> tree.resolve(item.mediaId)
-            }
+        // Une phrase, ou une station que l'hôte demande par son seul `mediaId`.
+        val cherchee = mediaItems.any {
+            it.voiceRequestOrNull() != null ||
+                (it.localConfiguration == null && it.estUneRadio)
         }
-
-        // R9 : une file vide viderait le lecteur. Un futur en échec, Media3
-        // ignore la demande et la lecture en cours continue.
-        if (voiceSearch && resolved.isEmpty()) {
-            return Futures.immediateFailedFuture(NoSuchElementException("Rien ne correspond à la demande vocale"))
-        }
-
-        return Futures.transform(
-            rendering(),
-            { choisi -> resolved.map { it.withRendering(choisi) }.toMutableList() },
+        val resolus = Futures.transform(
+            Futures.allAsList(mediaItems.map(::traduire)),
+            { it.flatten() },
             MoreExecutors.directExecutor(),
         )
+        return Futures.transformAsync(
+            resolus,
+            { resolved ->
+                // R9 : une file vide viderait le lecteur. Un futur en échec,
+                // Media3 ignore la demande et la lecture en cours continue. De
+                // même pour une station qui n'existe plus (D20).
+                if (cherchee && resolved.isEmpty()) {
+                    Futures.immediateFailedFuture(NoSuchElementException("Rien ne correspond à la demande"))
+                } else {
+                    Futures.transform(
+                        rendering(),
+                        { choisi -> resolved.map { it.withRendering(choisi) }.toMutableList() },
+                        MoreExecutors.directExecutor(),
+                    )
+                }
+            },
+            MoreExecutors.directExecutor(),
+        )
+    }
+
+    /**
+     * Ce qu'un élément demandé met dans la file : lui-même s'il porte une URI,
+     * sa liste lue si c'est une station (D18), ce que l'arbre ou les stations
+     * en tirent sinon.
+     */
+    private fun traduire(item: MediaItem): ListenableFuture<List<MediaItem>> {
+        val voice = item.voiceRequestOrNull()
+        return when {
+            voice != null -> chercher(voice)
+            item.localConfiguration != null ->
+                if (item.estUneRadio) resoudreLaStation(item) else Futures.immediateFuture(listOf(item))
+            item.estUneRadio && radios != null -> Futures.transformAsync(
+                radios.station(item.mediaId.removePrefix(RADIO_PREFIX)),
+                { station ->
+                    station?.let { resoudreLaStation(it.toMediaItem()) }
+                        ?: Futures.immediateFuture(emptyList())
+                },
+                MoreExecutors.directExecutor(),
+            )
+            else -> Futures.immediateFuture(tree.resolve(item.mediaId))
+        }
+    }
+
+    /**
+     * Une demande vocale : la bibliothèque seule quand elle répond exactement,
+     * et les stations du compte sinon (R13, R14). Une lecture des stations qui
+     * échoue vaut une liste vide.
+     */
+    private fun chercher(voice: VoiceRequest): ListenableFuture<List<MediaItem>> {
+        val bibliotheque = tree.library()
+        if (radios == null || !bibliotheque.voiceSearchNeedsStations(voice)) {
+            return Futures.immediateFuture(tree.search(voice))
+        }
+        return Futures.transformAsync(
+            radios.relire(),
+            { lecture ->
+                val stations = (lecture as? RadiosDuServeur.Lecture.Stations)?.stations.orEmpty()
+                when (val choix = bibliotheque.voiceSearch(voice, stations)) {
+                    is VoiceChoice.Songs -> Futures.immediateFuture(choix.songs.map { it.toMediaItem() })
+                    is VoiceChoice.Station -> resoudreLaStation(choix.station.toMediaItem())
+                }
+            },
+            MoreExecutors.directExecutor(),
+        )
+    }
+
+    /** La station [item] telle qu'elle se joue : sa liste lue (D18). */
+    private fun resoudreLaStation(item: MediaItem): ListenableFuture<List<MediaItem>> =
+        Futures.transform(resoudreLaListe(item), { listOf(it) }, MoreExecutors.directExecutor())
+
+    /** Exécute une tâche sur le fil de [player], aussitôt si l'on y est déjà. */
+    private fun surLeFilDe(player: Player): Executor {
+        val fil = Handler(player.applicationLooper)
+        return Executor { task -> if (Looper.myLooper() == fil.looper) task.run() else fil.post(task) }
     }
 }
 
