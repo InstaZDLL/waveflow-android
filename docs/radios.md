@@ -72,7 +72,11 @@ n'écrit pas de lui-même un flux progressif sans longueur
 à son identifiant (`radio:`), et lui donne sa propre fabrique de sources, qui
 ne lit que par la source HTTP des radios : rien de ce qu'elle charge ne
 passe par la chaîne des pistes du serveur, ni par son cache, ni par son
-résolveur de tickets.
+résolveur de tickets. L'application ne pose d'adresse `http` ou `https`, et
+de HLS, que pour une station : un tel élément sans identifiant de station,
+qu'un autre contrôleur aurait posé, se lit de même. Le cache n'admet ainsi
+que les pistes du serveur, et un HLS désigné par un autre schéma
+(`file://`, `content://`) échoue sans être lu.
 
 **D7. La redirection de `http` vers `https` est suivie** (et l'inverse), ce
 que la source HTTP de Media3 refuse par défaut. Une station en `http` en clair
@@ -231,7 +235,10 @@ lire (D4).
   en plus des délais de connexion et de lecture de la source : une adresse en
   `.m3u` qui serait un flux sans fin, ou une liste qui arrive au
   goutte-à-goutte, ne fait pas attendre la session. Une liste trop lente
-  compte comme illisible.
+  compte comme illisible. Quand la limite coupe la liste, sa dernière ligne,
+  inachevée, est écartée : `…/flux.mp3` coupé après `/flux` serait une autre
+  adresse valide. Les lignes reçues en entier restent, et la dernière aussi
+  quand la liste finit pile à la limite.
 - Une liste qui commence par `[playlist]` est un PLS : ses entrées `FileN=`
   se prennent dans l'ordre de leur numéro, celles sans adresse (`File1=`)
   écartées. Toute autre est un M3U : ses lignes
@@ -272,7 +279,11 @@ Comme dans l'écran Serveur (D2), sans table Room : la première page demandée
 découpent dans ce que cette lecture a rendu, tant que le compte n'a pas
 changé ; à défaut, elles relisent. Après une lecture en échec, elles sont
 vides. Une lecture qui se termine sous un autre compte que celui qui l'a
-lancée ne se rend pas : elle est refaite pour le compte ouvert. Les pages suivent la demande de l'hôte
+lancée ne se rend pas : elle est refaite pour le compte ouvert. De même
+pour une réponse d'un autre compte, même s'il a été rouvert depuis : un
+jeton refusé se renouvelle et la requête repart sous la session du moment,
+qui a pu basculer vers un autre compte du même serveur. Le catalogue dit
+quel compte a répondu. Les pages suivent la demande de l'hôte
 (`page`, `pageSize`) ; une page hors bornes est vide, comme pour les autres
 nœuds.
 
@@ -281,6 +292,9 @@ nœuds.
   l'arbre, elle n'a pas d'URI : la session la retrouve quand l'hôte la
   demande, dans la dernière liste lue ou en la relisant, puis lit sa liste
   s'il y a lieu (D18). Une station qui n'existe plus ne change pas la file.
+  Une station dont le compte se ferme, ou change, pendant que sa liste se
+  lit ne la change pas non plus : touchée dans la voiture, demandée de la
+  voix ou posée par l'application.
 - La lancer remplace la file par elle seule (D10).
 - Si la lecture échoue, ou qu'aucun compte n'est ouvert quand l'hôte la
   demande, la section rend **un seul nœud**, en première page, ni navigable
@@ -382,6 +396,12 @@ trouve de lui-même.
 - Une adresse HLS qui ne finit pas par `.m3u8` et n'est pas une liste `.m3u`
   (D24).
 - Une liste dont l'adresse ne finit pas par `.pls` ou `.m3u` (D18).
+- Une feuille de station ne porte pas son compte : touchée dans une liste que
+  la voiture n'a pas encore relue après la bascule vers un autre compte, elle
+  joue la station de même identifiant de ce compte-là, s'il en a une. Rien du
+  premier compte n'y passe : c'est le compte ouvert qui la lit, avec sa
+  session. Le porter dans l'identifiant changerait celui de toutes les
+  stations déjà en file ou suivies par la voiture (D20, D22).
 - **Non vérifié** : l'image d'une station dans la liste de la voiture. Elle
   est servie par `/api/v2/artwork/`, qui demande le jeton de session ; Media3
   la transmet à l'hôte comme une adresse, qu'Android Auto lit lui-même, sans
