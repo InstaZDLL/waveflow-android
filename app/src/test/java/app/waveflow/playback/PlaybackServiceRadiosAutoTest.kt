@@ -500,23 +500,32 @@ class PlaybackServiceRadiosAutoTest {
     @Test
     fun `une demande qui en remplace une autre laisse passer la suivante de son controleur`() {
         // Annuler la station du navigateur fait passer aussitôt, pendant
-        // l'annulation, la pose qu'il avait envoyée ensuite. La demande de
-        // l'application, arrivée après, l'emporte.
+        // l'annulation, la file qu'il avait envoyée ensuite. La demande de
+        // l'application, arrivée après, l'emporte, et les listes de cette file
+        // ne se lisent pas. Aucun signal ne dit qu'elles ne viendront pas : on
+        // leur en laisse le temps.
         ouvrirLeCompte()
         val navigateur = navigateurConnecte()
         val controleur = lectureConnectee()
         val retenue = CountDownLatch(1).also { listeRetenue = it }
         navigateur.setMediaItem(MediaItem.Builder().setMediaId("radio:5").build())
         attendre("la liste en lecture") { "/ecoute.pls" in cheminsDemandes() }
-        navigateur.setMediaItems(emptyList())
+        navigateur.setMediaItems(List(STATIONS_EN_FILE) { MediaItem.Builder().setMediaId("radio:5").build() })
         ecouler()
 
         controleur.playRadio(RadioStation("3", "Nova", "${adresse()}/radio/3", artworkUri = null))
         attendre("la station de l'application") { idsDe(temoin()) == listOf("radio:3") }
         retenue.countDown()
         apresSesCommandes(navigateur)
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
 
         assertEquals(listOf("radio:3"), idsDe(temoin()))
+        // La liste de la station, et au plus une de la file, partie avant
+        // son annulation.
+        assertTrue("listes lues : ${cheminsDemandes()}", cheminsDemandes().count { it == "/ecoute.pls" } <= 2)
     }
 
     /**

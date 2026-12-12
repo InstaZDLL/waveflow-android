@@ -283,11 +283,15 @@ class BrowseCallback(
     private fun nouvelleDemande(): Int {
         // Annuler la demande d'un contrôleur fait passer aussitôt, sur ce fil,
         // la suivante qu'il avait envoyée : Media3 reprend sa file en ligne.
-        // Elle repasse ici pendant l'annulation. La liste est donc vidée
-        // avant, et le numéro pris après : celle-ci reste la plus récente.
-        val perimees = resolutionsEnCours.toList()
-        resolutionsEnCours.clear()
-        perimees.forEach { it.cancel(false) }
+        // Elle repasse ici pendant l'annulation, et ses résolutions s'ajoutent
+        // à la liste : celle-ci est vidée avant chaque tour, jusqu'à ce qu'il
+        // n'en reste plus. Le numéro se prend après : celle-ci reste la plus
+        // récente.
+        while (resolutionsEnCours.isNotEmpty()) {
+            val perimees = resolutionsEnCours.toList()
+            resolutionsEnCours.clear()
+            perimees.forEach { it.cancel(false) }
+        }
         return ++demandes
     }
 
