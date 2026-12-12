@@ -233,10 +233,13 @@ cette première version.
 
 **R16. Toute reprise de position passera par l'enveloppe.** Chacune passe par un
 saut de l'enveloppe, et non par une position de départ posée sur l'ExoPlayer :
-la reprise au signet (`docs/donnees-personnelles.md`), et la reprise de la file
-du serveur (`docs/playlists-du-serveur.md`, PL23), qui pose la file au début de
-sa piste puis appelle `seekTo(index, position)`, que l'enveloppe reçoit comme
-`COMMAND_SEEK_TO_MEDIA_ITEM`. `onPlaybackResumption` n'est pas branché.
+la reprise au signet (`docs/donnees-personnelles.md`, D29), et la reprise de la
+file du serveur (`docs/playlists-du-serveur.md`, PL23), qui pose la file au
+début de sa piste. Toutes deux appellent `seekTo(index, position)`, que
+l'enveloppe reçoit comme `COMMAND_SEEK_TO_MEDIA_ITEM` : cette commande est
+offerte avant que la source soit prête, à la différence du saut dans la piste
+courante, qu'un `SimpleBasePlayer` ignore alors en silence.
+`onPlaybackResumption` n'est pas branché.
 
 ### Quand le serveur refuse : le 429
 
