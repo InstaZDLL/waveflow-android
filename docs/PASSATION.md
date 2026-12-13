@@ -4,7 +4,7 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-11**. **La vague 6 est achevée** : le lot 14
+Dernière mise à jour : **2026-12-13**. **La vague 6 est achevée** : le lot 14
 (les pastilles de Now Playing, #144) est fusionné (#149), puis le lot 13 (les
 écoutes envoyées au serveur, #142) (#151). Le lot 15 a ramené `main` à zéro
 avertissement (#152). Le lot 16 a fermé #150 : l'authentification ne suit plus
@@ -16,13 +16,15 @@ du serveur (#167), puis le lot 21 a fermé #158, les podcasts du serveur
 (#168) : **la vague 7 est achevée**. Puis le lot 22 a fermé #162, #169 et
 #170, le lecteur (#172), le lot 23 #164, #165 et #166, les données (#173), et
 le lot 24 #160 et #161, les radios (#175) : **la vague 8 est achevée** (#171
-reste ouverte, en attente de waveflow-server#515). `main` = `96239a9`. La revue d'avant
+reste ouverte, en attente de waveflow-server#515). La vague 9 a commencé : le
+lot 25 a livré la conception de la bibliothèque unifiée (#176, Refs) (#178).
+`main` = `fabc45b`. **Android passe en pause** une fois le lot 27 (#171) fusionné : voir « La vague 9 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `96239a9`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `fabc45b`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -31,7 +33,7 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
 - **1901 tests verts** au dernier `checks.sh` complet du lot 24 (`a2f9b522`,
@@ -425,6 +427,36 @@ et 7, regroupées en trois lots parallèles (décision du mainteneur).
   pose qu'un même contrôleur remplace. Rien n'a été vu à l'écran ni dans une
   voiture.
 - Restent à part : #61 (sur appareil, avec le mainteneur) et #32 (F-Droid).
+
+**La vague 9 est lancée le 12/12** (label `vague: 9`).
+- **Lot 25, la conception de la bibliothèque unifiée** : #176. **Fusionné le
+  13/12 (#178)**, documentation seule : `docs/bibliotheque-unifiee.md`, règles
+  U1 à U24 et décisions Q1 à Q14 du mainteneur. #176 reste ouverte et se fermera
+  avec les lots de code BU1 à BU5. En bref :
+  - le catalogue du serveur est copié dans Room, par compte, et tenu à jour par
+    le flux d'événements ;
+  - le filtre de source a trois libellés : « Tout / Appareil / Serveur ». La
+    pastille Serveur se réduit aux Radios, aux Podcasts et au compte ;
+  - le premier relevé se fait sur un réseau non facturé. Sur le forfait,
+    « Relever maintenant » le lance à la main, pour toute bibliothèque sans
+    copie ;
+  - l'estimation dispose d'un budget de 1 Mo. L'accord vaut jusqu'à un plafond
+    de 1,5 fois l'estimation, jamais moins de 5 Mo, vérifié entre les pages. Les
+    pages se taillent sur ce qui reste du plafond ;
+  - avant la copie, la Recherche interroge `/api/v2/search` ;
+  - le dédoublonnage est à part (#177).
+  Trois passes sur Bitbucket (PR 13), une sur GitHub. Une limite reste écrite :
+  une ligne pas encore reçue peut être bien plus lourde que celles déjà vues, et
+  le dépassement du plafond n'a donc pas de borne stricte en octets.
+- **Lot 26, l'audit des écarts** avec le serveur et le Desktop : 13 écarts,
+  gardés sans issue (décision du mainteneur), E1 OIDC en tête.
+- **Lot 27, la révision de la file** : #171, d'après waveflow-server#520. En
+  revue sur GitHub (#179) au 13/12.
+- **Pause décidée le 13/12** : une fois le lot 27 fusionné, Android s'arrête,
+  faute de vrai appareil pour tester plusieurs jours en conditions réelles. Un
+  Galaxy Z Flip 8 est attendu fin décembre. À la reprise : #61 sur le Z Flip
+  (gestion d'énergie de One UI, pliage et écran externe, Android Auto), puis
+  les lots BU1 à BU5 de #176.
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
 
