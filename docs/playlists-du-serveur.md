@@ -438,10 +438,13 @@ révision prédite (le guide du serveur). Jamais après : une écriture coupée
 (injoignable, `503`, jeton renouvelé) repart avec le même identifiant
 d'opération et le même corps, et le serveur reconnaît le rejeu (`204`). Un
 autre corps sous le même identifiant répondrait `409`. Une écriture que le
-`GET` de PL29 ne peut pas faire (hors ligne, jeton refusé) n'est pas
-essayée, et reste remplaçable (D17), comme celle qui n'a pas de jeton. Une
-écriture de file essayée avant cette version repart telle quelle, sans
-révision.
+`GET` de PL29 ne peut pas faire n'est pas essayée, et reste remplaçable
+(D17), comme celle qui n'a pas de jeton. Une coupure (hors ligne, relais
+sans serveur, `429`, redirection, jeton refusé) ne compte rien ; une panne
+du serveur (`500`, un autre refus, une réponse illisible) compte un essai
+(D20, D21) : sans quoi la file de lecture, en tête de la file d'écritures,
+y bloquerait sans fin les écritures d'après. Une écriture de file essayée
+avant cette version repart telle quelle, sans révision.
 
 **PL32. Ce que fait un `204` de la révision tenue.** Une écriture qui
 nommait une révision la laisse à celle-ci plus un, dans la même transaction
@@ -533,8 +536,11 @@ quel.
   qui rejoue le contrat lu dans le code de waveflow-server#520 (précondition,
   rejeu, `412` non enregistré). Les courses entre la boucle des écritures et
   le suivi du lecteur ne s'éprouvent pas sous `runTest` : la révision tenue
-  n'est lue et écrite que par la boucle, une tournée à la fois, et le retrait
-  des écritures derrière un `412` se fait dans une transaction.
+  n'est lue et écrite que par la boucle, une tournée à la fois, et effacée
+  avec les données du compte (D8 bis). Une remise dont l'écriture a quitté la
+  file pendant son envoi (cet effacement) ne la retient pas, dans la même
+  transaction que sa marque, et le retrait des écritures derrière un `412`
+  se fait dans une transaction.
 - **Un téléphone mis à jour depuis une version sans révision** ne tient
   aucune révision : sa première file non vide relit la révision (PL29), mais
   un vidage fait avant elle ne part pas (PL30), et la file qu'il avait
