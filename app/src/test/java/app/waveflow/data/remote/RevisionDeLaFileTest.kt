@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
@@ -132,6 +133,41 @@ class RevisionDeLaFileTest {
         val restante = dao.toutes().single()
         assertFalse(restante.essayee)
         assertEquals("[\"$ALBUM\"]", JSONObject(restante.corps!!).getJSONArray("track_ids").toString())
+    }
+
+    @Test
+    fun `une lecture de la revision en panne compte un essai, une coupure non, et la file sort au dixieme`() =
+        runTest {
+            val file = file()
+            file.mettreEnFile(compte(), fileDeLecture(PISTE))
+
+            serveur.statutDesLectures = 503
+            assertEquals(FileDesEcritures.Issue.Echec, file.tournee())
+            assertEquals(0, dao.toutes().single().essais)
+            serveur.statutDesLectures = 500
+            assertEquals(FileDesEcritures.Issue.Echec, file.tournee())
+            val comptee = dao.toutes().single()
+            assertEquals(1, comptee.essais)
+            assertFalse(comptee.essayee)
+            repeat(FileDesEcritures.ESSAIS_MAX - 1) { file.tournee() }
+
+            // Elle ne bloque pas sans fin les écritures d'après (PL31, D21).
+            assertTrue(dao.toutes().isEmpty())
+            assertTrue(serveur.envois.none { it.methode == "PUT" })
+        }
+
+    @Test
+    fun `une file remise pendant l'effacement de son compte ne lui rend pas de revision`() = runTest {
+        val file = file()
+        file.mettreEnFile(compte(), fileDeLecture(PISTE))
+        // Le serveur l'applique ; le compte s'efface avant que la réponse n'arrive.
+        serveur.pendantLEnvoi = { runBlocking { base.donneesPersoDao().effacerLeCompte(compte()) } }
+
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+        assertEquals(204, serveur.envois.last().statut)
+        // Effacée avec le compte, elle ne revient pas (PL36).
+        assertNull(dao.revisionDeLaFile(compte()))
     }
 
     @Test

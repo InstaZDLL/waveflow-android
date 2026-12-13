@@ -340,7 +340,10 @@ class FileDesEcritures(
             Jeton.Refuse -> Suite.Fin(Issue.Bloquee)
             Jeton.Indisponible -> Suite.Fin(Issue.Echec)
             is Jeton.Pret -> when (val preparee = preparer(ecriture, jeton.appel)) {
-                Preparation.Impossible -> Suite.Fin(Issue.Echec)
+                is Preparation.Impossible -> {
+                    if (preparee.enPanne) compterUnEchec(ecriture)
+                    Suite.Fin(Issue.Echec)
+                }
                 Preparation.RienAEffacer -> {
                     Log.i(TAG, "Vidage sans révision tenue : la file du serveur n'est pas celle de ce téléphone")
                     file.retirer(ecriture.id)
@@ -363,8 +366,12 @@ class FileDesEcritures(
         /** Un vidage de la file sans révision tenue : il sort sans partir (PL30). */
         data object RienAEffacer : Preparation
 
-        /** La révision ne se relit pas : l'écriture n'est pas essayée, et reste remplaçable (PL31). */
-        data object Impossible : Preparation
+        /**
+         * La révision ne se relit pas : l'écriture n'est pas essayée, et reste
+         * remplaçable (PL31). [enPanne] : le serveur a répondu, mal ; un essai
+         * compte (D21).
+         */
+        data class Impossible(val enPanne: Boolean) : Preparation
     }
 
     /**
@@ -385,7 +392,7 @@ class FileDesEcritures(
             ecriture.compte in sansRevision -> Preparation.Prete(corps)
             estUnVidageDeLaFile(corps) -> Preparation.RienAEffacer
             else -> when (val lue = lireLaRevision(appel)) {
-                Lecture.Impossible -> Preparation.Impossible
+                is Lecture.Impossible -> Preparation.Impossible(lue.enPanne)
                 Lecture.SansRevision -> {
                     sansRevision += ecriture.compte
                     Preparation.Prete(corps)
@@ -398,19 +405,38 @@ class FileDesEcritures(
     private sealed interface Lecture {
         data class Revision(val revision: Long) : Lecture
         data object SansRevision : Lecture
-        data object Impossible : Lecture
+        data class Impossible(val enPanne: Boolean) : Lecture
     }
 
-    /** La révision de la file du serveur, lue avec le jeton de l'envoi (PL29). */
+    /**
+     * La révision de la file du serveur, lue avec le jeton de l'envoi (PL29).
+     * Une coupure (injoignable, relais sans serveur, `429`, redirection) ne
+     * compte rien, comme pour un envoi (D20) ; une panne du serveur (`500`,
+     * un autre refus, une réponse illisible) compte un essai, sans quoi la
+     * file de lecture bloquerait sans fin les écritures d'après (PL31).
+     */
     private suspend fun lireLaRevision(appel: AuthorizedCall): Lecture = try {
         api.revisionDeLaFile(appel.serverUrl, appel.accessToken)?.let(Lecture::Revision) ?: Lecture.SansRevision
     } catch (refuse: ServerException.Unauthorized) {
         Log.i(TAG, "Révision de la file non lue, jeton refusé : la session se renouvellera", refuse)
         session.expireAccessToken(appel.accessToken)
-        Lecture.Impossible
+        Lecture.Impossible(enPanne = false)
     } catch (panne: ServerException) {
         Log.i(TAG, "Révision de la file non lue : la file attend", panne)
-        Lecture.Impossible
+        Lecture.Impossible(enPanne = estUnePanne(panne))
+    }
+
+    private fun estUnePanne(panne: ServerException): Boolean = when (panne) {
+        is ServerException.Rejected -> panne.httpCode != HTTP_TOO_MANY_REQUESTS
+        is ServerException.Unexpected -> panne.httpCode !in RELAIS_SANS_SERVEUR && panne.httpCode !in REDIRECTIONS
+        else -> false
+    }
+
+    /** Un essai compté, sans marque : l'écriture reste remplaçable, et sort à [ESSAIS_MAX] (D21). */
+    private suspend fun compterUnEchec(ecriture: EcritureEnAttenteEntity) {
+        if (file.compterUnEchec(ecriture.id, plafond = ESSAIS_MAX)) {
+            Log.w(TAG, "Écriture abandonnée après $ESSAIS_MAX essais : ${ecriture.cible}")
+        }
     }
 
     private suspend fun suiteDe(ecriture: EcritureEnAttenteEntity, reponse: Reponse, recue: () -> Unit): Suite =

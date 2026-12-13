@@ -82,9 +82,12 @@ interface EcrituresEnAttenteDao {
     /**
      * Le serveur l'a reçue : elle ne part plus, et reste sur l'affichage
      * jusqu'à la relève qui la ramène (D16).
+     *
+     * @return le nombre de lignes marquées : 0 si elle a quitté la file
+     *   pendant son envoi (l'effacement de son compte, D8 bis).
      */
     @Query("UPDATE ecritures_en_attente SET remise = 1 WHERE id = :id")
-    suspend fun marquerRemise(id: Long)
+    suspend fun marquerRemise(id: Long): Int
 
     /**
      * Elle part : le serveur a pu l'appliquer, elle ne se remplace plus (D17).
@@ -122,12 +125,18 @@ interface EcrituresEnAttenteDao {
      * Une file de lecture de [compte] remise : elle laisse sur le serveur la
      * révision [laissee], ou une révision inconnue (`null`) si elle n'en
      * nommait aucune (PL32). Sous une transaction avec la marque de la
-     * remise : l'une ne se fait jamais sans l'autre.
+     * remise : l'une ne se fait jamais sans l'autre. Une écriture sortie de
+     * la file pendant son envoi (l'effacement de son compte, D8 bis) ne
+     * retient rien : la révision s'oublie, comme le reste du compte (PL36).
      */
     @Transaction
     suspend fun marquerRemiseDeLaFile(id: Long, compte: String, laissee: Long?) {
-        if (laissee == null) oublierLaRevision(compte) else retenirLaRevision(RevisionDeLaFileEntity(compte, laissee))
-        marquerRemise(id)
+        val toujoursEnFile = marquerRemise(id) > 0
+        if (laissee == null || !toujoursEnFile) {
+            oublierLaRevision(compte)
+        } else {
+            retenirLaRevision(RevisionDeLaFileEntity(compte, laissee))
+        }
     }
 
     /**

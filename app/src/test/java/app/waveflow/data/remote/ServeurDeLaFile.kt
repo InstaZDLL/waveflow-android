@@ -55,6 +55,10 @@ internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dis
     @Volatile
     var conflitAuProchain = false
 
+    /** Appelé quand un `PUT` est appliqué, avant sa réponse : ce que le téléphone fait pendant l'envoi. */
+    @Volatile
+    var pendantLEnvoi: () -> Unit = {}
+
     /** Le statut que rendent les `GET` ; `null` : la file, normalement. */
     @Volatile
     var statutDesLectures: Int? = null
@@ -101,6 +105,7 @@ internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dis
                 val titres = demande.getJSONArray("track_ids")
                 appliquer((0 until titres.length()).map(titres::getString))
                 if (operation != null) operations[operation] = corps
+                pendantLEnvoi()
                 if (perdreLaProchaineReponse) {
                     perdreLaProchaineReponse = false
                     refus(504, "relais")
