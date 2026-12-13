@@ -376,7 +376,15 @@ Une écriture abandonnée quitte aussi l'affichage (D16) : le cœur revient à
 ce que dit la projection.
 
 **D21. Dix essais comptés, puis l'écriture est abandonnée** (N9). La file
-tient au plus 1 000 écritures ; au-delà, la plus ancienne sort (N7).
+tient au plus 1 000 écritures ; au-delà, la plus ancienne sort (N7), sauf
+une écriture essayée et pas encore remise. Celle-là est la tête de son
+compte : la tournée n'en essaie pas d'autre tant qu'elle n'est pas sortie.
+Elle a pu partir, et elle est peut-être en cours d'envoi. Elle ne sort
+alors que par sa réponse, par ses dix essais ou par l'effacement de son
+compte (D8 bis). La file peut ainsi dépasser 1 000 écritures, d'une au plus
+par compte. Sa sortie pendant l'envoi dit donc toujours que son compte a
+été effacé, et c'est ce que lisent la remise et le `412` d'une file de
+lecture (`docs/playlists-du-serveur.md`, PL33).
 
 **D21 bis. Une file restaurée ne part pas.** La base suit la sauvegarde
 d'Android (D30), file d'écritures comprise. Une écriture restaurée a pu être
