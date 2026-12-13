@@ -8,9 +8,9 @@ et donne sa raison. Une règle qui change se change ici d'abord.
 
 Les sept choix de produit que la conception laissait ouverts ont été tranchés
 par le mainteneur le 13/12, avant le code, puis, le même jour, les deux
-points que ces choix laissaient ouverts et les deux trous que la revue de la
-conception y a trouvés. Ils sont écrits dans « Les décisions du
-13/12 », et les règles U1 à U24 les appliquent.
+points que ces choix laissaient ouverts et les trois trous que les deux
+passes de la revue y ont trouvés. Ils sont écrits dans « Les décisions du
+13/12 » (Q1 à Q12), et les règles U1 à U24 les appliquent.
 
 Issue #176 (lot 25, vague 9). Ce qui est dit des trois dépôts a été lu dans
 leur code :
@@ -340,6 +340,16 @@ pas une borne. Voir U14 et U15.
 sans copie**, et non pour le seul premier relevé du compte : « Relever
 maintenant » se propose tant qu'une bibliothèque du compte n'a pas de copie,
 et la Recherche interroge `/api/v2/search` pour elle. Voir U13, U14 et U21.
+
+La seconde passe de la revue a montré qu'un plafond qui coupe en pleine page
+peut bloquer un relevé : une page plus lourde que le plafond restant serait
+coupée à chaque nouvel accord, sans jamais s'écrire. Le mainteneur l'a
+tranché le même jour :
+
+**Q12. Une page commencée se finit.** Le plafond se vérifie entre les
+pages : une page commencée sous le plafond va au bout et s'écrit. Le
+dépassement est borné par une page, et le relevé progresse toujours. Cela
+remplace la coupure en pleine page. Voir U14 et U15.
 
 Le seuil de quinze minutes de U14 reste une valeur de départ.
 
@@ -738,17 +748,22 @@ un réseau non facturé, et le bouton se propose de nouveau.
   les octets reçus pendant que le réseau du moment est facturé : ce que le
   Wi-Fi apporte ne coûte rien au forfait. Les en-têtes ne comptent pas,
   quelques centaines d'octets pour une page de 500 lignes.
-- **Au plafond**, la lecture s'arrête **sans attendre la fin de la page en
-  cours** : le compteur avance à mesure que les octets arrivent, et la
-  requête est annulée dès qu'il atteint le plafond. Une page ne s'écrit
-  qu'une fois reçue en entier, dans sa transaction (U15) : la page
-  interrompue n'est pas écrite, et le dépassement se limite à ce qui était
-  déjà en route, quelques Ko, au lieu d'une page entière. Le relevé garde
-  ce que ses règles de reprise gardent : il reprendra à la page interrompue
-  si la tête n'a pas bougé, depuis la première sinon. L'avis demande de
-  nouveau l'accord, avec le volume déjà reçu et ce qui reste : « 18 Mo reçus
-  sur le réseau mobile. Le relevé demande encore environ 12 Mo.
-  Continuer ? ». Ce qui reste s'estime avec les poids de ligne de
+- **Le plafond se vérifie entre les pages** (décision Q12). Avant de
+  demander une page, le relevé compare le transfert compté au plafond :
+  au-dessous, il demande la page, qui va au bout et s'écrit dans sa
+  transaction (U15), même si elle fait passer le plafond ; au-dessus ou à
+  égalité, il s'arrête là. Le dépassement est donc borné par une page, de
+  500 lignes au plus, et le relevé avance toujours d'au moins une page par
+  accord. La raison : une page coupée en chemin n'est pas écrite ; plus
+  lourde que le plafond restant, elle serait coupée à chaque nouvel accord,
+  et le relevé consommerait le forfait sans jamais avancer.
+- **Au plafond**, le relevé s'arrête entre deux pages, la dernière écrite.
+  Il garde ce que ses règles de reprise gardent : il reprendra à la page
+  suivante si la tête n'a pas bougé, depuis la première sinon. L'avis
+  demande de nouveau l'accord, avec le volume déjà reçu et ce qui reste,
+  sous la même forme que la confirmation : « 12,4 Mo reçus sur le réseau
+  mobile. Il reste environ 4 Mo à lire ; le relevé s'arrêtera de nouveau
+  vers 6 Mo pour redemander. Continuer ? ». Ce qui reste s'estime avec les poids de ligne de
   l'estimation, **liste par liste** : rien pour une liste finie,
   l'estimation de la liste moins les lignes déjà lues pour celle en cours,
   l'estimation entière pour une liste pas commencée ; tout, si la tête a
@@ -778,9 +793,16 @@ les seules bibliothèques que le bouton va relever :
    n'est pas une borne** : la moyenne de vingt lignes peut se tromper, dans
    un sens ou dans l'autre. C'est le plafond qui protège le forfait.
 
-La confirmation donne le nombre de titres et l'estimation, arrondie au Mo
-supérieur, par exemple : « Relever le catalogue du serveur sur le réseau
-mobile ? 12 412 titres, environ 8 Mo. » Les requêtes de l'estimation partent
+La confirmation donne le nombre de titres, l'estimation et le plafond, tous
+deux arrondis au Mo supérieur, par exemple : « Relever le catalogue du
+serveur sur le réseau mobile ? 12 412 titres, environ 8 Mo. Le relevé
+s'arrêtera vers 12 Mo pour vous redemander. » Le plafond s'y lit avec son
+plancher : pour une estimation de 2 Mo, « vers 5 Mo ». La raison : l'accord
+permet d'aller jusqu'au plafond sans nouvelle question, et l'utilisateur
+doit voir ce qu'il permet, pas seulement ce qu'on prévoit. Le texte dit
+« vers » et non « au plus » parce que le plafond se vérifie entre les pages
+(Q12) : l'arrêt vient à la fin de la page qui le passe, au plafond plus une
+page au pire. Les requêtes de l'estimation partent
 sur le forfait sans accord : elles coûtent quelques dizaines de Ko, et sans
 elles la confirmation ne dirait rien. Si l'une d'elles échoue, aucune
 confirmation ne s'ouvre : l'avis dit « Serveur injoignable » avec
@@ -820,8 +842,11 @@ suivantes :
   premier relevé ne montre toujours rien.
 
 Un relevé interrompu reprend à sa page si la tête n'a pas bougé depuis
-son début, et depuis la première sinon, pour la même raison. Le relevé qui
-suit un `409` obéit à la même règle. Les doublons qu'un ajout pendant le
+son début, et depuis la première sinon, pour la même raison. Une page
+interrompue par une perte de réseau ou un `5xx` n'est pas écrite et se
+redemande ; le plafond, lui, n'interrompt jamais une page : il arrête le
+relevé entre deux pages, la dernière écrite (décision Q12, U14). Le relevé
+qui suit un `409` obéit à la même règle. Les doublons qu'un ajout pendant le
 relevé ferait paraître se reconnaissent à l'identifiant et ne s'écrivent
 qu'une fois.
 
@@ -886,7 +911,8 @@ ne replie que les 26 lettres ASCII, ce que le client reproduit exactement :
 la partie a l'ordre qu'aurait une seule requête. Chaque requête garde son
 propre décalage pour la page suivante, comme chaque type le garde déjà
 (`artist_offset`, `album_offset`, `song_offset`). Un compte a peu de
-bibliothèques, et la partie ne se lit que sur l'appui du bouton.
+bibliothèques, et sous « Tout », la partie ne se lit que sur l'appui du
+bouton ; sous « Serveur », elle se lit avec la requête, sans bouton.
 
 Une fois une bibliothèque copiée, la Recherche la lit dans la copie, sous
 les règles U19 et U20 : une seule liste, une seule règle, plus d'appel à
