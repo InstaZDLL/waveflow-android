@@ -17,14 +17,15 @@ du serveur (#167), puis le lot 21 a fermé #158, les podcasts du serveur
 #170, le lecteur (#172), le lot 23 #164, #165 et #166, les données (#173), et
 le lot 24 #160 et #161, les radios (#175) : **la vague 8 est achevée** (#171
 reste ouverte, en attente de waveflow-server#515). La vague 9 a commencé : le
-lot 25 a livré la conception de la bibliothèque unifiée (#176, Refs) (#178).
-`main` = `fabc45b`. **Android passe en pause** une fois le lot 27 (#171) fusionné : voir « La vague 9 ». La revue d'avant
+lot 25 a livré la conception de la bibliothèque unifiée (#176, Refs) (#178),
+puis le lot 27 a fermé #171, la révision de la file de lecture (#179).
+`main` = `1a09111`. **Android est en pause** depuis le 13/12 : voir « La vague 9 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `fabc45b`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `1a09111`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -33,19 +34,24 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1901 tests verts** au dernier `checks.sh` complet du lot 24 (`a2f9b522`,
-  la tête fusionnée, sur le VPS). La base Room est en **version 5** (le lot 21
-  n'en ajoute aucune). La CI
+- **1921 tests verts** au dernier `checks.sh` complet du lot 27 (`d98f24e2`,
+  la tête fusionnée, sur le VPS). La base Room est en **version 6** (le lot 27
+  ajoute `revisions_de_la_file`, migration 5→6). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
   - `TranscodeRelaunchChainTest` le 30/11, puis sur `main` le 04/12 et sur
     #132 le 06/12 ;
   - `PlaybackServiceHistoryTest` le 02/12 et le 06/12 ;
   - `Media3PlaybackControllerTest` (« un deplacement en pause publie sa
-    position ») sur #140 le 07/12.
+    position ») sur #140 le 07/12 ;
+  - `PlaybackServicePodcastTest` (« la position d'un episode long part a la
+    pause, par la route des signets ») sur #179 le 13/12 : la position reçue
+    était sous les 30 s attendues. 30 relances vertes (branche et `main`) sur
+    le VPS. Hypothèse non démontrée : le test attend l'estimation de position
+    du `MediaController`, en avance sur le lecteur du service sous charge.
 
   Chaque fois, c'était sur une branche qui ne touchait pas ces tests.
   **Le lot 10 a fermé #138** : sous charge (24 fils), la branche passe 300 fois
@@ -450,9 +456,15 @@ et 7, regroupées en trois lots parallèles (décision du mainteneur).
   le dépassement du plafond n'a donc pas de borne stricte en octets.
 - **Lot 26, l'audit des écarts** avec le serveur et le Desktop : 13 écarts,
   gardés sans issue (décision du mainteneur), E1 OIDC en tête.
-- **Lot 27, la révision de la file** : #171, d'après waveflow-server#520. En
-  revue sur GitHub (#179) au 13/12.
-- **Pause décidée le 13/12** : une fois le lot 27 fusionné, Android s'arrête,
+- **Lot 27, la révision de la file** : #171, d'après waveflow-server#520.
+  **Fusionné le 13/12 (#179)**. La révision de la file de lecture est gardée
+  par compte dans Room (`revisions_de_la_file`, version 6). Un effacement ne la
+  lit jamais. Un `412 queue_revision_moved` abandonne les écritures de file du
+  compte, sauf si l'écriture refusée a déjà quitté la file (compte effacé
+  pendant l'envoi). Le plafond D21 épargne l'écriture en cours d'envoi. Un
+  `401` à la lecture de la révision renouvelle le jeton et relit une fois. Une
+  passe sur Bitbucket (PR 14), une sur GitHub.
+- **Pause décidée le 13/12** : le lot 27 fusionné, Android s'arrête,
   faute de vrai appareil pour tester plusieurs jours en conditions réelles. Un
   Galaxy Z Flip 8 est attendu fin décembre. À la reprise : #61 sur le Z Flip
   (gestion d'énergie de One UI, pliage et écran externe, Android Auto), puis
