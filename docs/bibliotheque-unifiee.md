@@ -8,9 +8,9 @@ et donne sa raison. Une règle qui change se change ici d'abord.
 
 Les sept choix de produit que la conception laissait ouverts ont été tranchés
 par le mainteneur le 13/12, avant le code, puis, le même jour, les deux
-points que ces choix laissaient ouverts et les trois trous que les deux
+points que ces choix laissaient ouverts et les quatre trous que les trois
 passes de la revue y ont trouvés. Ils sont écrits dans « Les décisions du
-13/12 » (Q1 à Q12), et les règles U1 à U24 les appliquent.
+13/12 » (Q1 à Q13), et les règles U1 à U24 les appliquent.
 
 Issue #176 (lot 25, vague 9). Ce qui est dit des trois dépôts a été lu dans
 leur code :
@@ -350,6 +350,18 @@ tranché le même jour :
 pages : une page commencée sous le plafond va au bout et s'écrit. Le
 dépassement est borné par une page, et le relevé progresse toujours. Cela
 remplace la coupure en pleine page. Voir U14 et U15.
+
+La troisième passe a montré que 500 lignes ne bornent pas le poids d'une
+page : avec un plafond de 5 Mo, une page de 40 Mo commencée juste dessous
+serait reçue entière, quand l'utilisateur a lu « vers 5 Mo ». Le mainteneur
+l'a tranché le même jour :
+
+**Q13. Les pages s'adaptent au plafond.** Sur un réseau facturé, la taille
+de chaque page (`limit`) se calcule avant de la demander, sur ce qui reste
+du plafond et sur le poids de la ligne la plus lourde reçue jusque-là,
+compressé, entre 1 et 500 lignes. Le dépassement reste de l'ordre de
+quelques lignes, et chaque accord fait avancer d'au moins une ligne : la
+progression de Q12 tient. Voir U14 et U15.
 
 Le seuil de quinze minutes de U14 reste une valeur de départ.
 
@@ -752,14 +764,70 @@ un réseau non facturé, et le bouton se propose de nouveau.
   demander une page, le relevé compare le transfert compté au plafond :
   au-dessous, il demande la page, qui va au bout et s'écrit dans sa
   transaction (U15), même si elle fait passer le plafond ; au-dessus ou à
-  égalité, il s'arrête là. Le dépassement est donc borné par une page, de
-  500 lignes au plus, et le relevé avance toujours d'au moins une page par
-  accord. La raison : une page coupée en chemin n'est pas écrite ; plus
-  lourde que le plafond restant, elle serait coupée à chaque nouvel accord,
-  et le relevé consommerait le forfait sans jamais avancer.
+  égalité, il s'arrête là. La raison : une page coupée en chemin n'est pas
+  écrite ; plus lourde que le plafond restant, elle serait coupée à chaque
+  nouvel accord, et le relevé consommerait le forfait sans jamais avancer.
+- **La page se taille sur ce qui reste** (décision Q13). Sur un réseau
+  facturé, sous un accord, la taille de la page se calcule avant chaque
+  demande :
+
+  `limit = min(500, max(1, ⌊R / (2 × P)⌋))`
+
+  où `R` est ce qui reste du plafond (le plafond moins le transfert
+  compté, en octets compressés) et `P` le **poids de référence** de la
+  liste lue (titres, albums ou artistes), dans la même unité.
+  - **Le poids d'une ligne, compressé, s'estime** : gzip compresse une
+    réponse entière, et le poids compressé d'une ligne seule ne se lit nulle
+    part. Il vaut la taille de la ligne dans le JSON lu, multipliée par le
+    taux de compression de sa page (les octets reçus sur les octets
+    décompressés). Une ligne lourde le reste ainsi, au lieu de se fondre
+    dans la moyenne de sa page.
+  - **Le poids de référence** est, pour la première page d'une liste, celui
+    de la ligne la plus lourde de l'échantillon de l'estimation (la page de
+    vingt lignes de cette liste) ; ensuite, le plus lourd observé dans
+    cette liste, échantillon et pages reçues ensemble. Il ne fait que
+    monter, liste par liste : une liste d'artistes légère ne taille pas les
+    pages de titres. Si l'échantillon d'une liste est revenu vide, elle n'a
+    pas encore de poids de référence : sa première page se demande d'une
+    ligne, et la ligne reçue, s'il y en a une, donne `P`. Une liste encore
+    vide se sait finie à cette page d'une ligne revenue vide.
+  - **Le facteur 2** est la marge de la règle : une page se taille pour
+    peser la moitié de ce qui reste, si ses lignes pèsent la plus lourde
+    déjà vue. Les pages raccourcissent à mesure que le plafond approche,
+    jusqu'à une ligne quand il reste moins de deux poids de référence
+    (`R < 2 × P`).
+  - **Quand une page passe le plafond.** Tant que `R ≥ 2 × P`, une page ne
+    le passe que si ses lignes pèsent en moyenne plus du double de la plus
+    lourde déjà vue. Quand `R < 2 × P`, le minimum d'une ligne s'applique,
+    et cette ligne peut passer le plafond sans être plus lourde que les
+    autres : une ligne de 1 800 octets quand il reste 1 500 octets et que
+    `P` vaut 1 000. Elle le passe alors d'au plus son propre poids. Le poids
+    d'une page compte aussi son enveloppe compressée (l'en-tête gzip, les
+    crochets du tableau), quelques dizaines d'octets, qui s'ajoutent au
+    transfert compté comme le reste.
+  - **Le dépassement** est donc de l'ordre d'une ligne : la dernière page
+    demandée sous le plafond fait une ligne et le passe d'au plus son
+    poids, ou elle est plus longue et ne le passe que si ses lignes pèsent
+    plus du double de tout ce qu'on a vu. Ce n'est pas une
+    borne stricte en octets (une ligne n'en a pas), mais une page de 40 Mo
+    sous un plafond de 5 Mo, taillée pour 2,5 Mo au plus, demanderait des
+    lignes seize fois plus lourdes que les plus lourdes reçues. Chaque
+    accord avance d'au moins une ligne :
+    la progression de Q12 tient.
+  - **Sans accord en cours**, sur un réseau non facturé, les pages font 500
+    lignes : rien n'est compté.
+
+  Vérifié dans le serveur : les trois listes du relevé valident leur page
+  par `BrowsePage::new` (`src/services/model/browse.rs`), qui accepte tout
+  `limit` de 1 à 500 (`MAX_BROWSE_LIMIT`) et tout `offset` positif ou nul,
+  et répond `422` hors de ces bornes. Leurs requêtes portent
+  `LIMIT ? OFFSET ?` sur un ordre total, fini par l'identifiant : l'`offset`
+  compte des lignes, et la ligne qui s'y trouve ne dépend pas de la taille
+  des pages d'avant.
 - **Au plafond**, le relevé s'arrête entre deux pages, la dernière écrite.
-  Il garde ce que ses règles de reprise gardent : il reprendra à la page
-  suivante si la tête n'a pas bougé, depuis la première sinon. L'avis
+  Il garde ce que ses règles de reprise gardent : il reprendra à sa
+  première ligne non écrite si la tête n'a pas bougé, depuis la première
+  sinon. L'avis
   demande de nouveau l'accord, avec le volume déjà reçu et ce qui reste,
   sous la même forme que la confirmation : « 12,4 Mo reçus sur le réseau
   mobile. Il reste environ 4 Mo à lire ; le relevé s'arrêtera de nouveau
@@ -781,7 +849,9 @@ les seules bibliothèques que le bouton va relever :
 2. **Le poids d'une ligne** : une page de vingt lignes de `/api/v2/songs`,
    de `/api/v2/albums` et de `/api/v2/artists`, sans filtre de
    bibliothèque, comptée comme le plafond, en octets compressés reçus. Le
-   poids moyen d'une ligne de chaque liste en sort. Mesuré et non fixé : une
+   poids moyen d'une ligne de chaque liste en sort, et le poids estimé de la
+   plus lourde, qui sert de poids de référence à la première page de la
+   liste (Q13, plus haut). Mesuré et non fixé : une
    ligne de titre porte des listes (artistes, genres, contributeurs) dont la
    longueur dépend du catalogue. Une page de vingt lignes se compresse moins
    bien qu'une page de 500 : la mesure penche du côté prudent.
@@ -801,8 +871,10 @@ plancher : pour une estimation de 2 Mo, « vers 5 Mo ». La raison : l'accord
 permet d'aller jusqu'au plafond sans nouvelle question, et l'utilisateur
 doit voir ce qu'il permet, pas seulement ce qu'on prévoit. Le texte dit
 « vers » et non « au plus » parce que le plafond se vérifie entre les pages
-(Q12) : l'arrêt vient à la fin de la page qui le passe, au plafond plus une
-page au pire. Les requêtes de l'estimation partent
+(Q12) : l'arrêt vient à la fin de la page qui le passe. Les pages taillées
+sur ce qui reste (Q13) font de ce dépassement l'affaire d'une ligne, sauf
+des lignes plus du double plus lourdes que toutes celles déjà vues ; « vers »
+le dit sans promettre un octet près. Les requêtes de l'estimation partent
 sur le forfait sans accord : elles coûtent quelques dizaines de Ko, et sans
 elles la confirmation ne dirait rien. Si l'une d'elles échoue, aucune
 confirmation ne s'ouvre : l'avis dit « Serveur injoignable » avec
@@ -841,12 +913,18 @@ suivantes :
   Une copie déjà montrée garde ce qu'elle a et se dit incomplète (U13) ; un
   premier relevé ne montre toujours rien.
 
-Un relevé interrompu reprend à sa page si la tête n'a pas bougé depuis
-son début, et depuis la première sinon, pour la même raison. Une page
-interrompue par une perte de réseau ou un `5xx` n'est pas écrite et se
-redemande ; le plafond, lui, n'interrompt jamais une page : il arrête le
-relevé entre deux pages, la dernière écrite (décision Q12, U14). Le relevé
-qui suit un `409` obéit à la même règle. Les doublons qu'un ajout pendant le
+Un relevé interrompu reprend à sa première ligne non écrite si la tête n'a
+pas bougé depuis son début, et depuis la première sinon, pour la même
+raison. Les pages n'ont pas toutes la même taille (Q13, U14) : le relevé ne
+garde donc pas un numéro de page, mais, par liste, l'`offset` de sa
+première ligne non écrite, qui avance du nombre de lignes de chaque page
+écrite. La reprise redemande à cet `offset`, avec la taille que la règle de
+U14 donne à ce moment. Une liste se sait finie à une page plus courte que
+le `limit` **demandé pour elle**, et non que 500. Une page interrompue par
+une perte de réseau ou un `5xx` n'est pas écrite et se redemande ; le
+plafond, lui, n'interrompt jamais une page : il arrête le relevé entre deux
+pages, la dernière écrite (décisions Q12 et Q13, U14). Le relevé qui suit
+un `409` obéit à la même règle. Les doublons qu'un ajout pendant le
 relevé ferait paraître se reconnaissent à l'identifiant et ne s'écrivent
 qu'une fois.
 
@@ -980,8 +1058,9 @@ bureau.
 **BU2. La copie du catalogue** (gros, données seulement). Les tables sous la
 clé du compte, la migration, le premier relevé par `/albums`, `/artists` et
 `/songs` sur un réseau non facturé, le relevé lancé à la main sur tout
-réseau, l'estimation de son volume et son plafond de transfert compté en
-octets compressés, la relève par le flux d'événements sur tout réseau, le
+réseau, l'estimation de son volume, son plafond de transfert compté en
+octets compressés et ses pages taillées sur ce qui reste, la reprise par
+`offset` de ligne, la relève par le flux d'événements sur tout réseau, le
 `409`, l'effacement avec le compte (U14, U15). Aucune interface. Éprouvé
 par `MockWebServer` et un vrai Room, comme la relève du lot A de la
 vague 7 ; le plafond, par des réponses gzip de taille connue.
