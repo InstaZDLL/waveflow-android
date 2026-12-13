@@ -468,7 +468,12 @@ le serveur garde une file valable, celle de l'autre appareil. La file
 suivante que le lecteur envoie (piste suivante, pause, arrêt du service) est
 une décision prise après : elle relit la révision (PL29) et remplace la file
 du serveur, comme toute file depuis PL24. Un vidage, lui, ne part plus
-(PL30). Un `412` d'un autre code suit D20 (« toute autre »).
+(PL30). Un `412` qui arrive après l'effacement des données du compte (D8
+bis) ne retire rien : l'écriture refusée n'est plus dans la file
+d'écritures, et celles acceptées depuis sont des décisions prises après
+l'effacement. La vérification que l'écriture refusée est encore en file et
+la purge se font sous la même transaction : un effacement ne passe pas entre
+les deux. Un `412` d'un autre code suit D20 (« toute autre »).
 
 **PL34. Face à un serveur sans révision, la file part comme avant.** Le
 `GET` de PL29 qui rend une file sans `revision` vient d'un serveur d'avant

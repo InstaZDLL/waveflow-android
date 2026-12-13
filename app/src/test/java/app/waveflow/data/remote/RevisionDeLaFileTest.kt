@@ -227,6 +227,29 @@ class RevisionDeLaFileTest {
     }
 
     @Test
+    fun `un 412 arrive apres l'effacement du compte ne retire pas la file acceptee depuis`() = runTest {
+        val file = file()
+        file.envoyer(fileDeLecture(PISTE))
+        serveur.autreAppareil(ALBUM)
+        file.mettreEnFile(compte(), fileDeLecture(AUTRE))
+        // Le serveur la refuse ; avant la réponse, le compte s'efface, se rouvre et accepte une file.
+        serveur.pendantLeRefus = {
+            serveur.pendantLeRefus = {}
+            runBlocking {
+                base.donneesPersoDao().effacerLeCompte(compte())
+                file.mettreEnFile(compte(), fileDeLecture(PISTE, AUTRE))
+            }
+        }
+
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+        // Décidée après l'effacement, elle n'est pas défaite par une réponse d'avant : elle part (PL33).
+        assertEquals(listOf(204, 412, 204), serveur.envois.filter { it.methode == "PUT" }.map { it.statut })
+        assertEquals(listOf(PISTE, AUTRE), serveur.pistes)
+        assertTrue(dao.toutes().none { !it.remise })
+    }
+
+    @Test
     fun `le vidage tardif d'une file acceptee hors ligne recoit un 412, et la file de l'autre appareil reste`() =
         runTest {
             val file = file()

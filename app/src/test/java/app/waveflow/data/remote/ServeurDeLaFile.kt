@@ -59,6 +59,10 @@ internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dis
     @Volatile
     var pendantLEnvoi: () -> Unit = {}
 
+    /** Appelé quand un `PUT` est refusé par `412`, avant sa réponse : ce que le téléphone fait pendant l'envoi. */
+    @Volatile
+    var pendantLeRefus: () -> Unit = {}
+
     /** Le statut que rendent les `GET` ; `null` : la file, normalement. */
     @Volatile
     var statutDesLectures: Int? = null
@@ -107,7 +111,7 @@ internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dis
             // Le rejeu passe avant la précondition.
             deja != null -> if (deja == corps) MockResponse().setResponseCode(204) else refus(409, "conflict")
             avecRevision && demande.has("revision") && demande.getLong("revision") != revision ->
-                refus(412, "queue_revision_moved")
+                refus(412, "queue_revision_moved").also { pendantLeRefus() }
             else -> {
                 val titres = demande.getJSONArray("track_ids")
                 appliquer((0 until titres.length()).map(titres::getString))

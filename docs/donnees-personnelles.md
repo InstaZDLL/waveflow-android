@@ -359,7 +359,7 @@ pas.
 | `404` : l'entité n'est plus visible du compte | sort, abandonnée | — |
 | `409` `conflict` : l'identifiant sert déjà à autre chose | reçoit un nouvel identifiant, reste | oui |
 | `422` : le serveur refuse la requête elle-même | sort, abandonnée | — |
-| `412` `queue_revision_moved` : la file de lecture a bougé depuis la révision nommée | sort, abandonnée, avec les écritures de file de son compte encore à remettre (`docs/playlists-du-serveur.md`, PL33) | — |
+| `412` `queue_revision_moved` : la file de lecture a bougé depuis la révision nommée | sort, abandonnée, avec les écritures de file de son compte encore à remettre, si elle est encore en file (l'effacement de son compte a pu la retirer, D8 bis : alors rien ne sort) (`docs/playlists-du-serveur.md`, PL33) | — |
 | `401` ou `403` | jeton renouvelé et un second essai, si elle est encore en file (l'effacement de son compte a pu la retirer, D8 bis) ; refusé encore, elle reste | non |
 | pas de session ouverte, ou un autre compte | reste | non |
 | injoignable, `502`, `503`, `504`, `429`, `3xx` | reste | non |
