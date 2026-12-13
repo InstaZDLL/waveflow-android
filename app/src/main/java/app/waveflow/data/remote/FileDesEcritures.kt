@@ -344,8 +344,8 @@ class FileDesEcritures(
                     if (preparee.enPanne) compterUnEchec(ecriture)
                     Suite.Fin(Issue.Echec)
                 }
-                Preparation.RienAEffacer -> {
-                    Log.i(TAG, "Vidage sans révision tenue : la file du serveur n'est pas celle de ce téléphone")
+                is Preparation.Sortie -> {
+                    Log.i(TAG, "${preparee.raison} : ${ecriture.cible}")
                     file.retirer(ecriture.id)
                     Suite.Continue
                 }
@@ -363,8 +363,12 @@ class FileDesEcritures(
     private sealed interface Preparation {
         data class Prete(val corps: String?) : Preparation
 
-        /** Un vidage de la file sans révision tenue : il sort sans partir (PL30). */
-        data object RienAEffacer : Preparation
+        /**
+         * Elle sort de la file sans partir : un vidage sans révision tenue
+         * (PL30), ou une file dont le serveur refuse la lecture par un `404` ou
+         * un `422`, comme il refuserait son envoi (D20, PL31).
+         */
+        data class Sortie(val raison: String) : Preparation
 
         /**
          * La révision ne se relit pas : l'écriture n'est pas essayée, et reste
@@ -390,9 +394,11 @@ class FileDesEcritures(
         return when {
             tenue != null -> Preparation.Prete(corpsAvecLaRevision(corps, tenue))
             ecriture.compte in sansRevision -> Preparation.Prete(corps)
-            estUnVidageDeLaFile(corps) -> Preparation.RienAEffacer
+            estUnVidageDeLaFile(corps) -> Preparation.Sortie(RIEN_A_EFFACER)
             else -> when (val lue = lireLaRevision(appel)) {
                 is Lecture.Impossible -> Preparation.Impossible(lue.enPanne)
+                is Lecture.Refusee ->
+                    Preparation.Sortie("Lecture de la révision refusée (${lue.raison}), file abandonnée")
                 Lecture.SansRevision -> {
                     sansRevision += ecriture.compte
                     Preparation.Prete(corps)
@@ -406,6 +412,9 @@ class FileDesEcritures(
         data class Revision(val revision: Long) : Lecture
         data object SansRevision : Lecture
         data class Impossible(val enPanne: Boolean) : Lecture
+
+        /** `404` ou `422` : le serveur refuserait l'envoi de même (D20). */
+        data class Refusee(val raison: Int?) : Lecture
     }
 
     /**
@@ -413,7 +422,8 @@ class FileDesEcritures(
      * Une coupure (injoignable, relais sans serveur, `429`, redirection) ne
      * compte rien, comme pour un envoi (D20) ; une panne du serveur (`500`,
      * un autre refus, une réponse illisible) compte un essai, sans quoi la
-     * file de lecture bloquerait sans fin les écritures d'après (PL31).
+     * file de lecture bloquerait sans fin les écritures d'après (PL31). Un
+     * `404` ou un `422` l'abandonne, comme à l'envoi (D20).
      */
     private suspend fun lireLaRevision(appel: AuthorizedCall): Lecture = try {
         api.revisionDeLaFile(appel.serverUrl, appel.accessToken)?.let(Lecture::Revision) ?: Lecture.SansRevision
@@ -421,6 +431,13 @@ class FileDesEcritures(
         Log.i(TAG, "Révision de la file non lue, jeton refusé : la session se renouvellera", refuse)
         session.expireAccessToken(appel.accessToken)
         Lecture.Impossible(enPanne = false)
+    } catch (rejet: ServerException.Rejected) {
+        if (rejet.httpCode == HTTP_NOT_FOUND || rejet.httpCode == HTTP_UNPROCESSABLE) {
+            Lecture.Refusee(rejet.httpCode)
+        } else {
+            Log.i(TAG, "Révision de la file non lue : la file attend", rejet)
+            Lecture.Impossible(enPanne = estUnePanne(rejet))
+        }
     } catch (panne: ServerException) {
         Log.i(TAG, "Révision de la file non lue : la file attend", panne)
         Lecture.Impossible(enPanne = estUnePanne(panne))
@@ -653,6 +670,9 @@ class FileDesEcritures(
 
         /** Le `code` du `412` d'une file de lecture qui a bougé (PL33). */
         const val QUEUE_REVISION_MOVED = "queue_revision_moved"
+
+        private const val RIEN_A_EFFACER =
+            "Vidage sans révision tenue : la file du serveur n'est pas celle de ce téléphone"
 
         private const val HTTP_NOT_FOUND = 404
         private const val HTTP_CONFLICT = 409

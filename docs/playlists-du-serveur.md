@@ -443,8 +443,10 @@ autre corps sous le même identifiant répondrait `409`. Une écriture que le
 sans serveur, `429`, redirection, jeton refusé) ne compte rien ; une panne
 du serveur (`500`, un autre refus, une réponse illisible) compte un essai
 (D20, D21) : sans quoi la file de lecture, en tête de la file d'écritures,
-y bloquerait sans fin les écritures d'après. Une écriture de file essayée
-avant cette version repart telle quelle, sans révision.
+y bloquerait sans fin les écritures d'après. Un `404` ou un `422` à cette
+lecture l'abandonne, comme le même refus à l'envoi (D20) : elle sort de la
+file sans partir, et les écritures d'après passent. Une écriture de file
+essayée avant cette version repart telle quelle, sans révision.
 
 **PL32. Ce que fait un `204` de la révision tenue.** Une écriture qui
 nommait une révision la laisse à celle-ci plus un, dans la même transaction

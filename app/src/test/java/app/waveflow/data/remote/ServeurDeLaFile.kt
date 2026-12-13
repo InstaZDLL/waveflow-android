@@ -71,7 +71,14 @@ internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dis
         val operation = request.getHeader("X-WaveFlow-Operation-Id")
         val reponse = when (request.method) {
             "GET" -> lire()
-            "PUT" -> ecrire(corps, operation)
+            // Une autre écriture que la file (un signet) : reçue.
+            "PUT" -> if (request.path ==
+                "/api/v2/queue"
+            ) {
+                ecrire(corps, operation)
+            } else {
+                MockResponse().setResponseCode(204)
+            }
             else -> MockResponse().setResponseCode(405)
         }
         envois += Envoi(request.method.orEmpty(), corps, operation, reponse.status.split(' ')[1].toInt())

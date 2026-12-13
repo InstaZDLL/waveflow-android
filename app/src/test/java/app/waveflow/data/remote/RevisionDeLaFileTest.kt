@@ -157,6 +157,21 @@ class RevisionDeLaFileTest {
         }
 
     @Test
+    fun `une lecture de la revision refusee par un 404 abandonne la file, et l'ecriture d'apres passe`() = runTest {
+        val file = file()
+        serveur.statutDesLectures = 404
+        file.mettreEnFile(compte(), fileDeLecture(PISTE))
+        file.mettreEnFile(compte(), Ecriture.signet(ALBUM, 60_000L)!!)
+
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+        // Comme un envoi refusé par un 404 (D20, PL31) : elle sort sans partir.
+        assertTrue(serveur.envois.none { it.methode == "PUT" && it.corps.contains("track_ids") })
+        assertEquals(listOf("bookmark:$ALBUM"), dao.toutes().map { it.cible })
+        assertTrue(dao.toutes().single().remise)
+    }
+
+    @Test
     fun `une file remise pendant l'effacement de son compte ne lui rend pas de revision`() = runTest {
         val file = file()
         file.mettreEnFile(compte(), fileDeLecture(PISTE))
