@@ -142,13 +142,25 @@ interface EcrituresEnAttenteDao {
     /**
      * Un `412` : la file de lecture a bougé sur le serveur (PL33). Les
      * écritures de [cible] de [compte] encore à remettre sortent, celle qui
-     * a été refusée comprise, et la révision tenue s'oublie, ensemble.
+     * a été refusée ([id]) comprise, et la révision tenue s'oublie, ensemble.
+     * Si l'écriture refusée est déjà sortie de la file pendant son envoi
+     * (l'effacement de son compte, D8 bis), la réponse est d'avant
+     * l'effacement : rien ne sort, les écritures acceptées depuis sont des
+     * décisions prises après. La vérification et la purge sont sous la même
+     * transaction : un effacement ne passe pas entre les deux.
+     *
+     * @return vrai si la file est abandonnée.
      */
     @Transaction
-    suspend fun abandonnerLaFile(compte: String, cible: String) {
+    suspend fun abandonnerLaFile(id: Long, compte: String, cible: String): Boolean {
+        if (estEnFile(id) == 0) return false
         oublierLaRevision(compte)
         retirerARemettre(compte, cible)
+        return true
     }
+
+    @Query("SELECT COUNT(*) FROM ecritures_en_attente WHERE id = :id")
+    suspend fun estEnFile(id: Long): Int
 
     @Query("DELETE FROM ecritures_en_attente WHERE compte = :compte AND cible = :cible AND remise = 0")
     suspend fun retirerARemettre(compte: String, cible: String)

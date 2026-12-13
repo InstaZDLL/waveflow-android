@@ -476,7 +476,8 @@ class FileDesEcritures(
                     TAG,
                     "File de lecture refusée, celle d'un autre appareil reste sur le serveur : ${ecriture.cible}",
                 )
-                file.abandonnerLaFile(ecriture.compte, ecriture.cible)
+                // Une réponse d'avant l'effacement du compte ne retire rien (PL33).
+                file.abandonnerLaFile(ecriture.id, ecriture.compte, ecriture.cible)
                 attente = ATTENTE_MIN
                 Suite.Continue
             }
