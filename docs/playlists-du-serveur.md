@@ -471,7 +471,8 @@ du serveur, comme toute file depuis PL24. Un vidage, lui, ne part plus
 (PL30). Un `412` qui arrive après l'effacement des données du compte (D8
 bis) ne retire rien : l'écriture refusée n'est plus dans la file
 d'écritures, et celles acceptées depuis sont des décisions prises après
-l'effacement. La vérification que l'écriture refusée est encore en file et
+l'effacement. Rien d'autre ne la retire pendant son envoi : le plafond de
+la file épargne une écriture essayée et pas encore remise (D21). La vérification que l'écriture refusée est encore en file et
 la purge se font sous la même transaction : un effacement ne passe pas entre
 les deux. Un `412` d'un autre code suit D20 (« toute autre »).
 

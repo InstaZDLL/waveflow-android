@@ -250,6 +250,43 @@ class RevisionDeLaFileTest {
     }
 
     @Test
+    fun `une file en cours d'envoi dans une file d'ecritures pleine ne sort pas par le plafond`() = runTest {
+        val file = file()
+        file.mettreEnFile(compte(), fileDeLecture(AUTRE))
+        // Derrière elle, la file d'écritures se remplit jusqu'au plafond, par un autre compte.
+        val autre = compte("bruno")
+        repeat(FileDesEcritures.PLAFOND_FILE - 1) { rang ->
+            dao.inserer(
+                EcritureEnAttenteEntity(
+                    compte = autre,
+                    operationId = "remplissage-$rang",
+                    methode = "PUT",
+                    chemin = "api/v2/bookmarks/$rang",
+                    corps = "{}",
+                    cible = "bookmark:$rang",
+                ),
+            )
+        }
+        // Un autre appareil écrit entre la lecture de la révision et l'envoi ;
+        // pendant le refus, le lecteur envoie une nouvelle file, qui dépasse le plafond.
+        serveur.apresLaLecture = {
+            serveur.apresLaLecture = {}
+            serveur.autreAppareil(ALBUM)
+        }
+        serveur.pendantLeRefus = {
+            serveur.pendantLeRefus = {}
+            runBlocking { file.mettreEnFile(compte(), fileDeLecture(PISTE)) }
+        }
+
+        assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+        // Décidée avant le refus, la nouvelle file sort avec elle : celle de l'autre appareil reste (PL33, D21).
+        assertEquals(listOf(412), serveur.envois.filter { it.methode == "PUT" }.map { it.statut })
+        assertEquals(listOf(ALBUM), serveur.pistes)
+        assertTrue(dao.toutes().none { it.compte == compte() && !it.remise })
+    }
+
+    @Test
     fun `le vidage tardif d'une file acceptee hors ligne recoit un 412, et la file de l'autre appareil reste`() =
         runTest {
             val file = file()

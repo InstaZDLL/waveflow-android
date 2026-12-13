@@ -64,13 +64,16 @@ interface EcrituresEnAttenteDao {
 
     /**
      * Garde les [plafond] plus récentes. Sans écriture au rang [plafond], la
-     * sous-requête est nulle et la comparaison fausse : rien ne sort.
+     * sous-requête est nulle et la comparaison fausse : rien ne sort. Une
+     * écriture essayée et pas encore remise reste (D21) : c'est la tête de
+     * son compte, peut-être en cours d'envoi, et sa sortie dit l'effacement
+     * de son compte (D8 bis, PL33).
      */
     @Query(
         """
         DELETE FROM ecritures_en_attente WHERE id <= (
             SELECT id FROM ecritures_en_attente ORDER BY id DESC LIMIT 1 OFFSET :plafond
-        )
+        ) AND NOT (essayee = 1 AND remise = 0)
         """,
     )
     suspend fun retirerAuDelaDe(plafond: Int)

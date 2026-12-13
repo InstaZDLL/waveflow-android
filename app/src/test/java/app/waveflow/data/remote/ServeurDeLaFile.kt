@@ -63,6 +63,10 @@ internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dis
     @Volatile
     var pendantLeRefus: () -> Unit = {}
 
+    /** Appelé après qu'un `GET` a lu la file, avant sa réponse : ce qui arrive entre la lecture et l'envoi. */
+    @Volatile
+    var apresLaLecture: () -> Unit = {}
+
     /** Le statut que rendent les `GET` ; `null` : la file, normalement. */
     @Volatile
     var statutDesLectures: Int? = null
@@ -74,7 +78,7 @@ internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dis
         val corps = request.body.readUtf8()
         val operation = request.getHeader("X-WaveFlow-Operation-Id")
         val reponse = when (request.method) {
-            "GET" -> lire()
+            "GET" -> lire().also { apresLaLecture() }
             // Une autre écriture que la file (un signet) : reçue.
             "PUT" -> if (request.path ==
                 "/api/v2/queue"
