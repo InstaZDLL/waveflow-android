@@ -349,11 +349,12 @@ class FileDesEcritures(
                     file.retirer(ecriture.id)
                     Suite.Continue
                 }
+                Preparation.Bloquee -> Suite.Fin(Issue.Bloquee)
                 is Preparation.Prete -> if (file.marquerEssayeeAvec(ecriture.id, preparee.corps) == 0) {
                     Suite.Continue
                 } else {
                     val partie = ecriture.copy(corps = preparee.corps, essayee = true)
-                    suiteDe(partie, envoyer(jeton.appel, partie), recue)
+                    suiteDe(partie, envoyer(preparee.appel ?: jeton.appel, partie), recue)
                 }
             }
         }
@@ -361,7 +362,11 @@ class FileDesEcritures(
 
     /** Le corps avec lequel une écriture part, décidé avant sa marque. */
     private sealed interface Preparation {
-        data class Prete(val corps: String?) : Preparation
+        /** [appel] : le jeton renouvelé pour relire la révision ; `null`, celui de l'écriture. */
+        data class Prete(val corps: String?, val appel: AuthorizedCall? = null) : Preparation
+
+        /** La lecture de la révision n'a pas de jeton accepté : la file attend une autre session (D20). */
+        data object Bloquee : Preparation
 
         /**
          * Elle sort de la file sans partir : un vidage sans révision tenue
@@ -395,42 +400,80 @@ class FileDesEcritures(
             tenue != null -> Preparation.Prete(corpsAvecLaRevision(corps, tenue))
             ecriture.compte in sansRevision -> Preparation.Prete(corps)
             estUnVidageDeLaFile(corps) -> Preparation.Sortie(RIEN_A_EFFACER)
-            else -> when (val lue = lireLaRevision(appel)) {
+            else -> when (val lue = lireLaRevision(appel, ecriture)) {
                 is Lecture.Impossible -> Preparation.Impossible(lue.enPanne)
                 is Lecture.Refusee ->
                     Preparation.Sortie("Lecture de la révision refusée (${lue.raison}), file abandonnée")
-                Lecture.SansRevision -> {
+                Lecture.SessionRefusee, Lecture.JetonRefuse -> Preparation.Bloquee
+                is Lecture.SansRevision -> {
                     sansRevision += ecriture.compte
-                    Preparation.Prete(corps)
+                    Preparation.Prete(corps, lue.appel)
                 }
-                is Lecture.Revision -> Preparation.Prete(corpsAvecLaRevision(corps, lue.revision))
+                is Lecture.Revision -> Preparation.Prete(corpsAvecLaRevision(corps, lue.revision), lue.appel)
             }
         }
     }
 
     private sealed interface Lecture {
-        data class Revision(val revision: Long) : Lecture
-        data object SansRevision : Lecture
+        /** Lue avec [appel], le jeton de l'envoi qui suit : renouvelé, peut-être. */
+        data class Revision(val revision: Long, val appel: AuthorizedCall) : Lecture
+        data class SansRevision(val appel: AuthorizedCall) : Lecture
         data class Impossible(val enPanne: Boolean) : Lecture
 
         /** `404` ou `422` : le serveur refuserait l'envoi de même (D20). */
         data class Refusee(val raison: Int?) : Lecture
+
+        /** Le jeton refusé, et le second aussi, ou plus de session pour ce compte (D20). */
+        data object SessionRefusee : Lecture
+
+        /** Un `401` : le jeton se renouvelle, et la lecture se refait une fois. Ne sort pas de [lireLaRevision]. */
+        data object JetonRefuse : Lecture
     }
 
     /**
      * La révision de la file du serveur, lue avec le jeton de l'envoi (PL29).
-     * Une coupure (injoignable, relais sans serveur, `429`, redirection) ne
-     * compte rien, comme pour un envoi (D20) ; une panne du serveur (`500`,
-     * un autre refus, une réponse illisible) compte un essai, sans quoi la
-     * file de lecture bloquerait sans fin les écritures d'après (PL31). Un
-     * `404` ou un `422` l'abandonne, comme à l'envoi (D20).
+     * Un jeton refusé se renouvelle, et la révision se relit une fois, comme
+     * un envoi (D20). Une coupure (injoignable, relais sans serveur, `429`,
+     * redirection) ne compte rien, comme pour un envoi (D20) ; une panne du
+     * serveur (`500`, un autre refus, une réponse illisible) compte un essai,
+     * sans quoi la file de lecture bloquerait sans fin les écritures d'après
+     * (PL31). Un `404` ou un `422` l'abandonne, comme à l'envoi (D20).
      */
-    private suspend fun lireLaRevision(appel: AuthorizedCall): Lecture = try {
-        api.revisionDeLaFile(appel.serverUrl, appel.accessToken)?.let(Lecture::Revision) ?: Lecture.SansRevision
+    private suspend fun lireLaRevision(appel: AuthorizedCall, ecriture: EcritureEnAttenteEntity): Lecture {
+        val lue = lire(appel)
+        return if (lue == Lecture.JetonRefuse) relireAvecUnSecondJeton(appel, ecriture) else lue
+    }
+
+    /**
+     * Le second jeton d'une lecture refusée, comme celui d'un envoi
+     * ([envoyerAvecUnSecondJeton]) : refusé encore, ou sans session pour ce
+     * compte, la file attend une session qui n'a plus le jeton refusé (D20).
+     */
+    private suspend fun relireAvecUnSecondJeton(premier: AuthorizedCall, ecriture: EcritureEnAttenteEntity): Lecture {
+        session.expireAccessToken(premier.accessToken)
+        val renouvele = try {
+            autorisePour(ecriture)
+        } catch (indisponible: SessionIndisponible) {
+            Log.i(TAG, "Session impossible à renouveler pour l'instant", indisponible)
+            return Lecture.Impossible(enPanne = false)
+        }
+        val relue = renouvele?.let { lire(it) }
+        if (relue == null || relue == Lecture.JetonRefuse) {
+            Log.i(TAG, "Révision de la file non lue, jeton refusé encore : la file attend une autre session")
+            // Le dernier jeton refusé : c'est lui que la session doit quitter.
+            jetonRefuse = renouvele?.accessToken ?: premier.accessToken
+            return Lecture.SessionRefusee
+        }
+        return relue
+    }
+
+    /** Une lecture de la révision avec [appel] ; un jeton refusé rend [Lecture.JetonRefuse]. */
+    private suspend fun lire(appel: AuthorizedCall): Lecture = try {
+        api.revisionDeLaFile(appel.serverUrl, appel.accessToken)?.let { Lecture.Revision(it, appel) }
+            ?: Lecture.SansRevision(appel)
     } catch (refuse: ServerException.Unauthorized) {
-        Log.i(TAG, "Révision de la file non lue, jeton refusé : la session se renouvellera", refuse)
-        session.expireAccessToken(appel.accessToken)
-        Lecture.Impossible(enPanne = false)
+        Log.i(TAG, "Révision de la file non lue, jeton refusé", refuse)
+        Lecture.JetonRefuse
     } catch (rejet: ServerException.Rejected) {
         if (rejet.httpCode == HTTP_NOT_FOUND || rejet.httpCode == HTTP_UNPROCESSABLE) {
             Lecture.Refusee(rejet.httpCode)

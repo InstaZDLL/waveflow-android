@@ -172,6 +172,40 @@ class RevisionDeLaFileTest {
     }
 
     @Test
+    fun `une lecture de la revision refusee en 401 se refait avec un jeton renouvele, et la file part avec lui`() =
+        runTest {
+            val file = file()
+            // Le jeton de la session est révoqué sur le serveur ; le renouvelé passe.
+            serveur.jetonAccepte = { it != "Bearer wfa_admin" }
+            file.mettreEnFile(compte(), fileDeLecture(PISTE))
+
+            assertEquals(FileDesEcritures.Issue.Videe, file.tournee())
+
+            // Relue une fois, sans attendre la tournée suivante, puis envoyée avec le même jeton (D20, PL31).
+            assertEquals(
+                listOf("GET" to 401, "GET" to 200, "PUT" to 204),
+                serveur.envois.map { it.methode to it.statut },
+            )
+            assertEquals(serveur.envois[1].jeton, serveur.envois[2].jeton)
+            assertEquals(listOf(PISTE), serveur.pistes)
+        }
+
+    @Test
+    fun `une lecture de la revision refusee avec les deux jetons bloque la file, sans essai compte`() = runTest {
+        val file = file()
+        serveur.jetonAccepte = { false }
+        file.mettreEnFile(compte(), fileDeLecture(PISTE))
+
+        // Bloquée : elle attend une session qui n'a plus le jeton refusé, pas l'attente d'un échec (D20).
+        assertEquals(FileDesEcritures.Issue.Bloquee, file.tournee())
+
+        assertEquals(listOf("GET" to 401, "GET" to 401), serveur.envois.map { it.methode to it.statut })
+        val restee = dao.toutes().single()
+        assertFalse(restee.essayee)
+        assertEquals(0, restee.essais)
+    }
+
+    @Test
     fun `une file remise pendant l'effacement de son compte ne lui rend pas de revision`() = runTest {
         val file = file()
         file.mettreEnFile(compte(), fileDeLecture(PISTE))
