@@ -439,8 +439,12 @@ révision prédite (le guide du serveur). Jamais après : une écriture coupée
 d'opération et le même corps, et le serveur reconnaît le rejeu (`204`). Un
 autre corps sous le même identifiant répondrait `409`. Une écriture que le
 `GET` de PL29 ne peut pas faire n'est pas essayée, et reste remplaçable
-(D17), comme celle qui n'a pas de jeton. Une coupure (hors ligne, relais
-sans serveur, `429`, redirection, jeton refusé) ne compte rien ; une panne
+(D17), comme celle qui n'a pas de jeton. Un jeton refusé (`401`) se
+renouvelle, et la lecture se refait une fois, comme un envoi (D20) ;
+l'écriture part alors avec le jeton renouvelé. Refusé encore, ou sans
+session pour son compte, la file attend une session qui n'a plus le jeton
+refusé, sans essai compté. Une coupure (hors ligne, relais
+sans serveur, `429`, redirection) ne compte rien ; une panne
 du serveur (`500`, un autre refus, une réponse illisible) compte un essai
 (D20, D21) : sans quoi la file de lecture, en tête de la file d'écritures,
 y bloquerait sans fin les écritures d'après. Un `404` ou un `422` à cette

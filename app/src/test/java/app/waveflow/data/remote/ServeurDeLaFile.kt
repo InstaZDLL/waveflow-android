@@ -23,7 +23,13 @@ import java.util.Collections
 internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dispatcher() {
 
     /** Une requête reçue, son corps lu, et le statut rendu. */
-    data class Envoi(val methode: String, val corps: String, val operation: String?, val statut: Int) {
+    data class Envoi(
+        val methode: String,
+        val corps: String,
+        val operation: String?,
+        val statut: Int,
+        val jeton: String? = null,
+    ) {
         val json: JSONObject get() = JSONObject(corps)
         val pistes: String get() = json.getJSONArray("track_ids").toString()
         val revision: Long? get() = if (json.has("revision")) json.getLong("revision") else null
@@ -67,6 +73,10 @@ internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dis
     @Volatile
     var apresLaLecture: () -> Unit = {}
 
+    /** Les en-têtes `Authorization` que le serveur accepte ; les autres reçoivent `401`, comme un jeton révoqué. */
+    @Volatile
+    var jetonAccepte: (String?) -> Boolean = { true }
+
     /** Le statut que rendent les `GET` ; `null` : la file, normalement. */
     @Volatile
     var statutDesLectures: Int? = null
@@ -77,10 +87,12 @@ internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dis
     override fun dispatch(request: RecordedRequest): MockResponse = synchronized(this) {
         val corps = request.body.readUtf8()
         val operation = request.getHeader("X-WaveFlow-Operation-Id")
-        val reponse = when (request.method) {
-            "GET" -> lire().also { apresLaLecture() }
+        val jeton = request.getHeader("Authorization")
+        val reponse = when {
+            !jetonAccepte(jeton) -> refus(401, "unauthorized")
+            request.method == "GET" -> lire().also { apresLaLecture() }
             // Une autre écriture que la file (un signet) : reçue.
-            "PUT" -> if (request.path ==
+            request.method == "PUT" -> if (request.path ==
                 "/api/v2/queue"
             ) {
                 ecrire(corps, operation)
@@ -89,7 +101,7 @@ internal class ServeurDeLaFile(@Volatile var avecRevision: Boolean = true) : Dis
             }
             else -> MockResponse().setResponseCode(405)
         }
-        envois += Envoi(request.method.orEmpty(), corps, operation, reponse.status.split(' ')[1].toInt())
+        envois += Envoi(request.method.orEmpty(), corps, operation, reponse.status.split(' ')[1].toInt(), jeton)
         reponse
     }
 
