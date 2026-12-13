@@ -7,8 +7,9 @@ Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver par un test,
 et donne sa raison. Une règle qui change se change ici d'abord.
 
 Les sept choix de produit que la conception laissait ouverts ont été tranchés
-par le mainteneur le 13/12, avant le code, puis les deux points que ces choix
-laissaient ouverts, le même jour. Ils sont écrits dans « Les décisions du
+par le mainteneur le 13/12, avant le code, puis, le même jour, les deux
+points que ces choix laissaient ouverts et les deux trous que la revue de la
+conception y a trouvés. Ils sont écrits dans « Les décisions du
 13/12 », et les règles U1 à U24 les appliquent.
 
 Issue #176 (lot 25, vague 9). Ce qui est dit des trois dépôts a été lu dans
@@ -324,6 +325,22 @@ Avant le premier relevé, elle cherche dans l'appareil et sur le serveur
 (`/api/v2/search`), comme aujourd'hui ; une fois le relevé fait, elle passe à
 la copie. Voir U20 et U21.
 
+La revue de la conception a relevé deux trous dans Q8 et Q9 : la
+confirmation ne couvrait pas les essais répétés, et une bibliothèque
+rejointe après le premier relevé restait sans copie et sans chemin. Le
+mainteneur les a tranchés le même jour :
+
+**Q10. L'accord vaut jusqu'à un plafond de transfert.** Le plafond couvre
+tous les essais du relevé accepté ; au-delà, le relevé s'arrête, garde ce
+que ses règles de reprise gardent, et redemande l'accord en disant le volume
+déjà reçu. L'estimation de la confirmation est une estimation (« environ »),
+pas une borne. Voir U14 et U15.
+
+**Q11. Le bouton et la recherche du serveur valent pour toute bibliothèque
+sans copie**, et non pour le seul premier relevé du compte : « Relever
+maintenant » se propose tant qu'une bibliothèque du compte n'a pas de copie,
+et la Recherche interroge `/api/v2/search` pour elle. Voir U13, U14 et U21.
+
 Le seuil de quinze minutes de U14 reste une valeur de départ.
 
 ## 1. Le chargement sous « Tout »
@@ -453,7 +470,8 @@ Les risques :
 - **La batterie et le forfait** : le premier relevé est gros. Il ne part
   de lui-même que sur un réseau non facturé (décision Q4, U14) ; sur un
   téléphone qui ne voit jamais de Wi-Fi, c'est l'utilisateur qui le lance
-  sur son forfait, après une estimation du volume (décision Q8).
+  sur son forfait, après une estimation du volume et dans un plafond de
+  transfert (décisions Q8 et Q10).
 
 Ce que ça rapporte :
 
@@ -624,8 +642,8 @@ discrète au-dessus de la liste, qui dit pourquoi le serveur n'y est pas :
 que le relevé attend ce réseau, « Catalogue du serveur en cours de
 lecture… » pendant qu'il se fait. Tant que le relevé attend son réseau et
 que le téléphone en a un, facturé, l'avis porte « Relever maintenant »
-(décision Q8, U14) ; sans réseau du tout, il ne le porte pas, le bouton
-n'aurait rien sur quoi partir. Sous « Serveur », l'avis tient lieu de
+(décisions Q8 et Q11, U14) ; sans réseau du tout, il ne le porte pas, le
+bouton n'aurait rien sur quoi partir. Sous « Serveur », l'avis tient lieu de
 liste. La liste du serveur ne paraît qu'une fois le relevé complet (U15),
 jamais à moitié : un premier relevé interrompu ne montre rien de ce qu'il a
 déjà reçu.
@@ -634,7 +652,11 @@ Ensuite, les listes montrent la copie telle qu'elle est, sans attendre une
 relève. Une relève en échec ne vide rien : la copie reste, et l'avis dit
 « Serveur injoignable » avec « Réessayer ». Une copie restée partielle
 (U15), ou qui attend un relevé complet (U14), le dit de même : « Catalogue
-du serveur incomplet ». La raison : le serveur ne doit jamais rendre la
+du serveur incomplet ». Une bibliothèque du compte qui n'a pas encore de
+copie (rejointe après le premier relevé) ne paraît pas dans les listes, et
+cet avis la nomme : « La bibliothèque « Jazz » se lira sur un réseau non
+facturé (Wi-Fi). », avec « Relever maintenant » aux mêmes conditions que
+plus haut (décision Q11). La raison : le serveur ne doit jamais rendre la
 bibliothèque de l'appareil plus lente à paraître, et une liste incomplète
 ne doit pas passer pour entière.
 
@@ -662,53 +684,110 @@ serveur injoignable, un `5xx`) s'arrête à sa page, et l'avis de U13 dit
 abouti. « Réessayer », comme l'ouverture de la Bibliothèque passé le seuil,
 relance ce qui attend : le relevé complet si le réseau n'est pas facturé,
 la relève par le flux sinon. Un relevé complet n'attend donc jamais un
-réseau qu'il a déjà. Un premier relevé lancé à la main (plus bas) garde son
-accord : « Réessayer » le relance sur le réseau du moment, quel qu'il soit.
+réseau qu'il a déjà. Un relevé lancé à la main (plus bas) garde son
+accord : « Réessayer » le relance sur le réseau du moment, quel qu'il soit,
+dans son plafond.
 
 Une seule relève à la fois, comme D11. Un relevé complet qui attend son
 réseau n'est pas en cours : il n'empêche pas les relèves par le flux des
 autres bibliothèques du compte.
 
-**Le premier relevé lancé à la main** (décision Q8). « Relever maintenant »,
-dans l'avis de U13, ouvre une confirmation, puis lance le premier relevé sur
-le réseau du moment, forfait compris. L'accord vaut pour ce relevé seul,
-jusqu'à ce qu'il aboutisse ou s'arrête après trois essais (U15) : s'il perd
-son réseau en chemin, il reprend sur le suivant, facturé ou non, sans
-redemander. L'accord ne se garde pas et n'est pas un réglage : un relevé
-complet d'après (un `409`, une bibliothèque rejointe) attend de nouveau un
-réseau non facturé, et pendant ce temps la copie déjà montrée reste et se
-dit incomplète (U13). Le bouton ne vaut que pour le premier relevé, comme
-la décision le dit : c'est le seul moment où le serveur manque tout entier
-aux listes. Annuler la confirmation ne change rien, le relevé attend
-toujours son réseau.
+**Le relevé lancé à la main** (décisions Q8, Q10 et Q11). « Relever
+maintenant », dans l'avis de U13, se propose **pour tout relevé complet qui
+attend son réseau** : celui d'une bibliothèque sans copie, que ce soit au
+premier relevé du compte ou pour une bibliothèque rejointe après lui
+(Q11), et celui qu'un `409` ou trois essais sans suite (U15) ont laissé en
+attente sur une copie existante. Le bouton ouvre une confirmation, puis
+lance ces relevés sur le réseau du moment, forfait compris. Annuler la
+confirmation ne change rien : les relevés attendent toujours leur réseau.
 
-**L'estimation du volume**, lue avant la confirmation, sans relevé :
+Le relevé qui suit un `409` suit donc la même règle que celui d'une
+bibliothèque rejointe : il ne part de lui-même que sur un réseau non
+facturé, et le bouton le lance sur le forfait. La différence est dans ce
+qu'on voit pendant l'attente : la bibliothèque rejointe n'a rien à montrer,
+celle du `409` garde sa copie, qui se lit et se cherche, et l'avis la dit
+incomplète (U13). La raison de lui donner le bouton quand même : après un
+`409`, le flux ne peut plus rattraper la copie ; sans Wi-Fi, elle resterait
+périmée sans limite, et les titres retirés du serveur y resteraient. Un
+`409` ne vient d'ailleurs qu'après plus de trente jours sans relève, et
+plus de 10 000 événements, puisque la relève par le flux part sur tout
+réseau.
 
-1. **Le nombre de titres** : pour chaque bibliothèque du compte,
+**L'accord et son plafond** (décision Q10). L'accord vaut pour les relevés
+qu'il a lancés, jusqu'à ce qu'ils aboutissent, et dans un **plafond de
+transfert** qui couvre tous leurs essais : une reprise après une perte de
+réseau, un essai refait depuis la première page parce que la tête a bougé
+(U15), « Réessayer » après un `5xx`. Ils reprennent sans redemander, sur
+tout réseau, tant que le plafond n'est pas atteint. L'accord ne se garde
+pas et n'est pas un réglage : un relevé complet d'après attend de nouveau
+un réseau non facturé, et le bouton se propose de nouveau.
+
+- **Le plafond vaut une fois et demie l'estimation, et jamais moins de
+  5 Mo.** La raison : l'estimation est une moyenne de vingt lignes, et une
+  moitié de plus laisse aboutir un relevé dont le catalogue est plus lourd
+  qu'elle ne l'a vu, ou qui a refait quelques pages ; un second essai
+  entier depuis la première page (deux fois l'estimation) le dépasse, et
+  c'est précisément le cas où l'utilisateur doit savoir ce qu'il paie. Le
+  plancher de 5 Mo évite de redemander pour un petit catalogue, où la
+  question coûterait plus d'attention que les données.
+- **Le transfert se compte en octets reçus sur le réseau, compressés** :
+  les corps des réponses, tels qu'un intercepteur réseau d'OkHttp les voit
+  passer, avant que le client ne les décompresse (un intercepteur réseau
+  observe les données « telles qu'elles passent sur le réseau », gzip
+  compris, contrairement à un intercepteur d'application). Ne comptent que
+  les octets reçus pendant que le réseau du moment est facturé : ce que le
+  Wi-Fi apporte ne coûte rien au forfait. Les en-têtes ne comptent pas,
+  quelques centaines d'octets pour une page de 500 lignes.
+- **Au plafond**, la lecture s'arrête **sans attendre la fin de la page en
+  cours** : le compteur avance à mesure que les octets arrivent, et la
+  requête est annulée dès qu'il atteint le plafond. Une page ne s'écrit
+  qu'une fois reçue en entier, dans sa transaction (U15) : la page
+  interrompue n'est pas écrite, et le dépassement se limite à ce qui était
+  déjà en route, quelques Ko, au lieu d'une page entière. Le relevé garde
+  ce que ses règles de reprise gardent : il reprendra à la page interrompue
+  si la tête n'a pas bougé, depuis la première sinon. L'avis demande de
+  nouveau l'accord, avec le volume déjà reçu et ce qui reste : « 18 Mo reçus
+  sur le réseau mobile. Le relevé demande encore environ 12 Mo.
+  Continuer ? ». Ce qui reste s'estime avec les poids de ligne de
+  l'estimation, **liste par liste** : rien pour une liste finie,
+  l'estimation de la liste moins les lignes déjà lues pour celle en cours,
+  l'estimation entière pour une liste pas commencée ; tout, si la tête a
+  bougé. Une liste de titres finie ne masque donc pas les albums ou les
+  artistes qui restent. Un nouvel accord ouvre un nouveau plafond, sur ce
+  reste. Refuser laisse le relevé en attente d'un réseau non facturé.
+
+**L'estimation du volume**, lue avant la confirmation, sans relevé, pour
+les seules bibliothèques que le bouton va relever :
+
+1. **Le nombre de titres** : pour chaque bibliothèque,
    `GET /api/v2/libraries/{id}/folders`, une réponse de quelques Ko ; la
    somme des `track_count` et de `unfiled_track_count` est le nombre exact
    de titres que le relevé lira (voir « Ce que le serveur offre »).
-2. **La taille d'une ligne** : une page de vingt lignes de `/api/v2/songs`,
+2. **Le poids d'une ligne** : une page de vingt lignes de `/api/v2/songs`,
    de `/api/v2/albums` et de `/api/v2/artists`, sans filtre de
-   bibliothèque ; la taille moyenne d'une ligne de chaque liste se mesure sur
-   le JSON lu. Mesurée et non fixée : une ligne de titre porte des listes
-   (artistes, genres, contributeurs) dont la longueur dépend du catalogue.
-3. **La borne** : chaque titre compte pour une ligne de titre, une ligne
+   bibliothèque, comptée comme le plafond, en octets compressés reçus. Le
+   poids moyen d'une ligne de chaque liste en sort. Mesuré et non fixé : une
+   ligne de titre porte des listes (artistes, genres, contributeurs) dont la
+   longueur dépend du catalogue. Une page de vingt lignes se compresse moins
+   bien qu'une page de 500 : la mesure penche du côté prudent.
+3. **L'estimation** : chaque titre compte pour une ligne de titre, une ligne
    d'album et une ligne d'artiste. Il y a au plus autant d'albums que de
    titres, puisqu'un album n'est listé qu'avec un titre disponible
    (`src/services/projections.rs`) ; un artiste par titre est une marge,
-   *déduite* : un catalogue a bien moins d'artistes que de titres. La borne
-   compte le JSON décompressé, et le réseau en passera moins (gzip, voir
-   « Ce que le serveur offre »).
+   *déduite* : un catalogue a bien moins d'artistes que de titres. **Ce
+   n'est pas une borne** : la moyenne de vingt lignes peut se tromper, dans
+   un sens ou dans l'autre. C'est le plafond qui protège le forfait.
 
-La confirmation donne le nombre de titres et la borne, arrondie au Mo
+La confirmation donne le nombre de titres et l'estimation, arrondie au Mo
 supérieur, par exemple : « Relever le catalogue du serveur sur le réseau
-mobile ?
-12 412 titres, au plus 40 Mo. » Les requêtes de l'estimation partent sur le
-forfait sans accord : elles coûtent quelques dizaines de Ko, et sans elles la
-confirmation ne dirait rien. Si l'une d'elles échoue, aucune confirmation ne
-s'ouvre : l'avis dit « Serveur injoignable » avec « Réessayer », comme un
-relevé en échec.
+mobile ? 12 412 titres, environ 8 Mo. » Les requêtes de l'estimation partent
+sur le forfait sans accord : elles coûtent quelques dizaines de Ko, et sans
+elles la confirmation ne dirait rien. Si l'une d'elles échoue, aucune
+confirmation ne s'ouvre : l'avis dit « Serveur injoignable » avec
+« Réessayer », comme un relevé en échec. Ici, « Réessayer » relance
+l'estimation, puis ouvre la confirmation, et non la relève par le flux :
+aucun accord n'existe encore, et sans cela le relevé demandé resterait en
+attente de son réseau.
 
 **U15. Un relevé ne vaut que si sa bibliothèque n'a pas bougé pendant
 lui.** Il se fait bibliothèque par bibliothèque, page par page, chaque page
@@ -732,7 +811,11 @@ suivantes :
   pages suivantes, et une ligne inchangée peut glisser dans une page déjà
   lue : aucun événement ne la ramènerait. Après trois essais, le relevé
   s'arrête et repart à la prochaine occasion de U14 (ouverture de la
-  Bibliothèque passé le seuil, « Réessayer »), sur un réseau non facturé.
+  Bibliothèque passé le seuil, « Réessayer »), sur un réseau non facturé,
+  ou par « Relever maintenant ». Un relevé lancé à la main s'arrête de même
+  après trois essais, même sous son plafond, et son accord prend fin : trois
+  têtes qui bougent disent un serveur en plein scan, qu'un quatrième essai
+  sur le forfait ne rattraperait pas mieux.
   Une copie déjà montrée garde ce qu'elle a et se dit incomplète (U13) ; un
   premier relevé ne montre toujours rien.
 
@@ -771,27 +854,43 @@ recherche ignore le filtre et ne lit que le local.
 
 **U20. Une seule règle de correspondance, celle de l'appareil**, appliquée
 à la copie comme à l'appareil : la requête et les champs repliés, un début de
-champ avant un milieu, puis l'ordre de U8. Une fois la copie relevée, le
-bouton « Chercher sur le serveur » disparaît : la Recherche cherche déjà
-dans la copie (U21 dit ce qui vaut avant). La raison : la
+champ avant un milieu, puis l'ordre de U8. Une fois toutes les
+bibliothèques du compte copiées, le bouton « Chercher sur le serveur »
+disparaît : la Recherche cherche déjà dans la copie (U21 dit ce qui vaut
+pour une bibliothèque sans copie). La raison : la
 recherche du serveur range par ordre alphabétique `NOCASE`, ne cherche que
 des débuts de mots et trouve un album par le genre de ses pistes ; mêler ses
 résultats à ceux de l'appareil ferait deux règles dans une même liste.
 
-**U21. Tant que le premier relevé n'a pas abouti, la Recherche interroge le
-serveur comme aujourd'hui** (décision Q9) : l'appareil par sa règle, le
-serveur par `/api/v2/search`, **en deux parties séparées**, jamais dans une
-même liste. Sous « Tout », les résultats de l'appareil, puis « Chercher sur
-le serveur », qui montre les résultats du serveur sous eux, dans une partie
-« Sur le serveur », dans l'ordre du serveur ; le bouton reste même quand
-l'appareil répond, puisque « Tout » promet les deux sources. Sous
-« Serveur », la Recherche interroge `/api/v2/search` sans bouton, le serveur
-étant la seule source demandée. Sous « Appareil », rien ne change. Le
-bouton et l'appel ne sont là qu'avec une session ouverte (U5).
+**U21. Pour une bibliothèque sans copie, la Recherche interroge le serveur
+comme aujourd'hui** (décisions Q9 et Q11) : l'appareil et les bibliothèques
+copiées par la règle de U20, dans une même liste ; les bibliothèques sans
+copie par `/api/v2/search`, **dans une partie séparée**, jamais dans la même
+liste. Sous « Tout », la liste, puis « Chercher sur le serveur », qui montre
+sous elle une partie « Sur le serveur » ; le bouton reste même quand la
+liste répond, puisque « Tout » promet toutes les sources. Sous « Serveur »,
+la partie « Sur le serveur » vient sans bouton, le serveur étant la seule
+source demandée. Sous « Appareil », rien ne change. Le bouton et l'appel ne
+sont là qu'avec une session ouverte (U5), et tant qu'une bibliothèque du
+compte n'a pas de copie : avant le premier relevé, c'est toutes ; ensuite,
+celles rejointes depuis.
 
-Une fois le premier relevé fait, la Recherche passe à la copie, sous les
-règles U19 et U20 : une seule liste, une seule règle, plus d'appel à
-`/api/v2/search`. La raison des deux parties d'ici là : la recherche du
+**Les requêtes.** `/api/v2/search` prend un `library_id`, une bibliothèque
+au plus (`SearchQuery`, `src/api/catalog.rs`) ; sans lui, il cherche dans
+toutes celles du compte. Quand aucune bibliothèque n'a de copie, une
+requête sans filtre suffit. Sinon, une requête par bibliothèque sans copie,
+pour ne pas rapporter du serveur ce que la copie trouve déjà ; leurs
+résultats se fusionnent par la clé du serveur, le titre ou le nom en
+`COLLATE NOCASE`, puis l'identifiant (`src/services/search.rs`). `NOCASE`
+ne replie que les 26 lettres ASCII, ce que le client reproduit exactement :
+la partie a l'ordre qu'aurait une seule requête. Chaque requête garde son
+propre décalage pour la page suivante, comme chaque type le garde déjà
+(`artist_offset`, `album_offset`, `song_offset`). Un compte a peu de
+bibliothèques, et la partie ne se lit que sur l'appui du bouton.
+
+Une fois une bibliothèque copiée, la Recherche la lit dans la copie, sous
+les règles U19 et U20 : une seule liste, une seule règle, plus d'appel à
+`/api/v2/search` pour elle. La raison de la partie séparée : la recherche du
 serveur ne trouve que des débuts de mots (« mil » ne trouve pas « Émilie »,
 que la règle de l'appareil trouve) et range par `NOCASE` sans pertinence ;
 mêlée à celle de l'appareil, elle ferait deux règles dans une même liste.
@@ -825,8 +924,8 @@ couvre pas. La troisième a été retenue le 13/12 (décision Q3).
 compte.** Ses vues Albums et Artistes, et sa recherche dans le catalogue,
 disparaissent : les albums, les artistes et les titres du serveur se
 trouvent dans Albums, Artistes et Titres sous « Tout » ou « Serveur », et
-dans la Recherche (U19), qui interroge elle-même le serveur avant le premier
-relevé (U21). Sans session, elle montre toujours l'écran de
+dans la Recherche (U19), qui interroge elle-même le serveur pour toute
+bibliothèque sans copie (U21). Sans session, elle montre toujours l'écran de
 connexion ; avec une session, l'entrée du compte reste où elle est. Son nom
 reste « Serveur ». Les pages d'album et d'artiste du serveur
 (`SERVER_ALBUM_DETAIL`, `SERVER_ARTIST_DETAIL`) restent : les listes mêlées
@@ -836,9 +935,11 @@ perd sa place.
 **U24. La pastille ne change qu'une fois les listes mêlées livrées.** Les
 vues Albums et Artistes de la pastille restent jusqu'au lot BU5, qui suit
 BU3 et BU4. La raison : sans la copie et le filtre, elles sont le seul
-chemin vers le catalogue du serveur. Après BU5, un téléphone sans réseau non
-facturé garde deux chemins : « Relever maintenant » (U14) et la Recherche,
-qui interroge le serveur jusqu'au relevé (U21).
+chemin vers le catalogue du serveur. Après BU5, sur un téléphone sans
+réseau non facturé, toute bibliothèque sans copie, au premier relevé du
+compte comme rejointe après lui, garde deux chemins : « Relever
+maintenant » (U13, U14) et la partie « Sur le serveur » de la Recherche
+(U21). Une bibliothèque copiée se parcourt et se cherche dans la copie.
 
 ## Le découpage en lots
 
@@ -852,22 +953,24 @@ bureau.
 
 **BU2. La copie du catalogue** (gros, données seulement). Les tables sous la
 clé du compte, la migration, le premier relevé par `/albums`, `/artists` et
-`/songs` sur un réseau non facturé, le premier relevé lancé à la main sur
-tout réseau et l'estimation de son volume, la relève par le flux
-d'événements sur tout réseau, le `409`, l'effacement avec le compte (U14,
-U15). Aucune
-interface. Éprouvé par `MockWebServer` et un vrai Room, comme la relève du
-lot A de la vague 7.
+`/songs` sur un réseau non facturé, le relevé lancé à la main sur tout
+réseau, l'estimation de son volume et son plafond de transfert compté en
+octets compressés, la relève par le flux d'événements sur tout réseau, le
+`409`, l'effacement avec le compte (U14, U15). Aucune interface. Éprouvé
+par `MockWebServer` et un vrai Room, comme la relève du lot A de la
+vague 7 ; le plafond, par des réponses gzip de taille connue.
 
 **BU3. Le filtre et les listes mêlées** (moyen). Le filtre gardé par compte
 (U1 à U7), les listes mêlées et triées (U10 à U12), l'avis et l'attente du
-premier relevé, avec « Relever maintenant » et sa confirmation (U13, U14),
-la marque, l'appui et la file (U16 à U18), les états
+premier relevé, avec « Relever maintenant », sa confirmation et la
+nouvelle demande au plafond (U13, U14), l'avis d'une bibliothèque rejointe
+sans copie, la marque, l'appui et la file (U16 à U18), les états
 vides. Dépend de BU1 et BU2. Vérifié à l'émulateur sur le serveur réel.
 
 **BU4. La recherche** (petit). U19 à U21, dont la partie « Sur le serveur »
-d'avant le premier relevé, que la Recherche prend à la pastille. Dépend de
-BU2 et BU3.
+des bibliothèques sans copie, que la Recherche prend à la pastille, avec une
+requête par bibliothèque et la fusion par la clé du serveur. Dépend de BU2
+et BU3.
 
 **BU5. La pastille Serveur** (petit). U23 et U24 : ses vues Albums et
 Artistes et sa recherche s'en vont. Dépend de BU3 et BU4.
