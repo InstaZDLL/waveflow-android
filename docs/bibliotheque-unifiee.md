@@ -8,11 +8,10 @@ et donne sa raison. Une règle qui change se change ici d'abord.
 
 Les sept choix de produit que la conception laissait ouverts ont été tranchés
 par le mainteneur le 13/12, avant le code, puis, le même jour, les deux
-points que ces choix laissaient ouverts et les quatre trous que les trois
-passes de la revue y ont trouvés. Ils sont écrits dans « Les décisions du
-13/12 » (Q1 à Q13), et les règles U1 à U24 les appliquent. Q14, le budget
-de l'estimation, relevé par la revue de la PR GitHub, est une proposition
-de la coordination, en attente de validation du mainteneur.
+points que ces choix laissaient ouverts et les cinq trous que les trois
+passes de la revue et la revue de la PR GitHub y ont trouvés. Ils sont
+écrits dans « Les décisions du 13/12 » (Q1 à Q14), et les règles U1 à U24
+les appliquent.
 
 Issue #176 (lot 25, vague 9). Ce qui est dit des trois dépôts a été lu dans
 leur code :
@@ -366,10 +365,10 @@ quelques lignes, et chaque accord fait avancer d'au moins une ligne : la
 progression de Q12 tient. Voir U14 et U15.
 
 La revue de la PR GitHub a relevé que rien ne bornait les octets reçus
-avant l'accord, par l'estimation elle-même. La coordination propose la
-règle suivante, **en attente de validation du mainteneur** :
+avant l'accord, par l'estimation elle-même. Le mainteneur l'a tranché le
+même jour :
 
-**Q14 (proposée le 13/12, à valider). L'estimation a un budget.** Ses
+**Q14. L'estimation a un budget, de 1 Mo.** Ses
 requêtes se comptent comme le plafond, en octets compressés reçus sur un
 réseau facturé. Au budget, la lecture s'annule, même au milieu d'une page :
 rien n'est écrit, il n'y a pas de progression à garder. La confirmation
@@ -896,8 +895,7 @@ sur ce qui reste (Q13) font de ce dépassement l'affaire d'une ligne, sauf
 des lignes plus du double plus lourdes que toutes celles déjà vues ; « vers »
 le dit sans promettre un octet près.
 
-**Le budget de l'estimation** (Q14, proposée par la coordination, en
-attente de validation du mainteneur). Les requêtes de l'estimation partent
+**Le budget de l'estimation** (décision Q14). Les requêtes de l'estimation partent
 sur le forfait sans accord, puisque sans elles la confirmation ne dirait
 rien ; mais une ligne peut être très lourde (Q13), et l'arbre des dossiers
 aussi : rien ne bornerait ce qu'elles reçoivent. Elles ont donc un budget.
@@ -910,7 +908,7 @@ aussi : rien ne bornerait ce qu'elles reçoivent. Elles ont donc un budget.
   256 Ko, la confirmation perdrait son volume précisément pour les grandes
   collections, où il compte le plus. 1 Mo couvre cet arbre et les trois
   échantillons, et reste un cinquième du plancher de 5 Mo : il ne décide
-  jamais à lui seul de la facture. Valeur à valider avec la règle.
+  jamais à lui seul de la facture.
 - **L'ordre des requêtes** : d'abord `/folders` pour chaque bibliothèque,
   puis les échantillons des titres, des albums et des artistes. Le nombre
   de titres, exact, passe avant le poids des lignes, qui n'est qu'une
