@@ -10,7 +10,9 @@ Les sept choix de produit que la conception laissait ouverts ont été tranchés
 par le mainteneur le 13/12, avant le code, puis, le même jour, les deux
 points que ces choix laissaient ouverts et les quatre trous que les trois
 passes de la revue y ont trouvés. Ils sont écrits dans « Les décisions du
-13/12 » (Q1 à Q13), et les règles U1 à U24 les appliquent.
+13/12 » (Q1 à Q13), et les règles U1 à U24 les appliquent. Q14, le budget
+de l'estimation, relevé par la revue de la PR GitHub, est une proposition
+de la coordination, en attente de validation du mainteneur.
 
 Issue #176 (lot 25, vague 9). Ce qui est dit des trois dépôts a été lu dans
 leur code :
@@ -362,6 +364,18 @@ du plafond et sur le poids de la ligne la plus lourde reçue jusque-là,
 compressé, entre 1 et 500 lignes. Le dépassement reste de l'ordre de
 quelques lignes, et chaque accord fait avancer d'au moins une ligne : la
 progression de Q12 tient. Voir U14 et U15.
+
+La revue de la PR GitHub a relevé que rien ne bornait les octets reçus
+avant l'accord, par l'estimation elle-même. La coordination propose la
+règle suivante, **en attente de validation du mainteneur** :
+
+**Q14 (proposée le 13/12, à valider). L'estimation a un budget.** Ses
+requêtes se comptent comme le plafond, en octets compressés reçus sur un
+réseau facturé. Au budget, la lecture s'annule, même au milieu d'une page :
+rien n'est écrit, il n'y a pas de progression à garder. La confirmation
+s'ouvre alors sans volume, avec ce qui est exact, et le plafond tombe à son
+plancher. Aucun octet au-delà du budget ne part sans accord, et l'accord
+reste éclairé. Voir U14.
 
 Le seuil de quinze minutes de U14 reste une valeur de départ.
 
@@ -843,9 +857,15 @@ un réseau non facturé, et le bouton se propose de nouveau.
 les seules bibliothèques que le bouton va relever :
 
 1. **Le nombre de titres** : pour chaque bibliothèque,
-   `GET /api/v2/libraries/{id}/folders`, une réponse de quelques Ko ; la
-   somme des `track_count` et de `unfiled_track_count` est le nombre exact
-   de titres que le relevé lira (voir « Ce que le serveur offre »).
+   `GET /api/v2/libraries/{id}/folders` ; la somme des `track_count` et de
+   `unfiled_track_count` est le nombre exact de titres que le relevé lira
+   (voir « Ce que le serveur offre »). La réponse porte tout l'arbre : de
+   quelques Ko à, *déduit*, quelques centaines de Ko compressés pour une
+   bibliothèque au plafond de 5 000 dossiers (`MAX_FOLDERS_PER_LIBRARY`,
+   `src/services/library_folders/mod.rs`). Une bibliothèque rangée d'après
+   ses dossiers du disque (`src/services/library_folders/disk.rs`, #496 du
+   serveur) en reçoit un par dossier, et une grande collection classée par
+   artiste et par album en a des milliers.
 2. **Le poids d'une ligne** : une page de vingt lignes de `/api/v2/songs`,
    de `/api/v2/albums` et de `/api/v2/artists`, sans filtre de
    bibliothèque, comptée comme le plafond, en octets compressés reçus. Le
@@ -874,9 +894,52 @@ doit voir ce qu'il permet, pas seulement ce qu'on prévoit. Le texte dit
 (Q12) : l'arrêt vient à la fin de la page qui le passe. Les pages taillées
 sur ce qui reste (Q13) font de ce dépassement l'affaire d'une ligne, sauf
 des lignes plus du double plus lourdes que toutes celles déjà vues ; « vers »
-le dit sans promettre un octet près. Les requêtes de l'estimation partent
-sur le forfait sans accord : elles coûtent quelques dizaines de Ko, et sans
-elles la confirmation ne dirait rien. Si l'une d'elles échoue, aucune
+le dit sans promettre un octet près.
+
+**Le budget de l'estimation** (Q14, proposée par la coordination, en
+attente de validation du mainteneur). Les requêtes de l'estimation partent
+sur le forfait sans accord, puisque sans elles la confirmation ne dirait
+rien ; mais une ligne peut être très lourde (Q13), et l'arbre des dossiers
+aussi : rien ne bornerait ce qu'elles reçoivent. Elles ont donc un budget.
+
+- **1 Mo, compté comme le plafond** : octets compressés des corps reçus
+  pendant que le réseau est facturé, par le même intercepteur réseau. La
+  valeur : la coordination proposait 256 Ko, assez pour une estimation
+  ordinaire (quelques dizaines de Ko), mais l'arbre d'une bibliothèque au
+  plafond de 5 000 dossiers pèse, *déduit*, quelques centaines de Ko : à
+  256 Ko, la confirmation perdrait son volume précisément pour les grandes
+  collections, où il compte le plus. 1 Mo couvre cet arbre et les trois
+  échantillons, et reste un cinquième du plancher de 5 Mo : il ne décide
+  jamais à lui seul de la facture. Valeur à valider avec la règle.
+- **L'ordre des requêtes** : d'abord `/folders` pour chaque bibliothèque,
+  puis les échantillons des titres, des albums et des artistes. Le nombre
+  de titres, exact, passe avant le poids des lignes, qui n'est qu'une
+  moyenne.
+- **Au budget**, la requête en cours s'annule, même au milieu d'une
+  réponse : l'estimation n'écrit rien et n'a pas de progression à garder.
+  Ce qu'elle a déjà reçu sert, ce qui est coupé s'oublie.
+- **Si les échantillons dépassent le budget**, la confirmation s'ouvre sans
+  volume : elle garde le nombre de titres, exact, et le plafond tombe à son
+  plancher, par exemple « 12 412 titres, volume inconnu. Le relevé
+  s'arrêtera vers 5 Mo pour vous redemander. » Une liste dont l'échantillon
+  n'est pas arrivé entier n'a pas de poids de référence : sa première page
+  se demande d'une ligne (Q13, plus haut).
+- **Si `/folders` lui-même dépasse le budget**, les comptes déjà reçus ne
+  font pas un total, et aucun échantillon n'est demandé : la confirmation
+  s'ouvre sans nombre de titres ni volume, avec le plafond à son plancher,
+  « Volume inconnu. Le relevé s'arrêtera vers 5 Mo pour vous
+  redemander. » Il faudrait plusieurs bibliothèques à des milliers de
+  dossiers chacune.
+- **Au plafond, sans estimation**, la nouvelle demande estime ce qui reste
+  avec les poids de ligne observés pendant le relevé, liste par liste,
+  comme plus haut ; une liste pas encore commencée y compte pour un poids
+  inconnu, et le texte dit « volume restant inconnu ». Le nouveau plafond
+  suit la même règle, plancher compris.
+
+Ainsi, aucun octet au-delà du budget ne part sans accord, et l'accord reste
+éclairé : l'utilisateur voit toujours où le relevé s'arrêtera.
+
+Si l'une des requêtes de l'estimation échoue, aucune
 confirmation ne s'ouvre : l'avis dit « Serveur injoignable » avec
 « Réessayer », comme un relevé en échec. Ici, « Réessayer » relance
 l'estimation, puis ouvre la confirmation, et non la relève par le flux :
