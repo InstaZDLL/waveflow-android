@@ -413,27 +413,10 @@ class TranscodeSeekingPlayerTest {
     }
 
     @Test
-    fun `repeter un titre joue depuis un segment repart du debut du morceau`() {
-        // R12 : laisser l'ExoPlayer répéter le flux rejouerait les dernières
-        // secondes du morceau sans fin.
-        faux.dureeUs = { item ->
-            if (streamOffsetOfRemoteUri(item.localConfiguration!!.uri) > 0L) Util.msToUs(112_000L) else C.TIME_UNSET
-        }
-        jouer(transcode())
-        lecteur.repeatMode = Player.REPEAT_MODE_ONE
-        lecteur.seekTo(133_000L)
-        ecouler()
-
-        faux.finirLeFlux()
-
-        assertEquals(0L, faux.dernierDecalage)
-        assertEquals(0L, lecteur.currentPosition)
-    }
-
-    @Test
     fun `repeter un titre joue depuis le debut ne relance rien`() {
-        // Le pendant du précédent : sans segment, la répétition de l'ExoPlayer
-        // est la bonne, et la remplacer couperait le son pour rien.
+        // R12 : sans segment, la répétition de l'ExoPlayer est la bonne, et la
+        // remplacer couperait le son pour rien. Celle d'un segment s'éprouve
+        // sur la vraie chaîne (`TranscodeRelaunchChainTest`).
         faux.dureeUs = { Util.msToUs(DUREE_MS) }
         jouer(transcode())
         lecteur.repeatMode = Player.REPEAT_MODE_ONE
