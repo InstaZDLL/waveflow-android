@@ -125,8 +125,15 @@ arrive.
 **R7. Natif quand ExoPlayer le peut, relance sinon.** Un saut se fait nativement
 si la piste courante du lecteur enveloppé est déplaçable — l'original, un
 transcodage entier déjà en cache. Sinon, relance avec `offset_ms`. Une fois un
-segment en cours, **tout** saut est une relance : le segment n'a pas de longueur
+segment en cours, tout saut est une relance : le segment n'a pas de longueur
 non plus.
+
+Une exception : **un saut au décalage exact du segment en cours** est un retour
+natif au début de son flux, que l'ExoPlayer redemande alors au serveur. Une
+relance y poserait la même URI : l'ExoPlayer mettrait la piste à jour sur place
+sans rien recharger, et le saut resterait sans effet (#61). C'est le cas de la
+boucle A-B à chaque tour après le premier (R15). Natif, ce saut n'attend pas les
+300 ms de R9.
 
 **R8. Jamais de `offset_ms` hors transcodage**, et un décalage borné à
 `[0, durée[` — le serveur refuse le reste en 422. Un saut à la toute fin se
@@ -166,8 +173,8 @@ observer :
 geste (`ViewConfiguration.getDoubleTapTimeout`). **Le prix est accepté :** tout
 saut dans un transcodage part 300 ms plus tard, et pendant ces 300 ms l'ancien
 flux continue de s'entendre alors que le curseur montre déjà la cible. Un saut
-natif ne paie rien. Chaque tour de la boucle A-B sur un transcodage (R15) paie
-ces 300 ms aussi. Le curseur de l'écran ne saute qu'au lâcher
+natif ne paie rien. Le premier tour de la boucle A-B sur un transcodage (R15)
+paie ces 300 ms aussi. Le curseur de l'écran ne saute qu'au lâcher
 (`onValueChangeFinished`) : un glissement n'est qu'un saut, la rafale vient des
 pressions répétées — boutons d'un casque, d'un volant, d'un contrôleur.
 
@@ -237,8 +244,9 @@ reposé sur une autre piste, ni sur la même piste rejouée depuis la file.
 ### Ce qui lit une position
 
 **R15. La boucle A-B lit et rembobine par l'enveloppe.** Sur un transcodage,
-chaque tour de boucle est une relance : une latence audible, **acceptée** dans
-cette première version.
+chaque tour de boucle redemande le flux — par une relance au premier, par un
+retour natif au début du segment ensuite (R7) : une latence audible,
+**acceptée** dans cette première version.
 
 **R16. Toute reprise de position passera par l'enveloppe.** Chacune passe par un
 saut de l'enveloppe, et non par une position de départ posée sur l'ExoPlayer :

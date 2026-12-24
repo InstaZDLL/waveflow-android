@@ -279,6 +279,10 @@ internal class TranscodeSeekingPlayer(
         val borne = bornerAuMorceau(cible, fenetre.mediaItem)
         when {
             natif -> player.seekTo(index, positionMs)
+            // Le début exact du segment en cours : le relancer donnerait la
+            // même URI, que l'ExoPlayer met à jour sur place sans rien
+            // recharger. Revenir au début de son flux le fait redemander.
+            borne == decalage -> player.seekTo(index, 0L)
             // La relance en attente reprendra le lecteur à son départ.
             index == player.currentMediaItemIndex && coalescenceMs > 0L -> return mettreEnAttente(fenetre, borne)
             else -> relancer(index, fenetre, borne)

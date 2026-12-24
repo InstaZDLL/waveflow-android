@@ -479,6 +479,55 @@ class TranscodeRelaunchChainTest {
         assertNull(lecteur.playerError)
     }
 
+    // --- Un segment qui finit, ou qu'on redemande (#61) ---
+
+    /**
+     * Le serveur rend le morceau, ou ce qu'il en reste à partir du décalage
+     * demandé ; redemandé depuis le début, il se tait. Le retour au début se lit
+     * ainsi sur un lecteur arrêté là, qui attend : la position bondit sur ce
+     * banc (voir [assertRouvertALOctetAtteint]), et une lecture qui repartirait
+     * pourrait finir une seconde fois avant qu'on l'ait vue.
+     */
+    private fun servirLeMorceau() {
+        repondre = { demande ->
+            if (demande.decalageMs == 0L && fluxDemandes(0L, demande.piste) > 1) {
+                MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+            } else {
+                flux(((DUREE_MS - demande.decalageMs) / 1_000L).toInt(), coupe = false)
+            }
+        }
+    }
+
+    /** Les flux demandés pour [piste] à partir de [decalageMs]. */
+    private fun fluxDemandes(decalageMs: Long, piste: String = PISTE): Int =
+        demandes.count { it.piste == piste && it.decalageMs == decalageMs }
+
+    private fun sauterA(cibleMs: Long) {
+        lecteur.seekTo(cibleMs)
+        attendre("la relance à $cibleMs") { fluxDemandes(cibleMs) == 1 }
+        attendre("la lecture après $cibleMs") { lecteur.currentPosition > cibleMs + 500L }
+    }
+
+    @Test
+    fun `revenir plusieurs fois au meme instant repart a chaque fois`() {
+        // R7 et R15 : la boucle A-B revient toujours en A, début du segment dès
+        // son premier tour. Le relancer là ne rechargeait rien : même URI.
+        servirLeMorceau()
+        jouer()
+        attendre("le morceau ouvert") { lecteur.bufferedPosition > 500L }
+        sauterA(MILIEU_MS)
+
+        for (tour in 2..4) {
+            attendre("B, au tour $tour") { lecteur.currentPosition > MILIEU_MS + 2_000L }
+            lecteur.seekTo(MILIEU_MS)
+            assertTrue("en A : ${lecteur.currentPosition}", lecteur.currentPosition in MILIEU_MS..MILIEU_MS + 1_000L)
+
+            attendre("le flux redemandé, au tour $tour") { fluxDemandes(MILIEU_MS) == tour }
+        }
+        laisserPartir()
+        assertEquals("un flux par tour", 4, fluxDemandes(MILIEU_MS))
+    }
+
     /**
      * Écoule les messages de toutes les boucles encore vivantes, sans avancer
      * l'horloge : ExoPlayer tient sa machine à états sur un fil à lui.
@@ -542,6 +591,8 @@ class TranscodeRelaunchChainTest {
         const val LAISSER_PARTIR_TOURS = 40
         const val LAISSER_PARTIR_PAS_MS = 500L
         const val LAISSER_PARTIR_PAUSE_MS = 50L
+
+        const val MILIEU_MS = 70_000L
 
         /** Le premier flux dure une minute, et se coupe en son milieu. */
         const val PREMIER_FLUX_S = 60
