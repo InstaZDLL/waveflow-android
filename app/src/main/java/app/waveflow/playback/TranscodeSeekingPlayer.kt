@@ -204,10 +204,13 @@ internal class TranscodeSeekingPlayer(
         }
 
         builder
-            // R4 : ExoPlayer retire ces commandes d'une piste non déplaçable.
+            // R4 : ExoPlayer retire ces commandes d'une piste non déplaçable, et
+            // « précédent » du premier titre de la file, qu'il tient pour un
+            // direct sans début où revenir.
             .setAvailableCommands(
                 etat.availableCommands.buildUpon()
                     .addAll(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, COMMAND_SEEK_BACK, COMMAND_SEEK_FORWARD)
+                    .add(COMMAND_SEEK_TO_PREVIOUS)
                     .build(),
             )
 
