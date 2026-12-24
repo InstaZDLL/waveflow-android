@@ -329,6 +329,7 @@ internal class TranscodeSeekingPlayer(
         if (fenetre.uid != saut.fenetre) return
 
         remplacer(index, fenetre, saut.cibleMs)
+        quitterLaFin(index)
         reprendreApresUnePanne() // Le flux quitté a pu échouer avant le geste ou pendant l'attente.
         // Le lecteur enveloppé a déjà notifié son remplacement, dans l'appel
         // même : l'état relu ici le porte. Le drapeau ne vit que le temps de
@@ -447,10 +448,21 @@ internal class TranscodeSeekingPlayer(
         return true
     }
 
+    /**
+     * R9 : un lecteur arrivé au bout de la file joue la relance qu'on lui
+     * demande. Remplacer sa piste ne suffit pas : l'ExoPlayer ne quitte
+     * `STATE_ENDED` que sur un saut, et garderait la nouvelle source sans
+     * jamais la charger.
+     */
+    private fun quitterLaFin(index: Int) {
+        if (player.playbackState == STATE_ENDED) player.seekTo(index, 0L)
+    }
+
     private fun relancer(index: Int, fenetre: Timeline.Window, decalageMs: Long) {
         remplacer(index, fenetre, decalageMs)
 
         if (index == player.currentMediaItemIndex) {
+            quitterLaFin(index)
             // R6 : annoncé tout de suite, le curseur ne revient pas en arrière.
             sautAnnonce = decalageMs
         } else {
