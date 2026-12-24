@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -498,6 +499,17 @@ class TranscodeRelaunchChainTest {
         }
     }
 
+    /** Le début du morceau redemandé une seule fois, et le lecteur qui l'attend pour jouer. */
+    private fun assertRepartDuDebut() {
+        attendre("le début redemandé") { fluxDemandes(0L) == 2 }
+        laisserPartir()
+
+        assertEquals("à l'ouverture, puis au retour", 2, fluxDemandes(0L))
+        assertEquals(0L, lecteur.currentPosition)
+        assertEquals(Player.STATE_BUFFERING, lecteur.playbackState)
+        assertTrue(lecteur.playWhenReady)
+    }
+
     /** Les flux demandés pour [piste] à partir de [decalageMs]. */
     private fun fluxDemandes(decalageMs: Long, piste: String = PISTE): Int =
         demandes.count { it.piste == piste && it.decalageMs == decalageMs }
@@ -506,6 +518,15 @@ class TranscodeRelaunchChainTest {
         lecteur.seekTo(cibleMs)
         attendre("la relance à $cibleMs") { fluxDemandes(cibleMs) == 1 }
         attendre("la lecture après $cibleMs") { lecteur.currentPosition > cibleMs + 500L }
+    }
+
+    /** Joue le dernier morceau de la file, relancé près de sa fin, jusqu'au bout. */
+    private fun finirSurUnSegment() {
+        servirLeMorceau()
+        jouer()
+        attendre("le morceau ouvert") { lecteur.bufferedPosition > 500L }
+        sauterA(PRES_DE_LA_FIN_MS)
+        attendre("la fin de la file") { lecteur.playbackState == Player.STATE_ENDED }
     }
 
     @Test
@@ -526,6 +547,44 @@ class TranscodeRelaunchChainTest {
         }
         laisserPartir()
         assertEquals("un flux par tour", 4, fluxDemandes(MILIEU_MS))
+    }
+
+    @Test
+    fun `lecture, sur un segment fini, repart du debut d'un seul appui`() {
+        // R9 : la relance remplaçait la piste d'un lecteur fini, qui le restait.
+        finirSurUnSegment()
+
+        Util.handlePlayButtonAction(lecteur)
+
+        assertRepartDuDebut()
+    }
+
+    @Test
+    fun `un saut au curseur, sur un segment fini, repart de la cible`() {
+        finirSurUnSegment()
+
+        sauterA(MILIEU_MS)
+
+        assertEquals(Player.STATE_READY, lecteur.playbackState)
+    }
+
+    @Test
+    fun `un saut au curseur, sur un morceau fini sans segment, repart de la cible`() {
+        repondre = { flux(2, coupe = false) }
+        jouer()
+        attendre("la fin de la file") { lecteur.playbackState == Player.STATE_ENDED }
+
+        servirLeMorceau()
+        sauterA(MILIEU_MS)
+    }
+
+    @Test
+    fun `precedent, sur un segment fini, repart du debut`() {
+        finirSurUnSegment()
+
+        lecteur.seekToPrevious()
+
+        assertRepartDuDebut()
     }
 
     /**
@@ -593,6 +652,9 @@ class TranscodeRelaunchChainTest {
         const val LAISSER_PARTIR_PAUSE_MS = 50L
 
         const val MILIEU_MS = 70_000L
+
+        /** Trois secondes avant la fin : le segment est chargé en entier bien avant de finir. */
+        const val PRES_DE_LA_FIN_MS = DUREE_MS - 3_000L
 
         /** Le premier flux dure une minute, et se coupe en son milieu. */
         const val PREMIER_FLUX_S = 60

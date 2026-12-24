@@ -165,6 +165,10 @@ observer :
   demandé (`stop`)
   se respecte, même après une panne : le lecteur en garde l'erreur, et
   l'enveloppe retient donc elle-même d'où vient l'arrêt ;
+- si le lecteur est **au bout de la file**, la relance l'en sort : l'ExoPlayer ne
+  quitte `STATE_ENDED` que sur un saut, jamais sur un remplacement. Sans cela,
+  « Lecture » sur un dernier morceau fini dans un segment demandait deux appuis,
+  et le curseur ou « précédent » restaient sans effet (#61) ;
 - les relances que l'enveloppe décide seule — la répétition d'un segment (R12),
   le marqueur rendu nu à la piste quittée (R14) — ne sont pas retardées : ce ne
   sont pas des sauts.
