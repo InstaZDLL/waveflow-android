@@ -89,6 +89,15 @@ voyagera dans `MediaMetadata.durationMs`.
 que la commande de saut existe pour tous les contrôleurs — application,
 notification, Android Auto.
 
+Elle est aussi annoncée **non directe**, quand le catalogue en connaît la durée.
+Media3 tient pour un direct tout flux sans longueur ni durée
+(`ProgressiveMediaPeriod`), donc tout transcodage en direct ; et d'un direct, la
+session ne remet au système ni position, ni vitesse, ni commande de saut
+(`MediaSessionLegacyStub`). La notification, l'écran externe et tout ce qui lit
+cette session restaient à 0:00 (#61), alors que l'application, qui passe par le
+`MediaController` de Media3, voyait juste. « Précédent » manquait de même au
+premier titre d'une file : l'enveloppe le rend. Une radio reste un direct.
+
 **R5. La relance n'est pas un changement de piste.** Ni la session ni les
 écouteurs du service ne voient de transition.
 
@@ -420,7 +429,9 @@ dont on pilote l'état : piste déplaçable ou non, position, durée, identifian
 fin de flux. Les règles R2 à R8 et R10 à R14 s'y vérifient une à une. **R1 se vérifie en plus sur la
 vraie chaîne** service + `MediaController` (`PlaybackServiceSeekTest`) : c'est la
 session qui doit annoncer la durée du catalogue et la commande de saut, pas
-seulement l'enveloppe. R10 et R11 s'éprouvent sur la chaîne de
+seulement l'enveloppe. Le même test lit l'état remis à la session **du système**,
+que le `MediaController` ne montre pas, sur un flux réellement ouvert : Media3 ne
+le tient pour un direct qu'alors (R4). R10 et R11 s'éprouvent sur la chaîne de
 lecture réelle face à un `MockWebServer`, comme `RemoteMediaCacheTest`.
 
 **R9 et R17 à R24 s'éprouvent sur la vraie chaîne de lecture**
