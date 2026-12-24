@@ -205,6 +205,30 @@ viendra éventuellement plus tard — pas dans cette première version.
 segment. Laisser `REPEAT_MODE_ONE` à ExoPlayer pendant un segment rejouerait ses
 dernières secondes sans fin — le piège payé par Resonus (`applyLoop`).
 
+L'ExoPlayer ne doit même pas **préparer** cette répétition : il la charge
+d'avance, plusieurs fois de suite tant que le reste du morceau est plus court que
+son tampon, et chaque fois est un transcodage de plus au serveur (#61, cinq
+demandes du même segment). Tant qu'un segment qui se répéterait est la piste
+courante — le titre répété, ou une file d'un seul titre sous « tout répéter » —,
+la répétition est donc suspendue sur l'ExoPlayer, qui s'arrête de lui-même au
+bout du segment (`pauseAtEndOfMediaItems`) ; l'enveloppe repart alors du début.
+Ce qu'on doit observer :
+
+- une seule demande au serveur pour le segment, une seule pour le retour ;
+- la répétition publiée est toujours celle qu'on a choisie, et la pause du bout
+  n'est jamais publiée ;
+- une pause demandée — par l'utilisateur, par la minuterie de veille — à
+  l'instant où le segment finit se respecte ; la lecture reprise repart du début
+  du morceau, jamais de la piste suivante ;
+- le retour s'annonce comme une répétition (`MEDIA_ITEM_TRANSITION_REASON_REPEAT`),
+  une fois : l'historique y compte une nouvelle écoute ;
+- l'ExoPlayer retrouve la répétition dès que la piste courante n'est plus un tel
+  segment.
+
+**Le prix :** pendant ce segment, la suivante de l'ExoPlayer est la piste
+suivante de la file, s'il y en a une ; il peut la préparer d'avance pour rien,
+une fois.
+
 Toute relance passe par un remplacement, que l'ExoPlayer fait en ajoutant la
 nouvelle source juste après l'ancienne, puis en retirant l'ancienne ; il envoie
 au fil de lecture l'ordre aléatoire de **chacune** de ces deux étapes. Deux
@@ -457,6 +481,9 @@ Ce qui suppose une fin de flux — l'original d'un repli qui se répète — ou 
 refus tombé à un instant précis — pendant les 300 ms d'un saut en attente —
 s'éprouve face au lecteur factice (`TranscodeSeekingPlayerTest`), qui appelle le
 repli lui-même.
+La fin d'un segment — répété (R12), dernier de la file (R9) — et le retour à son
+début (R7) s'éprouvent sur `TranscodeRelaunchChainTest`, en comptant les
+demandes reçues : le lecteur factice ne prépare rien d'avance, et ne finit pas.
 L'ordre aléatoire après un remplacement (R12, R14) s'éprouve sur la même
 chaîne, `TranscodeRelaunchChainTest` : le lecteur factice remplace une piste sur
 place et ne peut pas le déranger. L'ExoPlayer tire son ordre sans graine ; une
@@ -498,6 +525,10 @@ Ce qui n'est **pas** éprouvé :
 - **Le saut en attente quand le lecteur est relâché, ou quand le segment finit
   et se répète (R12)** : les deux annulations sont posées, aucun test ne les
   vise.
+- **La course entre une pause et la fin d'un segment répété (R12)** : elle est
+  lue dans les sources de Media3, non reproduite. Les tests en provoquent les
+  deux issues à la main — le bout annoncé alors qu'on est en pause, la suivante
+  atteinte sans arrêt — et n'éprouvent que ce que l'enveloppe en fait.
 - **La liaison au moment du refus** : le test injecte la réponse ; seule la
   lecture des capacités du réseau est éprouvée à part (`UnmeteredLinkTest`),
   sur les ombres de Robolectric.

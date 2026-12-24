@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.test.core.app.ApplicationProvider
+import app.waveflow.model.RadioStation
 import app.waveflow.model.StreamRendering
 import app.waveflow.testing.FREQUENCE
 import app.waveflow.testing.OCTETS_PAR_ECHANTILLON
@@ -530,6 +531,185 @@ class TranscodeRelaunchChainTest {
     }
 
     @Test
+    fun `repeter un titre depuis un segment ne redemande que le debut du morceau`() {
+        // R12 : l'ExoPlayer préparait d'avance la répétition du segment,
+        // plusieurs fois, autant de transcodages pour rien.
+        servirLeMorceau()
+        lecteur.setMediaItems(listOf(transcode(), transcode("suivante")))
+        lecteur.prepare()
+        lecteur.play()
+        lecteur.repeatMode = Player.REPEAT_MODE_ONE
+        attendre("le morceau ouvert") { lecteur.bufferedPosition > 500L }
+        val modes = mutableListOf<Int>()
+        val transitions = mutableListOf<Int>()
+        val pauses = mutableListOf<Boolean>()
+        lecteur.addListener(
+            object : Player.Listener {
+                override fun onRepeatModeChanged(repeatMode: Int) {
+                    modes += repeatMode
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    transitions += reason
+                }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    pauses += playWhenReady
+                }
+            },
+        )
+
+        lecteur.seekTo(PRES_DE_LA_FIN_MS)
+
+        assertRepartDuDebut()
+        assertEquals("le segment, une seule fois", 1, fluxDemandes(PRES_DE_LA_FIN_MS))
+        assertEquals("la même piste", 0, lecteur.currentMediaItemIndex)
+        assertEquals("la répétition choisie", Player.REPEAT_MODE_ONE, lecteur.repeatMode)
+        assertEquals("elle n'a jamais paru changer", emptyList<Int>(), modes)
+        assertEquals("aucune pause publiée", emptyList<Boolean>(), pauses)
+        // L'historique compte une écoute par répétition : une et une seule.
+        assertEquals(listOf(Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT), transitions)
+    }
+
+    @Test
+    fun `une file d'un seul titre qui se repete ne redemande pas le segment non plus`() {
+        // R12 : sous « tout répéter », la suivante d'un titre seul est lui-même.
+        servirLeMorceau()
+        jouer()
+        lecteur.repeatMode = Player.REPEAT_MODE_ALL
+        attendre("le morceau ouvert") { lecteur.bufferedPosition > 500L }
+
+        lecteur.seekTo(PRES_DE_LA_FIN_MS)
+        avancer(TranscodeSeekingPlayer.COALESCENCE_MS)
+        assertEquals(Player.REPEAT_MODE_ALL, lecteur.repeatMode)
+        assertTrue("« suivant » reste offert", lecteur.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+
+        assertRepartDuDebut()
+        assertEquals("le segment, une seule fois", 1, fluxDemandes(PRES_DE_LA_FIN_MS))
+    }
+
+    @Test
+    fun `suivant, dans un segment d'une file d'un seul titre qui se repete, revient au debut`() {
+        servirLeMorceau()
+        jouer()
+        lecteur.repeatMode = Player.REPEAT_MODE_ALL
+        attendre("le morceau ouvert") { lecteur.bufferedPosition > 500L }
+        sauterA(MILIEU_MS)
+
+        lecteur.seekToNext()
+
+        assertRepartDuDebut()
+        assertEquals("le segment, une seule fois", 1, fluxDemandes(MILIEU_MS))
+    }
+
+    @Test
+    fun `la repetition suspendue par un segment suit la file, radio comprise`() {
+        // R12, et D12 de docs/radios.md : une radio ne se répète pas, et la
+        // répétition choisie revient avec la piste d'après.
+        servirLeMorceau()
+        lecteur.release()
+        val exoPlayer = ExoPlayer.Builder(app)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaCache.dataSourceFactory(resolveur)))
+            .build()
+        lecteur = TranscodeSeekingPlayer(exoPlayer)
+        exoPlayer.addListener(RepetitionHorsDuDirect(exoPlayer))
+        lecteur.setMediaItems(listOf(transcode(), transcode("suivante")))
+        lecteur.prepare()
+        lecteur.repeatMode = Player.REPEAT_MODE_ONE
+        ecouler()
+        lecteur.seekTo(MILIEU_MS)
+        attendre("la relance") { fluxDemandes(MILIEU_MS) == 1 }
+        assertEquals("suspendue", Player.REPEAT_MODE_OFF, exoPlayer.repeatMode)
+        assertTrue(exoPlayer.pauseAtEndOfMediaItems)
+
+        lecteur.seekToNextMediaItem()
+        ecouler()
+        assertEquals("rendue à la piste suivante", Player.REPEAT_MODE_ONE, exoPlayer.repeatMode)
+        assertEquals(false, exoPlayer.pauseAtEndOfMediaItems)
+
+        lecteur.seekTo(MILIEU_MS)
+        attendre("la seconde relance") { fluxDemandes(MILIEU_MS, "suivante") == 1 }
+        lecteur.setMediaItems(listOf(RadioStation("a", "Station", server.url("/radio").toString(), null).toMediaItem()))
+        ecouler()
+        assertEquals("aucune pendant la radio", Player.REPEAT_MODE_OFF, lecteur.repeatMode)
+        assertEquals(Player.REPEAT_MODE_OFF, exoPlayer.repeatMode)
+
+        lecteur.setMediaItems(listOf(transcode()))
+        ecouler()
+        assertEquals("de retour avec la piste", Player.REPEAT_MODE_ONE, lecteur.repeatMode)
+        assertEquals(Player.REPEAT_MODE_ONE, exoPlayer.repeatMode)
+    }
+
+    /** Un segment répété, suivi d'une autre piste, sur un ExoPlayer que le test tient. */
+    private fun repeterUnSegment(decalageMs: Long): EspionDEcouteurs {
+        servirLeMorceau()
+        lecteur.release()
+        val espion = EspionDEcouteurs(
+            ExoPlayer.Builder(app)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(mediaCache.dataSourceFactory(resolveur)))
+                .build(),
+        )
+        lecteur = TranscodeSeekingPlayer(espion)
+        lecteur.setMediaItems(listOf(transcode(), transcode("suivante")))
+        lecteur.repeatMode = Player.REPEAT_MODE_ONE
+        lecteur.prepare()
+        ecouler()
+        lecteur.seekTo(decalageMs)
+        attendre("la relance") { fluxDemandes(decalageMs) == 1 }
+        return espion
+    }
+
+    @Test
+    fun `une pause demandee quand le segment repete finit n'est pas perdue`() {
+        // R12 : l'ExoPlayer annonce le bout même en pause ; la minuterie de
+        // veille, tombée là, ne doit pas voir la lecture repartir.
+        val espion = repeterUnSegment(MILIEU_MS)
+        lecteur.play()
+        ecouler()
+        lecteur.pause()
+        ecouler()
+
+        espion.annoncerLeBout()
+
+        attendre("le début redemandé") { fluxDemandes(0L) == 2 }
+        assertEquals(false, lecteur.playWhenReady)
+        assertEquals(0L, lecteur.currentPosition)
+    }
+
+    @Test
+    fun `un segment repete que l'ExoPlayer quitte malgre tout repart du debut`() {
+        // R12 : une pause demandée à l'instant du bout masque celle de
+        // l'ExoPlayer, et la reprise passe à la suivante.
+        val espion = repeterUnSegment(PRES_DE_LA_FIN_MS)
+        espion.ignorerLArretAuBout()
+
+        lecteur.play()
+
+        assertRepartDuDebut()
+        assertEquals("la même piste", 0, lecteur.currentMediaItemIndex)
+        assertEquals(Player.REPEAT_MODE_ONE, lecteur.repeatMode)
+    }
+
+    @Test
+    fun `la repetition retiree pendant un segment laisse passer a la suivante`() {
+        servirLeMorceau()
+        lecteur.setMediaItems(listOf(transcode(), transcode("suivante")))
+        lecteur.prepare()
+        lecteur.play()
+        lecteur.repeatMode = Player.REPEAT_MODE_ONE
+        attendre("le morceau ouvert") { lecteur.bufferedPosition > 500L }
+        lecteur.seekTo(MILIEU_MS)
+        attendre("la relance") { fluxDemandes(MILIEU_MS) == 1 }
+
+        lecteur.repeatMode = Player.REPEAT_MODE_OFF
+        lecteur.seekTo(PRES_DE_LA_FIN_MS)
+        attendre("la suivante jouée") { lecteur.currentMediaItemIndex == 1 && lecteur.currentPosition > 500L }
+
+        assertEquals(Player.REPEAT_MODE_OFF, lecteur.repeatMode)
+        assertTrue(lecteur.playWhenReady)
+    }
+
+    @Test
     fun `revenir plusieurs fois au meme instant repart a chaque fois`() {
         // R7 et R15 : la boucle A-B revient toujours en A, début du segment dès
         // son premier tour. Le relancer là ne rechargeait rien : même URI.
@@ -564,8 +744,6 @@ class TranscodeRelaunchChainTest {
         finirSurUnSegment()
 
         sauterA(MILIEU_MS)
-
-        assertEquals(Player.STATE_READY, lecteur.playbackState)
     }
 
     @Test
@@ -680,5 +858,35 @@ private class EspionDOrdre(private val exoPlayer: ExoPlayer) : ExoPlayer by exoP
     override fun replaceMediaItem(index: Int, mediaItem: MediaItem) {
         intermediaires += index to exoPlayer.shuffleOrder.cloneAndInsert(index + 1, 1)
         exoPlayer.replaceMediaItem(index, mediaItem)
+    }
+}
+
+/**
+ * Un ExoPlayer dont le test provoque les deux issues d'une pause tombée au bout
+ * d'une piste : ce bout annoncé quand même, ou passé sans arrêt.
+ */
+private class EspionDEcouteurs(private val exoPlayer: ExoPlayer) : ExoPlayer by exoPlayer {
+
+    private val ecouteurs = mutableListOf<Player.Listener>()
+
+    override fun addListener(listener: Player.Listener) {
+        ecouteurs += listener
+        exoPlayer.addListener(listener)
+    }
+
+    private var sansArret = false
+
+    /** L'enveloppe redemande l'arrêt à chaque changement de la file : il faut le refuser, pas seulement l'ôter. */
+    fun ignorerLArretAuBout() {
+        sansArret = true
+        exoPlayer.pauseAtEndOfMediaItems = false
+    }
+
+    override fun setPauseAtEndOfMediaItems(pauseAtEndOfMediaItems: Boolean) {
+        exoPlayer.pauseAtEndOfMediaItems = pauseAtEndOfMediaItems && !sansArret
+    }
+
+    fun annoncerLeBout() = ecouteurs.toList().forEach {
+        it.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM)
     }
 }

@@ -36,6 +36,7 @@ import com.google.common.util.concurrent.ListenableFuture
  * @param coalescenceMs ce qu'une relance demandée par un saut attend avant de
  *   partir, pour qu'un saut suivant la remplace (R9).
  */
+@Suppress("TooManyFunctions") // Une réécriture par commande du lecteur que l'enveloppe corrige.
 internal class TranscodeSeekingPlayer(
     player: Player,
     private val coalescenceMs: Long = COALESCENCE_MS,
@@ -67,8 +68,23 @@ internal class TranscodeSeekingPlayer(
      */
     private var arreteSurErreur = false
 
-    /** La cible d'une relance, à annoncer comme un saut à la place de la discontinuité qu'elle provoque. */
-    private var sautAnnonce: Long? = null
+    /** Ce qu'il faut annoncer à la place de la discontinuité que provoque une relance. */
+    private var sautAnnonce: SautAnnonce? = null
+
+    /** Le lecteur enveloppé, quand c'en est un : lui seul sait s'arrêter au bout d'une piste (R12). */
+    private val exoPlayer = player as? ExoPlayer
+
+    /**
+     * La répétition choisie, tant que l'ExoPlayer ne la tient pas lui-même
+     * (R12) ; `null` quand il la tient. Voir [accorderLaRepetition].
+     */
+    private var repetitionSuspendue: @Player.RepeatMode Int? = null
+
+    /** Le dernier `playWhenReady` annoncé : une pause demandée se distingue ainsi de celle du bout d'un segment. */
+    private var lectureVoulue = player.playWhenReady
+
+    /** Vrai le temps d'un remplacement : la piste courante n'a pas encore son décalage. */
+    private var enRemplacement = false
 
     /** Vrai quand un flux vient de finir et de reprendre sur la même piste : R12. */
     private var segmentRepete = false
@@ -117,8 +133,26 @@ internal class TranscodeSeekingPlayer(
                     // répète — garde son identifiant logique : sans cela, les
                     // reprises de l'écoute d'avant compteraient encore.
                     reprises = null
-                    if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex) segmentRepete = true
+                    if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex) {
+                        segmentRepete = true
+                    } else if (repetitionSuspendue != null) {
+                        revenirAuSegmentQuitte(oldPosition.mediaItemIndex)
+                    }
                 }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    val jouait = lectureVoulue
+                    lectureVoulue = playWhenReady
+                    if (reason == PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) enchainerLeSegmentFini(jouait)
+                }
+
+                // Rappels individuels, livrés dans l'appel qui change la file :
+                // la répétition est rendue avant que quiconque la relise.
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = accorderLaRepetition()
+
+                override fun onTimelineChanged(timeline: Timeline, reason: Int) = accorderLaRepetition()
+
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = accorderLaRepetition()
 
                 override fun onPlayerError(error: PlaybackException) {
                     arreteSurErreur = true
@@ -168,6 +202,7 @@ internal class TranscodeSeekingPlayer(
         }
         val builder = etat.buildUpon().setPlaylist(logique, etat.currentTracks, metadonnees)
         if (radio != null) builder.setAvailableCommands(etat.availableCommands.duDirect())
+        repetitionSuspendue?.let(builder::setRepeatMode)
         if (!brute.isEmpty) corrigerLaPisteCourante(etat, logique, builder)
         return builder.build()
     }
@@ -211,13 +246,18 @@ internal class TranscodeSeekingPlayer(
                 etat.availableCommands.buildUpon()
                     .addAll(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, COMMAND_SEEK_BACK, COMMAND_SEEK_FORWARD)
                     .add(COMMAND_SEEK_TO_PREVIOUS)
+                    // R12 : ce que l'ExoPlayer offre d'une file d'un seul titre
+                    // qui se répète, et retire quand sa répétition est suspendue.
+                    .addIf(COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, repetitionSuspendue == REPEAT_MODE_ALL)
+                    .addIf(COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, repetitionSuspendue == REPEAT_MODE_ALL)
+                    .addIf(COMMAND_SEEK_TO_NEXT, repetitionSuspendue == REPEAT_MODE_ALL)
                     .build(),
             )
 
         val saut = sautAnnonce
         if (saut != null) {
             sautAnnonce = null
-            builder.setPositionDiscontinuity(DISCONTINUITY_REASON_SEEK, saut)
+            builder.setPositionDiscontinuity(saut.raison, saut.positionMs)
         } else if (relanceTue) {
             builder.clearPositionDiscontinuity()
         } else if (etat.hasPositionDiscontinuity) {
@@ -259,6 +299,15 @@ internal class TranscodeSeekingPlayer(
             // l'ordre aléatoire.
             COMMAND_SEEK_TO_PREVIOUS ->
                 if (mediaItemIndex == courant) allerA(courant, 0L) else player.seekToPreviousMediaItem()
+
+            // R12 : la file d'un seul titre qui se répète ramène à lui-même. La
+            // répétition suspendue, l'ExoPlayer n'y verrait plus de suivante.
+            COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM ->
+                if (mediaItemIndex == courant && repetitionSuspendue != null) {
+                    allerA(courant, 0L)
+                } else {
+                    return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+                }
 
             else -> return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
         }
@@ -310,7 +359,7 @@ internal class TranscodeSeekingPlayer(
     private fun mettreEnAttente(fenetre: Timeline.Window, cibleMs: Long) {
         sautEnAttente = SautEnAttente(fenetre.uid, cibleMs)
         // R6 : annoncé tout de suite, le curseur ne revient pas en arrière.
-        sautAnnonce = cibleMs
+        sautAnnonce = SautAnnonce(cibleMs)
         minuterie.postDelayed(lancerLeSautEnAttente, coalescenceMs)
     }
 
@@ -458,13 +507,18 @@ internal class TranscodeSeekingPlayer(
         if (player.playbackState == STATE_ENDED) player.seekTo(index, 0L)
     }
 
-    private fun relancer(index: Int, fenetre: Timeline.Window, decalageMs: Long) {
+    private fun relancer(
+        index: Int,
+        fenetre: Timeline.Window,
+        decalageMs: Long,
+        raison: @Player.DiscontinuityReason Int = DISCONTINUITY_REASON_SEEK,
+    ) {
         remplacer(index, fenetre, decalageMs)
 
         if (index == player.currentMediaItemIndex) {
             quitterLaFin(index)
             // R6 : annoncé tout de suite, le curseur ne revient pas en arrière.
-            sautAnnonce = decalageMs
+            sautAnnonce = SautAnnonce(decalageMs, raison)
         } else {
             player.seekTo(index, 0L)
         }
@@ -504,15 +558,16 @@ internal class TranscodeSeekingPlayer(
      * ajoutées plus tard.
      *
      * Sous `REPEAT_MODE_ONE`, la suivante de l'ancienne est l'ancienne elle-même,
-     * retirée : il s'arrêtait. La répétition est suspendue le temps du
-     * remplacement.
+     * retirée : il s'arrêtait. La répétition est donc suspendue ; [remplacerPar]
+     * la rend ensuite, sauf à un segment (R12).
      */
     private fun remplacerSansDeranger(index: Int, item: MediaItem) {
         val courante = index == player.currentMediaItemIndex
-        val repetition = player.repeatMode
-        val exoPlayer = player as? ExoPlayer
         val ordre = exoPlayer?.shuffleOrder
-        if (courante && repetition != REPEAT_MODE_OFF) player.repeatMode = REPEAT_MODE_OFF
+        if (courante && player.repeatMode != REPEAT_MODE_OFF) {
+            repetitionSuspendue = player.repeatMode
+            player.repeatMode = REPEAT_MODE_OFF
+        }
         if (ordre != null) exoPlayer.setShuffleOrder(OrdreEnPlace.de(ordre))
         try {
             player.replaceMediaItem(index, item)
@@ -520,8 +575,85 @@ internal class TranscodeSeekingPlayer(
             // Un remplacement interrompu entre ses deux étapes laisserait une
             // longueur que l'ordre relevé ne couvre plus (garde non éprouvée).
             if (ordre != null && exoPlayer.shuffleOrder.length == ordre.length) exoPlayer.shuffleOrder = ordre
-            if (courante && repetition != REPEAT_MODE_OFF) player.repeatMode = repetition
         }
+    }
+
+    /**
+     * R12 : ne laisse pas l'ExoPlayer répéter un segment.
+     *
+     * Il préparerait la répétition d'avance, et le reste d'un morceau étant
+     * court, plusieurs fois de suite : autant de transcodages demandés au
+     * serveur, pour un flux qu'on ne veut pas réentendre. Tant que le segment
+     * est la courante, l'ExoPlayer ne répète donc rien et s'arrête au bout
+     * (`pauseAtEndOfMediaItems`), sans passer à la suivante ; c'est
+     * [enchainerLeSegmentFini] qui repart du début. La répétition choisie est
+     * gardée ici, et c'est elle que l'enveloppe publie ; l'ExoPlayer la
+     * retrouve dès que la courante n'est plus un segment qui se répéterait.
+     */
+    private fun accorderLaRepetition() {
+        if (enRemplacement) return
+        val voulue = repetitionSuspendue ?: player.repeatMode
+        if (repeteraitUnSegment(voulue)) {
+            repetitionSuspendue = voulue
+            exoPlayer?.pauseAtEndOfMediaItems = true
+            player.repeatMode = REPEAT_MODE_OFF
+        } else if (repetitionSuspendue != null) {
+            repetitionSuspendue = null
+            exoPlayer?.pauseAtEndOfMediaItems = false
+            player.repeatMode = voulue
+        }
+    }
+
+    /**
+     * Vrai si, sous [repetition], ce qui suit la courante est elle-même alors
+     * qu'elle joue un segment : le titre répété, ou une file d'un seul titre.
+     */
+    private fun repeteraitUnSegment(repetition: @Player.RepeatMode Int): Boolean {
+        val fenetre = transcodageCourant()?.takeIf { exoPlayer != null } ?: return false
+        if ((decalages[fenetre.uid] ?: 0L) == 0L) return false
+        val index = player.currentMediaItemIndex
+        return player.currentTimeline.getNextWindowIndex(index, repetition, player.shuffleModeEnabled) == index
+    }
+
+    /**
+     * R12 : le segment qu'on répète est fini, et l'ExoPlayer s'est mis en pause
+     * à son bout. Le morceau repart du début, et s'annonce comme une
+     * répétition : c'est une nouvelle écoute pour l'historique.
+     *
+     * Appelé dans le rappel de l'ExoPlayer, avant que l'enveloppe ne relise
+     * l'état (R23) : la pause n'est jamais publiée. Si la répétition vient
+     * d'être retirée, la lecture continue simplement.
+     *
+     * @param jouait faux si une pause était déjà demandée — l'utilisateur, la
+     *   minuterie de veille — quand le bout a été atteint : elle se respecte.
+     */
+    private fun enchainerLeSegmentFini(jouait: Boolean) {
+        if (repetitionSuspendue != null) {
+            reprises = null
+            repartirDuDebut(DISCONTINUITY_REASON_AUTO_TRANSITION)
+        }
+        if (jouait) player.play()
+    }
+
+    /**
+     * R12 : l'ExoPlayer a quitté le segment qu'on répète pour la piste suivante.
+     *
+     * Il s'arrête d'ordinaire à son bout ; mais une pause demandée à cet instant
+     * masque la sienne, et la lecture reprise passe outre. Le morceau repart du
+     * début, comme si le bout avait été vu.
+     */
+    private fun revenirAuSegmentQuitte(index: Int) {
+        val timeline = player.currentTimeline
+        if (index >= timeline.windowCount) return
+        relancer(index, timeline.getWindow(index, Timeline.Window()), 0L)
+        sautAnnonce = SautAnnonce(0L, DISCONTINUITY_REASON_AUTO_TRANSITION)
+    }
+
+    /** R12 : la répétition choisie, que l'ExoPlayer la tienne ou non. Voir [accorderLaRepetition]. */
+    override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
+        repetitionSuspendue = repeatMode
+        accorderLaRepetition()
+        return Futures.immediateVoidFuture()
     }
 
     /**
@@ -536,15 +668,21 @@ internal class TranscodeSeekingPlayer(
         val periodeBrute = avant.getUidOfPeriod(fenetre.firstPeriodIndex)
         val periodeLogique = periodesLogiques[periodeBrute] ?: periodeBrute
 
-        remplacerSansDeranger(index, item)
+        enRemplacement = true
+        try {
+            remplacerSansDeranger(index, item)
 
-        val apres = player.currentTimeline
-        val nouvelle = apres.getWindow(index, Timeline.Window())
-        fenetresLogiques[nouvelle.uid] = fenetreLogique
-        periodesLogiques[apres.getUidOfPeriod(nouvelle.firstPeriodIndex)] = periodeLogique
-        val decalageMs = item.localConfiguration?.uri?.let(::streamOffsetOfRemoteUri) ?: 0L
-        if (decalageMs > 0L) decalages[nouvelle.uid] = decalageMs
-        return nouvelle.uid
+            val apres = player.currentTimeline
+            val nouvelle = apres.getWindow(index, Timeline.Window())
+            fenetresLogiques[nouvelle.uid] = fenetreLogique
+            periodesLogiques[apres.getUidOfPeriod(nouvelle.firstPeriodIndex)] = periodeLogique
+            val decalageMs = item.localConfiguration?.uri?.let(::streamOffsetOfRemoteUri) ?: 0L
+            if (decalageMs > 0L) decalages[nouvelle.uid] = decalageMs
+            return nouvelle.uid
+        } finally {
+            enRemplacement = false
+            accorderLaRepetition()
+        }
     }
 
     /**
@@ -583,9 +721,11 @@ internal class TranscodeSeekingPlayer(
      * Ce que défait un morceau qui recommence : un saut en attente (R9), un
      * segment (R12), un repli sur l'original (R22).
      *
+     * @param raison ce que la relance d'un segment annonce : un saut, ou la
+     *   répétition elle-même quand rien d'autre ne l'a dite.
      * @return vrai si l'état est à relire.
      */
-    private fun repartirDuDebut(): Boolean {
+    private fun repartirDuDebut(raison: @Player.DiscontinuityReason Int = DISCONTINUITY_REASON_SEEK): Boolean {
         val courant = player.currentMediaItemIndex
         val courante = player.currentTimeline
         // Bornée comme dans [allerA] : la file peut s'être vidée entre la
@@ -606,10 +746,10 @@ internal class TranscodeSeekingPlayer(
             // redemande le rendu choisi, depuis le début.
             rendu != null -> {
                 remplacerPar(courant, fenetre, fenetre.mediaItem.withRendering(rendu))
-                sautAnnonce = 0L
+                sautAnnonce = SautAnnonce(0L, raison)
             }
 
-            (decalages[fenetre.uid] ?: 0L) > 0L -> relancer(courant, fenetre, 0L)
+            (decalages[fenetre.uid] ?: 0L) > 0L -> relancer(courant, fenetre, 0L, raison)
 
             // L'état déjà relu pour cette salve annonce encore la cible de
             // l'attente : sans relecture, le curseur y resterait.
@@ -703,6 +843,12 @@ internal class TranscodeSeekingPlayer(
 
     /** Une relance demandée, par l'identifiant brut de la fenêtre qu'elle vise. */
     private data class SautEnAttente(val fenetre: Any, val cibleMs: Long)
+
+    /** Une discontinuité à annoncer, à la position logique où elle mène. */
+    private data class SautAnnonce(
+        val positionMs: Long,
+        val raison: @Player.DiscontinuityReason Int = DISCONTINUITY_REASON_SEEK,
+    )
 
     /**
      * La dernière reprise d'une écoute, et combien l'ont précédée sans qu'on ait
