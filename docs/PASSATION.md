@@ -21,14 +21,15 @@ lot 25 a livré la conception de la bibliothèque unifiée (#176, Refs) (#178),
 puis le lot 27 a fermé #171, la révision de la file de lecture (#179).
 **Android a repris le 20/12** sur un vrai Galaxy Z Flip 8 : la première
 séance de #61 est faite, et les cinq défauts qu'elle a trouvés sont corrigés
-par le lot 28 (#183, Refs #61). `main` = `13a4499`. Voir « La validation sur
+par le lot 28 (#183, Refs #61). Le lot 29 (#184) a ensuite fiabilisé les tests
+de lecture. `main` = `0f46522`. Voir « La validation sur
 le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `13a4499`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `0f46522`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -37,12 +38,11 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1943 tests verts** au dernier `checks.sh` complet du lot 28 (`66adb54c`,
-  sur le VPS) ; la tête fusionnée (`4a2d0142`, un correctif de plus) est verte
-  en CI sur `main`. La base Room est en **version 6** (le lot 27
+- **1946 tests verts** au dernier `checks.sh` complet du lot 29 (`b4ec68e2`,
+  la tête fusionnée, sur le VPS). La base Room est en **version 6** (le lot 27
   ajoute `revisions_de_la_file`, migration 5→6). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
@@ -52,12 +52,9 @@ orchestration »).
   - `Media3PlaybackControllerTest` (« un deplacement en pause publie sa
     position ») sur #140 le 07/12 ;
   - `PlaybackServicePodcastTest` (« la position d'un episode long part a la
-    pause, par la route des signets ») sur #179 le 13/12 : la position reçue
-    était sous les 30 s attendues. 30 relances vertes (branche et `main`) sur
-    le VPS. Hypothèse non démontrée : le test attend l'estimation de position
-    du `MediaController`, en avance sur le lecteur du service sous charge.
-    **Retombé sur `main` le 21/12** (`1568a507`, un bump) : à traiter dans un
-    lot, ce n'est plus un accident isolé.
+    pause, par la route des signets ») sur #179 le 13/12,
+    puis sur `main` le 21/12 (`1568a507`, un bump). **Corrigé par le lot 29**,
+    voir ci-dessous.
 
   Chaque fois, c'était sur une branche qui ne touchait pas ces tests.
   **Le lot 10 a fermé #138** : sous charge (24 fils), la branche passe 300 fois
@@ -510,6 +507,21 @@ un morceau ne sert donc qu'une fois à ces essais.
 Les cinq ont été revus sur l'appareil (`66adb54c`). Le dernier commit, la
 répétition rejugée au retour d'une radio, ne l'a pas été. **Non expliqué** : un
 blanc de 3 à 4 s entendu une fois en répétition, là où l'app en mesurait 1,0.
+
+**Le lot 29 (fusionné le 25/12 par #184)** : tests seuls, l'app n'était pas en
+cause. Le test du podcast attendait 35 s sur la position du `MediaController`,
+qui s'extrapole : le lecteur du service pouvait être 2,76 s derrière. Et
+Media3 estime cette position avec `System.nanoTime`, que Robolectric ne simule
+pas. Le test saute désormais à 35 s sur le lecteur de la session : 55 échecs
+sur 1200 avant, 0 après ; même correctif dans `PlaybackServiceSignetsTest`.
+Cinq classes referment aussi le compte qu'elles ouvraient.
+- **Règle** : ne pas attendre qu'une position soit jouée, y sauter. Et un test
+  instable se relance dans une JVM chaude : en JVM neuve, l'échec ne se montre
+  pas.
+- **Reste connu** : les deux tests « ni historique, ni écoute » (Podcast et
+  Radio) attendent encore 25 s de lecture, car le compteur d'écoute ignore les
+  sauts (0 échec sur 400 chacun). `HistoryTest` et `EcoutesTest` attendent
+  20 s et n'ont pas été mesurés.
 
 **À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
 de piste, alors que celui du système revient au début (R13) ; une mise en page
