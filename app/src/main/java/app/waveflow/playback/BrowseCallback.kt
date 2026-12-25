@@ -381,8 +381,11 @@ class BrowseCallback(
      * l'application elle-même. Les autres gardent les commandes par défaut de
      * Media3, en lecture seule.
      *
-     * Non éprouvé : sous Robolectric, tout contrôleur est de confiance, et
-     * retirer la garde ne fait tomber aucun test.
+     * L'Assistant n'est de confiance que parce que le manifeste rend son paquet
+     * visible (R16).
+     *
+     * Non éprouvé : les contrôleurs des tests ont l'UID de l'application, donc
+     * sont tous de confiance, et retirer la garde ne fait tomber aucun test.
      */
     override fun onConnectAsync(
         session: MediaSession,

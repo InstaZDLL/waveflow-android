@@ -180,6 +180,18 @@ Media3 ignore la demande, comme en R9. La vérification et le remplacement se
 font sur le fil de la session, d'un seul tenant : Media3 pose la file dans le
 même passage quand le résultat arrive sur ce fil.
 
+**R16 — L'Assistant doit nous être visible pour être écouté.** Dans la voiture,
+la phrase dite au micro ne vient pas d'Android Auto mais de l'application Google
+(`com.google.android.googlequicksearchbox`), qui parle à la session sans se lier
+au service. Media3 cherche son paquet avant de lui faire confiance
+(`MediaSessionManager.isTrustedForMediaControl`) ; depuis Android 11, un paquet
+qui ne nous est pas visible est introuvable. Le contrôleur est alors en lecture
+seule, et la demande est écartée avant d'atteindre l'application. Le manifeste le
+déclare donc dans `<queries>`. Vu sur un Galaxy Z Flip 8, le 25/12 : sans la
+ligne, aucune phrase n'arrive ; avec elle, l'Assistant est de confiance et
+« Twice » joue. Aucun autre paquet n'est déclaré : il faudrait d'abord l'avoir vu
+écarté.
+
 ## Ce qui n'est pas fait
 
 - La **liste de résultats** que la voiture affiche quand on tape une recherche
@@ -204,8 +216,11 @@ même passage quand le résultat arrive sur ce fil.
   pas : R11 devrait aussi attendre une lecture faite avec la permission. La
   navigation dans la voiture partage ce vide, indépendamment de la recherche.
 - **Non éprouvé** : la commande réservée aux contrôleurs de confiance (R10).
-  Sous Robolectric, tout contrôleur l'est. De même, l'intention illisible n'est
+  Ceux des tests ont l'UID de l'application, et le sont tous. L'effet de R16 ne
+  s'éprouve pas non plus : un test tient la ligne du manifeste, rien d'autre. De
+  même, l'intention illisible n'est
   éprouvée qu'avec un `Bundle` mal formé lu sous l'API 36, pas avec le
   `Serializable` inconnu qui ferait tomber les API 26 à 32.
-- Rien de tout cela n'a été vu **dans une vraie voiture** ni sur le DHU : tout
-  ce qui est éprouvé l'est sous Robolectric, sur la vraie chaîne Media3.
+- Rien de tout cela n'a été vu **dans une vraie voiture**. Sur le Desktop Head
+  Unit, le 25/12, une phrase dite au micro qui nomme un artiste a joué ses
+  pistes ; le reste est éprouvé sous Robolectric, sur la vraie chaîne Media3.

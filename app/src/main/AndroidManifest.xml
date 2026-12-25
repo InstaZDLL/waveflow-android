@@ -21,6 +21,14 @@
          transcodage refusé ne vient qu'en non facturé. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- L'Assistant demande une lecture à la session sans se lier au service.
+         Depuis Android 11, son paquet nous serait invisible, et Media3, qui ne
+         le trouve pas, le tiendrait pour non fiable : la demande serait
+         écartée sans un mot. Voir docs/recherche-vocale.md, R16. -->
+    <queries>
+        <package android:name="com.google.android.googlequicksearchbox" />
+    </queries>
+
     <application
         android:name=".WaveFlowApp"
         android:allowBackup="true"
