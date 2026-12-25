@@ -157,6 +157,13 @@ internal class TranscodeSeekingPlayer(
 
                 override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = accorderLaRepetition()
 
+                // La répétition mise de côté pendant une radio revient à
+                // l'ExoPlayer après les rappels ci-dessus : l'enveloppe s'y est
+                // abonnée avant [RepetitionHorsDuDirect]. Les changements
+                // qu'elle fait elle-même repassent ici sans rien y changer :
+                // la répétition suspendue l'est déjà, la rendue ne l'est plus.
+                override fun onRepeatModeChanged(repeatMode: Int) = accorderLaRepetition()
+
                 override fun onPlayerError(error: PlaybackException) {
                     arreteSurErreur = true
                 }

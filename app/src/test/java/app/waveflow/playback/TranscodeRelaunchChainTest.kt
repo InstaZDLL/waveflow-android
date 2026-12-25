@@ -537,6 +537,78 @@ internal class TranscodeRelaunchChainTest : BancDesRelances() {
         assertEquals(Player.REPEAT_MODE_ONE, exoPlayer.repeatMode)
     }
 
+    private fun radio(): MediaItem =
+        RadioStation("a", "Station", server.url("/radio").toString(), null).toMediaItem()
+
+    /** Un segment près de sa fin, chargé et en pause, sous [repetition], derrière une radio. */
+    private fun segmentDerriereUneRadio(repetition: Int) {
+        servirLeMorceau()
+        lecteur.setMediaItems(listOf(radio(), transcode()), 1, 0L)
+        lecteur.prepare()
+        lecteur.repeatMode = repetition
+        attendre("le morceau ouvert") { lecteur.bufferedPosition > 500L }
+        lecteur.seekTo(PRES_DE_LA_FIN_MS)
+        attendre("le segment chargé") { lecteur.bufferedPosition > PRES_DE_LA_FIN_MS + 2_000L }
+        assertEquals(1, fluxDemandes(PRES_DE_LA_FIN_MS))
+    }
+
+    /** Retrouvé, le segment est rouvert une fois ; puis vient le début, sous le même mode. */
+    private fun assertSegmentRejoueUneFois(repetition: Int) {
+        ecouler()
+        assertEquals("rendue en sortant de la radio", repetition, lecteur.repeatMode)
+
+        lecteur.play()
+
+        assertRepartDuDebut()
+        assertEquals("avant la radio, puis après", 2, fluxDemandes(PRES_DE_LA_FIN_MS))
+        assertEquals(repetition, lecteur.repeatMode)
+        assertEquals(transcode().mediaId, lecteur.currentMediaItem?.mediaId)
+    }
+
+    /** Dans la même salve : un message plus tard, le segment quitté aurait retrouvé son début (R14). */
+    private fun passerParLaRadioPuisLaRetirer(repetition: Int) {
+        segmentDerriereUneRadio(repetition)
+
+        lecteur.seekToPreviousMediaItem()
+        assertEquals("la station ne se répète pas", Player.REPEAT_MODE_OFF, lecteur.repeatMode)
+        lecteur.removeMediaItem(0)
+
+        assertSegmentRejoueUneFois(repetition)
+    }
+
+    @Test
+    fun `un segment repete, retrouve en retirant une radio, n'est rouvert qu'une fois`() =
+        passerParLaRadioPuisLaRetirer(Player.REPEAT_MODE_ONE)
+
+    @Test
+    fun `un segment seul sous tout repeter, la radio retiree, n'est rouvert qu'une fois`() =
+        passerParLaRadioPuisLaRetirer(Player.REPEAT_MODE_ALL)
+
+    @Test
+    fun `la repetition rendue apres une radio ne repete pas un segment`() {
+        // R12 et D12 : l'enveloppe juge la piste retrouvée avant que la
+        // répétition mise de côté ne revienne à l'ExoPlayer. L'enveloppe refuse
+        // tout saut pendant une radio (D11) : c'est l'ExoPlayer que le test
+        // déplace, pour n'éprouver que l'ordre des écouteurs. La timeline du
+        // segment, republiée une fois chargé, rattraperait l'état : c'est lui
+        // qu'on regarde, sur-le-champ, et non les demandes.
+        lecteur.release()
+        val exoPlayer = ExoPlayer.Builder(app)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaCache.dataSourceFactory(resolveur)))
+            .build()
+        lecteur = TranscodeSeekingPlayer(exoPlayer)
+        exoPlayer.addListener(RepetitionHorsDuDirect(exoPlayer))
+        segmentDerriereUneRadio(Player.REPEAT_MODE_ONE)
+
+        exoPlayer.seekToPreviousMediaItem()
+        assertEquals("la station ne se répète pas", Player.REPEAT_MODE_OFF, exoPlayer.repeatMode)
+        exoPlayer.seekToNextMediaItem()
+        assertEquals("suspendue aussitôt", Player.REPEAT_MODE_OFF, exoPlayer.repeatMode)
+        assertTrue(exoPlayer.pauseAtEndOfMediaItems)
+
+        assertSegmentRejoueUneFois(Player.REPEAT_MODE_ONE)
+    }
+
     /** Un segment répété, suivi d'une autre piste, sur un ExoPlayer que le test tient. */
     private fun repeterUnSegment(decalageMs: Long): EspionDEcouteurs {
         servirLeMorceau()
