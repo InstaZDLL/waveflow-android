@@ -4,7 +4,7 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-13**. **La vague 6 est achevée** : le lot 14
+Dernière mise à jour : **2026-12-25**. **La vague 6 est achevée** : le lot 14
 (les pastilles de Now Playing, #144) est fusionné (#149), puis le lot 13 (les
 écoutes envoyées au serveur, #142) (#151). Le lot 15 a ramené `main` à zéro
 avertissement (#152). Le lot 16 a fermé #150 : l'authentification ne suit plus
@@ -19,13 +19,16 @@ le lot 24 #160 et #161, les radios (#175) : **la vague 8 est achevée** (#171
 reste ouverte, en attente de waveflow-server#515). La vague 9 a commencé : le
 lot 25 a livré la conception de la bibliothèque unifiée (#176, Refs) (#178),
 puis le lot 27 a fermé #171, la révision de la file de lecture (#179).
-`main` = `1a09111`. **Android est en pause** depuis le 13/12 : voir « La vague 9 ». La revue d'avant
+**Android a repris le 20/12** sur un vrai Galaxy Z Flip 8 : la première
+séance de #61 est faite, et les cinq défauts qu'elle a trouvés sont corrigés
+par le lot 28 (#183, Refs #61). `main` = `13a4499`. Voir « La validation sur
+le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `1a09111`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `13a4499`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -34,11 +37,12 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1921 tests verts** au dernier `checks.sh` complet du lot 27 (`d98f24e2`,
-  la tête fusionnée, sur le VPS). La base Room est en **version 6** (le lot 27
+- **1943 tests verts** au dernier `checks.sh` complet du lot 28 (`66adb54c`,
+  sur le VPS) ; la tête fusionnée (`4a2d0142`, un correctif de plus) est verte
+  en CI sur `main`. La base Room est en **version 6** (le lot 27
   ajoute `revisions_de_la_file`, migration 5→6). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
@@ -52,6 +56,8 @@ orchestration »).
     était sous les 30 s attendues. 30 relances vertes (branche et `main`) sur
     le VPS. Hypothèse non démontrée : le test attend l'estimation de position
     du `MediaController`, en avance sur le lecteur du service sous charge.
+    **Retombé sur `main` le 21/12** (`1568a507`, un bump) : à traiter dans un
+    lot, ce n'est plus un accident isolé.
 
   Chaque fois, c'était sur une branche qui ne touchait pas ces tests.
   **Le lot 10 a fermé #138** : sous charge (24 fils), la branche passe 300 fois
@@ -72,7 +78,7 @@ orchestration »).
   `checks.sh avertissements` de la skill `wa-worker` recompile Kotlin, avec un
   `--rerun` **après chaque tâche** (il ne vaut que pour celle qui le précède).
   Voir aussi le piège `textReport` plus bas.
-- Gradle 9.9.3, AGP 9.5.3, Kotlin 2.5.0, KSP 2.3.15, OkHttp 5.5.1, media3 1.11.1,
+- Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, KSP 2.3.16, OkHttp 5.5.1, media3 1.11.1,
   Robolectric 4.18.1, Compose BOM 2026.12.00 (bump #143). **`compileSdk` 37.1** (exigé par
   Compose 1.13, #76), `targetSdk` 36.
 - Baseline Detekt : 14 entrées. **Elle ne doit que rétrécir.** Celles de
@@ -146,6 +152,9 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
   après la validation ; elle se corrige sur la branche, la PR GitHub restant
   ouverte. Pas de commande qui fait appliquer ses remarques par un bot : il
   appliquerait sans vérifier.
+- **Depuis le 25/12, CodeRabbit ne donne plus sur Bitbucket qu'un résumé**
+  (« Free plan », PR 15) : aucune remarque n'y veut plus dire « relu ». Les
+  relectures en ligne sont la revue locale, `wa-reviewer` et la PR GitHub.
 - **La revue CodeRabbit locale ne change pas** :
   `coderabbit review --agent --use-credits`, sur le diff exact, avant **chaque**
   push. La CLI est connectée au nouveau compte sur le PC, le Mac et le Fedora.
@@ -200,7 +209,8 @@ vague, l'utilisateur teste l'APK d'intégration, puis viennent les PR Bitbucket
   par la mort du processus, à reprendre au démarrage (#164) ; l'envoi des écoutes
   qui ne repart pas sur un jeton renouvelé, le défaut corrigé dans la file des
   écritures (#165) ; la consigne de couleurs de `.coderabbit.yaml` (#166). Côté
-  serveur, la lecture groupée des fiches attend waveflow-server#507 ;
+  serveur, la lecture groupée des fiches (waveflow-server#507) est livrée
+  depuis le 11/12, et le client ne s'en sert pas encore ;
 - relevés par le lot 19, ouverts le 11/12 : les flux HLS et les listes
   `.pls`/`.m3u` (#160) ; le parcours des radios dans Android Auto (#161) ; un
   album du serveur joué sans la permission audio ne fait rien (`playRemote` ne
@@ -466,9 +476,46 @@ et 7, regroupées en trois lots parallèles (décision du mainteneur).
   passe sur Bitbucket (PR 14), une sur GitHub.
 - **Pause décidée le 13/12** : le lot 27 fusionné, Android s'arrête,
   faute de vrai appareil pour tester plusieurs jours en conditions réelles. Un
-  Galaxy Z Flip 8 est attendu fin décembre. À la reprise : #61 sur le Z Flip
-  (gestion d'énergie de One UI, pliage et écran externe, Android Auto), puis
-  les lots BU1 à BU5 de #176.
+  Galaxy Z Flip 8 était attendu fin décembre. **Reprise le 20/12**, voir
+  ci-dessous.
+
+## La validation sur le Z Flip 8 (#61, depuis le 20/12)
+
+Galaxy Z Flip 8 (SM-F776B), Android 17, One UI 9, sur le vrai serveur du
+mainteneur, en qualité « Économie » (Opus 96).
+- **Séance 1, faite** : déplacement dans un transcodage, pliage et écran
+  externe. Conformes, avec les cinq défauts ci-dessous. Du geste au son,
+  une relance prend 0,6 s environ.
+- **Restent** : la séance 2, Android Auto par le Desktop Head Unit (déjà
+  installé sur le PC) ; la séance 3, l'énergie sous One UI ; la séance 4,
+  l'usage sur plusieurs jours.
+
+**Le lot 28 (Refs #61, fusionné le 25/12 par #183)** : cinq défauts, tous sur
+un morceau que le serveur transcode **en direct**, sans longueur ni durée. Une
+fois le transcodage fini, le serveur le sert en `206` et tout redevient natif :
+un morceau ne sert donc qu'une fois à ces essais.
+- La notification et l'écran externe restaient à 0:00 : Media3 tenait le flux
+  pour un direct. `LogicalTimeline` ôte la `liveConfiguration` quand le
+  catalogue connaît la durée ; une radio reste un direct.
+- La boucle A-B ne bouclait qu'une fois : la même URI ne rechargeait rien.
+- « Lecture » après la fin d'un segment ne repartait pas de `STATE_ENDED`.
+- « Répéter un » redemandait le segment cinq fois. L'enveloppe tient désormais
+  la répétition elle-même pendant un segment (R12). La relance ajoute 0,8 à
+  1,0 s de blanc ; en `206`, l'enchaînement reste sans coupure.
+- Un saut revenait à 0:00 une fois la répétition préchargée : elle partage la
+  source du morceau, et rendait la fenêtre déplaçable alors que le flux qui
+  joue ne l'est pas. Le saut se décide sur le flux qui joue
+  (`FluxDeplacables`).
+
+Les cinq ont été revus sur l'appareil (`66adb54c`). Le dernier commit, la
+répétition rejugée au retour d'une radio, ne l'a pas été. **Non expliqué** : un
+blanc de 3 à 4 s entendu une fois en répétition, là où l'app en mesurait 1,0.
+
+**À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
+de piste, alors que celui du système revient au début (R13) ; une mise en page
+propre au mode Flex.
+
+Ensuite : les lots BU1 à BU5 de #176.
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
 
