@@ -552,15 +552,15 @@ internal class TranscodeRelaunchChainTest : BancDesRelances() {
         assertEquals(1, fluxDemandes(PRES_DE_LA_FIN_MS))
     }
 
-    /** Retrouvé, le segment est rouvert une fois ; puis vient le début, sous le même mode. */
-    private fun assertSegmentRejoueUneFois(repetition: Int) {
+    /** Le segment rouvert à chacun de ses [retours], pas plus ; puis le début, sous le même mode. */
+    private fun assertSegmentRejoueUneFois(repetition: Int, retours: Int = 1) {
         ecouler()
         assertEquals("rendue en sortant de la radio", repetition, lecteur.repeatMode)
 
         lecteur.play()
 
         assertRepartDuDebut()
-        assertEquals("avant la radio, puis après", 2, fluxDemandes(PRES_DE_LA_FIN_MS))
+        assertEquals("à l'ouverture, puis à chaque retour", 1 + retours, fluxDemandes(PRES_DE_LA_FIN_MS))
         assertEquals(repetition, lecteur.repeatMode)
         assertEquals(transcode().mediaId, lecteur.currentMediaItem?.mediaId)
     }
@@ -589,9 +589,11 @@ internal class TranscodeRelaunchChainTest : BancDesRelances() {
         // R12 et D12 : l'enveloppe juge la piste retrouvée avant que la
         // répétition mise de côté ne revienne à l'ExoPlayer. L'enveloppe refuse
         // tout saut pendant une radio (D11) : c'est l'ExoPlayer que le test
-        // déplace, pour n'éprouver que l'ordre des écouteurs. La timeline du
-        // segment, republiée une fois chargé, rattraperait l'état : c'est lui
-        // qu'on regarde, sur-le-champ, et non les demandes.
+        // déplace, pour n'éprouver que l'ordre des écouteurs. L'état se lit
+        // dans la même salve : il dit la répétition rejugée sur-le-champ ; les
+        // demandes disent ce que le serveur y gagne. Deux passages : la
+        // première ouverture de la station republie la timeline, ce qui fait
+        // rejuger la répétition ; ensuite, plus rien ne la republie.
         lecteur.release()
         val exoPlayer = ExoPlayer.Builder(app)
             .setMediaSourceFactory(DefaultMediaSourceFactory(mediaCache.dataSourceFactory(resolveur)))
@@ -600,13 +602,16 @@ internal class TranscodeRelaunchChainTest : BancDesRelances() {
         exoPlayer.addListener(RepetitionHorsDuDirect(exoPlayer))
         segmentDerriereUneRadio(Player.REPEAT_MODE_ONE)
 
-        exoPlayer.seekToPreviousMediaItem()
-        assertEquals("la station ne se répète pas", Player.REPEAT_MODE_OFF, exoPlayer.repeatMode)
-        exoPlayer.seekToNextMediaItem()
-        assertEquals("suspendue aussitôt", Player.REPEAT_MODE_OFF, exoPlayer.repeatMode)
-        assertTrue(exoPlayer.pauseAtEndOfMediaItems)
+        for (passage in 1..2) {
+            attendre("le segment reçu en entier") { fluxDemandes(PRES_DE_LA_FIN_MS) == passage && !exoPlayer.isLoading }
+            exoPlayer.seekToPreviousMediaItem()
+            assertEquals("la station ne se répète pas", Player.REPEAT_MODE_OFF, exoPlayer.repeatMode)
+            exoPlayer.seekToNextMediaItem()
+            assertEquals("suspendue aussitôt", Player.REPEAT_MODE_OFF, exoPlayer.repeatMode)
+            assertTrue(exoPlayer.pauseAtEndOfMediaItems)
+        }
 
-        assertSegmentRejoueUneFois(Player.REPEAT_MODE_ONE)
+        assertSegmentRejoueUneFois(Player.REPEAT_MODE_ONE, retours = 2)
     }
 
     /** Un segment répété, suivi d'une autre piste, sur un ExoPlayer que le test tient. */
