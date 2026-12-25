@@ -36,6 +36,7 @@ class BrowseTreeTest {
         artist: String = "Artiste",
         artistId: Long = 100L,
         albumArtist: String? = null,
+        trackNumber: Int? = null,
     ) = Song(
         id = id,
         uri = "content://media/external/audio/media/$id".toUri(),
@@ -47,6 +48,7 @@ class BrowseTreeTest {
         durationMs = 180_000L,
         artworkUri = null,
         albumArtist = albumArtist,
+        trackNumber = trackNumber,
     )
 
     private fun tree(
@@ -98,8 +100,8 @@ class BrowseTreeTest {
     @Test
     fun `un album ne rend que ses propres pistes`() {
         val songs = listOf(
-            song(1, "Une", album = "Bleu", albumId = 10L),
-            song(2, "Deux", album = "Bleu", albumId = 10L),
+            song(1, "Une", album = "Bleu", albumId = 10L, trackNumber = 1),
+            song(2, "Deux", album = "Bleu", albumId = 10L, trackNumber = 2),
             song(3, "Trois", album = "Rouge", albumId = 20L),
         )
         val arbre = tree(songs)
@@ -108,6 +110,15 @@ class BrowseTreeTest {
         val bleu = albums.first { it.mediaMetadata.title.toString() == "Bleu" }
 
         assertEquals(listOf("Une", "Deux"), titlesOf(arbre.children(bleu.mediaId)))
+    }
+
+    @Test
+    fun `un album rend ses pistes dans l'ordre du disque, a lire comme a jouer`() {
+        val arbre = tree(listOf(song(1, "Allée", trackNumber = 2), song(2, "Balade", trackNumber = 1)))
+        val album = arbre.children("${BrowseTree.BROWSE_PREFIX}albums").single()
+
+        assertEquals(listOf("Balade", "Allée"), titlesOf(arbre.children(album.mediaId)))
+        assertEquals(listOf("Balade", "Allée"), titlesOf(arbre.resolve(album.mediaId)))
     }
 
     @Test
@@ -188,7 +199,7 @@ class BrowseTreeTest {
     fun `resoudre un album rend toutes ses pistes dans l'ordre`() {
         // Demander un album, c'est demander ses pistes : l'hôte propose de
         // jouer un nœud entier, et le lecteur doit recevoir la file complète.
-        val songs = listOf(song(1, "Une"), song(2, "Deux"))
+        val songs = listOf(song(1, "Une", trackNumber = 1), song(2, "Deux", trackNumber = 2))
         val arbre = tree(songs)
         val album = arbre.children("${BrowseTree.BROWSE_PREFIX}albums").single()
 

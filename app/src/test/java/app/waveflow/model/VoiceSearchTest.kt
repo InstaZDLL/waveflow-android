@@ -53,6 +53,20 @@ class VoiceSearchTest {
     }
 
     @Test
+    fun `R5 un album demande se joue dans l'ordre du disque`() {
+        val numerotee = Library(
+            isLoading = false,
+            songs = listOf(
+                song(1L, "Come As You Are", album = "Nevermind", albumId = 100L, trackNumber = 3),
+                song(2L, "In Bloom", album = "Nevermind", albumId = 100L, trackNumber = 2),
+                song(3L, "Smells Like Teen Spirit", album = "Nevermind", albumId = 100L, trackNumber = 1),
+            ),
+        )
+
+        assertEquals(listOf(3L, 2L, 1L), numerotee.voiceSearch(VoiceRequest("nevermind")).map { it.id })
+    }
+
+    @Test
     fun `R6 un artiste demande joue toutes ses pistes`() {
         assertEquals(listOf(1L, 2L), joue("mets du Nirvana", VoiceFocus.Artist, artist = "Nirvana"))
     }

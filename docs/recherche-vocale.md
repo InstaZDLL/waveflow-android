@@ -57,10 +57,10 @@ le filtre d'intention promet de ne pas ouvrir.
 **R5 — Un album demandé joue l'album.** Sous le focus album, on cherche le nom
 d'album prononcé (`EXTRA_MEDIA_ALBUM`), à défaut la phrase entière. L'album
 dont le titre **est** ce nom est joué, à défaut le premier album du moteur ; ses
-pistes dans l'ordre. Le moteur seul ne suffit pas : il compare aussi l'artiste
-d'un album, et « Pinkerton » et « Weezer », tous deux de Weezer, y sortent au
-même rang — « Pinkerton » d'abord, par l'ordre alphabétique. Les albums
-éponymes sont courants.
+pistes dans l'ordre du disque. Le moteur seul ne suffit pas : il compare aussi
+l'artiste d'un album, et « Pinkerton » et « Weezer », tous deux de Weezer, y
+sortent au même rang — « Pinkerton » d'abord, par l'ordre alphabétique. Les
+albums éponymes sont courants.
 
 **R6 — Un artiste demandé joue l'artiste.** Même chose sous le focus artiste,
 avec `EXTRA_MEDIA_ARTIST` : l'artiste dont le nom **est** ce nom, à défaut le

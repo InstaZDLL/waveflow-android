@@ -269,10 +269,10 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
     }
 
     private fun BrowseSnapshot.songsOfAlbum(id: Long?): List<Song> =
-        library.songs.filter { it.albumId == id }
+        id?.let(library::songsOfAlbum).orEmpty()
 
     private fun BrowseSnapshot.songsOfArtist(id: Long?): List<Song> =
-        library.songs.filter { it.artistId == id }
+        id?.let(library::songsOfArtist).orEmpty()
 
     /**
      * Les pistes d'une playlist, dans l'ordre voulu.

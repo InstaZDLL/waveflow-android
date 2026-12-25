@@ -45,4 +45,21 @@ class MediaStoreMusicRepositoryTest {
         assertEquals(listOf("Groupe", null), songs.map { it.albumArtist })
         assertEquals(listOf("Invité", "Groupe"), songs.map { it.artist })
     }
+
+    @Test
+    fun `le disque et la piste se lisent dans la colonne TRACK`() {
+        FauxMediaStore.installer(
+            listOf(
+                song(id = 1L, discNumber = 2, trackNumber = 13),
+                song(id = 2L, discNumber = null, trackNumber = 7),
+                song(id = 3L, discNumber = 1, trackNumber = null),
+                song(id = 4L, discNumber = null, trackNumber = null),
+            ),
+        )
+
+        val songs = lire()
+
+        assertEquals(listOf(2, null, 1, null), songs.map { it.discNumber })
+        assertEquals(listOf(13, 7, null, null), songs.map { it.trackNumber })
+    }
 }
