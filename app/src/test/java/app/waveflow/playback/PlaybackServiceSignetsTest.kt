@@ -130,21 +130,19 @@ class PlaybackServiceSignetsTest {
         runBlocking { container.preferencesStore.setStreamQuality(StreamQuality.Economie) }
         val controleur = controleurConnecte()
         controleur.playRemote(listOf(remoteSong(id = PISTE, durationMs = LONGUE_MS)), startIndex = 0)
-        attendre("la piste jouée au-delà de 30 s", avancerHorloge = true) {
-            controleur.currentPositionMs() > POSITION_ECRITE_MS
+        porterAuDelaDes30s()
+        // Ce premier saut relance déjà le flux, après un délai (R9) : fini
+        // avant le second, qui sinon le remplacerait.
+        attendre("le flux relancé au-delà de 30 s", avancerHorloge = true) {
+            fluxRelanceA(POSITION_ECRITE_MS) && lecteurDuService().isPlaying
         }
-        assertTrue("un transcodage", fluxTranscodes().isNotEmpty())
 
         controleur.seekTo(CIBLE_DU_SAUT_MS)
         // Le flux redemandé dit la relance faite, et vue du suivi : le service
         // remplace la source sur son fil, et l'ExoPlayer prévient aussitôt ses
         // écouteurs, enveloppe et suivi compris ; il ne charge la nouvelle
         // source qu'ensuite.
-        attendre("le flux relancé au décalage du saut", avancerHorloge = true) {
-            fluxTranscodes().any {
-                (it.requestUrl!!.queryParameter("offset_ms")?.toLong() ?: 0L) >= CIBLE_DU_SAUT_MS - MARGE_DU_SAUT_MS
-            }
-        }
+        attendre("le flux relancé au décalage du saut", avancerHorloge = true) { fluxRelanceA(CIBLE_DU_SAUT_MS) }
         // Une barrière plutôt qu'une durée : une écriture témoin, demandée après
         // la relance. Le suivi passe ses écritures l'une après l'autre, la file
         // les remet au serveur dans cet ordre, une à une : quand le témoin est
@@ -169,9 +167,12 @@ class PlaybackServiceSignetsTest {
     private fun relancer(trackId: String, jouer: (Media3PlaybackController) -> Unit) {
         val controleur = controleurConnecte()
         jouer(controleur)
-        attendre("la piste jouée au-delà de 30 s", avancerHorloge = true) {
-            controleur.currentPositionMs() > POSITION_ECRITE_MS
-        }
+        porterAuDelaDes30s()
+        // Le témoin reçu, une écriture faite à tort avant la relance l'aurait
+        // été avant lui. L'horloge arrêtée : avancée, la position pourrait
+        // bondir jusqu'à la fin du fichier.
+        ecrireLeTemoin()
+        attendre("l'écriture témoin reçue par le serveur") { signetsRecus(TEMOIN).isNotEmpty() }
         assertTrue("rien d'écrit avant la relance", signetsRecus(trackId).isEmpty())
         // Lue sur le lecteur du service, comme le suivi : celle du contrôleur
         // s'extrapole, et peut le devancer.
@@ -218,6 +219,22 @@ class PlaybackServiceSignetsTest {
 
     private fun positionDuService(): Long = lecteurDuService().currentPosition
 
+    /**
+     * Porte la lecture au-delà des 30 s sous lesquelles rien ne s'écrit (D29),
+     * par un saut du lecteur de la session. L'attendre de la lecture ne vaut
+     * rien sous Robolectric : la position y bondit au gré des octets reçus,
+     * ou suit le temps réel, trop lent pour la borne de [attendre]. Celle du
+     * contrôleur s'extrapole, et peut devancer de plusieurs secondes le
+     * lecteur, dont le suivi des signets lit la position.
+     *
+     * Le saut vaut dès cet appel. On n'attend pas que la lecture reprenne :
+     * la position pourrait bondir jusqu'à la fin du fichier servi.
+     */
+    private fun porterAuDelaDes30s() {
+        attendre("la piste en lecture", avancerHorloge = true) { lecteurDuService().isPlaying }
+        lecteurDuService().seekTo(POSITION_ECRITE_MS)
+    }
+
     /** Une position posée pour [TEMOIN], par le même suivi que les pistes jouées. */
     private fun ecrireLeTemoin() {
         val compte = checkNotNull(container.envoiDesEcoutes.compteOuvert())
@@ -252,6 +269,11 @@ class PlaybackServiceSignetsTest {
 
     private fun fluxTranscodes() = requetes.filter {
         it.requestUrl!!.encodedPath.startsWith("/api/v2/stream/") && it.requestUrl!!.queryParameter("format") != null
+    }
+
+    /** Le flux transcodé, redemandé à [positionMs] ou au-delà. */
+    private fun fluxRelanceA(positionMs: Long) = fluxTranscodes().any {
+        (it.requestUrl!!.queryParameter("offset_ms")?.toLong() ?: 0L) >= positionMs - MARGE_DU_SAUT_MS
     }
 
     /** Voir `PlaybackServiceEcoutesTest.controleurConnecte`. */
