@@ -84,6 +84,9 @@ class PlaybackServicePodcastTest {
     fun tearDown() {
         controller?.release()
         service?.destroy()
+        // La session vit dans un DataStore propre au processus : laissée
+        // ouverte, la classe suivante la trouverait.
+        runBlocking { container.serverSessionRepository.disconnect() }
         server.shutdown()
     }
 

@@ -108,6 +108,9 @@ class PlaybackServiceSignetsTest {
         fluxRetenu?.countDown()
         controller?.release()
         service?.destroy()
+        // La session vit dans un DataStore propre au processus : laissée
+        // ouverte, la classe suivante la trouverait.
+        runBlocking { container.serverSessionRepository.disconnect() }
         server.shutdown()
         // Le magasin des préférences vit autant que la machine virtuelle : un
         // autre test relirait la qualité laissée ici.
