@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import androidx.media3.common.Player
 import androidx.media3.session.MediaSessionService
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.WaveFlowApp
@@ -83,6 +84,9 @@ class PlaybackServicePodcastTest {
     fun tearDown() {
         controller?.release()
         service?.destroy()
+        // La session vit dans un DataStore propre au processus : laissée
+        // ouverte, la classe suivante la trouverait.
+        runBlocking { container.serverSessionRepository.disconnect() }
         server.shutdown()
     }
 
@@ -157,9 +161,7 @@ class PlaybackServicePodcastTest {
         // les 30 s. L'écriture va au serveur par la file du lot 18.
         val controleur = controleurConnecte()
         controleur.playEpisode(episode().copy(durationMs = EPISODE_LONG_MS))
-        attendre("l'épisode joué au-delà de 30 s", avancerHorloge = true) {
-            controleur.currentPositionMs() > POSITION_ECRITE_MS
-        }
+        porterAuDelaDes30s()
 
         controleur.playPause()
         attendre("la position reçue par le serveur", avancerHorloge = true) { signetsRecus().isNotEmpty() }
@@ -183,6 +185,26 @@ class PlaybackServicePodcastTest {
         attendre("le ticket de l'épisode demandé") {
             requetes.any { it.requestUrl!!.encodedPath == "/api/v2/tracks/$EPISODE/stream-ticket" }
         }
+    }
+
+    /** Le lecteur de la session : l'enveloppe, dont [SuiviDesSignets] lit la position. */
+    private fun lecteurDuService(): Player = checkNotNull(service).get().sessions.single().player
+
+    /**
+     * Porte la lecture au-delà des 30 s sous lesquelles rien ne s'écrit (D29),
+     * par un saut du lecteur de la session. L'attendre de la lecture ne vaut
+     * rien sous Robolectric : la position y bondit au gré des octets reçus,
+     * ou suit le temps réel, trop lent pour la borne de [attendre]. Celle du
+     * contrôleur s'extrapole, et peut devancer de plusieurs secondes le
+     * lecteur, dont le suivi des signets lit la position.
+     *
+     * Le saut vaut dès cet appel. On n'attend pas que la lecture reprenne :
+     * la position pourrait bondir jusqu'à la fin du fichier servi.
+     */
+    private fun porterAuDelaDes30s() {
+        val lecteur = lecteurDuService()
+        attendre("l'épisode en lecture", avancerHorloge = true) { lecteur.isPlaying }
+        lecteur.seekTo(POSITION_ECRITE_MS)
     }
 
     private fun signetsRecus() = requetes.filter { it.requestUrl!!.encodedPath == "/api/v2/bookmarks/$EPISODE" }
