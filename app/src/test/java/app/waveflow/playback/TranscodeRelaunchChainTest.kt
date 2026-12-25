@@ -1,51 +1,31 @@
 package app.waveflow.playback
 
-import android.content.Context
-import android.os.Looper
-import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.Util
-import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
-import androidx.test.core.app.ApplicationProvider
 import app.waveflow.model.RadioStation
-import app.waveflow.model.StreamRendering
 import app.waveflow.testing.FREQUENCE
 import app.waveflow.testing.OCTETS_PAR_ECHANTILLON
 import app.waveflow.testing.TAILLE_ENTETE
-import app.waveflow.testing.mkv
-import app.waveflow.testing.remoteSong
 import app.waveflow.testing.wav
-import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowLooper
-import org.robolectric.shadows.ShadowSystemClock
-import java.io.File
-import java.time.Duration
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 
 /**
  * Les relances sur la vraie chaîne de lecture, telle que [PlaybackService]
@@ -68,79 +48,7 @@ import kotlin.random.Random
  * Les renvois R1 à R30 pointent vers `docs/deplacement-dans-un-transcodage.md`.
  */
 @RunWith(RobolectricTestRunner::class)
-class TranscodeRelaunchChainTest {
-
-    private val app: Context = ApplicationProvider.getApplicationContext()
-
-    private lateinit var server: MockWebServer
-    private lateinit var mediaCache: RemoteMediaCache
-    private lateinit var lecteur: TranscodeSeekingPlayer
-
-    /** Une demande de flux reçue par le serveur factice, avec la plage demandée s'il y en a une. */
-    private data class Demande(val piste: String, val format: String?, val decalageMs: Long, val plage: String?)
-
-    private val demandes: MutableList<Demande> = CopyOnWriteArrayList()
-
-    /** Ce que le serveur répond à une demande de flux ; ne répond jamais par défaut. */
-    @Volatile
-    private var repondre: (Demande) -> MockResponse = { MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
-
-    @Volatile
-    private var nonFacturee = false
-
-    @Before
-    fun setUp() {
-        server = MockWebServer()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                val url = request.requestUrl!!
-                val demande = Demande(
-                    piste = url.pathSegments.last().removePrefix("ticket-"),
-                    format = url.queryParameter("format"),
-                    decalageMs = url.queryParameter("offset_ms")?.toLong() ?: 0L,
-                    plage = request.getHeader("Range"),
-                )
-                demandes += demande
-                return repondre(demande)
-            }
-        }
-        server.start()
-
-        File(app.cacheDir, "media-serveur").deleteRecursively()
-        mediaCache = RemoteMediaCache(app)
-        lecteur = assemblerLeLecteur(
-            context = app,
-            dataSourceFactory = mediaCache.dataSourceFactory(resolveur),
-            liaisonNonFacturee = { nonFacturee },
-            annoncerRepli = {},
-            hasard = Random(SEMENCE),
-        )
-    }
-
-    @After
-    fun tearDown() {
-        lecteur.release()
-        ecouler()
-        mediaCache.release()
-        server.shutdown()
-    }
-
-    /** Le marqueur vers le serveur factice, rendu et décalage compris, comme le vrai résolveur. */
-    private val resolveur = ResolvingDataSource.Resolver { dataSpec ->
-        val trackId = trackIdOfRemoteUri(dataSpec.uri) ?: return@Resolver dataSpec
-        val rendu = dataSpec.uri.query?.let { "?$it" }.orEmpty()
-        dataSpec.withUri(server.url("/api/v2/stream/ticket-$trackId$rendu").toString().toUri())
-    }
-
-    private fun transcode(id: String = PISTE): MediaItem =
-        remoteSong(id = id, durationMs = DUREE_MS).toMediaItem().withRendering(StreamRendering("opus", 96))
-
-    private fun original(id: String = PISTE): MediaItem = remoteSong(id = id, durationMs = DUREE_MS).toMediaItem()
-
-    private val transcodees get() = demandes.toList().filter { it.format != null }
-
-    /** Les demandes de reprise, sans les réouvertures à l'octet atteint que Media3 y ajoute. */
-    private val reprises get() = transcodees.filter { it.decalageMs > 0L && it.plage == null }
+internal class TranscodeRelaunchChainTest : BancDesRelances() {
 
     // --- L'ordre aléatoire (#86) ---
 
@@ -246,13 +154,6 @@ class TranscodeRelaunchChainTest {
     }
 
     // --- La coupure réseau (#60) ---
-
-    /** Un transcodage en direct : ni longueur ni plages, comme le serveur. */
-    private fun flux(secondes: Int, coupe: Boolean): MockResponse =
-        MockResponse()
-            .setHeader("Accept-Ranges", "none")
-            .setChunkedBody(Buffer().write(mkv(secondes)), TAILLE_DES_MORCEAUX)
-            .apply { if (coupe) setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY) }
 
     /** Ce que le serveur répond à une plage sur un transcodage en cours (`src/media/mod.rs`). */
     private fun plageRefusee(): MockResponse = MockResponse().setResponseCode(416).setHeader("Accept-Ranges", "none")
@@ -511,10 +412,6 @@ class TranscodeRelaunchChainTest {
         assertTrue(lecteur.playWhenReady)
     }
 
-    /** Les flux demandés pour [piste] à partir de [decalageMs]. */
-    private fun fluxDemandes(decalageMs: Long, piste: String = PISTE): Int =
-        demandes.count { it.piste == piste && it.decalageMs == decalageMs }
-
     private fun sauterA(cibleMs: Long) {
         lecteur.seekTo(cibleMs)
         attendre("la relance à $cibleMs") { fluxDemandes(cibleMs) == 1 }
@@ -765,69 +662,10 @@ class TranscodeRelaunchChainTest {
         assertRepartDuDebut()
     }
 
-    /**
-     * Écoule les messages de toutes les boucles encore vivantes, sans avancer
-     * l'horloge : ExoPlayer tient sa machine à états sur un fil à lui.
-     */
-    private fun ecouler() {
-        shadowOf(Looper.getMainLooper()).idle()
-        ShadowLooper.getAllLoopers()
-            .filter { it.thread.isAlive }
-            .forEach { boucle -> val _ = runCatching { shadowOf(boucle).idle() } }
-    }
-
-    /** Avance l'horloge du lecteur, puis écoule ce qu'elle a rendu dû. */
-    private fun avancer(ms: Long) {
-        ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
-        ecouler()
-    }
-
-    /**
-     * Laisse au lecteur et aux fils réels le temps d'agir encore : une demande
-     * de trop arriverait là. Vingt secondes d'horloge du lecteur — au-delà du
-     * plus long délai de relance de Media3 (5 s) — et deux secondes réelles,
-     * pour que le réseau ait le temps de porter une demande partie au dernier
-     * pas. Une borne de temps, pas un signal : une demande plus lente encore
-     * échapperait à l'assertion.
-     */
-    private fun laisserPartir() {
-        repeat(LAISSER_PARTIR_TOURS) {
-            avancer(LAISSER_PARTIR_PAS_MS)
-            Thread.sleep(LAISSER_PARTIR_PAUSE_MS)
-        }
-    }
-
-    /**
-     * Fait tourner le lecteur, son horloge par petits pas, jusqu'à [condition].
-     * Bornée en temps réel : un état qui n'arriverait plus fait échouer le test.
-     */
-    private fun attendre(quoi: String, condition: () -> Boolean) {
-        val echeance = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_S)
-        while (System.nanoTime() < echeance) {
-            avancer(PAS_MS)
-            if (condition()) return
-            Thread.sleep(PAUSE_MS)
-        }
-        fail(
-            "Délai dépassé en attendant : $quoi (position ${lecteur.currentPosition}, " +
-                "chargé jusqu'à ${lecteur.bufferedPosition}, état ${lecteur.playbackState}, " +
-                "erreur ${lecteur.playerError}, demandes : ${demandes.toList()})",
-        )
-    }
-
     private companion object {
-        const val DUREE_MS = 245_000L
-        const val PISTE = "c07f8d98"
         const val FILE = 30
         val ORDRE_TIRE = intArrayOf(3, 0, 6, 1, 7, 2, 5, 4)
         const val SEMENCE_ORDRE = 86L
-        const val SEMENCE = 60
-        const val TIMEOUT_S = 20L
-        const val PAS_MS = 50L
-        const val PAUSE_MS = 5L
-        const val LAISSER_PARTIR_TOURS = 40
-        const val LAISSER_PARTIR_PAS_MS = 500L
-        const val LAISSER_PARTIR_PAUSE_MS = 50L
 
         const val MILIEU_MS = 70_000L
 
@@ -837,7 +675,6 @@ class TranscodeRelaunchChainTest {
         /** Le premier flux dure une minute, et se coupe en son milieu. */
         const val PREMIER_FLUX_S = 60
         const val COUPURE_MS = PREMIER_FLUX_S * 1_000L / 2
-        const val TAILLE_DES_MORCEAUX = 4_096
 
         /** Un kilo-octet par seconde : l'en-tête d'un WAV, et un seizième de seconde de son. */
         const val DEBUT_LENT_OCTETS = 1_024L

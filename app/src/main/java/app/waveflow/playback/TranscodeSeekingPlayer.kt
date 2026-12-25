@@ -74,6 +74,9 @@ internal class TranscodeSeekingPlayer(
     /** Le lecteur enveloppé, quand c'en est un : lui seul sait s'arrêter au bout d'une piste (R12). */
     private val exoPlayer = player as? ExoPlayer
 
+    /** Ce que la fenêtre ne dit pas quand la répétition de la courante est déjà préparée (R7). */
+    private val fluxDeplacables = exoPlayer?.let(::FluxDeplacables)
+
     /**
      * La répétition choisie, tant que l'ExoPlayer ne la tient pas lui-même
      * (R12) ; `null` quand il la tient. Voir [accorderLaRepetition].
@@ -323,7 +326,7 @@ internal class TranscodeSeekingPlayer(
         val cible = if (positionMs == C.TIME_UNSET) 0L else positionMs.coerceAtLeast(0L)
         val decalage = decalages[fenetre.uid] ?: 0L
         val natif = !fenetre.mediaItem.isRemoteTranscode() ||
-            (decalage == 0L && (fenetre.isSeekable || cible == 0L))
+            (decalage == 0L && (cible == 0L || estDeplacable(index, fenetre)))
 
         val borne = bornerAuMorceau(cible, fenetre.mediaItem)
         when {
@@ -338,6 +341,11 @@ internal class TranscodeSeekingPlayer(
         }
         reprendreApresUnePanne()
     }
+
+    /** R7 : de la piste courante, c'est le flux qui joue qui compte, pas sa répétition préparée d'avance. */
+    private fun estDeplacable(index: Int, fenetre: Timeline.Window): Boolean =
+        fluxDeplacables?.takeIf { index == player.currentMediaItemIndex }?.courantDeplacable(fenetre)
+            ?: fenetre.isSeekable
 
     /**
      * R9 : un lecteur arrêté sur une panne — le dernier refus d'une liaison

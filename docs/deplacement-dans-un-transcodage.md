@@ -128,6 +128,20 @@ transcodage entier déjà en cache. Sinon, relance avec `offset_ms`. Une fois un
 segment en cours, tout saut est une relance : le segment n'a pas de longueur
 non plus.
 
+De la piste courante, c'est **le flux qui joue** qui en décide, et non la fenêtre
+de l'ExoPlayer. Un titre qui se répète — « répéter un », ou la file entière si
+elle est courte — est préparé d'avance : deux flux ouverts pour une seule fenêtre,
+que chacun récrit en s'ouvrant. Le premier peut être un direct, et sa répétition
+le fichier que le serveur a fini d'écrire entre-temps. La fenêtre se dit alors
+déplaçable, mais `ProgressiveMediaPeriod` ramène à zéro tout saut dans le direct,
+sans erreur ni demande : le morceau repartait du début (#61). L'enveloppe relève
+donc ce que la fenêtre disait d'un flux à l'instant où le suivant s'ouvre
+(`FluxDeplacables`). L'enchaînement reste celui de l'ExoPlayer, sans coupure ; une
+fois la répétition en cours, on s'y déplace nativement. Dans l'autre sens — une
+répétition en direct derrière un flux déplaçable —, le saut reste natif. Le mode
+de répétition au moment du saut n'y change rien : la fenêtre reste ce que la
+répétition préparée en a dit, même si on la coupe ensuite.
+
 Une exception : **un saut au décalage exact du segment en cours** est un retour
 natif au début de son flux, que l'ExoPlayer redemande alors au serveur. Une
 relance y poserait la même URI : l'ExoPlayer mettrait la piste à jour sur place
@@ -484,6 +498,9 @@ repli lui-même.
 La fin d'un segment — répété (R12), dernier de la file (R9) — et le retour à son
 début (R7) s'éprouvent sur `TranscodeRelaunchChainTest`, en comptant les
 demandes reçues : le lecteur factice ne prépare rien d'avance, et ne finit pas.
+Un saut quand la répétition est déjà préparée (R7) s'éprouve sur le même banc
+(`RepetitionPrepareeTest`), le premier
+flux servi en direct et le suivant avec sa longueur, sa durée et son index.
 L'ordre aléatoire après un remplacement (R12, R14) s'éprouve sur la même
 chaîne, `TranscodeRelaunchChainTest` : le lecteur factice remplace une piste sur
 place et ne peut pas le déranger. L'ExoPlayer tire son ordre sans graine ; une
