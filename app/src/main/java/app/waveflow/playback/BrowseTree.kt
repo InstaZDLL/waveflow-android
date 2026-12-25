@@ -29,8 +29,10 @@ import app.waveflow.model.voiceSearch
  * celle de [BrowseCallback].
  *
  * Les identifiants de navigation portent le préfixe [BROWSE_PREFIX], que rien
- * d'autre n'emploie : une feuille garde le `mediaId` que [toMediaItem] lui
- * donne, si bien qu'un nœud et une piste ne peuvent pas se confondre.
+ * d'autre n'emploie. Celui d'une piste dit aussi sous quel nœud elle est
+ * montrée (F1 de `docs/android-auto.md`) : le nœud, puis le `mediaId` que
+ * [toMediaItem] lui donne. L'hôte ne renvoie que cet identifiant quand on la
+ * touche, et la même piste se montre sous plusieurs nœuds.
  *
  * Chaque nœud dit à l'hôte comment montrer ses enfants (#111) : les albums et
  * les artistes, qu'on reconnaît à leur pochette, en grille ; les playlists et
@@ -60,7 +62,7 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
     fun children(parentId: String): List<MediaItem> {
         val state = snapshot()
 
-        state.songsUnder(parentId)?.let { songs -> return songs.map { it.toBrowsableLeaf() } }
+        state.songsUnder(parentId)?.let { songs -> return songs.map { it.toBrowsableLeaf("$parentId/${it.mediaId}") } }
 
         return when (parentId) {
             ROOT_ID -> rootSections(state)
@@ -84,7 +86,7 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
             ?: state.library.albums.firstOrNull { albumId(it.id) == mediaId }?.let(::albumNode)
             ?: state.library.artists.firstOrNull { artistId(it.id) == mediaId }?.let(::artistNode)
             ?: state.playlists.firstOrNull { playlistId(it.id) == mediaId }?.let(::playlistNode)
-            ?: state.songOf(mediaId)?.toBrowsableLeaf()
+            ?: state.songOf(mediaId)?.toBrowsableLeaf(mediaId)
     }
 
     /**
@@ -96,7 +98,9 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
      * mêmes clés de cache et le même résolveur.
      *
      * Un nœud est jouable comme ses feuilles : demander un album, c'est
-     * demander ses pistes dans l'ordre.
+     * demander ses pistes dans l'ordre. Une feuille, elle, rend sa seule piste,
+     * quel que soit son nœud : c'est ce qu'on ajoute à la file (F4). La file
+     * que pose un appui est celle de [fileDuNoeud].
      */
     fun resolve(mediaId: String): List<MediaItem> {
         val state = snapshot()
@@ -109,6 +113,20 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
         // partir de son identifiant. Cet appel est synchrone — Media3 attend
         // la file avant de rendre la main à l'hôte.
         return state.songsUnder(mediaId).orEmpty().map { it.toMediaItem() }
+    }
+
+    /**
+     * La file que pose un appui sur la feuille [mediaId] : toutes les pistes de
+     * son nœud, et le rang de celle qu'on a touchée (F2).
+     *
+     * `null` si ce n'est pas une feuille d'un nœud, ou si la piste n'y est plus
+     * depuis l'affichage : [resolve] dit alors ce qu'il en reste (F3).
+     */
+    fun fileDuNoeud(mediaId: String): FileDuNoeud? {
+        val songId = songIdOf(mediaId) ?: return null
+        val songs = snapshot().songsUnder(mediaId.substringBeforeLast('/')) ?: return null
+        val rang = songs.indexOfFirst { it.id == songId }
+        return if (rang < 0) null else FileDuNoeud(songs.map { it.toMediaItem() }, rang)
     }
 
     /**
@@ -232,13 +250,12 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
         .build()
 
     /**
-     * Une piste telle que l'hôte la liste : sans URI.
-     *
-     * Elle porte le même `mediaId` que l'élément jouable — c'est ce qui permet
-     * à [resolve] de la retrouver quand l'hôte la redemande pour la lire.
+     * Une piste telle que l'hôte la liste : sans URI, sous l'identifiant
+     * [feuilleId] par lequel [resolve] et [fileDuNoeud] la retrouvent quand
+     * l'hôte la redemande pour la lire.
      */
-    private fun Song.toBrowsableLeaf(): MediaItem = MediaItem.Builder()
-        .setMediaId(mediaId)
+    private fun Song.toBrowsableLeaf(feuilleId: String): MediaItem = MediaItem.Builder()
+        .setMediaId(feuilleId)
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)
@@ -286,14 +303,20 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
         .mapNotNull { library.songsById[it.songId] }
 
     /**
-     * Le morceau que désigne ce `mediaId` de feuille, `null` si c'en est un autre.
+     * Le morceau que désigne ce `mediaId`, `null` si c'est autre chose : celui
+     * d'une feuille, avec son nœud, ou celui d'une piste seule.
      *
      * Par l'index de la bibliothèque : l'hôte peut demander la résolution d'une
      * section entière, et un balayage par identifiant y coûterait un parcours
      * complet par piste.
      */
     private fun BrowseSnapshot.songOf(mediaId: String): Song? =
-        localSongIdOf(mediaId)?.let { library.songsById[it] }
+        songIdOf(mediaId)?.let { library.songsById[it] }
+
+    /** L'identifiant MediaStore que porte ce `mediaId`, avec ou sans nœud devant. */
+    private fun songIdOf(mediaId: String): Long? = localSongIdOf(
+        if (mediaId.startsWith(BROWSE_PREFIX)) mediaId.substringAfterLast('/') else mediaId,
+    )
 
     private fun String.idAfter(prefix: String): Long? = removePrefix(prefix).toLongOrNull()
 
@@ -305,10 +328,11 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
 
     companion object {
         /**
-         * Préfixe des nœuds de navigation.
+         * Préfixe de tout ce que l'arbre nomme : ses nœuds, et ses feuilles qui
+         * portent leur nœud.
          *
-         * Distinct de ceux des pistes (`local:`, `remote:`) pour qu'aucun nœud
-         * ne puisse être pris pour une piste, ni l'inverse.
+         * Distinct de ceux des pistes d'une file (`local:`, `remote:`), pour
+         * qu'un identifiant de l'arbre n'y soit jamais pris pour une piste.
          */
         const val BROWSE_PREFIX = "browse:"
 
@@ -365,6 +389,9 @@ data class ContentStyle(val browsable: Int? = null, val playable: Int? = null) {
         playable?.let { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, it) }
     }
 }
+
+/** Les pistes jouables d'un nœud, et le [rang] de celle par où commencer. */
+class FileDuNoeud(val pistes: List<MediaItem>, val rang: Int)
 
 /**
  * L'état de la bibliothèque à l'instant où l'hôte pose sa question.
