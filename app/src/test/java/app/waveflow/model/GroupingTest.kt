@@ -57,6 +57,13 @@ class GroupingTest {
     }
 
     @Test
+    fun `un album sans tag retombe sur le libelle inconnu`() {
+        val albums = listOf(song(id = 1L, album = "<unknown>", albumId = 0L)).toAlbums()
+
+        assertEquals("Album inconnu", albums.single().title)
+    }
+
+    @Test
     fun `un album prend son artiste d album plutot que celui de sa premiere piste`() {
         // « A » vient avant « B » dans l'ordre des titres : sans l'artiste
         // d'album, l'invité de la première piste nommait l'album.

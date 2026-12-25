@@ -40,7 +40,7 @@ data class Song(
         get() = artist.orUnknownArtist()
 
     val displayAlbum: String
-        get() = album?.takeIf { it.isNotBlank() } ?: "Album inconnu"
+        get() = album.knownAlbum() ?: "Album inconnu"
 }
 
 /** Nom d'artiste affichable : MediaStore écrit `<unknown>` quand le tag manque. */
@@ -50,4 +50,9 @@ internal fun String?.orUnknownArtist(): String = knownArtist() ?: "Artiste incon
  * Le nom d'artiste tel qu'il est tagué, `null` s'il ne dit rien : absent,
  * blanc, ou le `<unknown>` que le MediaStore écrit quand le tag manque.
  */
-internal fun String?.knownArtist(): String? = this?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" }
+internal fun String?.knownArtist(): String? = tagConnu()
+
+/** Le nom d'album tel qu'il est tagué, `null` s'il ne dit rien, comme [knownArtist]. */
+internal fun String?.knownAlbum(): String? = tagConnu()
+
+private fun String?.tagConnu(): String? = this?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" }

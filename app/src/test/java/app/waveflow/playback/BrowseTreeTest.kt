@@ -151,6 +151,17 @@ class BrowseTreeTest {
     }
 
     @Test
+    fun `une feuille sans artiste ni album connus ne les invente pas`() {
+        // « <unknown> » est ce que le MediaStore écrit quand le tag manque.
+        val feuille = tree(songs = listOf(song(1, "Une", album = "<unknown>", artist = "<unknown>")))
+            .children("${BrowseTree.BROWSE_PREFIX}songs")
+            .single()
+
+        assertNull(feuille.mediaMetadata.artist)
+        assertNull(feuille.mediaMetadata.albumTitle)
+    }
+
+    @Test
     fun `les feuilles listees n'ont pas de source`() {
         // L'hôte les affiche, il ne les ouvre pas. C'est `resolve` qui leur rend
         // une URI au moment de jouer — sinon le lecteur recevrait des éléments

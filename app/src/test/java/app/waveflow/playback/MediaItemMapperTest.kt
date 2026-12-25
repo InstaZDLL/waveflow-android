@@ -31,6 +31,26 @@ class MediaItemMapperTest {
     }
 
     @Test
+    fun `un artiste ou un album sans tag n'est pas publie sous le nom du MediaStore`() {
+        // La session montre ces métadonnées à tout le système : ni le
+        // « <unknown> » du MediaStore, ni un libellé d'écran pris pour un nom.
+        listOf("<unknown>", " ", null).forEach { tag ->
+            val item = song(id = 1L, artist = tag, album = tag).toMediaItem()
+
+            assertNull("artiste « $tag »", item.mediaMetadata.artist)
+            assertNull("album « $tag »", item.mediaMetadata.albumTitle)
+        }
+    }
+
+    @Test
+    fun `un artiste et un album tagues sont publies tels quels`() {
+        val item = song(id = 1L, artist = "Aurore", album = "Nuit Blanche").toMediaItem()
+
+        assertEquals("Aurore", item.mediaMetadata.artist.toString())
+        assertEquals("Nuit Blanche", item.mediaMetadata.albumTitle.toString())
+    }
+
+    @Test
     fun `une piste distante n'est pas prise pour une piste locale`() {
         // Sans préfixe de source, un UUID rendrait `null` à la conversion en
         // Long — indiscernable d'une piste locale non résolue.

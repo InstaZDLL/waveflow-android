@@ -6,6 +6,8 @@ import androidx.media3.common.MediaMetadata
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
 import app.waveflow.model.StreamRendering
+import app.waveflow.model.knownAlbum
+import app.waveflow.model.knownArtist
 import app.waveflow.playback.audio.ExtrasAudio
 
 /**
@@ -15,6 +17,11 @@ import app.waveflow.playback.audio.ExtrasAudio
  * Media3 et le modèle de l'application ; le préfixe évite qu'un identifiant
  * MediaStore et un UUID distant se confondent, et permet de reconnaître une
  * piste locale sans consulter la bibliothèque.
+ *
+ * La session publie ces métadonnées à tout le système : la voiture, le volet,
+ * l'écran verrouillé. Un artiste ou un album sans tag y est donc **absent**, et
+ * non le `<unknown>` du MediaStore ; ni « Artiste inconnu », libellé d'écran
+ * que l'application pose elle-même là où elle l'affiche.
  */
 fun Song.toMediaItem(): MediaItem =
     MediaItem.Builder()
@@ -23,8 +30,8 @@ fun Song.toMediaItem(): MediaItem =
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album)
+                .setArtist(artist.knownArtist())
+                .setAlbumTitle(album.knownAlbum())
                 .setArtworkUri(artworkUri)
                 // L'album, pour savoir si l'on écoute un disque en entier
                 // (G7 de `docs/audio-avance.md`).

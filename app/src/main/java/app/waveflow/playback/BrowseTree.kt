@@ -10,6 +10,8 @@ import app.waveflow.model.PlaylistEntry
 import app.waveflow.model.RadioStation
 import app.waveflow.model.Song
 import app.waveflow.model.VoiceRequest
+import app.waveflow.model.knownAlbum
+import app.waveflow.model.knownArtist
 import app.waveflow.model.voiceSearch
 
 /**
@@ -240,8 +242,8 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album)
+                .setArtist(artist.knownArtist())
+                .setAlbumTitle(album.knownAlbum())
                 .setArtworkUri(artworkUri)
                 .setIsBrowsable(false)
                 .setIsPlayable(true)
