@@ -33,8 +33,11 @@ internal const val TAILLE_ENTETE = 44
  * **sans durée ni index** : comme un Opus en direct pour Media3, qui n'en
  * connaît ni la longueur ni la durée et le tient pour non déplaçable ; mais
  * lisible par le moteur audio sous Robolectric, sans décodeur.
+ *
+ * [fini], c'est le même morceau une fois écrit en entier : sa durée et son
+ * index en tête, donc déplaçable.
  */
-internal fun mkv(secondes: Int): ByteArray {
+internal fun mkv(secondes: Int, fini: Boolean = false): ByteArray {
     val sortie = java.io.ByteArrayOutputStream()
     sortie.write(
         ebml(
@@ -45,30 +48,48 @@ internal fun mkv(secondes: Int): ByteArray {
     )
     // Le segment, de taille inconnue, comme un flux qu'on écrit encore.
     sortie.write(id(0x18538067) + byteArrayOf(0x01) + ByteArray(7) { 0xFF.toByte() })
-    sortie.write(ebml(0x1549A966, uint(0x2AD7B1, 1_000_000)))
+    val duree = ebml(0x4489, ByteBuffer.allocate(8).putDouble(secondes * 1_000.0).array())
+    val infos = ebml(0x1549A966, uint(0x2AD7B1, 1_000_000) + if (fini) duree else ByteArray(0))
     val audio = ebml(0xB5, ByteBuffer.allocate(8).putDouble(FREQUENCE.toDouble()).array()) +
         uint(0x9F, 1) + uint(0x6264, 16)
-    sortie.write(
+    val pistes = ebml(
+        0x1654AE6B,
         ebml(
-            0x1654AE6B,
-            ebml(
-                0xAE,
-                uint(0xD7, 1) + uint(0x73C5, 1) + uint(0x83, 2) +
-                    ebml(0x86, "A_PCM/INT/LIT".toByteArray()) + ebml(0xE1, audio),
-            ),
+            0xAE,
+            uint(0xD7, 1) + uint(0x73C5, 1) + uint(0x83, 2) +
+                ebml(0x86, "A_PCM/INT/LIT".toByteArray()) + ebml(0xE1, audio),
         ),
     )
     val bloc = FREQUENCE * OCTETS_PAR_ECHANTILLON / BLOCS_PAR_SECONDE
-    repeat(secondes) { s ->
+    val grappes = List(secondes) { s ->
         var grappe = uint(0xE7, s * 1_000L)
         repeat(BLOCS_PAR_SECONDE) { b ->
             val decalage = (b * 1_000 / BLOCS_PAR_SECONDE).toShort()
             val entete = ByteBuffer.allocate(4).put(0x81.toByte()).putShort(decalage).put(0x80.toByte()).array()
             grappe += ebml(0xA3, entete + ByteArray(bloc))
         }
-        sortie.write(ebml(0x1F43B675, grappe))
+        ebml(0x1F43B675, grappe)
     }
+    sortie.write(infos + pistes)
+    if (fini) sortie.write(index(infos.size + pistes.size, grappes))
+    grappes.forEach(sortie::write)
     return sortie.toByteArray()
+}
+
+/**
+ * L'index d'un Matroska fini : le rang de chaque seconde, compté depuis le
+ * début du segment, [avant] octets et l'index lui-même le précédant. Sa taille
+ * ne dépend pas des rangs, tous écrits sur huit octets : on la mesure d'abord.
+ */
+private fun index(avant: Int, grappes: List<ByteArray>): ByteArray {
+    fun depuis(debut: Int): ByteArray {
+        val points = grappes.runningFold(debut) { rang, grappe -> rang + grappe.size }.dropLast(1)
+            .mapIndexed { s, rang ->
+                ebml(0xBB, uint(0xB3, s * 1_000L) + ebml(0xB7, uint(0xF7, 1) + uint(0xF1, rang.toLong())))
+            }
+        return ebml(0x1C53BB6B, points.reduce(ByteArray::plus))
+    }
+    return depuis(avant + depuis(0).size)
 }
 
 private const val BLOCS_PAR_SECONDE = 10
