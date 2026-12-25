@@ -237,7 +237,8 @@ Ce qu'on doit observer :
 - le retour s'annonce comme une répétition (`MEDIA_ITEM_TRANSITION_REASON_REPEAT`),
   une fois : l'historique y compte une nouvelle écoute ;
 - l'ExoPlayer retrouve la répétition dès que la piste courante n'est plus un tel
-  segment.
+  segment ; quand une radio la lui rend (`docs/radios.md`, D12), elle est rejugée
+  dans le même appel.
 
 **Le prix :** pendant ce segment, la suivante de l'ExoPlayer est la piste
 suivante de la file, s'il y en a une ; il peut la préparer d'avance pour rien,
