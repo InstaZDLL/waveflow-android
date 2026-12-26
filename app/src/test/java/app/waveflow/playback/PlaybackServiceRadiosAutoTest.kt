@@ -594,6 +594,26 @@ class PlaybackServiceRadiosAutoTest {
     }
 
     @Test
+    fun `un artiste et un titre dans la meme phrase se jouent une fois les stations lues`() {
+        // R17 : aucune station ne porte cette phrase.
+        ouvrirLeCompte()
+        val retenue = CountDownLatch(1)
+        reponseDesStations = {
+            retenue.await(TIMEOUT_S, TimeUnit.SECONDS)
+            MockResponse().setBody(stationsJson())
+        }
+        val voiture = navigateurConnecte()
+        val temoin = temoin()
+
+        voiture.setMediaItem(VoiceRequest("${MORCEAU.title} de ${MORCEAU.artist}").toSearchItem())
+        attendre("la phrase partie chercher les stations") { lecturesDesStations() == 1 }
+        assertEquals("rien avant leur réponse", emptyList<String>(), idsDe(temoin))
+        retenue.countDown()
+
+        attendre("le morceau dans la file") { idsDe(temoin) == listOf(MORCEAU.toMediaItem().mediaId) }
+    }
+
+    @Test
     fun `une file posee pendant que la phrase attend les stations l'emporte`() {
         // R15 : la phrase de la voiture attend le serveur ; le téléphone joue
         // un morceau entre-temps. La phrase résolue ne le remplace pas.

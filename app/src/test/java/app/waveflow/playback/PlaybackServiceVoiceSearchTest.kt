@@ -91,6 +91,17 @@ class PlaybackServiceVoiceSearchTest {
     }
 
     @Test
+    fun `R17 l'artiste et le titre dans la meme phrase jouent le morceau`() {
+        // Aucun champ ne contient la phrase entière.
+        demarrerLeService()
+        val controleur = controleurConnecte()
+
+        controleur.setMediaItem(VoiceRequest("Nirvana Lithium").toSearchItem())
+
+        attendre("le morceau dans la file") { idsDe(controleur) == listOf(song(2L).toMediaItem().mediaId) }
+    }
+
+    @Test
     fun `les complements de l'hote traversent la session`() {
         // La phrase entière ne trouve rien : seul le nom d'album isolé par
         // l'hôte, transmis dans les compléments, mène à l'album.
