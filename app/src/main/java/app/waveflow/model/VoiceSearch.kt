@@ -87,13 +87,14 @@ fun Library.voiceSearch(request: VoiceRequest, stations: List<RadioStation>): Vo
             ?: focusedSearch(request)?.takeIf { it.isNotEmpty() }?.let(VoiceChoice::Songs)
 
     // R14 : les étapes exactes de R8, la station nommée, le reste de R8, puis
-    // les stations qui ressemblent.
+    // les stations qui ressemblent, et enfin celle que l'hôte a mal entendue.
     val key = query.searchKey()
     return parLeFocus
         ?: exactMatch(query)?.let(VoiceChoice::Songs)
         ?: stations.firstOrNull { it.name.searchKey() == key }?.let(VoiceChoice::Station)
         ?: looseMatch(query).takeIf { it.isNotEmpty() }?.let(VoiceChoice::Songs)
         ?: stations.bestStation(query)?.let(VoiceChoice::Station)
+        ?: stations.stationMalEntendue(query)?.let(VoiceChoice::Station)
         ?: VoiceChoice.Songs(emptyList())
 }
 
@@ -111,6 +112,39 @@ private fun List<RadioStation>.bestStation(query: String): RadioStation? {
             ?: names.firstOrNull { it.second.contains(key) }
         )?.first
 }
+
+/**
+ * La dernière étape de R14 : la station dont le nom entier est à une lettre de
+ * la phrase, si elle est la seule. Un nom court n'y a pas droit
+ * ([LETTRES_POUR_UNE_FAUTE]).
+ */
+private fun List<RadioStation>.stationMalEntendue(query: String): RadioStation? {
+    val key = query.searchKey()
+    return filter { station ->
+        val name = station.name.searchKey()
+        name.count(Char::isLetter) >= LETTRES_POUR_UNE_FAUTE && name.estAUneLettreDe(key)
+    }.singleOrNull()
+}
+
+/**
+ * Vrai si une seule lettre changée, ajoutée ou retirée sépare les deux textes.
+ * Un chiffre n'est pas une lettre : « Radio 1 » et « Radio 2 » sont deux
+ * stations, pas une faute.
+ */
+private fun String.estAUneLettreDe(autre: String): Boolean {
+    val debut = commonPrefixWith(autre).length
+    val fin = drop(debut).commonSuffixWith(autre.drop(debut)).length
+    val ici = substring(debut, length - fin)
+    val la = autre.substring(debut, autre.length - fin)
+    return maxOf(ici.length, la.length) == 1 && (ici + la).all(Char::isLetter)
+}
+
+/**
+ * Le nombre de lettres à partir duquel un nom de station souffre une faute
+ * (R14) : une sur dix au plus. En dessous, une lettre fait une autre station,
+ * « RTL Info » et « RTS Info ».
+ */
+private const val LETTRES_POUR_UNE_FAUTE = 10
 
 /** R5 à R7 : ce que le focus de [request] désigne, `null` sans focus de la bibliothèque. */
 private fun Library.focusedSearch(request: VoiceRequest): List<Song>? =

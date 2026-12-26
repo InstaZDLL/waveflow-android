@@ -36,6 +36,7 @@ class BrowseTreeTest {
         artist: String = "Artiste",
         artistId: Long = 100L,
         albumArtist: String? = null,
+        trackNumber: Int? = null,
     ) = Song(
         id = id,
         uri = "content://media/external/audio/media/$id".toUri(),
@@ -47,6 +48,7 @@ class BrowseTreeTest {
         durationMs = 180_000L,
         artworkUri = null,
         albumArtist = albumArtist,
+        trackNumber = trackNumber,
     )
 
     private fun tree(
@@ -98,8 +100,8 @@ class BrowseTreeTest {
     @Test
     fun `un album ne rend que ses propres pistes`() {
         val songs = listOf(
-            song(1, "Une", album = "Bleu", albumId = 10L),
-            song(2, "Deux", album = "Bleu", albumId = 10L),
+            song(1, "Une", album = "Bleu", albumId = 10L, trackNumber = 1),
+            song(2, "Deux", album = "Bleu", albumId = 10L, trackNumber = 2),
             song(3, "Trois", album = "Rouge", albumId = 20L),
         )
         val arbre = tree(songs)
@@ -108,6 +110,15 @@ class BrowseTreeTest {
         val bleu = albums.first { it.mediaMetadata.title.toString() == "Bleu" }
 
         assertEquals(listOf("Une", "Deux"), titlesOf(arbre.children(bleu.mediaId)))
+    }
+
+    @Test
+    fun `un album rend ses pistes dans l'ordre du disque, a lire comme a jouer`() {
+        val arbre = tree(listOf(song(1, "Allée", trackNumber = 2), song(2, "Balade", trackNumber = 1)))
+        val album = arbre.children("${BrowseTree.BROWSE_PREFIX}albums").single()
+
+        assertEquals(listOf("Balade", "Allée"), titlesOf(arbre.children(album.mediaId)))
+        assertEquals(listOf("Balade", "Allée"), titlesOf(arbre.resolve(album.mediaId)))
     }
 
     @Test
@@ -151,6 +162,17 @@ class BrowseTreeTest {
     }
 
     @Test
+    fun `une feuille sans artiste ni album connus ne les invente pas`() {
+        // « <unknown> » est ce que le MediaStore écrit quand le tag manque.
+        val feuille = tree(songs = listOf(song(1, "Une", album = "<unknown>", artist = "<unknown>")))
+            .children("${BrowseTree.BROWSE_PREFIX}songs")
+            .single()
+
+        assertNull(feuille.mediaMetadata.artist)
+        assertNull(feuille.mediaMetadata.albumTitle)
+    }
+
+    @Test
     fun `les feuilles listees n'ont pas de source`() {
         // L'hôte les affiche, il ne les ouvre pas. C'est `resolve` qui leur rend
         // une URI au moment de jouer — sinon le lecteur recevrait des éléments
@@ -169,7 +191,7 @@ class BrowseTreeTest {
 
         val jouable = arbre.resolve(feuille.mediaId).single()
 
-        assertEquals(feuille.mediaId, jouable.mediaId)
+        assertEquals("local:1", jouable.mediaId)
         assertNotNull("le lecteur doit recevoir une source", jouable.localConfiguration)
     }
 
@@ -177,7 +199,7 @@ class BrowseTreeTest {
     fun `resoudre un album rend toutes ses pistes dans l'ordre`() {
         // Demander un album, c'est demander ses pistes : l'hôte propose de
         // jouer un nœud entier, et le lecteur doit recevoir la file complète.
-        val songs = listOf(song(1, "Une"), song(2, "Deux"))
+        val songs = listOf(song(1, "Une", trackNumber = 1), song(2, "Deux", trackNumber = 2))
         val arbre = tree(songs)
         val album = arbre.children("${BrowseTree.BROWSE_PREFIX}albums").single()
 
@@ -269,19 +291,109 @@ class BrowseTreeTest {
     }
 
     @Test
-    fun `un noeud de navigation ne peut pas etre pris pour une piste`() {
-        // Les deux familles d'identifiants se croisent dans les mêmes appels.
-        // Si un préfixe recouvrait l'autre, demander un album jouerait une
-        // piste, ou l'inverse.
-        val arbre = tree(songs = listOf(song(1, "Une")))
-        val piste = arbre.children("${BrowseTree.BROWSE_PREFIX}songs").single()
-        val album = arbre.children("${BrowseTree.BROWSE_PREFIX}albums").single()
+    fun `F1 une feuille dit son noeud, et se retrouve sous le meme identifiant`() {
+        val arbre = arbreDesNoeuds()
 
-        assertFalse(piste.mediaId.startsWith(BrowseTree.BROWSE_PREFIX))
-        assertTrue(album.mediaId.startsWith(BrowseTree.BROWSE_PREFIX))
+        val feuilles = NOEUDS.map { arbre.children(it).first { feuille -> feuille.titre == "Deux" } }
+
+        assertEquals("un identifiant par nœud", NOEUDS.size, feuilles.map { it.mediaId }.distinct().size)
+        // L'hôte redemande l'élément par l'identifiant qu'il a reçu : une autre
+        // réponse que la sienne ne lui dirait plus sous quel nœud il était.
+        assertEquals(feuilles, feuilles.map { arbre.item(it.mediaId) })
     }
 
+    @Test
+    fun `F2 une feuille mene a la file de son noeud, a son rang`() {
+        // La même piste, « Deux », sous quatre nœuds : quatre files.
+        val arbre = arbreDesNoeuds()
+
+        val files = NOEUDS.map { noeud ->
+            val feuille = arbre.children(noeud).first { it.titre == "Deux" }
+            val file = arbre.appuiSur(feuille.mediaId) as Appui.FileDuNoeud
+            file.pistes.map { it.mediaId } to file.rang
+        }
+
+        assertEquals(listOf("local:2", "local:1") to 0, files[0])
+        assertEquals(listOf("local:2", "local:1", "local:3") to 0, files[1])
+        assertEquals(listOf("local:3", "local:2") to 1, files[2])
+        assertEquals(listOf("local:2", "local:4", "local:1", "local:3") to 0, files[3])
+    }
+
+    @Test
+    fun `F3 une piste partie de son noeud ne rend pas de file, et se joue seule si elle existe encore`() {
+        val arbre = arbreDesNoeuds()
+        val retiree = "${BrowseTree.BROWSE_PREFIX}playlist/7/local:1"
+        val disparue = "${BrowseTree.BROWSE_PREFIX}songs/local:404"
+
+        assertEquals(Appui.ElementSeul, arbre.appuiSur(retiree))
+        assertEquals(listOf("local:1"), arbre.resolve(retiree).map { it.mediaId })
+        assertEquals(Appui.ElementSeul, arbre.appuiSur(disparue))
+        assertEquals(emptyList<Any>(), arbre.resolve(disparue))
+    }
+
+    @Test
+    fun `F3 un noeud disparu se distingue d'une piste qui l'a quitte`() {
+        // « Une » est encore sur l'appareil dans tous les cas.
+        val arbre = arbreDesNoeuds()
+
+        listOf("album/99", "artist/999", "playlist/8").forEach { noeud ->
+            assertEquals(noeud, Appui.NoeudDisparu, arbre.appuiSur("${BrowseTree.BROWSE_PREFIX}$noeud/local:1"))
+        }
+        // La playlist 9 est vide ; « Une » n'est ni dans l'album 2, ni sous
+        // l'artiste 200.
+        listOf("album/2", "artist/200", "playlist/7", "playlist/9").forEach { noeud ->
+            assertEquals(noeud, Appui.ElementSeul, arbre.appuiSur("${BrowseTree.BROWSE_PREFIX}$noeud/local:1"))
+        }
+    }
+
+    @Test
+    fun `F4 une feuille resolue ne rend que sa piste`() {
+        val arbre = arbreDesNoeuds()
+
+        NOEUDS.forEach { noeud ->
+            val feuille = arbre.children(noeud).first { it.titre == "Deux" }
+            assertEquals(noeud, listOf("local:2"), arbre.resolve(feuille.mediaId).map { it.mediaId })
+        }
+    }
+
+    @Test
+    fun `ni un noeud ni une piste sans noeud n'ont de file a rendre`() {
+        // Un album ou une playlist finissent aussi par un nombre : le prendre
+        // pour une piste jouerait un morceau au hasard.
+        val arbre = arbreDesNoeuds()
+
+        assertEquals(Appui.ElementSeul, arbre.appuiSur("${BrowseTree.BROWSE_PREFIX}album/1"))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur("${BrowseTree.BROWSE_PREFIX}album/99"))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur("${BrowseTree.BROWSE_PREFIX}songs"))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur("radio:9"))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur("local:1"))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur(""))
+    }
+
+    /**
+     * « Deux » est sous un album, un artiste, une playlist et la liste
+     * entière, chacun avec ses propres pistes et son ordre.
+     */
+    private fun arbreDesNoeuds() = tree(
+        songs = listOf(
+            song(2, "Deux", albumId = 1L, artistId = 100L, trackNumber = 1),
+            song(4, "Quatre", albumId = 3L, artistId = 200L),
+            song(1, "Une", albumId = 1L, artistId = 100L, trackNumber = 2),
+            song(3, "Zéro", albumId = 2L, artistId = 100L),
+        ),
+        playlists = listOf(Playlist(id = 7L, name = "Route"), Playlist(id = 9L, name = "Vide")),
+        entries = listOf(
+            PlaylistEntry(playlistId = 7L, songId = 2L, position = 1),
+            PlaylistEntry(playlistId = 7L, songId = 3L, position = 0),
+        ),
+    )
+
+    private val androidx.media3.common.MediaItem.titre: String
+        get() = mediaMetadata.title.toString()
+
     private companion object {
+        val NOEUDS = listOf("album/1", "artist/100", "playlist/7", "songs").map { "${BrowseTree.BROWSE_PREFIX}$it" }
+
         const val STYLE_NAVIGABLE = MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE
         const val STYLE_JOUABLE = MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE
         const val GRILLE = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM

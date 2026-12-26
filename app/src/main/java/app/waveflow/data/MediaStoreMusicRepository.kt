@@ -59,6 +59,7 @@ class MediaStoreMusicRepository(
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.TRACK,
         )
 
         // Uniquement les vrais morceaux de musique (pas les sonneries/notifs).
@@ -78,6 +79,7 @@ class MediaStoreMusicRepository(
             val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val displayNameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
             val addedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val trackCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
@@ -85,6 +87,8 @@ class MediaStoreMusicRepository(
                 val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
                     ?: cursor.getString(displayNameCol)
                     ?: "Sans titre"
+                // Une colonne vide se lit zéro, comme un numéro absent.
+                val track = cursor.getInt(trackCol)
 
                 songs += Song(
                     id = id,
@@ -100,6 +104,8 @@ class MediaStoreMusicRepository(
                     // Le MediaStore date en secondes ; le reste de
                     // l'application compte en millisecondes.
                     addedAtMs = cursor.getLong(addedCol) * MILLIS_PAR_SECONDE,
+                    discNumber = (track / PISTES_PAR_DISQUE).takeIf { it > 0 },
+                    trackNumber = (track % PISTES_PAR_DISQUE).takeIf { it > 0 },
                 )
             }
         }
@@ -116,6 +122,13 @@ class MediaStoreMusicRepository(
         val ALBUM_ART_BASE: Uri = "content://media/external/audio/albumart".toUri()
 
         const val MILLIS_PAR_SECONDE = 1_000L
+
+        /**
+         * `TRACK` porte aussi le disque, dans ses milliers : 2003 est la
+         * troisième piste du deuxième disque, 3 celle d'un album qui ne dit pas
+         * son disque.
+         */
+        const val PISTES_PAR_DISQUE = 1_000
 
         /**
          * La colonne de l'artiste d'album, demandée par son nom. La constante

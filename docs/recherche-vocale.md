@@ -57,10 +57,10 @@ le filtre d'intention promet de ne pas ouvrir.
 **R5 — Un album demandé joue l'album.** Sous le focus album, on cherche le nom
 d'album prononcé (`EXTRA_MEDIA_ALBUM`), à défaut la phrase entière. L'album
 dont le titre **est** ce nom est joué, à défaut le premier album du moteur ; ses
-pistes dans l'ordre. Le moteur seul ne suffit pas : il compare aussi l'artiste
-d'un album, et « Pinkerton » et « Weezer », tous deux de Weezer, y sortent au
-même rang — « Pinkerton » d'abord, par l'ordre alphabétique. Les albums
-éponymes sont courants.
+pistes dans l'ordre du disque. Le moteur seul ne suffit pas : il compare aussi
+l'artiste d'un album, et « Pinkerton » et « Weezer », tous deux de Weezer, y
+sortent au même rang — « Pinkerton » d'abord, par l'ordre alphabétique. Les
+albums éponymes sont courants.
 
 **R6 — Un artiste demandé joue l'artiste.** Même chose sous le focus artiste,
 avec `EXTRA_MEDIA_ARTIST` : l'artiste dont le nom **est** ce nom, à défaut le
@@ -153,7 +153,8 @@ station dont le nom **est** la phrase, à défaut la première dont le nom
 comparable de R2, dans l'ordre du serveur. Elle se joue seule (D10), après la
 lecture de sa liste s'il y a lieu (D18). Sans compte, sans station qui
 convienne, ou si le serveur ne répond pas, le focus n'est pas satisfait : la
-demande retombe sur R8 et R14.
+demande retombe sur R8 et R14, dont la dernière étape souffre une lettre
+d'écart.
 
 **R14 — Sans focus, une station passe après les noms exacts de la
 bibliothèque.** L'ordre de R8 devient :
@@ -162,7 +163,25 @@ bibliothèque.** L'ordre de R8 devient :
    la phrase) ;
 4. une station dont le nom **est** la phrase ;
 5. à 7. les étapes 4 à 6 de R8 ;
-8. une station dont le nom commence par la phrase, puis qui la contient.
+8. une station dont le nom commence par la phrase, puis qui la contient ;
+9. la station dont le nom entier est **à une lettre** de la phrase, si elle est
+   la seule.
+
+La neuvième étape rattrape une faute de la reconnaissance vocale. Relevé le
+25/12 au micro du Desktop Head Unit : « Joue la radio RTS La Première » arrive
+sous la forme « RTL La Première », sans focus radio, et rien ne jouait. Une
+lettre changée, ajoutée ou retirée suffit, sur la forme comparable de R2. La
+tolérance est étroite, parce qu'elle ne s'appuie sur aucun mot sûr :
+
+- elle ne vaut que si **rien d'autre** n'a répondu, ni dans la bibliothèque ni
+  parmi les stations ;
+- le nom de la station compte **au moins dix lettres** : une faute sur dix au
+  plus. Dans un nom court, une lettre fait une autre station : « RTL 2 » ne joue
+  pas « RTS 2 », ni « RTL Info » « RTS Info » ;
+- **un chiffre n'est jamais une faute** : « France Bleu 1 » et « France Bleu 2 »
+  sont deux stations ;
+- **deux stations à une lettre** de la phrase ne se départagent pas : rien ne
+  joue (R9).
 
 Les stations ne se lisent que si aucune des trois premières étapes ne trouve
 de résultat, et qu'un compte est ouvert : une phrase qui nomme un album de l'appareil
@@ -179,6 +198,18 @@ entre-temps, piste, station ou phrase, par la voiture ou par le téléphone. Sin
 Media3 ignore la demande, comme en R9. La vérification et le remplacement se
 font sur le fil de la session, d'un seul tenant : Media3 pose la file dans le
 même passage quand le résultat arrive sur ce fil.
+
+**R16 — L'Assistant doit nous être visible pour être écouté.** Dans la voiture,
+la phrase dite au micro ne vient pas d'Android Auto mais de l'application Google
+(`com.google.android.googlequicksearchbox`), qui parle à la session sans se lier
+au service. Media3 cherche son paquet avant de lui faire confiance
+(`MediaSessionManager.isTrustedForMediaControl`) ; depuis Android 11, un paquet
+qui ne nous est pas visible est introuvable. Le contrôleur est alors en lecture
+seule, et la demande est écartée avant d'atteindre l'application. Le manifeste le
+déclare donc dans `<queries>`. Vu sur un Galaxy Z Flip 8, le 25/12 : sans la
+ligne, aucune phrase n'arrive ; avec elle, l'Assistant est de confiance et
+« Twice » joue. Aucun autre paquet n'est déclaré : il faudrait d'abord l'avoir vu
+écarté.
 
 ## Ce qui n'est pas fait
 
@@ -204,8 +235,13 @@ même passage quand le résultat arrive sur ce fil.
   pas : R11 devrait aussi attendre une lecture faite avec la permission. La
   navigation dans la voiture partage ce vide, indépendamment de la recherche.
 - **Non éprouvé** : la commande réservée aux contrôleurs de confiance (R10).
-  Sous Robolectric, tout contrôleur l'est. De même, l'intention illisible n'est
+  Ceux des tests ont l'UID de l'application, et le sont tous. L'effet de R16 ne
+  s'éprouve pas non plus : un test tient la ligne du manifeste, rien d'autre. De
+  même, l'intention illisible n'est
   éprouvée qu'avec un `Bundle` mal formé lu sous l'API 36, pas avec le
   `Serializable` inconnu qui ferait tomber les API 26 à 32.
-- Rien de tout cela n'a été vu **dans une vraie voiture** ni sur le DHU : tout
-  ce qui est éprouvé l'est sous Robolectric, sur la vraie chaîne Media3.
+- Rien de tout cela n'a été vu **dans une vraie voiture**. Sur le Desktop Head
+  Unit, le 25/12, une phrase dite au micro qui nomme un artiste a joué ses
+  pistes ; la neuvième étape de R14 n'y a pas encore été rejouée. Sous
+  Robolectric, le trajet d'une phrase est éprouvé sur la vraie chaîne Media3 ;
+  les règles de choix le sont surtout sur la fonction seule.

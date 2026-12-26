@@ -46,6 +46,7 @@ class FauxMediaStore : ContentProvider() {
                 arrayOf<Any?>(
                     song.id, song.title, song.artist, song.artistId, song.album,
                     song.albumId, song.albumArtist, song.durationMs, "${song.title}.flac", song.addedAtMs / 1_000L,
+                    song.colonneTrack(),
                 ),
             )
         }
@@ -76,7 +77,12 @@ class FauxMediaStore : ContentProvider() {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.TRACK,
         )
+
+        /** Le disque dans les milliers et la piste ensuite ; vide sans l'un ni l'autre. */
+        private fun Song.colonneTrack(): Int? =
+            if (discNumber == null && trackNumber == null) null else (discNumber ?: 0) * 1_000 + (trackNumber ?: 0)
 
         @Volatile
         private var morceaux: List<Song> = emptyList()

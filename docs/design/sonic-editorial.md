@@ -450,10 +450,10 @@ flèche garde son disque.
 en-tête propre ; la pochette passe de ~140 dp à une vraie pochette, sans
 pousser les pistes hors de l'écran.
 
-**Ce qui n'y est pas.** L'année et le numéro de piste : l'application ne les
-lit pas dans le MediaStore, et les pistes sont dans l'ordre de la bibliothèque
-(par titre). La page ne les invente pas ; les lire est un changement du
-dépôt MediaStore, hors de son périmètre.
+**Ce qui n'y est pas.** L'année, que l'application ne lit pas dans le
+MediaStore, et le numéro de piste, qui range les pistes d'un album (par disque,
+puis par numéro, les pistes sans numéro à la fin) sans s'afficher. Les pistes
+d'un artiste sont dans l'ordre de la bibliothèque (par titre).
 
 ## Le prototype (retiré au lot 9)
 

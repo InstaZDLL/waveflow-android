@@ -28,8 +28,25 @@ data class Library(
 
     fun artist(artistId: Long): Artist? = artists.firstOrNull { it.id == artistId }
 
-    /** Morceaux d'un album, dans l'ordre de la bibliothèque. */
-    fun songsOfAlbum(albumId: Long): List<Song> = songs.filter { it.albumId == albumId }
+    /**
+     * Morceaux d'un album, dans l'ordre du disque : par disque, puis par numéro
+     * de piste. Ceux qui n'ont pas de numéro viennent après tous les autres,
+     * comme pour un album du serveur. À égalité, le tri garde l'ordre de la
+     * bibliothèque : par titre.
+     */
+    fun songsOfAlbum(albumId: Long): List<Song> = songs.filter { it.albumId == albumId }.sortedWith(ORDRE_DU_DISQUE)
 
     fun songsOfArtist(artistId: Long): List<Song> = songs.filter { it.artistId == artistId }
+
+    private companion object {
+        /**
+         * Un disque que le fichier ne dit pas est le premier : dans un album où
+         * seule une partie des pistes le porte, le numéro continue de décider.
+         */
+        val ORDRE_DU_DISQUE = compareBy<Song>(
+            { it.trackNumber == null },
+            { it.discNumber ?: 1 },
+            { it.trackNumber },
+        )
+    }
 }

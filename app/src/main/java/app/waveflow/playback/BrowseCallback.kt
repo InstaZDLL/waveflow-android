@@ -316,6 +316,14 @@ class BrowseCallback(
      * compte comme une demande : voir [onCustomCommand]. Le reste est celui de
      * Media3, qui passe par [onAddMediaItems].
      *
+     * Une piste de l'arbre posée seule pose la file de son nœud, à partir
+     * d'elle (F2 de `docs/android-auto.md`) : c'est ici, et non dans
+     * [onAddMediaItems], que Media3 laisse choisir où la lecture commence, et
+     * qu'un appui se distingue d'un ajout. L'aléatoire est alors coupé, comme
+     * quand l'application lance un morceau précis : tirée au sort, la piste
+     * touchée pourrait être la dernière de l'ordre, et rien ne la suivrait.
+     * Seulement quand la file se pose : une demande remplacée n'y touche pas.
+     *
      * Une file dont la résolution attend — la bibliothèque (R11), le réseau
      * pour une station ou une phrase (D18, R14) — ne remplace la file que si
      * aucune autre n'a été demandée entre-temps (R15 de
@@ -332,19 +340,37 @@ class BrowseCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         val celleCi = nouvelleDemande()
+        val touchee = mediaItems.singleOrNull()?.takeIf { it.localConfiguration == null }?.mediaId
+        val appui = touchee?.let(tree::appuiSur)
+        // F3 : sans son nœud, la piste ne se joue pas seule. Un futur en échec,
+        // Media3 garde la file en cours et son état.
+        if (appui == Appui.NoeudDisparu) {
+            return Futures.immediateFailedFuture(NoSuchElementException("La liste touchée n'existe plus"))
+        }
+        val duNoeud = appui as? Appui.FileDuNoeud
         // Le compte se vérifie dans [onAddMediaItems], par où passe
         // super.onSetMediaItems, sur le même fil et dans la même tâche.
         dansUnePose = true
         val resolue = try {
-            super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            super.onSetMediaItems(
+                mediaSession,
+                controller,
+                duNoeud?.pistes ?: mediaItems,
+                duNoeud?.rang ?: startIndex,
+                startPositionMs,
+            )
         } finally {
             dansUnePose = false
         }
-        if (resolue.isDone) return resolue
+        if (resolue.isDone) {
+            if (duNoeud != null) mediaSession.player.shuffleModeEnabled = false
+            return resolue
+        }
         return Futures.transformAsync(
             resolue,
             { file ->
                 if (demandes == celleCi) {
+                    if (duNoeud != null) mediaSession.player.shuffleModeEnabled = false
                     Futures.immediateFuture(file)
                 } else {
                     Futures.immediateCancelledFuture()
@@ -360,8 +386,11 @@ class BrowseCallback(
      * l'application elle-même. Les autres gardent les commandes par défaut de
      * Media3, en lecture seule.
      *
-     * Non éprouvé : sous Robolectric, tout contrôleur est de confiance, et
-     * retirer la garde ne fait tomber aucun test.
+     * L'Assistant n'est de confiance que parce que le manifeste rend son paquet
+     * visible (R16).
+     *
+     * Non éprouvé : les contrôleurs des tests ont l'UID de l'application, donc
+     * sont tous de confiance, et retirer la garde ne fait tomber aucun test.
      */
     override fun onConnectAsync(
         session: MediaSession,
@@ -477,11 +506,9 @@ class BrowseCallback(
     }
 
     private fun translate(mediaItems: List<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
-        // Une phrase, ou une station que l'hôte demande par son seul `mediaId`.
-        val cherchee = mediaItems.any {
-            it.voiceRequestOrNull() != null ||
-                (it.localConfiguration == null && it.estUneRadio)
-        }
+        // Une phrase, ou ce que l'hôte demande par son seul `mediaId` : une
+        // station, une piste, un nœud.
+        val cherchee = mediaItems.any { it.localConfiguration == null }
         val resolus = Futures.transform(
             Futures.allAsList(mediaItems.map(::traduire)),
             { it.flatten() },
@@ -492,7 +519,8 @@ class BrowseCallback(
             { resolved ->
                 // R9 : une file vide viderait le lecteur. Un futur en échec,
                 // Media3 ignore la demande et la lecture en cours continue. De
-                // même pour une station qui n'existe plus (D20).
+                // même pour une station (D20) ou une piste (F3) qui n'existe
+                // plus.
                 if (cherchee && resolved.isEmpty()) {
                     Futures.immediateFailedFuture(NoSuchElementException("Rien ne correspond à la demande"))
                 } else {

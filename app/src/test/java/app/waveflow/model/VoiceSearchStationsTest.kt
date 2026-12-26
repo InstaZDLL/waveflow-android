@@ -1,5 +1,8 @@
 package app.waveflow.model
 
+import android.os.Bundle
+import android.provider.MediaStore
+import app.waveflow.playback.voiceRequestOf
 import app.waveflow.testing.song
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,6 +86,88 @@ class VoiceSearchStationsTest {
     @Test
     fun `R14 sans focus, une station qui ressemble quand la bibliotheque ne trouve rien`() {
         assertEquals("3", stationJouee("jazz"))
+    }
+
+    // --- Une station mal entendue (R14, dernière étape) ---
+
+    private val premiere = station("9", "RTS La Première")
+
+    private fun malEntendue(query: String, vararg stations: RadioStation, focus: VoiceFocus = VoiceFocus.Unspecified) =
+        library.voiceSearch(VoiceRequest(query, focus), stations.toList())
+
+    private val rien = VoiceChoice.Songs(emptyList())
+
+    @Test
+    fun `R14 la phrase relevee au micro de la voiture joue la station`() {
+        // Telle que l'Assistant l'a envoyée le 25/12 : une lettre fausse, « la
+        // radio » retirée, et un focus qui ne dit rien.
+        val extras = Bundle().apply {
+            putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            putString("user_query_language", "fr-FR")
+        }
+
+        val choix = library.voiceSearch(voiceRequestOf("RTL La Première", extras), listOf(premiere))
+
+        assertEquals(VoiceChoice.Station(premiere), choix)
+    }
+
+    @Test
+    fun `R14 une lettre changee, ajoutee ou retiree, pas deux`() {
+        listOf("RTL La Première", "RTSS La Première", "RT La Première", "RTS La Premièr", "ARTS La Première").forEach {
+            assertEquals(it, VoiceChoice.Station(premiere), malEntendue(it, premiere))
+        }
+        listOf("RTL La Dernière", "RTL La Premièr", "La Première RTL", "RST La Première").forEach {
+            assertEquals(it, rien, malEntendue(it, premiere))
+        }
+    }
+
+    @Test
+    fun `R13 sous le focus radio aussi, une lettre d'ecart joue la station`() {
+        assertEquals(
+            VoiceChoice.Station(premiere),
+            malEntendue("RTL La Première", premiere, focus = VoiceFocus.Radio),
+        )
+    }
+
+    @Test
+    fun `R14 un nom court ne souffre aucune faute`() {
+        assertEquals(rien, malEntendue("RTL 2", station("1", "RTS 2")))
+        assertEquals(rien, malEntendue("RTL Info", station("1", "RTS Info")))
+        // Neuf lettres, puis dix : la limite, de part et d'autre.
+        assertEquals(rien, malEntendue("Radio Mova", station("1", "Radio Nova")))
+        val dix = station("2", "Radio Novas")
+        assertEquals(VoiceChoice.Station(dix), malEntendue("Radio Movas", dix))
+    }
+
+    @Test
+    fun `R14 un chiffre n'est pas une faute`() {
+        assertEquals(rien, malEntendue("France Bleu 1", station("1", "France Bleu 2")))
+        assertEquals(rien, malEntendue("France Bleue 12", station("1", "France Bleue 1")))
+    }
+
+    @Test
+    fun `R14 deux stations a une lettre ne se departagent pas`() {
+        assertEquals(rien, malEntendue("RTL La Première", premiere, station("8", "RTB La Première")))
+    }
+
+    @Test
+    fun `R14 ce qui repond deja passe devant une station a une lettre`() {
+        // Un morceau, un artiste et un album qui ne font que contenir la
+        // phrase, puis une station qui la contient.
+        val phrase = "RTL La Première"
+        listOf(
+            song(1L, "Hymne de RTL La Première", artist = "Trio", album = "Blues"),
+            song(1L, "Hymne", artist = "Les Amis de RTL La Première", album = "Blues"),
+            song(1L, "Hymne", artist = "Trio", album = "Vive RTL La Première"),
+        ).forEach { morceau ->
+            assertEquals(
+                VoiceChoice.Songs(listOf(morceau)),
+                Library(isLoading = false, songs = listOf(morceau))
+                    .voiceSearch(VoiceRequest(phrase), listOf(premiere)),
+            )
+        }
+        val contient = station("8", "Radio RTL La Première")
+        assertEquals(VoiceChoice.Station(contient), malEntendue(phrase, premiere, contient))
     }
 
     @Test

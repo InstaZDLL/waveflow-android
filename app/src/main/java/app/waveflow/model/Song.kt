@@ -16,6 +16,11 @@ import android.net.Uri
  * @property albumArtist l'artiste d'album (tag `ALBUM_ARTIST`), `null` si le tag
  *   est absent. Il ne sert qu'à nommer l'album : le morceau reste rangé sous
  *   son propre [artist]. Voir [toAlbums].
+ * @property discNumber numéro du disque dans l'album, `null` si le fichier ne
+ *   le dit pas.
+ * @property trackNumber numéro de la piste sur son disque, `null` si le fichier
+ *   ne le dit pas. Il ne range que les pistes d'un album : voir
+ *   [Library.songsOfAlbum].
  * @property durationMs durée en millisecondes (0 si inconnue).
  * @property artworkUri URI de la pochette d'album (peut ne rien résoudre), chargé par Coil.
  * @property addedAtMs date d'apparition du fichier sur l'appareil. Le MediaStore
@@ -35,12 +40,14 @@ data class Song(
     val artworkUri: Uri?,
     val addedAtMs: Long = 0L,
     val albumArtist: String? = null,
+    val discNumber: Int? = null,
+    val trackNumber: Int? = null,
 ) {
     val displayArtist: String
         get() = artist.orUnknownArtist()
 
     val displayAlbum: String
-        get() = album?.takeIf { it.isNotBlank() } ?: "Album inconnu"
+        get() = album.knownAlbum() ?: "Album inconnu"
 }
 
 /** Nom d'artiste affichable : MediaStore écrit `<unknown>` quand le tag manque. */
@@ -50,4 +57,9 @@ internal fun String?.orUnknownArtist(): String = knownArtist() ?: "Artiste incon
  * Le nom d'artiste tel qu'il est tagué, `null` s'il ne dit rien : absent,
  * blanc, ou le `<unknown>` que le MediaStore écrit quand le tag manque.
  */
-internal fun String?.knownArtist(): String? = this?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" }
+internal fun String?.knownArtist(): String? = tagConnu()
+
+/** Le nom d'album tel qu'il est tagué, `null` s'il ne dit rien, comme [knownArtist]. */
+internal fun String?.knownAlbum(): String? = tagConnu()
+
+private fun String?.tagConnu(): String? = this?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" }

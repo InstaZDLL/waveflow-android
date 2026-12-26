@@ -56,8 +56,9 @@ import app.waveflow.ui.trackCountLabel
  * La page porte sa barre (le retour et le nom replié) : la barre de
  * l'application ne se dessine pas au-dessus d'elle.
  *
- * Pas de numéro de piste ni d'année : l'application ne les lit pas dans le
- * MediaStore. Les pistes sont dans l'ordre de la bibliothèque.
+ * Ni numéro de piste ni année : le numéro range les pistes d'un album
+ * (`Library.songsOfAlbum`) sans s'afficher, et l'année n'est pas lue dans le
+ * MediaStore. Les pistes d'un artiste sont dans l'ordre de la bibliothèque.
  *
  * @param title le nom de la collection ; vide tant que sa source se lit ou a
  *   échoué ([collectionTitleOf]).
