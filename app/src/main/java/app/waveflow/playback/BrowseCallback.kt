@@ -340,9 +340,14 @@ class BrowseCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         val celleCi = nouvelleDemande()
-        val duNoeud = mediaItems.singleOrNull()
-            ?.takeIf { it.localConfiguration == null }
-            ?.let { tree.fileDuNoeud(it.mediaId) }
+        val touchee = mediaItems.singleOrNull()?.takeIf { it.localConfiguration == null }?.mediaId
+        val appui = touchee?.let(tree::appuiSur)
+        // F3 : sans son nœud, la piste ne se joue pas seule. Un futur en échec,
+        // Media3 garde la file en cours et son état.
+        if (appui == Appui.NoeudDisparu) {
+            return Futures.immediateFailedFuture(NoSuchElementException("La liste touchée n'existe plus"))
+        }
+        val duNoeud = appui as? Appui.FileDuNoeud
         // Le compte se vérifie dans [onAddMediaItems], par où passe
         // super.onSetMediaItems, sur le même fil et dans la même tâche.
         dansUnePose = true

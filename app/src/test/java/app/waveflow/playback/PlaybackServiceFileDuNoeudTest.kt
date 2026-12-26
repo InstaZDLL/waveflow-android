@@ -102,6 +102,37 @@ class PlaybackServiceFileDuNoeudTest {
     }
 
     @Test
+    fun `F3 une playlist disparue depuis l'affichage laisse la file et son etat en place`() {
+        // « Allée » est encore sur l'appareil : seule la playlist manque.
+        val voiture = navigateurConnecte()
+        voiture.toucher("Détour", ALBUM)
+        attendre("la file de départ") { idsDe(voiture) == listOf("local:2", "local:4", "local:1") }
+        voiture.shuffleModeEnabled = true
+        voiture.playWhenReady = true
+
+        voiture.setMediaItem(demande("${BrowseTree.BROWSE_PREFIX}playlist/7/local:1"))
+        apresSesCommandes(voiture)
+
+        val temoin = navigateurConnecte()
+        assertEquals(listOf("local:2", "local:4", "local:1"), idsDe(temoin))
+        assertEquals("local:4", temoin.currentMediaItem?.mediaId)
+        assertTrue("l'aléatoire", temoin.shuffleModeEnabled)
+        assertTrue("la lecture demandée", temoin.playWhenReady)
+    }
+
+    @Test
+    fun `F4 une piste dont la playlist a disparu s'ajoute quand meme`() {
+        val voiture = navigateurConnecte()
+        voiture.toucher("Chemin", "${BrowseTree.BROWSE_PREFIX}album/20")
+        attendre("la file de départ") { idsDe(voiture) == listOf("local:3") }
+
+        voiture.addMediaItem(demande("${BrowseTree.BROWSE_PREFIX}playlist/7/local:1"))
+        apresSesCommandes(voiture)
+
+        assertEquals(listOf("local:3", "local:1"), idsDe(voiture))
+    }
+
+    @Test
     fun `F4 une piste ajoutee a la file s'ajoute seule`() {
         val voiture = navigateurConnecte()
         voiture.toucher("Chemin", "${BrowseTree.BROWSE_PREFIX}album/20")

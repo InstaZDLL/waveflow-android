@@ -100,7 +100,7 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
      * Un nœud est jouable comme ses feuilles : demander un album, c'est
      * demander ses pistes dans l'ordre. Une feuille, elle, rend sa seule piste,
      * quel que soit son nœud : c'est ce qu'on ajoute à la file (F4). La file
-     * que pose un appui est celle de [fileDuNoeud].
+     * que pose un appui est celle de [appuiSur].
      */
     fun resolve(mediaId: String): List<MediaItem> {
         val state = snapshot()
@@ -116,17 +116,23 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
     }
 
     /**
-     * La file que pose un appui sur la feuille [mediaId] : toutes les pistes de
-     * son nœud, et le rang de celle qu'on a touchée (F2).
+     * Ce que fait un appui sur [mediaId] : poser la file de son nœud à partir
+     * de la piste touchée (F2), s'en tenir à l'élément, ou rien (F3).
      *
-     * `null` si ce n'est pas une feuille d'un nœud, ou si la piste n'y est plus
-     * depuis l'affichage : [resolve] dit alors ce qu'il en reste (F3).
+     * Le nœud se juge à son existence, et non à ce qu'il contient : une
+     * playlist vidée depuis l'affichage est encore là.
      */
-    fun fileDuNoeud(mediaId: String): FileDuNoeud? {
-        val songId = songIdOf(mediaId) ?: return null
-        val songs = snapshot().songsUnder(mediaId.substringBeforeLast('/')) ?: return null
+    fun appuiSur(mediaId: String): Appui {
+        val songId = songIdOf(mediaId)
+        if (songId == null || !mediaId.startsWith(BROWSE_PREFIX)) return Appui.ElementSeul
+
+        val state = snapshot()
+        val noeud = mediaId.substringBeforeLast('/')
+        if (!state.contientLeNoeud(noeud)) return Appui.NoeudDisparu
+
+        val songs = state.songsUnder(noeud).orEmpty()
         val rang = songs.indexOfFirst { it.id == songId }
-        return if (rang < 0) null else FileDuNoeud(songs.map { it.toMediaItem() }, rang)
+        return if (rang < 0) Appui.ElementSeul else Appui.FileDuNoeud(songs.map { it.toMediaItem() }, rang)
     }
 
     /**
@@ -251,7 +257,7 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
 
     /**
      * Une piste telle que l'hôte la liste : sans URI, sous l'identifiant
-     * [feuilleId] par lequel [resolve] et [fileDuNoeud] la retrouvent quand
+     * [feuilleId] par lequel [resolve] et [appuiSur] la retrouvent quand
      * l'hôte la redemande pour la lire.
      */
     private fun Song.toBrowsableLeaf(feuilleId: String): MediaItem = MediaItem.Builder()
@@ -283,6 +289,15 @@ class BrowseTree(private val snapshot: () -> BrowseSnapshot) {
         parentId.startsWith(ARTIST_PREFIX) -> songsOfArtist(parentId.idAfter(ARTIST_PREFIX))
         parentId.startsWith(PLAYLIST_PREFIX) -> songsOfPlaylist(parentId.idAfter(PLAYLIST_PREFIX))
         else -> null
+    }
+
+    /** Vrai si ce nœud de pistes existe, même vide. */
+    private fun BrowseSnapshot.contientLeNoeud(noeud: String): Boolean = when {
+        noeud == SONGS_ID -> true
+        noeud.startsWith(ALBUM_PREFIX) -> library.albums.any { albumId(it.id) == noeud }
+        noeud.startsWith(ARTIST_PREFIX) -> library.artists.any { artistId(it.id) == noeud }
+        noeud.startsWith(PLAYLIST_PREFIX) -> playlists.any { playlistId(it.id) == noeud }
+        else -> false
     }
 
     private fun BrowseSnapshot.songsOfAlbum(id: Long?): List<Song> =
@@ -390,8 +405,21 @@ data class ContentStyle(val browsable: Int? = null, val playable: Int? = null) {
     }
 }
 
-/** Les pistes jouables d'un nœud, et le [rang] de celle par où commencer. */
-class FileDuNoeud(val pistes: List<MediaItem>, val rang: Int)
+/** Ce que fait un appui dans l'arbre : voir [BrowseTree.appuiSur]. */
+sealed interface Appui {
+
+    /** Les pistes jouables du nœud, et le [rang] de celle par où commencer. */
+    class FileDuNoeud(val pistes: List<MediaItem>, val rang: Int) : Appui
+
+    /**
+     * L'élément désigné et rien d'autre, tel que [BrowseTree.resolve] le rend :
+     * ce n'est pas une feuille, ou la piste a quitté son nœud.
+     */
+    data object ElementSeul : Appui
+
+    /** Une feuille dont le nœud n'existe plus : l'appui ne change rien (F3). */
+    data object NoeudDisparu : Appui
+}
 
 /**
  * L'état de la bibliothèque à l'instant où l'hôte pose sa question.

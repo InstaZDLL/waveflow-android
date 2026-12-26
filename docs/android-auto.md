@@ -42,19 +42,26 @@ touchée, et « Précédent » remonte dans ce qui la précède. Le nœud est re
 moment de l'appui.
 
 Un aléatoire resté actif est coupé (tranché par le mainteneur, le 25/12), comme
-quand l'application lance un morceau précis (« dans cet ordre »). Media3 tirerait sinon toute la file au sort sans
-tenir compte de la piste touchée : elle pourrait en être la dernière, et la
-voiture se tairait après elle. Il ne l'est qu'au moment où la file se pose :
+quand l'application lance un morceau précis (« dans cet ordre »). Media3
+tirerait sinon toute la file au sort sans tenir compte de la piste touchée :
+elle pourrait en être la dernière, et la voiture se tairait après elle. Il ne l'est qu'au moment où la file se pose :
 une demande remplacée (F5) n'y touche pas.
 
 **F3 — Une piste qui n'est plus là ne vide pas la file.** Entre l'affichage et
-l'appui, la bibliothèque peut changer. Une piste retirée de son nœud, mais
-encore sur l'appareil, se joue seule. Une piste ou un nœud qui n'existe plus ne
-change rien : la demande échoue, et Media3 garde la file en cours et son état,
-comme pour une phrase qui ne trouve rien (R9 de `docs/recherche-vocale.md`).
+l'appui, la bibliothèque peut changer :
+
+- la piste a quitté son nœud, mais les deux existent encore : elle se joue
+  seule, même si le nœud est une playlist devenue vide ;
+- la piste n'est plus sur l'appareil, ou son nœud n'existe plus : rien ne
+  change, même si la piste, elle, est encore là. La demande échoue, et Media3
+  garde la file en cours et son état, comme pour une phrase qui ne trouve rien
+  (R9 de `docs/recherche-vocale.md`). L'aléatoire reste tel quel.
+
+Une playlist existe tant qu'on ne l'a pas supprimée. Un album ou un artiste
+n'existe que par ses pistes : il disparaît avec la dernière.
 
 **F4 — Une piste ajoutée s'ajoute seule.** Un ajout ne porte que sur ce qu'on a
-désigné : le nœud ne compte pas.
+désigné : le nœud ne compte pas, même s'il n'existe plus.
 
 **F5 — Un appui est une demande comme une autre.** Il se compte avec les
 stations et les phrases : le dernier demandé l'emporte (R15 de

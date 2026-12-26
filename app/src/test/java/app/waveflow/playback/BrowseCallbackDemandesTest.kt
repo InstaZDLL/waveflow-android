@@ -10,6 +10,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.ControllerInfo
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.model.Library
+import app.waveflow.model.Playlist
 import app.waveflow.model.StreamQuality
 import app.waveflow.model.StreamRendering
 import app.waveflow.testing.remoteSong
@@ -19,11 +20,13 @@ import com.google.common.util.concurrent.SettableFuture
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import java.util.concurrent.ExecutionException
 
 /**
  * Un ajout résolu dont la validation attend encore le fil du lecteur, quand
@@ -122,6 +125,28 @@ class BrowseCallbackDemandesTest {
     }
 
     @Test
+    fun `F3 toucher une piste dont la playlist a disparu echoue, meme si la piste existe encore`() {
+        val rappel = BrowseCallback(arbreDeDeuxPistes(), { Futures.immediateFuture(StreamRendering.ORIGINAL) })
+        lecteur.shuffleModeEnabled = true
+
+        val appui = rappel.toucher("${BrowseTree.BROWSE_PREFIX}playlist/7/local:1")
+
+        val echec = assertThrows(ExecutionException::class.java) { Futures.getDone(appui) }
+        assertTrue("$echec", echec.cause is NoSuchElementException)
+        assertTrue("l'aléatoire reste tel quel", lecteur.shuffleModeEnabled)
+    }
+
+    @Test
+    fun `F3 une piste retiree d'une playlist devenue vide se joue seule`() {
+        val arbre = arbreDeDeuxPistes(playlists = listOf(Playlist(id = 7L, name = "Vide")))
+        val rappel = BrowseCallback(arbre, { Futures.immediateFuture(StreamRendering.ORIGINAL) })
+
+        val posee = Futures.getDone(rappel.toucher("${BrowseTree.BROWSE_PREFIX}playlist/7/local:1"))
+
+        assertEquals(listOf("local:1"), posee.mediaItems.map { it.mediaId })
+    }
+
+    @Test
     fun `une file posee par l'application garde l'aleatoire`() {
         val rappel = BrowseCallback(arbreDeDeuxPistes(), { Futures.immediateFuture(StreamRendering.ORIGINAL) })
         lecteur.shuffleModeEnabled = true
@@ -131,8 +156,11 @@ class BrowseCallbackDemandesTest {
         assertTrue(lecteur.shuffleModeEnabled)
     }
 
-    private fun arbreDeDeuxPistes() = BrowseTree {
-        BrowseSnapshot(library = Library(isLoading = false, songs = listOf(song(id = 1L), song(id = 2L))))
+    private fun arbreDeDeuxPistes(playlists: List<Playlist> = emptyList()) = BrowseTree {
+        BrowseSnapshot(
+            library = Library(isLoading = false, songs = listOf(song(id = 1L), song(id = 2L))),
+            playlists = playlists,
+        )
     }
 
     /** Ce que Media3 demande quand l'hôte appelle `playFromMediaId`. */

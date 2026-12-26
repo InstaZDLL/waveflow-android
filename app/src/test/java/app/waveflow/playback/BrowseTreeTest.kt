@@ -309,7 +309,7 @@ class BrowseTreeTest {
 
         val files = NOEUDS.map { noeud ->
             val feuille = arbre.children(noeud).first { it.titre == "Deux" }
-            val file = arbre.fileDuNoeud(feuille.mediaId)!!
+            val file = arbre.appuiSur(feuille.mediaId) as Appui.FileDuNoeud
             file.pistes.map { it.mediaId } to file.rang
         }
 
@@ -325,10 +325,25 @@ class BrowseTreeTest {
         val retiree = "${BrowseTree.BROWSE_PREFIX}playlist/7/local:1"
         val disparue = "${BrowseTree.BROWSE_PREFIX}songs/local:404"
 
-        assertNull(arbre.fileDuNoeud(retiree))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur(retiree))
         assertEquals(listOf("local:1"), arbre.resolve(retiree).map { it.mediaId })
-        assertNull(arbre.fileDuNoeud(disparue))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur(disparue))
         assertEquals(emptyList<Any>(), arbre.resolve(disparue))
+    }
+
+    @Test
+    fun `F3 un noeud disparu se distingue d'une piste qui l'a quitte`() {
+        // « Une » est encore sur l'appareil dans tous les cas.
+        val arbre = arbreDesNoeuds()
+
+        listOf("album/99", "artist/999", "playlist/8").forEach { noeud ->
+            assertEquals(noeud, Appui.NoeudDisparu, arbre.appuiSur("${BrowseTree.BROWSE_PREFIX}$noeud/local:1"))
+        }
+        // La playlist 9 est vide ; « Une » n'est ni dans l'album 2, ni sous
+        // l'artiste 200.
+        listOf("album/2", "artist/200", "playlist/7", "playlist/9").forEach { noeud ->
+            assertEquals(noeud, Appui.ElementSeul, arbre.appuiSur("${BrowseTree.BROWSE_PREFIX}$noeud/local:1"))
+        }
     }
 
     @Test
@@ -347,10 +362,12 @@ class BrowseTreeTest {
         // pour une piste jouerait un morceau au hasard.
         val arbre = arbreDesNoeuds()
 
-        assertNull(arbre.fileDuNoeud("${BrowseTree.BROWSE_PREFIX}album/1"))
-        assertNull(arbre.fileDuNoeud("${BrowseTree.BROWSE_PREFIX}songs"))
-        assertNull(arbre.fileDuNoeud("local:1"))
-        assertNull(arbre.fileDuNoeud(""))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur("${BrowseTree.BROWSE_PREFIX}album/1"))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur("${BrowseTree.BROWSE_PREFIX}album/99"))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur("${BrowseTree.BROWSE_PREFIX}songs"))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur("radio:9"))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur("local:1"))
+        assertEquals(Appui.ElementSeul, arbre.appuiSur(""))
     }
 
     /**
@@ -364,7 +381,7 @@ class BrowseTreeTest {
             song(1, "Une", albumId = 1L, artistId = 100L, trackNumber = 2),
             song(3, "Zéro", albumId = 2L, artistId = 100L),
         ),
-        playlists = listOf(Playlist(id = 7L, name = "Route")),
+        playlists = listOf(Playlist(id = 7L, name = "Route"), Playlist(id = 9L, name = "Vide")),
         entries = listOf(
             PlaylistEntry(playlistId = 7L, songId = 2L, position = 1),
             PlaylistEntry(playlistId = 7L, songId = 3L, position = 0),
