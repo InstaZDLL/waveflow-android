@@ -4,7 +4,7 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-25**. **La vague 6 est achevée** : le lot 14
+Dernière mise à jour : **2026-12-26**. **La vague 6 est achevée** : le lot 14
 (les pastilles de Now Playing, #144) est fusionné (#149), puis le lot 13 (les
 écoutes envoyées au serveur, #142) (#151). Le lot 15 a ramené `main` à zéro
 avertissement (#152). Le lot 16 a fermé #150 : l'authentification ne suit plus
@@ -22,14 +22,15 @@ puis le lot 27 a fermé #171, la révision de la file de lecture (#179).
 **Android a repris le 20/12** sur un vrai Galaxy Z Flip 8 : la première
 séance de #61 est faite, et les cinq défauts qu'elle a trouvés sont corrigés
 par le lot 28 (#183, Refs #61). Le lot 29 (#184) a ensuite fiabilisé les tests
-de lecture. `main` = `0f46522`. Voir « La validation sur
+de lecture, et le lot 30 (#185) a corrigé les quatre écarts de la séance 2,
+Android Auto. `main` = `7e421c0`. Voir « La validation sur
 le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `0f46522`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `7e421c0`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -38,10 +39,10 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1946 tests verts** au dernier `checks.sh` complet du lot 29 (`b4ec68e2`,
+- **1983 tests verts** au dernier `checks.sh` complet du lot 30 (`7728f2f5`,
   la tête fusionnée, sur le VPS). La base Room est en **version 6** (le lot 27
   ajoute `revisions_de_la_file`, migration 5→6). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
@@ -483,8 +484,10 @@ mainteneur, en qualité « Économie » (Opus 96).
 - **Séance 1, faite** : déplacement dans un transcodage, pliage et écran
   externe. Conformes, avec les cinq défauts ci-dessous. Du geste au son,
   une relance prend 0,6 s environ.
-- **Restent** : la séance 2, Android Auto par le Desktop Head Unit (déjà
-  installé sur le PC) ; la séance 3, l'énergie sous One UI ; la séance 4,
+- **Séance 2, faite les 25 et 26/12** : Android Auto par le Desktop Head Unit
+  (DHU). Navigation, lecture, radio, file et voix conformes après le lot 30,
+  ci-dessous. Le son sort bien par la voiture simulée, pas par le téléphone.
+- **Restent** : la séance 3, l'énergie sous One UI ; la séance 4,
   l'usage sur plusieurs jours.
 
 **Le lot 28 (Refs #61, fusionné le 25/12 par #183)** : cinq défauts, tous sur
@@ -522,6 +525,30 @@ Cinq classes referment aussi le compte qu'elles ouvraient.
   Radio) attendent encore 25 s de lecture, car le compteur d'écoute ignore les
   sauts (0 échec sur 400 chacun). `HistoryTest` et `EcoutesTest` attendent
   20 s et n'ont pas été mesurés.
+
+**Le lot 30 (Refs #61, fusionné le 26/12 par #185)** : quatre écarts vus dans
+Android Auto.
+- « `<unknown>` » n'est plus publié comme artiste ou album.
+- Un album local suit le disque et le numéro de piste, et non plus les titres.
+- Toucher une piste joue la suite de sa liste et coupe l'aléatoire (choix du
+  mainteneur). Si la liste a disparu depuis l'affichage, rien ne change. Règles
+  F1 à F6 de `docs/android-auto.md`.
+- Les phrases dites au micro n'arrivaient pas : l'application Google nous était
+  invisible depuis Android 11, et Media3 la tenait pour non fiable. Le manifeste
+  la déclare dans `<queries>` (R16 de `docs/recherche-vocale.md`). Une station
+  mal entendue d'une lettre se joue si rien d'autre ne répond (R14).
+
+Au micro du DHU, sur `0a7195b9` : la radio RTS La Première, TWICE et « Magical »
+se lancent. **Pas revu sur l'appareil** : la liste supprimée entre l'affichage et
+l'appui (`7728f2f5`, tests seuls).
+
+**Suites du lot 30** :
+- « TWICE Magical » (artiste et titre dans une même phrase) ne trouve rien : la
+  recherche compare la phrase entière à chaque champ. À corriger dans un lot.
+- La liste d'un album ne marque pas la piste en cours dans la voiture ; la file
+  d'attente, si. On ne sait pas si c'était déjà le cas avant F1.
+- Gemini comprend parfois « Waze » pour « WaveFlow ». Aucun alias vocal n'est
+  documenté pour une app musicale : on attend les retours de la bêta.
 
 **À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
 de piste, alors que celui du système revient au début (R13) ; une mise en page
@@ -1862,9 +1889,8 @@ pas revenu à l'identique.
    signe lui-même. Restent les métadonnées `fdroiddata` et la reproductibilité du
    build. Rien n'a encore été répondu sur l'issue.
 
-Reste aussi **la validation sur appareil** de l'arbre Android Auto : il n'a
-jamais été vu dans une vraie voiture ni sur le DHU, tout ce qui est consigné
-vient de Robolectric.
+L'arbre Android Auto a été vu sur le DHU les 25 et 26/12 (séance 2 de #61),
+jamais encore dans une vraie voiture.
 
 ## Un compromis qui traîne, à solder quand l'occasion viendra
 
