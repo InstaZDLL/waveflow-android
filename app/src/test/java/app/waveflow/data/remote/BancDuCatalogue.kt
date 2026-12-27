@@ -84,7 +84,8 @@ internal abstract class BancDuCatalogue {
         effacerLesBases()
     }
 
-    fun eprouver(essai: suspend CoroutineScope.() -> Unit) = runBlocking(block = essai)
+    /** Une relève qui recommencerait sans fin tombe, au lieu de bloquer les tests. */
+    fun eprouver(essai: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(60_000, essai) }
 
     /** Trois titres copiés, puis [changement] sur le serveur ; ce qui a été demandé jusque-là s'oublie. */
     suspend fun copierPuis(changement: () -> Unit) {

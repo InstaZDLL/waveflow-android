@@ -270,7 +270,8 @@ class CatalogueDuServeurTest {
         assertEquals(3, pret { it.titres.isNotEmpty() }.titres.size)
     }
 
-    private fun eprouver(essai: suspend CoroutineScope.() -> Unit) = runBlocking(block = essai)
+    /** Une relève qui recommencerait sans fin tombe, au lieu de bloquer les tests. */
+    private fun eprouver(essai: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(60_000, essai) }
 
     private suspend fun ouvrir() {
         session.restore()
