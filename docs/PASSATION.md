@@ -24,14 +24,15 @@ séance de #61 est faite, et les cinq défauts qu'elle a trouvés sont corrigés
 par le lot 28 (#183, Refs #61). Le lot 29 (#184) a ensuite fiabilisé les tests
 de lecture, et le lot 30 (#185) a corrigé les quatre écarts de la séance 2,
 Android Auto. Le lot 31 (#186) joue l'artiste et le titre dits dans la même
-phrase. `main` = `5a91fa8`. Voir « La validation sur
+phrase. Le lot 32 (#187) ajoute la connexion par le navigateur, pour un
+serveur relié à un fournisseur d'identité. `main` = `e435dbb`. Voir « La validation sur
 le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `5a91fa8`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `e435dbb`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -40,10 +41,10 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **2010 tests verts** au dernier `checks.sh` complet du lot 31 (`c5e0c2c9`,
+- **2109 tests verts** au dernier `checks.sh` complet du lot 32 (`5afcffd2`,
   la tête fusionnée, sur le VPS). La base Room est en **version 6** (le lot 27
   ajoute `revisions_de_la_file`, migration 5→6). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
@@ -464,7 +465,7 @@ et 7, regroupées en trois lots parallèles (décision du mainteneur).
   une ligne pas encore reçue peut être bien plus lourde que celles déjà vues, et
   le dépassement du plafond n'a donc pas de borne stricte en octets.
 - **Lot 26, l'audit des écarts** avec le serveur et le Desktop : 13 écarts,
-  gardés sans issue (décision du mainteneur), E1 OIDC en tête.
+  gardés sans issue (décision du mainteneur). E1, OIDC, est fait (lot 32).
 - **Lot 27, la révision de la file** : #171, d'après waveflow-server#520.
   **Fusionné le 13/12 (#179)**. La révision de la file de lecture est gardée
   par compte dans Room (`revisions_de_la_file`, version 6). Un effacement ne la
@@ -565,11 +566,39 @@ lui-même « de » et « la radio », et n'envoie ni focus utile ni complément.
   Seul un texte piégé, envoyé par une autre application, a cette forme.
   L'écran de recherche emploie la même fonction.
 
+**Le lot 32 (E1 de l'audit, fusionné le 27/12 par #187)** : se connecter par le
+navigateur. Les règles sont dans `docs/connexion-navigateur.md`.
+- L'écran demande l'adresse, puis « Continuer », et montre ce que le serveur
+  accepte : mot de passe, « Se connecter avec… », ou les deux. L'application ne
+  parle jamais au fournisseur d'identité. PKCE S256 et `state` ; la demande vaut
+  30 minutes et survit à la mort du processus.
+- Une session ouverte n'est jamais remplacée, même par mot de passe. Les jetons
+  ne peuvent plus passer d'une réponse illisible au journal.
+- **Vu sur le Z Flip 8** (Samsung Internet, serveur 2.5.1, Keycloak de test) :
+  connexion, annulation, page rouverte, application tuée pendant l'attente,
+  second facteur, mauvais mot de passe, serveur « fournisseur seul », serveur
+  sans fournisseur. Après les corrections de relecture (`5afcffd2`) : une
+  connexion complète, la sortie rapide vers l'accueil, « Rouvrir » puis
+  « Annuler ».
+- **Pas essayé** : Firefox et Chrome, TalkBack, paysage et police agrandie,
+  adresse locale, expiration à 30 minutes, « Ne pas conserver les activités »,
+  rattachement d'un compte existant au fournisseur.
+- **Refusé** : proposer le mot de passe quand la question sur les méthodes de
+  connexion est redirigée (A3). Le cas courant est le passage de `http` à
+  `https`, où le mot de passe partirait en clair.
+- **Côté serveur** : waveflow-server#592, #593 et #594. Quand le serveur
+  enverra `iss` (RFC 9207), Android et le Desktop devront le vérifier.
+- **Non reproduit** : dans `ServerViewModel.fermer`, une connexion commencée
+  pendant un long effacement des données du compte perdrait son état occupé.
+
 **À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
 de piste, alors que celui du système revient au début (R13) ; une mise en page
 propre au mode Flex.
 
-Ensuite : les lots BU1 à BU5 de #176.
+Ensuite, dans l'ordre retenu par le mainteneur : l'écoute hors ligne (E2), la
+minuterie de veille (fin de piste, fondu), la sélection multiple et les listes
+M3U, les dossiers et genres après #176, puis les traductions. Les lots BU1 à
+BU5 de #176 restent à faire.
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
 
