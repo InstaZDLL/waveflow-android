@@ -69,21 +69,26 @@ class HttpServerApi(
     /**
      * Le même refus de [quoi], sans ce que la réponse disait : un relais peut
      * y répéter la requête, donc le code et le vérificateur, ou le jeton de
-     * rafraîchissement (E2). Une réponse illisible et une panne du réseau ne
-     * citent déjà plus rien du corps.
+     * rafraîchissement (E2). La cause ne reste que par son nom : OkHttp cite
+     * le corps mal découpé, en clair ou en hexadécimal, dans ses exceptions.
      */
     private fun ServerException.sansLeCorps(quoi: String): ServerException = when (this) {
-        is ServerException.Unauthorized -> ServerException.Unauthorized("$quoi refusé.", cause, httpCode, code)
-        is ServerException.Rejected -> ServerException.Rejected("$quoi refusé.", httpCode, cause, code)
+        is ServerException.Unauthorized ->
+            ServerException.Unauthorized("$quoi refusé${nomDeLaCause()}.", httpCode = httpCode, code = code)
+        is ServerException.Rejected ->
+            ServerException.Rejected("$quoi refusé${nomDeLaCause()}.", httpCode = httpCode, code = code)
         is ServerException.Redirected -> ServerException.Redirected(
-            message = "$quoi redirigé.",
+            message = "$quoi redirigé${nomDeLaCause()}.",
             httpCode = httpCode ?: 0,
             adresseHttps = adresseHttps,
-            cause = cause,
         )
-        is ServerException.Unexpected -> ServerException.Unexpected("$quoi impossible.", cause, httpCode)
-        is ServerException.Unreachable -> this
+        is ServerException.Unexpected ->
+            ServerException.Unexpected("$quoi impossible${nomDeLaCause()}.", httpCode = httpCode)
+        is ServerException.Unreachable -> ServerException.Unreachable("$quoi interrompu${nomDeLaCause()}.")
     }
+
+    /** De quoi distinguer au journal une coupure d'un certificat refusé, sans son message. */
+    private fun Throwable.nomDeLaCause(): String = cause?.let { " (${it.javaClass.simpleName})" }.orEmpty()
 
     override suspend fun refresh(serverUrl: String, refreshToken: String): AuthTokens = try {
         http.post(

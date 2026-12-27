@@ -7,6 +7,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.QueueDispatcher
 import okhttp3.mockwebserver.SocketPolicy
+import okio.ByteString.Companion.encodeUtf8
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -392,6 +393,41 @@ class HttpServerApiTest {
                 val trace = error.stackTraceToString()
                 listOf(CODE, VERIFICATEUR, "jeton_factice").forEach { secret ->
                     assertFalse(trace, trace.contains(secret))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `une reponse mal decoupee ne ressort pas dans l'erreur d'OkHttp`() = runTest {
+        // Le serveur annonce un corps en morceaux, et OkHttp cite ce qu'il lit
+        // à la place d'une taille : en clair, ou en hexadécimal si la ligne se
+        // coupe (E2).
+        val secret = "wfa_jeton_factice"
+        val enHexadecimal = secret.encodeUtf8().hex()
+        val corps = listOf("$secret\r\n", "5 $secret\r\nabcde\r\n0\r\n\r\n", secret, "5\r\nabcde$secret\r\n")
+        val appels = listOf<suspend () -> Unit>(
+            { val _ = api.echanger(url(), CODE, VERIFICATEUR) },
+            { val _ = api.refresh(url(), "wfr_jeton_factice") },
+        )
+
+        for (appel in appels) {
+            for (statut in listOf(200, 302, 401, 422, 500)) {
+                for (morceaux in corps) {
+                    server.enqueue(
+                        MockResponse().setResponseCode(statut)
+                            .setBody(morceaux)
+                            .removeHeader("Content-Length")
+                            .addHeader("Transfer-Encoding", "chunked")
+                            .setSocketPolicy(SocketPolicy.DISCONNECT_AT_END),
+                    )
+                    val erreur = echecDe { appel() }
+
+                    assertTrue(erreur.toString(), erreur is ServerException)
+                    val trace = erreur.stackTraceToString()
+                    listOf(secret, enHexadecimal, "jeton").forEach {
+                        assertFalse("$statut : $trace", trace.contains(it))
+                    }
                 }
             }
         }
