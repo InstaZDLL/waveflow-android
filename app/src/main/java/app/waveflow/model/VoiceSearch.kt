@@ -3,7 +3,7 @@ package app.waveflow.model
 /*
  * Ce qu'une demande vocale — « joue Nevermind » — fait jouer.
  *
- * Les règles sont dans `docs/recherche-vocale.md` ; les renvois R4 à R14
+ * Les règles sont dans `docs/recherche-vocale.md` ; les renvois R4 à R17
  * ci-dessous y mènent. Tout passe par le moteur de l'écran de recherche
  * ([search]) et sa forme comparable ([searchKey]) : la voiture et le téléphone
  * trouvent ce que l'écran trouverait.
@@ -87,13 +87,15 @@ fun Library.voiceSearch(request: VoiceRequest, stations: List<RadioStation>): Vo
             ?: focusedSearch(request)?.takeIf { it.isNotEmpty() }?.let(VoiceChoice::Songs)
 
     // R14 : les étapes exactes de R8, la station nommée, le reste de R8, puis
-    // les stations qui ressemblent, et enfin celle que l'hôte a mal entendue.
+    // les stations qui ressemblent, la phrase partagée (R17), et enfin la
+    // station que l'hôte a mal entendue.
     val key = query.searchKey()
     return parLeFocus
         ?: exactMatch(query)?.let(VoiceChoice::Songs)
         ?: stations.firstOrNull { it.name.searchKey() == key }?.let(VoiceChoice::Station)
         ?: looseMatch(query).takeIf { it.isNotEmpty() }?.let(VoiceChoice::Songs)
         ?: stations.bestStation(query)?.let(VoiceChoice::Station)
+        ?: artisteEtNom(query).takeIf { it.isNotEmpty() }?.let(VoiceChoice::Songs)
         ?: stations.stationMalEntendue(query)?.let(VoiceChoice::Station)
         ?: VoiceChoice.Songs(emptyList())
 }
@@ -170,9 +172,10 @@ private fun Library.focusedSearch(request: VoiceRequest): List<Song>? =
 
 /**
  * R8 : le meilleur résultat quand l'hôte ne dit pas ce qu'on cherche — la
- * première des six étapes qui trouve quelque chose, dans l'ordre de la règle.
+ * première des sept étapes qui trouve quelque chose, dans l'ordre de la règle.
  */
-private fun Library.bestMatch(query: String): List<Song> = exactMatch(query) ?: looseMatch(query)
+private fun Library.bestMatch(query: String): List<Song> =
+    exactMatch(query) ?: looseMatch(query).ifEmpty { artisteEtNom(query) }
 
 /** Les trois premières étapes de R8, celles où un nom **est** la phrase ; `null` si aucune ne trouve. */
 private fun Library.exactMatch(query: String): List<Song>? {
@@ -184,7 +187,7 @@ private fun Library.exactMatch(query: String): List<Song>? {
         ?: songsBestFirst(query).takeIf { it.firstOrNull()?.title?.searchKey() == key }
 }
 
-/** Les trois dernières étapes de R8 : un nom qui **commence par** la phrase, puis le moteur. */
+/** Les étapes 4 à 6 de R8 : un nom qui **commence par** la phrase, puis le moteur. */
 private fun Library.looseMatch(query: String): List<Song> {
     val key = query.searchKey()
     val results = search(query)
@@ -202,7 +205,7 @@ private fun Library.looseMatch(query: String): List<Song> {
  * ou album confondus, dans l'ordre de la bibliothèque : « Nevermind » y
  * suivrait « Come As You Are », de l'album du même nom.
  */
-private fun Library.songsBestFirst(query: String): List<Song> = search(query).songs.exactFirst(query) { it.title }
+internal fun Library.songsBestFirst(query: String): List<Song> = search(query).songs.exactFirst(query) { it.title }
 
 /**
  * Les éléments dont [field] **est** [query] en tête, les autres ensuite, chaque

@@ -594,6 +594,34 @@ class PlaybackServiceRadiosAutoTest {
     }
 
     @Test
+    fun `un artiste et un titre dans la meme phrase jouent le morceau avec un compte ouvert`() {
+        // R17 : aucune station ne porte cette phrase.
+        ouvrirLeCompte()
+        val voiture = navigateurConnecte()
+
+        voiture.setMediaItem(VoiceRequest(MORCEAU_ET_ARTISTE).toSearchItem())
+
+        attendre("le morceau dans la file") { idsDe(temoin()) == listOf(MORCEAU.toMediaItem().mediaId) }
+    }
+
+    @Test
+    fun `un artiste et un titre dans la meme phrase attendent les stations`() {
+        // R14 : la station qui porte exactement la phrase passe devant R17. Une
+        // phrase partagée sans attendre la réponse jouerait le morceau.
+        ouvrirLeCompte()
+        reponseDesStations = {
+            MockResponse().setBody(
+                """[{"id":"9","name":"$MORCEAU_ET_ARTISTE","stream_url":"${adresse()}/radio/9","artwork_hash":null}]""",
+            )
+        }
+        val voiture = navigateurConnecte()
+
+        voiture.setMediaItem(VoiceRequest(MORCEAU_ET_ARTISTE).toSearchItem())
+
+        attendre("la station dans la file") { idsDe(temoin()) == listOf("radio:9") }
+    }
+
+    @Test
     fun `une file posee pendant que la phrase attend les stations l'emporte`() {
         // R15 : la phrase de la voiture attend le serveur ; le téléphone joue
         // un morceau entre-temps. La phrase résolue ne le remplace pas.
@@ -724,6 +752,9 @@ class PlaybackServiceRadiosAutoTest {
 
     private companion object {
         val MORCEAU = song(1L, "Morceau")
+
+        /** Ce que R17 partage entre [MORCEAU] et son artiste. */
+        const val MORCEAU_ET_ARTISTE = "Morceau de Artiste 1"
 
         /** L'identifiant, le nom et le chemin du flux, dans l'ordre du serveur. */
         val STATIONS = listOf(

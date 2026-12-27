@@ -82,7 +82,9 @@ nom.
    en R7 ;
 4. un album dont le titre **commence par** la phrase ;
 5. un artiste dont le nom **commence par** la phrase ;
-6. les morceaux trouvés par le moteur, dans son ordre.
+6. les morceaux trouvés par le moteur, dans son ordre ;
+7. un artiste et un album, ou un artiste et un titre, que la phrase nomme
+   ensemble (R17).
 
 « Est » et « commence par » s'entendent sur la forme comparable de R2. À
 égalité, l'album passe avant l'artiste, et l'artiste avant le morceau : une
@@ -164,10 +166,11 @@ bibliothèque.** L'ordre de R8 devient :
 4. une station dont le nom **est** la phrase ;
 5. à 7. les étapes 4 à 6 de R8 ;
 8. une station dont le nom commence par la phrase, puis qui la contient ;
-9. la station dont le nom entier est **à une lettre** de la phrase, si elle est
+9. l'étape 7 de R8, un artiste et un nom dans la même phrase (R17) ;
+10. la station dont le nom entier est **à une lettre** de la phrase, si elle est
    la seule.
 
-La neuvième étape rattrape une faute de la reconnaissance vocale. Relevé le
+La dixième étape rattrape une faute de la reconnaissance vocale. Relevé le
 25/12 au micro du Desktop Head Unit : « Joue la radio RTS La Première » arrive
 sous la forme « RTL La Première », sans focus radio, et rien ne jouait. Une
 lettre changée, ajoutée ou retirée suffit, sur la forme comparable de R2. La
@@ -211,15 +214,63 @@ ligne, aucune phrase n'arrive ; avec elle, l'Assistant est de confiance et
 « Twice » joue. Aucun autre paquet n'est déclaré : il faudrait d'abord l'avoir vu
 écarté.
 
+**R17 — Une phrase peut nommer un artiste et ce qu'il joue.** « TWICE Magical »
+ne trouvait rien : le moteur de R2 compare la phrase entière à chaque champ. Relevé
+le 26/12 au micro du Desktop Head Unit, où « TWICE » et « Magical » seuls jouent.
+La phrase se partage donc en deux noms, un artiste et un album ou un artiste et
+un titre, dans les deux ordres.
+
+La comparaison se fait **mot à mot**, sur la forme comparable de R2 : un mot est
+une suite de lettres ou de chiffres, avec les signes qu'ils portent ; la
+ponctuation et les emojis ne comptent pas. Les deux noms expliquent **toute** la
+phrase :
+
+- l'artiste y est en entier, au début ou à la fin : celui du morceau ou celui de
+  l'album, tel qu'il est tagué ;
+- le reste **est** le titre, ou en est le début, par mots entiers : « TWICE
+  Strategy » trouve « Strategy (feat. …) ». « TWICE bonjour » ne trouve rien, et
+  « TWICE Mag » non plus.
+
+Un mot de liaison peut relier un titre à l'artiste qui le suit : de, du, des, d',
+par, by. Il compte d'abord comme un mot du nom, et ne s'ignore qu'ensuite :
+« Stand By Oasis » joue « Stand By » si Oasis en a un, « Stand » sinon.
+
+Quand la phrase se partage de plusieurs façons, elles s'essaient dans cet ordre :
+le nom d'artiste le plus long (« De Palmas » avant « Palmas »), puis l'artiste
+qui ouvre la phrase, puis celui qui la ferme, et enfin le mot de liaison ignoré.
+Un titre qui **est** le reste, dans n'importe lequel de ces partages, passe avant
+un titre qui ne fait que **commencer par** lui. Dans un même partage, l'album
+passe avant le morceau, comme en R8 ; « Album inconnu », le libellé des pistes
+sans tag, n'est pas un album qu'on nomme. Un album joue ses pistes. Un titre joue ce qu'il jouerait dit seul
+(R7), les morceaux de l'artiste nommé d'abord : un titre que plusieurs ont chanté
+commence par le sien.
+
+L'étape ne sert que si rien d'autre ne répond : aucune phrase que R8 ou une
+station du compte satisfait déjà ne change de résultat. Elle passe donc après
+les stations dont le nom contient la phrase, qui la reprennent mot pour mot, et
+avant la station mal entendue (R14), qui suppose une faute là où le partage
+explique tout. Seule une phrase qui ne trouvait que cette station-là peut
+maintenant jouer un morceau.
+
+Sous un focus dont les compléments manquent ou ne trouvent rien, la phrase
+entière retombe sur R8, et donc ici.
+
 ## Ce qui n'est pas fait
 
 - La **liste de résultats** que la voiture affiche quand on tape une recherche
   (`onSearch`, `onGetSearchResult`) : seule la lecture directe est servie.
-- **Une phrase sans focus qui mêle album et artiste** — « Nevermind Nirvana » —
-  ne trouve rien : le moteur de R2 compare la phrase entière à chaque champ
-  séparément. L'hôte isole d'ordinaire ces noms dans ses compléments (R5, R6,
-  R12) ; sinon, il faudrait chercher mot à mot, ce qui changerait aussi l'écran
-  de recherche, qui partage le moteur.
+- **Un artiste que la phrase n'écrit pas comme son tag** échappe à R17 : « Help
+  des Beatles » ne trouve pas « The Beatles », ni « TWICE Strategy » un morceau
+  tagué « TWICE, Megan Thee Stallion » sans artiste d'album. De même un album
+  sans artiste d'album dont les pistes ont plusieurs artistes : seuls ses
+  morceaux se trouvent.
+- **Trois noms dans la même phrase** — un titre, un album et un artiste — ou un
+  mot de plus — « la chanson Magical de TWICE » — ne trouvent rien.
+- **Une phrase que R17 explique attend les stations** quand un compte est ouvert,
+  comme toute phrase sans nom exact (R14) : une station peut porter ce nom.
+- **Le focus ne départage pas R17** : « Strategy de TWICE », sous le focus morceau
+  mais sans compléments, joue l'album du même nom, comme R8.
+- L'écran de recherche ne partage pas la phrase : R17 ne vaut que pour la voix.
 - **Aucun message** quand rien n'est trouvé (R9).
 - Une file se compte quand Media3 la confie à `onSetMediaItems`, pas à son
   arrivée : Media3 fait attendre les commandes d'un même contrôleur derrière la
@@ -242,6 +293,6 @@ ligne, aucune phrase n'arrive ; avec elle, l'Assistant est de confiance et
   `Serializable` inconnu qui ferait tomber les API 26 à 32.
 - Rien de tout cela n'a été vu **dans une vraie voiture**. Sur le Desktop Head
   Unit, le 25/12, une phrase dite au micro qui nomme un artiste a joué ses
-  pistes ; la neuvième étape de R14 n'y a pas encore été rejouée. Sous
+  pistes ; la dixième étape de R14 n'y a pas encore été rejouée, ni R17. Sous
   Robolectric, le trajet d'une phrase est éprouvé sur la vraie chaîne Media3 ;
   les règles de choix le sont surtout sur la fonction seule.
