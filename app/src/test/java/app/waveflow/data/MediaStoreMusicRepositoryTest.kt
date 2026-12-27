@@ -47,6 +47,13 @@ class MediaStoreMusicRepositoryTest {
     }
 
     @Test
+    fun `les morceaux sortent par titre, dans le tri commun`() {
+        FauxMediaStore.installer(listOf(song(1L, "Zoé"), song(2L, "Émilie"), song(3L, "alba")))
+
+        assertEquals(listOf("alba", "Émilie", "Zoé"), lire().map { it.title })
+    }
+
+    @Test
     fun `le disque et la piste se lisent dans la colonne TRACK`() {
         FauxMediaStore.installer(
             listOf(

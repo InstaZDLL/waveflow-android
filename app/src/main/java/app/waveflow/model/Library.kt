@@ -3,11 +3,13 @@ package app.waveflow.model
 /**
  * La bibliothèque locale, telle que chargée à un instant donné.
  *
- * Une seule source : [songs]. Albums, artistes et index sont des vues
- * dérivées, calculées à la première lecture puis mémorisées — l'onglet Albums
- * ne paie son regroupement que s'il est ouvert, et le lecteur retrouve le
- * morceau courant en temps constant plutôt qu'en parcourant la liste à chaque
- * tic de position.
+ * Une seule source : [songs], que le dépôt donne par titre ([parTitre]).
+ * Albums, artistes et index sont des vues dérivées, calculées à la première
+ * lecture puis mémorisées — le lecteur retrouve le morceau courant en temps
+ * constant plutôt qu'en parcourant la liste à chaque tic de position.
+ *
+ * Les vues rangées par un nom calculent une clé par élément : trop pour le fil
+ * principal sur une grande bibliothèque. [preparer] les calcule d'avance.
  */
 data class Library(
     val isLoading: Boolean = true,
@@ -18,11 +20,28 @@ data class Library(
 
     val artists: List<Artist> by lazy { songs.toArtists() }
 
+    /** Les albums par artiste, ceux d'un même artiste par titre. */
+    val albumsByArtist: List<Album> by lazy { albums.rangesPar { it.artist.knownArtist()?.let(::CleNom) } }
+
+    /** Les morceaux par artiste, ceux d'un même artiste par titre. */
+    val songsByArtist: List<Song> by lazy { songs.rangesPar { it.artist.knownArtist()?.let(::CleNom) } }
+
     val songsById: Map<Long, Song> by lazy { songs.associateBy { it.id } }
 
     /** Bibliothèque vide alors que le chargement s'est bien terminé. */
     val isEmpty: Boolean
         get() = !isLoading && errorMessage == null && songs.isEmpty()
+
+    /**
+     * Calcule les vues rangées par un nom, et se rend elle-même. À appeler
+     * hors du fil principal, avant de publier la bibliothèque : l'écran qui
+     * les lit pendant sa composition les trouve prêtes.
+     */
+    fun preparer(): Library = apply {
+        val _ = albumsByArtist
+        val _ = artists
+        val _ = songsByArtist
+    }
 
     fun album(albumId: Long): Album? = albums.firstOrNull { it.id == albumId }
 

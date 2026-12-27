@@ -50,6 +50,34 @@ class GroupingTest {
     }
 
     @Test
+    fun `les titres se rangent par FOLD, l'article compris, les egaux par identifiant`() {
+        val titres = listOf(
+            song(id = 5L, title = "Zoé"),
+            song(id = 4L, title = "Émilie"),
+            song(id = 3L, title = "The End"),
+            song(id = 2L, title = "Même"),
+            song(id = 1L, title = "Même"),
+            song(id = 6L, title = "ecole"),
+        )
+
+        assertEquals(listOf(6L, 4L, 1L, 2L, 3L, 5L), titres.parTitre().map { it.id })
+    }
+
+    @Test
+    fun `les albums et les artistes se rangent par NAME, les egaux par identifiant`() {
+        val noms = listOf("Zoé", "The Beatles", "bjork", "Björk", "Émilie", "Les Rita Mitsouko", "Sade")
+        // Les identifiants vont à rebours de la liste : « Björk » (4) avant « bjork » (5).
+        val morceaux = noms.mapIndexed { i, nom ->
+            val id = (noms.size - i).toLong()
+            song(id = id, artist = nom, artistId = id, album = nom, albumId = id)
+        }
+        val attendus = listOf("The Beatles", "Björk", "bjork", "Émilie", "Les Rita Mitsouko", "Sade", "Zoé")
+
+        assertEquals(attendus, morceaux.toArtists().map { it.name })
+        assertEquals(attendus, morceaux.toAlbums().map { it.title })
+    }
+
+    @Test
     fun `un artiste sans tag retombe sur le libelle inconnu`() {
         val artists = listOf(song(id = 1L, artist = "<unknown>", artistId = 0L)).toArtists()
 

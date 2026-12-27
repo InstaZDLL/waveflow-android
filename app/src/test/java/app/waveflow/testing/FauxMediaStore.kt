@@ -18,8 +18,7 @@ import java.util.concurrent.TimeUnit
  * l'appareil reste vide, et avec elle l'arbre que le service présente. Ce
  * fournisseur répond à la requête de `MediaStoreMusicRepository` avec les
  * colonnes qu'elle lit, sans rien interpréter de sa sélection ni de son tri :
- * les morceaux sont rendus dans l'ordre donné, qui doit donc être celui du
- * MediaStore — par titre.
+ * les morceaux sont rendus dans l'ordre donné, et c'est au dépôt de les ranger.
  */
 class FauxMediaStore : ContentProvider() {
 

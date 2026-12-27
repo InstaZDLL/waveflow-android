@@ -69,29 +69,34 @@ fun sortOrderOf(tab: LibraryTab, chosen: SortOrder?): SortOrder? {
 }
 
 /**
- * Les albums dans l'ordre [order]. À défaut, celui de la bibliothèque, qui
- * est l'ordre des titres. Par artiste, les albums d'un même artiste se
- * rangent par titre ; par ajout, les plus récents d'abord.
+ * Les albums de [library] dans l'ordre [order]. À défaut, celui de la
+ * bibliothèque, qui est l'ordre des titres. Par ajout, les plus récents
+ * d'abord ; ceux d'une même date gardent l'ordre des titres.
  */
-fun List<Album>.sortedFor(order: SortOrder): List<Album> = when (order) {
-    SortOrder.Artiste -> sortedWith(compareBy({ it.displayArtist.lowercase() }, { it.title.lowercase() }))
-    SortOrder.Ajout -> sortedByDescending { it.addedAtMs }
-    else -> this
+private fun albumsOf(library: Library, order: SortOrder?): List<Album> = when (order) {
+    SortOrder.Artiste -> library.albumsByArtist
+    SortOrder.Ajout -> library.albums.sortedByDescending { it.addedAtMs }
+    else -> library.albums
 }
 
-/** Les artistes dans l'ordre [order] ; à défaut, par nom, l'ordre de la bibliothèque. */
-@JvmName("sortedArtistsFor")
-fun List<Artist>.sortedFor(order: SortOrder): List<Artist> = when (order) {
-    SortOrder.Pistes -> sortedByDescending { it.trackCount }
-    else -> this
+/**
+ * Les artistes de [library] dans l'ordre [order] ; à défaut, par nom, l'ordre
+ * de la bibliothèque, qui départage aussi ceux qui ont autant de titres.
+ * L'artiste inconnu reste en dernier, quel que soit son nombre de titres : ce
+ * n'est pas un artiste, mais l'absence d'un nom.
+ */
+private fun artistsOf(library: Library, order: SortOrder?): List<Artist> = when (order) {
+    SortOrder.Pistes -> library.artists.sortedWith(
+        compareBy<Artist> { it.isUnknown }.thenByDescending { it.trackCount },
+    )
+    else -> library.artists
 }
 
-/** Les titres dans l'ordre [order] ; à défaut, celui de la bibliothèque (par titre). */
-@JvmName("sortedSongsFor")
-fun List<Song>.sortedFor(order: SortOrder): List<Song> = when (order) {
-    SortOrder.Artiste -> sortedWith(compareBy({ it.displayArtist.lowercase() }, { it.title.lowercase() }))
-    SortOrder.Ajout -> sortedByDescending { it.addedAtMs }
-    else -> this
+/** Les titres de [library] dans l'ordre [order], par les mêmes règles que les albums. */
+private fun songsOf(library: Library, order: SortOrder?): List<Song> = when (order) {
+    SortOrder.Artiste -> library.songsByArtist
+    SortOrder.Ajout -> library.songs.sortedByDescending { it.addedAtMs }
+    else -> library.songs
 }
 
 /**
@@ -112,9 +117,9 @@ sealed interface LibraryView {
  * que cet écran ne montre pas (les playlists, le serveur).
  */
 fun libraryViewOf(library: Library, tab: LibraryTab, order: SortOrder?): LibraryView? = when (tab) {
-    LibraryTab.Albums -> LibraryView.Albums(order?.let(library.albums::sortedFor) ?: library.albums)
-    LibraryTab.Artists -> LibraryView.Artists(order?.let(library.artists::sortedFor) ?: library.artists)
-    LibraryTab.Songs -> LibraryView.Songs(order?.let(library.songs::sortedFor) ?: library.songs)
+    LibraryTab.Albums -> LibraryView.Albums(albumsOf(library, order))
+    LibraryTab.Artists -> LibraryView.Artists(artistsOf(library, order))
+    LibraryTab.Songs -> LibraryView.Songs(songsOf(library, order))
     LibraryTab.Playlists, LibraryTab.Favorites, LibraryTab.Server -> null
 }
 

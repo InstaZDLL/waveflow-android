@@ -47,7 +47,7 @@ class PlaybackServiceFileDuNoeudTest {
 
     @Before
     fun setUp() {
-        // Dans l'ordre des titres, celui du MediaStore ; l'album en a un autre.
+        // Dans l'ordre des titres, celui de la bibliothèque ; l'album en a un autre.
         FauxMediaStore.installer(
             listOf(
                 song(1L, "Allée", albumId = 10L, trackNumber = 3),

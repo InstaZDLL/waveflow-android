@@ -1,6 +1,7 @@
 package app.waveflow.ui.library
 
 import app.waveflow.model.Library
+import app.waveflow.model.parTitre
 import app.waveflow.testing.song
 import app.waveflow.ui.navigation.LibraryTab
 import org.junit.Assert.assertEquals
@@ -33,7 +34,7 @@ class LibraryRulesTest {
         song(id = 4L, title = "Dune", artist = "Zoé", artistId = 10L, album = "Mer", albumId = 100L, addedAtMs = 5L),
         song(id = 5L, title = "Écho", artist = "Zoé", artistId = 10L, album = "Mer", albumId = 100L, addedAtMs = 1L),
     )
-    private val library = Library(isLoading = false, songs = songs)
+    private val library = Library(isLoading = false, songs = songs.parTitre())
 
     // --- Le sélecteur ----------------------------------------------------------
 
@@ -115,6 +116,54 @@ class LibraryRulesTest {
 
         // Par nom, alba (20) viendrait d'abord ; Zoé a trois titres, alba deux.
         assertEquals(listOf(10L, 20L), vue.artists.map { it.id })
+    }
+
+    @Test
+    fun `une valeur absente se range en dernier dans chaque vue, un disque a plusieurs reste un nom`() {
+        val inconnue = Library(
+            isLoading = false,
+            songs = listOf(
+                song(1L, "Aube", artist = null, artistId = 1L, album = "Abri", albumId = 10L),
+                song(2L, "Brume", artist = "<unknown>", artistId = 1L, album = null, albumId = 20L),
+                song(3L, "Ciel", artist = "Zoé", artistId = 2L, album = "Zénith", albumId = 30L),
+                song(4L, "Dune", artist = "Zoé", artistId = 2L, album = "Multiple", albumId = 40L),
+                song(5L, "Écho", artist = "Basile", artistId = 3L, album = "Multiple", albumId = 40L),
+                song(6L, "Foudre", artist = null, artistId = 1L, album = "Abri", albumId = 10L),
+            ),
+        )
+        fun titres(ordre: SortOrder) =
+            (libraryViewOf(inconnue, LibraryTab.Songs, ordre) as LibraryView.Songs).songs.map { it.id }
+        fun albums(ordre: SortOrder) =
+            (libraryViewOf(inconnue, LibraryTab.Albums, ordre) as LibraryView.Albums).albums.map { it.id }
+        fun artistes(ordre: SortOrder) =
+            (libraryViewOf(inconnue, LibraryTab.Artists, ordre) as LibraryView.Artists).artists.map { it.name }
+
+        assertEquals(listOf(5L, 3L, 4L, 1L, 2L, 6L), titres(SortOrder.Artiste))
+        assertEquals("« Album inconnu » après Zénith", listOf(10L, 40L, 30L, 20L), albums(SortOrder.Titre))
+        // « Artistes variés » (40) sous A, avant Zoé ; les deux sans artiste après.
+        assertEquals(listOf(40L, 30L, 10L, 20L), albums(SortOrder.Artiste))
+        assertEquals(listOf("Basile", "Zoé", "Artiste inconnu"), artistes(SortOrder.Nom))
+        // Trois titres pour l'inconnu, deux pour Zoé, un pour Basile.
+        assertEquals(listOf("Zoé", "Basile", "Artiste inconnu"), artistes(SortOrder.Pistes))
+    }
+
+    @Test
+    fun `une egalite de date ou de compte garde l'ordre des noms`() {
+        val egaux = Library(
+            isLoading = false,
+            songs = listOf(
+                song(1L, "Zeste", artist = "The Beatles", album = "Zut", addedAtMs = 5L),
+                song(2L, "Émilie", artist = "Abba", album = "Les Années", addedAtMs = 5L),
+                song(3L, "Frais", artist = "Zoé", album = "Bal", addedAtMs = 9L),
+            ).parTitre(),
+        )
+
+        val titres = libraryViewOf(egaux, LibraryTab.Songs, SortOrder.Ajout) as LibraryView.Songs
+        val albums = libraryViewOf(egaux, LibraryTab.Albums, SortOrder.Ajout) as LibraryView.Albums
+        val artistes = libraryViewOf(egaux, LibraryTab.Artists, SortOrder.Pistes) as LibraryView.Artists
+        assertEquals(listOf(3L, 2L, 1L), titres.songs.map { it.id })
+        assertEquals(listOf("Bal", "Les Années", "Zut"), albums.albums.map { it.title })
+        assertEquals(listOf("Abba", "The Beatles", "Zoé"), artistes.artists.map { it.name })
     }
 
     @Test

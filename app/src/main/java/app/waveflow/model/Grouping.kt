@@ -8,8 +8,12 @@ package app.waveflow.model
  * déjà chargée en mémoire (elle sert de file de lecture), une seconde source
  * n'apporterait qu'un observateur de plus à tenir synchronisé.
  *
- * Le tri est insensible à la casse, comme celui de la liste des morceaux.
+ * Les trois listes se rangent par le tri commun (`TriCommun.kt`), une valeur
+ * absente en dernier, les égalités départagées par l'identifiant.
  */
+
+/** Les morceaux par titre : l'ordre de la bibliothèque. */
+fun List<Song>.parTitre(): List<Song> = sortedBy { it.id }.rangesPar { CleFold(it.title) }
 
 /**
  * Les albums de la bibliothèque, un par identifiant d'album du MediaStore.
@@ -20,6 +24,7 @@ package app.waveflow.model
  */
 fun List<Song>.toAlbums(): List<Album> =
     groupBy { it.albumId }
+        .toSortedMap()
         .map { (albumId, songs) ->
             val first = songs.first()
             Album(
@@ -30,22 +35,26 @@ fun List<Song>.toAlbums(): List<Album> =
                 trackCount = songs.size,
                 durationMs = songs.sumOf { it.durationMs },
                 addedAtMs = songs.maxOf { it.addedAtMs },
-            )
+            ) to first.album.knownAlbum()
         }
-        .sortedBy { it.title.lowercase() }
+        .rangesPar { (_, titre) -> titre?.let(::CleNom) }
+        .map { (album, _) -> album }
 
 fun List<Song>.toArtists(): List<Artist> =
     groupBy { it.artistId }
+        .toSortedMap()
         .map { (artistId, songs) ->
+            val nom = songs.first().artist.knownArtist()
             Artist(
                 id = artistId,
-                name = songs.first().displayArtist,
+                name = nom.orUnknownArtist(),
                 albumCount = songs.distinctBy { it.albumId }.size,
                 trackCount = songs.size,
                 artworkUri = songs.firstNotNullOfOrNull { it.artworkUri },
+                isUnknown = nom == null,
             )
         }
-        .sortedBy { it.name.lowercase() }
+        .rangesPar { artiste -> artiste.name.takeUnless { artiste.isUnknown }?.let(::CleNom) }
 
 /**
  * Ce qu'affiche une compilation, un album avec invités ou une bande originale
