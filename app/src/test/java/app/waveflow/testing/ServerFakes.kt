@@ -2,6 +2,7 @@ package app.waveflow.testing
 
 import app.waveflow.data.remote.AuthTokens
 import app.waveflow.data.remote.CatalogApi
+import app.waveflow.data.remote.ConnexionParNavigateur
 import app.waveflow.data.remote.DemandeDeConnexion
 import app.waveflow.data.remote.MethodesDuServeur
 import app.waveflow.data.remote.ServerApi
@@ -20,6 +21,9 @@ import app.waveflow.model.RemoteSong
 import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamRendering
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Serveur simulé.
@@ -588,3 +592,18 @@ suspend fun ServerSessionRepository.changerDeCompte(serverUrl: String, username:
     disconnect()
     connect(serverUrl, username, password)
 }
+
+/** La connexion par le navigateur sur [session], déjà relue ; [api] et [store] sont à partager avec elle. */
+fun connexionDeTest(
+    session: ServerSessionRepository,
+    dispatcher: CoroutineDispatcher,
+    api: ServerApi = FakeServerApi(),
+    store: SessionStore = FakeSessionStore(),
+) = ConnexionParNavigateur(
+    api = api,
+    store = store,
+    session = session,
+    appareil = "Pixel de test",
+    portee = CoroutineScope(SupervisorJob() + dispatcher),
+    now = { 0L },
+)

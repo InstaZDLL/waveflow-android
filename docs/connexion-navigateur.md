@@ -70,7 +70,9 @@ Aucun des trois n'empêche ce lot.
 geste, et lui seul, interroge `methods` : rien ne part pendant la frappe. Le
 mot de passe n'est demandé qu'ensuite. Ainsi, personne ne tape dans
 l'application le mot de passe de son fournisseur d'identité, que le serveur
-n'accepterait pas.
+n'accepterait pas. Une session déjà ouverte ne voit rien de tout cela. Fermée,
+par l'utilisateur ou par le serveur, elle ramène à cette étape, le champ vide
+comme l'était le formulaire.
 
 **A2 — Ce que l'écran montre ensuite :**
 
@@ -144,8 +146,8 @@ de l'ouvrir. L'adresse n'est pas corrigée en silence, ce qui changerait la clé
 du compte (G1). La voie du mot de passe ne change pas.
 
 **B5 — La demande est écrite sur le disque avant l'ouverture.** Si l'écriture
-échoue, le navigateur ne s'ouvre pas. Si aucun navigateur ne s'ouvre, la
-demande est effacée.
+échoue, le navigateur ne s'ouvre pas ; une demande qui attendait déjà attend
+encore. Si aucun navigateur ne s'ouvre, la demande est effacée.
 
 ## La demande en cours
 
@@ -190,8 +192,9 @@ l'attente reste, avec ces deux issues.
 
 **C8 — Un retrait qui échoue sur le disque n'est jamais tenu pour fait.** Si
 « Annuler » ne peut pas effacer la demande, l'écran le dit et reste en attente.
-Si le retour ne peut pas la retirer, il n'y a **pas d'échange**, et l'écran dit
-de recommencer.
+Si le retour ne peut pas la retirer, il n'y a **pas d'échange**. Un seul message
+pour les deux : « L'appareil n'a pas pu enregistrer ce changement. Annulez, puis
+recommencez. »
 
 ## Le retour
 
@@ -251,7 +254,7 @@ verrou, le second retour la trouve encore.
 | aucune demande en cours | ignoré | rien ne s'ouvre |
 | `state` absent ou étranger, **même avec `error`** | ignoré, la demande **reste** | l'attente continue |
 | second retour de la même demande | ignoré | la connexion ou l'échec du premier |
-| retour après « Annuler » | ignoré | rien ne s'ouvre ; l'application montre le formulaire |
+| retour après « Annuler » | ignoré | rien ne s'ouvre ; l'application montre les choix d'A2 |
 | retour d'un ancien serveur, après une nouvelle demande | ignoré (`state` étranger) | l'attente du nouveau |
 | bon `state`, demande expirée | effacée, pas d'échange | « La demande a expiré. » |
 | `error=access_denied` | demande effacée | « Connexion annulée dans le navigateur. » |
@@ -272,8 +275,8 @@ trouve efface la demande, n'échange rien, et ne ferme rien. Pour changer de
 compte, on se déconnecte d'abord, comme aujourd'hui. **La connexion par mot de
 passe suit la même règle** : partie pendant un échange, elle écraserait la
 session qu'il vient d'ouvrir. L'écran dit alors « Une session est déjà ouverte.
-Déconnectez-vous d'abord. » Dans les deux voies, la vérification et l'appel se font sous le même
-verrou.
+Déconnectez-vous d'abord. » Dans les deux voies, la vérification et l'appel se
+font sous le même verrou.
 
 ## L'échange
 
@@ -303,10 +306,10 @@ l'application. Une rotation ou un écran quitté ne le coupe pas. Une fois parti
 il ne s'annule plus : « Annuler » a disparu.
 
 **E5 — Le dépôt tient l'état de l'échange** : en cours, ou dernier échec, gardé
-jusqu'au geste suivant (recommencer, changer d'adresse, entrer par mot de passe). Quitter l'écran et y revenir montre
-« Connexion… », pas un formulaire vierge. **Tout échec devient un état**, une
-panne du disque comprise : une exception perdue dans la portée de l'application
-la ferait tomber.
+jusqu'au geste suivant (recommencer, changer d'adresse, entrer par mot de
+passe). Quitter l'écran et y revenir montre « Connexion… », pas un formulaire
+vierge. **Tout échec devient un état**, une panne du disque comprise : une
+exception perdue dans la portée de l'application la ferait tomber.
 
 **E6 — Si le processus meurt pendant l'échange**, la demande est déjà effacée et
 le code dépensé. L'application redémarre sur l'étape de l'adresse, sans

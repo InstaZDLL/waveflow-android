@@ -27,6 +27,11 @@
          écartée sans un mot. Voir docs/recherche-vocale.md, R16. -->
     <queries>
         <package android:name="com.google.android.googlequicksearchbox" />
+        <!-- Le navigateur par défaut sait-il ouvrir un onglet par-dessus
+             l'application ? Voir docs/connexion-navigateur.md, B2. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
     </queries>
 
     <application

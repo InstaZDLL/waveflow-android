@@ -5,6 +5,7 @@ import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.MainDispatcherRule
+import app.waveflow.testing.connexionDeTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -59,7 +60,7 @@ class ServerViewModelStartTest {
             val repository = repository(stored = session)
             repository.restore()
 
-            val viewModel = ServerViewModel(repository)
+            val viewModel = ServerViewModel(repository, connexionDeTest(repository, mainDispatcherRule.dispatcher))
 
             assertEquals(session, viewModel.state.value.connected)
             assertEquals(SessionStatus.Connected, viewModel.state.value.sessionStatus)
@@ -71,7 +72,7 @@ class ServerViewModelStartTest {
             // La composition a gagné : le dépôt dit encore « déconnecté », mais
             // la session n'est pas fermée pour autant.
             val repository = repository(stored = session)
-            val viewModel = ServerViewModel(repository)
+            val viewModel = ServerViewModel(repository, connexionDeTest(repository, mainDispatcherRule.dispatcher))
             assertEquals(SessionStatus.Restoring, viewModel.state.value.sessionStatus)
             // La collecte tourne déjà quand la relecture aboutit, comme dans
             // l'app : c'est elle, et non sa première émission, qui doit la voir.
@@ -90,7 +91,7 @@ class ServerViewModelStartTest {
             // La session ne change pas (déconnectée avant comme après) : seul le
             // drapeau de relecture dit qu'elle est fermée pour de bon.
             val repository = repository(stored = ServerSession.Disconnected)
-            val viewModel = ServerViewModel(repository)
+            val viewModel = ServerViewModel(repository, connexionDeTest(repository, mainDispatcherRule.dispatcher))
             advanceUntilIdle()
             assertEquals(SessionStatus.Restoring, viewModel.state.value.sessionStatus)
 

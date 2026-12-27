@@ -110,6 +110,7 @@ import app.waveflow.ui.podcasts.podcastActions
 import app.waveflow.ui.quality.StreamQualityViewModel
 import app.waveflow.ui.search.SearchScreen
 import app.waveflow.ui.search.SearchViewModel
+import app.waveflow.ui.server.ActionsDeConnexion
 import app.waveflow.ui.server.ServerAccountScreen
 import app.waveflow.ui.server.ServerSignInScreen
 import app.waveflow.ui.server.ServerViewModel
@@ -120,6 +121,7 @@ import app.waveflow.ui.server.catalog.RemoteAlbumScreen
 import app.waveflow.ui.server.catalog.RemoteArtistScreen
 import app.waveflow.ui.server.catalog.ServerCatalogScreen
 import app.waveflow.ui.server.openServerFromSettings
+import app.waveflow.ui.server.ouvrirDansLeNavigateur
 import app.waveflow.ui.settings.SettingsScreen
 import app.waveflow.ui.settings.SettingsViewModel
 import app.waveflow.ui.theme.SystemBarsFollowTheme
@@ -212,8 +214,9 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Mène, au retour du navigateur, à la vue Serveur, où que l'on ait été, le
- * lecteur plein écran compris (D6 de `docs/connexion-navigateur.md`).
+ * Ouvre dans le navigateur les pages de connexion, et mène au retour à la vue
+ * Serveur, où que l'on ait été, le lecteur plein écran compris (D6 de
+ * `docs/connexion-navigateur.md`).
  */
 @Composable
 private fun AllerRetourAuNavigateur(
@@ -228,6 +231,13 @@ private fun AllerRetourAuNavigateur(
             val _ = navController.currentBackStackEntryFlow.first()
             auRetour()
             navController.selectLibraryTabRoot(LibraryTab.Server)
+        }
+    }
+
+    val context = LocalContext.current
+    LaunchedEffect(serverViewModel, context) {
+        serverViewModel.pagesAOuvrir.collect { page ->
+            if (!ouvrirDansLeNavigateur(context, page)) serverViewModel.navigateurIntrouvable()
         }
     }
 }
@@ -636,7 +646,14 @@ private fun WaveFlowRoot(
                         if (connected == null) {
                             ServerSignInScreen(
                                 state = serverState,
-                                onConnect = serverViewModel::connect,
+                                actions = ActionsDeConnexion(
+                                    onChercher = serverViewModel::chercher,
+                                    onChangerDAdresse = serverViewModel::changerDAdresse,
+                                    onConnect = serverViewModel::connect,
+                                    onNavigateur = serverViewModel::ouvrirLeNavigateur,
+                                    onRouvrir = serverViewModel::rouvrir,
+                                    onAnnuler = serverViewModel::annuler,
+                                ),
                                 onSelectTab = navController::selectLibraryTab,
                             )
                         } else {

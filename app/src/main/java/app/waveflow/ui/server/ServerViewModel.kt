@@ -7,10 +7,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.waveflow.WaveFlowApp
+import app.waveflow.data.remote.ConnexionParNavigateur
+import app.waveflow.data.remote.EtatDuNavigateur
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.SessionDesignee
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +38,7 @@ class DeconnexionRatee(val reessayer: () -> Unit) {
 /** Connexion au serveur WaveFlow : saisie, état, déconnexion. */
 class ServerViewModel(
     private val sessionRepository: ServerSessionRepository,
+    private val navigateur: ConnexionParNavigateur,
 ) : ViewModel() {
 
     /** Ce que l'écran ajoute à la session : progression et dernier échec. */
@@ -49,10 +53,25 @@ class ServerViewModel(
      */
     val deconnexionsRatees: Flow<DeconnexionRatee> = _deconnexionsRatees.receiveAsFlow()
 
+    private val _pagesAOuvrir = Channel<String>(Channel.BUFFERED)
+
+    /**
+     * Les pages à ouvrir dans le navigateur. C'est l'écran qui les ouvre :
+     * l'onglet se pose sur son activité. Une page porte le secret de sa
+     * demande : elle ne se journalise pas (E2 de `docs/connexion-navigateur.md`).
+     */
+    val pagesAOuvrir: Flow<String> = _pagesAOuvrir.receiveAsFlow()
+
     private val _retours = Channel<Unit>(Channel.CONFLATED)
 
     /** Les retours du navigateur : chacun mène à la vue Serveur (D6). */
     val retours: Flow<Unit> = _retours.receiveAsFlow()
+
+    /** La question en cours au serveur ; un changement d'adresse l'annule (A4). */
+    private var recherche: Job? = null
+
+    /** L'écriture en cours d'une demande : deux appuis n'ouvrent pas deux pages. */
+    private var ouverture: Job? = null
 
     /**
      * Part de ce que le dépôt sait déjà : la première composition le voit, au
@@ -70,7 +89,12 @@ class ServerViewModel(
     init {
         // Les valeurs livrées ne servent que de signal : chacune est relue par
         // [withSession], dans l'ordre qui ne ment pas.
-        combine(sessionRepository.session, sessionRepository.restored, local) { _, _, local ->
+        combine(
+            sessionRepository.session,
+            sessionRepository.restored,
+            navigateur.etat,
+            local,
+        ) { _, _, _, local ->
             withSession(local)
         }.onEach { _state.value = it }.launchIn(viewModelScope)
     }
@@ -87,7 +111,61 @@ class ServerViewModel(
      */
     private fun withSession(local: ServerUiState): ServerUiState {
         val restored = sessionRepository.restored.value
-        return local.copy(session = sessionRepository.session.value, sessionRestored = restored)
+        return local.avecLeNavigateur(navigateur.etat.value)
+            .copy(session = sessionRepository.session.value, sessionRestored = restored)
+    }
+
+    /**
+     * L'étape que dicte le navigateur : une attente se retrouve après la mort
+     * du processus, et un échec ramène aux choix du même serveur (C2, F2).
+     */
+    private fun ServerUiState.avecLeNavigateur(etat: EtatDuNavigateur): ServerUiState = when (etat) {
+        EtatDuNavigateur.Aucun -> this
+        is EtatDuNavigateur.EnAttente -> copy(
+            etape = EtapeDeConnexion.Attente(etat.serverUrl),
+            errorMessage = DISQUE_EN_PANNE.takeIf { etat.disqueEnPanne },
+        )
+        is EtatDuNavigateur.Echange -> copy(etape = EtapeDeConnexion.Echange, errorMessage = null)
+        is EtatDuNavigateur.Terminee -> copy(
+            etape = EtapeDeConnexion.Choix(etat.serverUrl, etat.choix),
+            errorMessage = etat.echec?.message(),
+        )
+    }
+
+    /** Demande au serveur par quoi entrer (A1). Rien ne part avant ce geste. */
+    fun chercher(serverUrl: String) {
+        changerDAdresse()
+        val url = serverUrl.trim()
+        if (url.isEmpty()) {
+            local.value = ServerUiState(errorMessage = "Saisissez l'adresse du serveur.")
+            return
+        }
+        local.value = ServerUiState(rechercheEnCours = true)
+        recherche = viewModelScope.launch {
+            local.value = try {
+                ServerUiState(etape = EtapeDeConnexion.Choix(url, navigateur.choixPour(url)))
+            } catch (erreur: ServerException) {
+                ServerUiState(errorMessage = erreur.messageCommun())
+            }
+        }
+    }
+
+    /** L'adresse change : ce que l'ancienne a répondu, ou répondra, ne vaut plus (A4). */
+    fun changerDAdresse() {
+        recherche?.cancel()
+        navigateur.oublierLaFin()
+        local.value = ServerUiState()
+    }
+
+    /** Ouvre la page du serveur dans le navigateur (B4, B5). */
+    fun ouvrirLeNavigateur() {
+        val etape = reprendreLaMain() ?: return
+        ouvrir {
+            navigateur.commencer(etape.serverUrl, etape.choix)
+                // Le navigateur dicte désormais l'étape, échec compris : gardés
+                // ici, ces choix reparaîtraient une fois la session refermée.
+                .also { local.value = ServerUiState() }
+        }
     }
 
     /** Le navigateur vient de rendre la main à l'application. */
@@ -95,8 +173,40 @@ class ServerViewModel(
         val _ = _retours.trySend(Unit)
     }
 
+    /** « Rouvrir la page » (C7). */
+    fun rouvrir() = ouvrir { navigateur.rouvrir() }
+
+    private fun ouvrir(page: suspend () -> String?) {
+        if (ouverture?.isActive == true) return
+        ouverture = viewModelScope.launch {
+            page()?.let { _pagesAOuvrir.send(it) }
+        }
+    }
+
+    /** « Annuler », pendant l'attente. */
+    fun annuler() {
+        viewModelScope.launch { navigateur.annuler() }
+    }
+
+    /** Aucun navigateur n'a ouvert la page rendue par [pagesAOuvrir]. */
+    fun navigateurIntrouvable() {
+        viewModelScope.launch { navigateur.navigateurIntrouvable() }
+    }
+
+    /**
+     * Les choix affichés, repris au navigateur si c'est lui qui les dicte :
+     * un nouveau geste commence, et l'échec précédent n'est plus à dire.
+     */
+    private fun reprendreLaMain(): EtapeDeConnexion.Choix? {
+        val etape = withSession(local.value).etape as? EtapeDeConnexion.Choix ?: return null
+        local.value = local.value.copy(etape = etape, errorMessage = null)
+        navigateur.oublierLaFin()
+        return etape
+    }
+
     fun connect(serverUrl: String, username: String, password: String) {
         if (local.value.isConnecting) return
+        val choix = reprendreLaMain()?.choix
 
         val url = serverUrl.trim()
         val user = username.trim()
@@ -115,12 +225,15 @@ class ServerViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: ServerException) {
-                // Le message du serveur est repris tel quel pour les refus
-                // d'identifiants ; le reste est reformulé, « connection reset »
-                // ne disant rien à personne.
                 local.value = local.value.copy(
                     isConnecting = false,
-                    errorMessage = error.toMessage(),
+                    errorMessage = error.messageAuMotDePasse(choix),
+                    // Le mode du serveur a changé depuis la réponse (A6).
+                    etape = if (choix != null && error.refuseLesMotsDePasse()) {
+                        EtapeDeConnexion.Choix(url, choix.sansMotDePasse())
+                    } else {
+                        local.value.etape
+                    },
                 )
             } catch (error: Exception) {
                 // Le serveur a pu accepter la connexion et l'enregistrement
@@ -129,7 +242,7 @@ class ServerViewModel(
                 Log.w(TAG, "Session non enregistrée", error)
                 local.value = local.value.copy(
                     isConnecting = false,
-                    errorMessage = "La session n'a pas pu être enregistrée sur l'appareil.",
+                    errorMessage = SESSION_NON_ENREGISTREE,
                 )
             }
         }
@@ -192,47 +305,17 @@ class ServerViewModel(
         local.value = local.value.copy(errorMessage = null)
     }
 
-    private fun ServerException.toMessage(): String = when (this) {
-        is ServerException.Unauthorized -> refus()
-        is ServerException.Rejected -> message ?: "Requête refusée par le serveur."
-        is ServerException.Unreachable -> "Serveur injoignable. Vérifiez l'adresse et le réseau."
-        is ServerException.Redirected -> conseilDAdresse()
-        is ServerException.Unexpected -> "Le serveur a répondu de façon inattendue."
-    }
-
-    /**
-     * Un `403` ne juge pas les identifiants : le serveur n'en rend qu'un à cet
-     * appel, quand il n'accepte que son fournisseur d'identité ; tout autre
-     * vient d'un relais (`docs/connexion-navigateur.md`, F1).
-     */
-    private fun ServerException.Unauthorized.refus(): String = when {
-        httpCode != HTTP_INTERDIT -> "Identifiant ou mot de passe refusé."
-        code == MOT_DE_PASSE_DESACTIVE ->
-            "Ce serveur n'accepte pas de mot de passe. Connectez-vous avec votre fournisseur d'identité."
-        else -> "L'accès au serveur est refusé, peut-être par un relais placé devant lui."
-    }
-
-    /**
-     * Une redirection n'est pas suivie : c'est à l'utilisateur de corriger
-     * l'adresse. Seule l'adresse saisie passée en HTTPS se propose ; celle d'un
-     * autre hôte viendrait du relais.
-     */
-    private fun ServerException.Redirected.conseilDAdresse(): String =
-        adresseHttps?.let { "Le serveur renvoie vers $it : saisissez cette adresse." }
-            ?: "Le serveur renvoie vers une autre adresse. Vérifiez l'adresse saisie (https ?)."
-
     companion object {
         private const val TAG = "ServerViewModel"
-        private const val HTTP_INTERDIT = 403
-
-        /** Le `code` du serveur quand il n'accepte que son fournisseur d'identité. */
-        private const val MOT_DE_PASSE_DESACTIVE = "password_sign_in_disabled"
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
                     as WaveFlowApp
-                ServerViewModel(sessionRepository = app.container.serverSessionRepository)
+                ServerViewModel(
+                    sessionRepository = app.container.serverSessionRepository,
+                    navigateur = app.container.connexionParNavigateur,
+                )
             }
         }
     }

@@ -30,9 +30,18 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * Le lecteur d'écran lit son libellé, une fois, et l'annonce comme un bouton :
  * le `Surface(onClick)` de material3 ne pose pas le rôle. Le libellé n'est pas
  * reposé en description, que le lecteur d'écran lirait en plus du texte.
+ *
+ * @param maxLines les lignes que peut prendre un libellé venu d'ailleurs,
+ *   comme le nom d'un fournisseur d'identité.
  */
 @Composable
-fun PrimaryPill(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun PrimaryPill(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1,
+) {
     val colors = WaveFlowTheme.colors
     Surface(
         onClick = onClick,
@@ -48,7 +57,7 @@ fun PrimaryPill(text: String, icon: ImageVector, onClick: () -> Unit, modifier: 
         ) {
             Icon(icon, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text(text, style = MaterialTheme.typography.labelLarge, color = colors.onAccent, maxLines = 1)
+            Text(text, style = MaterialTheme.typography.labelLarge, color = colors.onAccent, maxLines = maxLines)
         }
     }
 }
