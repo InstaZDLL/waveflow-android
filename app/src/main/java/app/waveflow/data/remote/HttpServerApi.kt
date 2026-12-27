@@ -63,32 +63,37 @@ class HttpServerApi(
             ),
         ).toTokens()
     } catch (refus: ServerException) {
-        throw refus.sansLeCorps()
+        throw refus.sansLeCorps("Échange")
     }
 
     /**
-     * Le même refus, sans ce que la réponse disait : un relais peut y répéter
-     * la requête, donc le code et le vérificateur (E2). Une réponse illisible
-     * et une panne du réseau ne citent déjà plus rien du corps.
+     * Le même refus de [quoi], sans ce que la réponse disait : un relais peut
+     * y répéter la requête, donc le code et le vérificateur, ou le jeton de
+     * rafraîchissement (E2). Une réponse illisible et une panne du réseau ne
+     * citent déjà plus rien du corps.
      */
-    private fun ServerException.sansLeCorps(): ServerException = when (this) {
-        is ServerException.Unauthorized -> ServerException.Unauthorized("Échange refusé.", cause, httpCode, code)
-        is ServerException.Rejected -> ServerException.Rejected("Échange refusé.", httpCode, cause, code)
+    private fun ServerException.sansLeCorps(quoi: String): ServerException = when (this) {
+        is ServerException.Unauthorized -> ServerException.Unauthorized("$quoi refusé.", cause, httpCode, code)
+        is ServerException.Rejected -> ServerException.Rejected("$quoi refusé.", httpCode, cause, code)
         is ServerException.Redirected -> ServerException.Redirected(
-            message = "Échange redirigé.",
+            message = "$quoi redirigé.",
             httpCode = httpCode ?: 0,
             adresseHttps = adresseHttps,
             cause = cause,
         )
-        is ServerException.Unexpected -> ServerException.Unexpected("Échange impossible.", cause, httpCode)
+        is ServerException.Unexpected -> ServerException.Unexpected("$quoi impossible.", cause, httpCode)
         is ServerException.Unreachable -> this
     }
 
-    override suspend fun refresh(serverUrl: String, refreshToken: String): AuthTokens = http.post(
-        serverUrl = serverUrl,
-        path = AUTH_REFRESH,
-        body = http.json.encodeToString(RefreshRequest(refreshToken = refreshToken)),
-    ).toTokens()
+    override suspend fun refresh(serverUrl: String, refreshToken: String): AuthTokens = try {
+        http.post(
+            serverUrl = serverUrl,
+            path = AUTH_REFRESH,
+            body = http.json.encodeToString(RefreshRequest(refreshToken = refreshToken)),
+        ).toTokens()
+    } catch (refus: ServerException) {
+        throw refus.sansLeCorps("Rafraîchissement")
+    }
 
     override suspend fun logout(serverUrl: String, accessToken: String) {
         http.post(serverUrl = serverUrl, path = AUTH_LOGOUT, body = "{}", accessToken = accessToken)

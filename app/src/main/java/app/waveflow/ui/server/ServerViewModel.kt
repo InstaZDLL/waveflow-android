@@ -70,7 +70,12 @@ class ServerViewModel(
     /** La question en cours au serveur ; un changement d'adresse l'annule (A4). */
     private var recherche: Job? = null
 
-    /** L'écriture en cours d'une demande : deux appuis n'ouvrent pas deux pages. */
+    /**
+     * L'écriture en cours d'une demande : deux appuis n'en font pas deux, dont
+     * la première page ne vaudrait plus rien. Rouvrir deux fois de suite la
+     * même demande peut empiler deux onglets : ils valent autant l'un que
+     * l'autre, et le retour ferme les deux.
+     */
     private var ouverture: Job? = null
 
     /**

@@ -372,20 +372,27 @@ class HttpServerApiTest {
     }
 
     @Test
-    fun `un echange rate ne repete ni la requete ni la reponse`() = runTest {
+    fun `un echange ou un rafraichissement rate ne repete ni la requete ni la reponse`() = runTest {
         // Un relais peut recopier la requête dans sa page d'erreur ; un `200`
         // tronqué porte déjà les jetons (E2).
         val echo = """{"code":"refus","message":"$CODE $VERIFICATEUR wfr_jeton_factice"}"""
-        listOf(401, 403, 422, 500, 302).forEach { server.enqueue(MockResponse().setResponseCode(it).setBody(echo)) }
-        server.enqueue(MockResponse().setBody("""{"access_token":"wfa_jeton_factice","refresh_token":"wfr_jeton_"""))
+        val reponses = listOf(401, 403, 422, 500, 302).map { MockResponse().setResponseCode(it).setBody(echo) } +
+            MockResponse().setBody("""{"access_token":"wfa_jeton_factice","refresh_token":"wfr_jeton_""")
+        val appels = listOf<suspend () -> Unit>(
+            { val _ = api.echanger(url(), CODE, VERIFICATEUR) },
+            { val _ = api.refresh(url(), "wfr_jeton_factice") },
+        )
 
-        repeat(6) {
-            val error = echecDe { api.echanger(url(), CODE, VERIFICATEUR) }
+        appels.forEach { appel ->
+            reponses.forEach { reponse ->
+                server.enqueue(reponse.clone())
+                val error = echecDe { appel() }
 
-            assertTrue(error.toString(), error is ServerException)
-            val trace = error.stackTraceToString()
-            listOf(CODE, VERIFICATEUR, "jeton_factice").forEach { secret ->
-                assertFalse(trace, trace.contains(secret))
+                assertTrue(error.toString(), error is ServerException)
+                val trace = error.stackTraceToString()
+                listOf(CODE, VERIFICATEUR, "jeton_factice").forEach { secret ->
+                    assertFalse(trace, trace.contains(secret))
+                }
             }
         }
     }

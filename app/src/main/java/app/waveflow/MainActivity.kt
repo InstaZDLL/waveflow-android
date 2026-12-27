@@ -215,8 +215,8 @@ class MainActivity : ComponentActivity() {
 
 /**
  * Ouvre dans le navigateur les pages de connexion, et mène au retour à la vue
- * Serveur, où que l'on ait été, le lecteur plein écran compris (D6 de
- * `docs/connexion-navigateur.md`).
+ * Serveur, où que l'on ait été, le lecteur plein écran et les feuilles compris
+ * (D6 de `docs/connexion-navigateur.md`).
  */
 @Composable
 private fun AllerRetourAuNavigateur(
@@ -305,8 +305,6 @@ private fun WaveFlowRoot(
 
     var playerExpanded by rememberSaveable { mutableStateOf(false) }
     var songToAdd by remember { mutableStateOf<Song?>(null) }
-
-    AllerRetourAuNavigateur(serverViewModel, navController, onRetour = { playerExpanded = false })
 
     val nowPlayingId = playerState.track?.localSongId
     val hasTrack = playerState.track != null
@@ -398,6 +396,17 @@ private fun WaveFlowRoot(
     val lyricsVisibility = remember(playerViewModel) { LyricsVisibility(playerViewModel::lyricsOnScreen) }
     // La file entière, ouverte depuis le panneau de lecture.
     var queueOpen by rememberSaveable { mutableStateOf(false) }
+    AllerRetourAuNavigateur(
+        serverViewModel,
+        navController,
+        // Tout ce qui se pose par-dessus les destinations.
+        onRetour = {
+            playerExpanded = false
+            queueOpen = false
+            songToAdd = null
+            pisteAAjouterAuServeur = null
+        },
+    )
     val nowPlayingActions = NowPlayingActions(
         onCollapse = { playerExpanded = false },
         onTogglePlayPause = playerViewModel::togglePlayPause,

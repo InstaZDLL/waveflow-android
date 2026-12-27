@@ -123,7 +123,9 @@ class ServerViewModelTest {
     @Test
     fun `deux appuis n'ouvrent qu'une page, et l'attente suit`() =
         runTest(mainDispatcherRule.dispatcher) {
-            val store = FakeSessionStore()
+            // Le second appui arrive pendant que le disque écrit la demande.
+            val ecriture = CompletableDeferred<Unit>()
+            val store = FakeSessionStore().apply { demandeGate = ecriture }
             val viewModel = viewModel(apiAvecAuthentik(), store)
             connexion.relire()
             val pages = mutableListOf<String>()
@@ -132,6 +134,7 @@ class ServerViewModelTest {
 
             viewModel.ouvrirLeNavigateur()
             viewModel.ouvrirLeNavigateur()
+            ecriture.complete(Unit)
             advanceUntilIdle()
 
             assertEquals(1, pages.size)
@@ -168,7 +171,6 @@ class ServerViewModelTest {
     @Test
     fun `une session fermee ramene a l'adresse, pas aux choix d'avant`() =
         runTest(mainDispatcherRule.dispatcher) {
-            // Par mot de passe, puis par le navigateur : aucune étape ne reste derrière la session.
             val store = FakeSessionStore()
             val viewModel = viewModel(apiAvecAuthentik(), store)
             viewModel.chercher("https://musique.test")
@@ -180,30 +182,35 @@ class ServerViewModelTest {
         }
 
     @Test
-    fun `une session que le serveur ferme ramene a l'adresse, sans message`() =
+    fun `une session que le serveur ferme ramene a l'adresse, sans message, quelle que soit la voie`() =
         runTest(mainDispatcherRule.dispatcher) {
-            val api = FakeServerApi(refreshFailure = ServerException.Unauthorized("périmé"))
-            api.methodes = Result.success(MethodesDuServeur(motDePasse = false, fournisseur = "Authentik"))
-            val store = FakeSessionStore()
-            var maintenant = 0L
-            val session = ServerSessionRepository(api, store, "Pixel de test", now = { maintenant })
-            val viewModel = viewModel(session, api, store)
-            session.restore()
-            connexion.relire()
-            viewModel.chercher("https://musique.test")
-            viewModel.ouvrirLeNavigateur()
-            val state = requireNotNull(store.demande).state
-            assertTrue(connexion.recevoir("app.waveflow:/connexion?code=c&state=$state"))
-            advanceUntilIdle()
-            assertTrue(viewModel.state.value.isConnected)
+            listOf(true, false).forEach { parMotDePasse ->
+                val api = FakeServerApi(refreshFailure = ServerException.Unauthorized("périmé"))
+                api.methodes = Result.success(MethodesDuServeur(motDePasse = true, fournisseur = "Authentik"))
+                val store = FakeSessionStore()
+                var maintenant = 0L
+                val session = ServerSessionRepository(api, store, "Pixel de test", now = { maintenant })
+                val viewModel = viewModel(session, api, store)
+                session.restore()
+                connexion.relire()
+                viewModel.chercher("https://musique.test")
+                if (parMotDePasse) {
+                    viewModel.connect("https://musique.test", "admin", "secret")
+                } else {
+                    viewModel.ouvrirLeNavigateur()
+                    val state = requireNotNull(store.demande).state
+                    assertTrue(connexion.recevoir("app.waveflow:/connexion?code=c&state=$state"))
+                }
+                advanceUntilIdle()
+                assertTrue(viewModel.state.value.isConnected)
 
-            maintenant = Long.MAX_VALUE / 2
-            assertNull(session.authorize())
-            advanceUntilIdle()
+                maintenant = Long.MAX_VALUE / 2
+                assertNull(session.authorize())
+                advanceUntilIdle()
 
-            assertFalse(viewModel.state.value.isConnected)
-            assertEquals(EtapeDeConnexion.Adresse, viewModel.etape)
-            assertNull(viewModel.state.value.errorMessage)
+                // L'état d'avant toute connexion, sans rien qui tourne.
+                assertEquals(ServerUiState(sessionRestored = true), viewModel.state.value)
+            }
         }
 
     @Test

@@ -566,12 +566,16 @@ class FakeSessionStore(
     /** La demande de connexion sur le disque ; un test peut l'y poser avant le démarrage. */
     var demande: DemandeDeConnexion? = null
 
+    /** Si non nul, l'écriture d'une demande attend ce signal avant d'atteindre le disque. */
+    var demandeGate: CompletableDeferred<Unit>? = null
+
     /** Si non nul, un retrait attend ce signal avant d'atteindre le disque. */
     var retraitGate: CompletableDeferred<Unit>? = null
 
     override suspend fun demandeDeConnexion(): DemandeDeConnexion? = demande
 
     override suspend fun ecrireLaDemande(demande: DemandeDeConnexion) {
+        demandeGate?.await()
         writeFailure?.let { throw it }
         this.demande = demande
     }

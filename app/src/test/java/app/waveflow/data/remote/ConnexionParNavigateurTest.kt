@@ -445,10 +445,24 @@ class ConnexionParNavigateurTest {
         assertEquals(state, p.connexion.rouvrir()?.stateDeLaPage())
 
         maintenant += 1
-        val autre = p.connexion.rouvrir()?.stateDeLaPage()
+        val autre = requireNotNull(p.connexion.rouvrir()).stateDeLaPage()
         assertNotEquals(state, autre)
         assertEquals(autre, store.demande?.state)
         assertFalse("l'ancienne page ne vaut plus rien", p.connexion.recevoir(accord(state)))
+    }
+
+    @Test
+    fun `une nouvelle demande qui ne s'ecrit pas laisse attendre l'ancienne`() = runTest {
+        val p = Processus(this).demarrer()
+        val state = p.demander()
+        maintenant += 10 * MINUTE + 1
+        store.writeFailure = IOException("disque plein")
+
+        assertNull(p.connexion.rouvrir())
+
+        assertEquals(EtatDuNavigateur.EnAttente(SERVEUR, disqueEnPanne = true), p.connexion.etat.value)
+        store.writeFailure = null
+        assertTrue("la première page vaut encore", p.connexion.recevoir(accord(state)))
     }
 
     @Test

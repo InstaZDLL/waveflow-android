@@ -56,11 +56,8 @@ private fun ServerException.choixQuandMeme(): ChoixDeConnexion? = when (this) {
     is ServerException.Unreachable, is ServerException.Redirected -> null
     // Sans code, c'est l'adresse que le client refuse lui-même.
     is ServerException.Rejected -> httpCode?.let {
-        ChoixDeConnexion(
-            motDePasse = true,
-            navigateur =
-            it != HTTP_METHODES_INCONNUES,
-        )
+        val navigateur = it != HTTP_METHODES_INCONNUES
+        ChoixDeConnexion(motDePasse = true, navigateur = navigateur)
     }
     is ServerException.Unauthorized, is ServerException.Unexpected ->
         ChoixDeConnexion(motDePasse = true, navigateur = true)

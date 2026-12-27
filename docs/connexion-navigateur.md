@@ -185,7 +185,8 @@ trouverait sinon « aucune demande », et l'onglet resterait ouvert sans rien di
 **C7 — Pendant l'attente**, l'écran montre « En attente du navigateur », l'hôte,
 « Rouvrir la page » et « Annuler ». Il le montre encore après une rotation ou un
 redémarrage. L'adresse ne s'y change pas : il faut annuler. « Rouvrir » ouvre
-la même demande, ou une nouvelle s'il lui reste moins de 20 minutes. L'écran
+la même demande, ou une nouvelle s'il lui reste moins de 20 minutes ; deux appuis
+rapides peuvent ouvrir la même page deux fois, sans autre effet. L'écran
 ajoute : « Si la page refuse cette adresse, annulez et saisissez l'adresse
 publique du serveur. » Fermer le navigateur sans répondre ne se détecte pas :
 l'attente reste, avec ces deux issues.
@@ -292,10 +293,11 @@ recommence par une nouvelle demande, puisque le code est dépensé.
 de l'échange, **ni les jetons reçus**. Le `toString()` de la demande, du retour,
 d'`AuthTokens` et de `ServerSession.Connected` les masque. Une réponse illisible
 ne recopie ni le message de l'analyseur JSON, qui peut citer le corps, donc un
-jeton, ni sa cause ; le rafraîchissement suit la même règle. Le corps d'un refus
-de l'échange ne sort pas non plus : un relais pourrait y répéter la requête. Un test
-passe une connexion réussie, une refusée et un `200` tronqué, et cherche ces
-valeurs dans le journal et dans les exceptions.
+jeton, ni sa cause. Le corps d'un refus de l'échange ne sort pas non plus : un
+relais pourrait y répéter la requête. Le rafraîchissement suit les deux règles :
+son jeton vaut plus que le code. Un test passe une connexion réussie, une refusée
+et un `200` tronqué, et cherche ces valeurs dans le journal et dans les
+exceptions.
 
 **E3 — Le HTTP en clair suit les règles actuelles** : HTTPS par défaut,
 `http://` si l'utilisateur l'écrit. Quelqu'un qui écoute ce réseau y lirait les
