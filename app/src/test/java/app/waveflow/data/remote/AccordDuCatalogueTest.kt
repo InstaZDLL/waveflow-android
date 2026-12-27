@@ -312,6 +312,41 @@ internal class AccordDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `une demande sans reponse se retire si le compte quitte sa bibliotheque`() = eprouver {
+        serveur.remplir(3)
+        val demande = estimer()
+        serveur.bibliotheques.clear()
+
+        releve.reessayer()
+        releve.tournee()
+
+        assertNull(releve.memoire.value.demande)
+        assertFalse(releve.accepter(demande))
+    }
+
+    @Test
+    fun `une demande sans reponse suit ce qu'un reseau libre a lu entre-temps`() = eprouver {
+        serveur.remplir(1_000) { bruit(it, 6_000) }
+        val demande = estimer()
+        serveur.avant = { if ("offset=500" in it.path!!) MockResponse().setResponseCode(500) else null }
+        liaisons.value = LIBRE
+        releve.tournee()
+        assertEquals(500, bibliotheque().titres.lus)
+        liaisons.value = FACTUREE
+        serveur.demandes()
+
+        releve.tournee()
+
+        val reste = releve.memoire.value.demande!!
+        assertTrue("${demande.volume} puis ${reste.volume}", reste.volume!! < demande.volume!! * 6 / 10)
+        assertEquals(emptyList<String>(), serveur.demandes())
+        // Rien n'a bougé depuis : c'est toujours elle, et elle se répond.
+        releve.tournee()
+        assertSame(reste, releve.memoire.value.demande)
+        assertTrue(releve.accepter(reste))
+    }
+
+    @Test
     fun `un accord sur une bibliotheque deja relevee ne sert pas a un releve d'apres`() = eprouver {
         serveur.remplir(3)
         val demande = estimer()

@@ -162,6 +162,32 @@ class CatalogueDuServeurTest {
     }
 
     @Test
+    fun `une estimation en panne, reprise sur un reseau libre, se dit un releve`() = eprouver {
+        serveur.remplir(3)
+        liaisons.value = EtatDeLiaison(Liaison.FACTUREE, 2)
+        ouvrir()
+        releve.tournee()
+        serveur.avant = { MockResponse().setResponseCode(500) }
+        releve.releverMaintenant()
+        releve.tournee()
+        val activites = CopyOnWriteArrayList<ActiviteDuCatalogue>()
+        serveur.avant = {
+            if ("songs" in
+                it.path!!
+            ) {
+                activites += runBlocking { copie.etat.first { vu -> vu.session != null }.activite }
+            }
+            null
+        }
+        liaisons.value = EtatDeLiaison(Liaison.LIBRE, 1)
+        releve.reessayer()
+
+        releve.tournee()
+
+        assertEquals(listOf(ActiviteDuCatalogue.RELEVE), activites)
+    }
+
+    @Test
     fun `sans reseau, l'etat ne dit pas le serveur en panne`() = eprouver {
         serveur.avant = { MockResponse().setResponseCode(500) }
         ouvrir()

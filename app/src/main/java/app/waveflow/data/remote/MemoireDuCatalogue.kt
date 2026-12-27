@@ -96,6 +96,7 @@ internal data class Panne(
  * @property essais les relevés commencés par bibliothèque, depuis la dernière
  *   occasion (U15).
  * @property enPause les bibliothèques que trois essais n'ont pas suffi à relever.
+ * @property tetes la tête de chaque bibliothèque, à leur dernière lecture.
  */
 internal data class MemoireDuCatalogue(
     val session: SessionDesignee? = null,
@@ -108,6 +109,7 @@ internal data class MemoireDuCatalogue(
     val accord: Accord? = null,
     val essais: Map<String, Int> = emptyMap(),
     val enPause: Set<String> = emptySet(),
+    val tetes: Map<String, Long> = emptyMap(),
 ) {
     /** Le relevé de [bibliotheque] n'est plus à faire, ou plus maintenant : son accord prend fin. */
     fun sansAccordPour(bibliotheque: String): MemoireDuCatalogue {
@@ -115,17 +117,22 @@ internal data class MemoireDuCatalogue(
         return copy(accord = accord?.copy(bibliotheques = restantes)?.takeIf { restantes.isNotEmpty() })
     }
 
-    /** L'accord et la demande, réduits à ceux de leurs relevés que [dues] attend encore. */
+    /**
+     * L'accord et la demande, réduits à ceux de leurs relevés que [dues] attend
+     * encore. La demande se recompte aussi sur les lignes écrites depuis ; elle
+     * reste le même objet si rien n'a changé, puisqu'on y répond par lui.
+     */
     fun limiteeA(dues: List<BibliothequeDuCatalogueEntity>): MemoireDuCatalogue {
         val ids = dues.map { it.id }.toSet()
         val tenu = accord?.let { it.copy(bibliotheques = it.bibliotheques intersect ids) }
-        val restantes = dues.filter { it.id in demande?.bibliotheques.orEmpty() }
+        val restantes = dues.filter { it.id in demande?.bibliotheques.orEmpty() }.map { it.reprise(tetes) }
         return copy(
             accord = tenu?.takeIf { it.bibliotheques.isNotEmpty() },
             demande = when {
                 demande == null || restantes.isEmpty() -> null
-                restantes.size == demande.bibliotheques.size -> demande
-                else -> demandePour(restantes, demande.mesures, demande.dejaRecu)
+                else -> demandePour(restantes, demande.mesures, demande.dejaRecu).takeUnless {
+                    it.bibliotheques == demande.bibliotheques && it.volume == demande.volume
+                } ?: demande
             },
         )
     }

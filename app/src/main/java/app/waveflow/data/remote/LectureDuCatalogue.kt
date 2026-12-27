@@ -105,12 +105,10 @@ internal class LectureDuCatalogue(
         val mesure = mesure(transfert, budget)
         val recues = demander(mesure) { client.bibliotheques(it, mesure) }
         ecrire { dao.aligner(compte, recues.associate { it.id to it.name }) }
-        val presentes = recues.mapTo(mutableSetOf()) { it.id }
-        noter { sue ->
-            sue.accord?.bibliotheques.orEmpty().filterNot { it in presentes }
-                .fold(sue) { restante, quittee -> restante.sansAccordPour(quittee) }
-        }
-        return recues.associate { it.id to it.tete }
+        val tetes = recues.associate { it.id to it.tete }
+        val dues = dao.bibliotheques(compte).filter { it.releveDu }
+        noter { it.copy(tetes = tetes).limiteeA(dues) }
+        return tetes
     }
 
     /** [id] telle que la base la garde ; `null` si le compte n'y est plus. */

@@ -138,8 +138,7 @@ class ReleveDuCatalogue internal constructor(
      */
     fun releverMaintenant() {
         val _ = changer {
-            val occupee = it.accord != null || it.demande != null || it.estimationVoulue
-            if (occupee) it else it.copy(panne = null, estimationVoulue = true)
+            if (it.accord != null || it.demande != null) it else it.copy(panne = null, estimationVoulue = true)
         }
         reveiller()
     }
@@ -298,9 +297,11 @@ class ReleveDuCatalogue internal constructor(
                 val demande = EstimationDuCatalogue(lecture).demande()
                 noter { it.estimee().copy(demande = demande) }
             } else {
+                // Le réseau n'est pas facturé : le relevé part sans estimation, et l'état le dit.
+                noter { it.estimee() }
                 RelevesComplets(lecture).faire()
             }
-            noter { it.estimee().copy(panne = null) }
+            noter { it.copy(panne = null) }
         }
 
         /**

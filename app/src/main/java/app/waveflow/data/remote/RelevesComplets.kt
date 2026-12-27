@@ -14,9 +14,6 @@ internal class RelevesComplets(private val lecture: LectureDuCatalogue) {
     private val dao = lecture.dao
     private val client = lecture.client
 
-    /** Les têtes de la dernière lecture des bibliothèques. */
-    private var tetes = emptyMap<String, Long>()
-
     suspend fun faire() {
         for (due in dao.bibliotheques(lecture.compte)) {
             if (!lecture.estPermis(due)) continue
@@ -37,7 +34,7 @@ internal class RelevesComplets(private val lecture: LectureDuCatalogue) {
             if (lue != null && tete == lue.tete) {
                 lecture.ecrire { dao.publier(lue) }
                 // La demande aussi : elle ne propose plus que ce qui reste dû.
-                val dues = dao.bibliotheques(lecture.compte).filter { it.releveDu }.map { it.reprise(tetes) }
+                val dues = dao.bibliotheques(lecture.compte).filter { it.releveDu }
                 lecture.noter { it.limiteeA(dues).copy(essais = it.essais - id) }
                 tete = null
             }
@@ -49,10 +46,8 @@ internal class RelevesComplets(private val lecture: LectureDuCatalogue) {
         lecture.bibliotheque(id)?.let { reprendreOuCommencer(it, tete) }?.let { lireLesListes(it) }
 
     /** La tête du flux de [id] ; `null` si le compte n'y est plus. */
-    private suspend fun tete(id: String): Long? {
-        tetes = lecture.lireLesBibliotheques(lecture.accord?.transfert ?: Transfert())
-        return tetes[id]
-    }
+    private suspend fun tete(id: String): Long? =
+        lecture.lireLesBibliotheques(lecture.accord?.transfert ?: Transfert())[id]
 
     /**
      * Le relevé interrompu, s'il a commencé sur [tete] ; sinon un nouveau,
@@ -129,7 +124,7 @@ internal class RelevesComplets(private val lecture: LectureDuCatalogue) {
      * pour quelques centaines d'octets que le transfert compte.
      */
     private suspend fun redemander(accord: Accord) {
-        tetes = lecture.lireLesBibliotheques(accord.transfert)
+        val tetes = lecture.lireLesBibliotheques(accord.transfert)
         val restantes = dao.bibliotheques(lecture.compte).filter { it.id in accord.bibliotheques }
             .map { it.reprise(tetes) }
         // Le compte a pu quitter ses bibliothèques : il n'y a alors rien à redemander.
