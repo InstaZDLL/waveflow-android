@@ -500,8 +500,9 @@ Ce que ça coûte :
   (plus de quarante champs, dont les contributeurs, les genres, l'ISRC) :
   *estimé* entre 1 et 2 Ko par titre, soit **20 à 40 Mo pour 20 000
   titres**, une fois. Ensuite, quelques requêtes par relève.
-- **Du disque** : *estimé* à quelques centaines d'octets par titre pour les
-  seuls champs gardés, soit **quelques Mo pour 20 000 titres**.
+- **Du disque** : *mesuré* le 27/12 sur un catalogue fabriqué, **13,4 Mo pour
+  20 000 titres**, 2 000 albums et 1 500 artistes, soit environ 670 octets
+  par titre. Le double le temps de relire une copie existante (C5).
 - **De la mémoire** : la copie se lit en mémoire comme la bibliothèque de
   l'appareil. Le `LibraryStore` tient déjà des milliers de titres ainsi.
 
@@ -1020,8 +1021,9 @@ toucher aux secondes.
 
 - Elle **n'entre ni dans la sauvegarde d'Android ni dans le transfert
   d'appareil**, elle et ses fichiers annexes (`-wal`, `-shm`, `-journal`) :
-  quelques Mo qui se relisent n'ont pas à prendre la place de ce qui ne se
-  relit pas (la sauvegarde s'arrête à 25 Mo pour toute l'application).
+  ce qui se relit n'a pas à prendre la place de ce qui ne se relit pas. La
+  sauvegarde s'arrête à 25 Mo pour toute l'application, et la copie de
+  20 000 titres en prend treize.
 - Absente, illisible ou d'une autre version, elle **se recrée vide**, et un
   relevé complet se redemande selon U14. L'application ne tombe pas.
 - L'effacement d'un compte touche donc deux bases, et n'est plus une seule
@@ -1051,9 +1053,9 @@ titre. Si l'album reste introuvable, le titre s'écrit sans album ; un artiste
 introuvable, de même, ne laisse que son nom.
 
 **C5. Un relevé en cours ne se voit pas.** Ses lignes portent un numéro de
-relevé, propre à une bibliothèque du compte, et la copie montrée est celle dont sa bibliothèque porte le numéro :
-la publication change ce numéro et retire les anciennes lignes, dans une
-transaction. Une copie existante reste entière pendant qu'on la relit, au
+relevé, propre à une bibliothèque du compte, et la copie montrée est celle
+dont sa bibliothèque porte le numéro : la publication change ce numéro et
+retire les anciennes lignes, dans une transaction. Une copie existante reste entière pendant qu'on la relit, au
 prix du double de place le temps du relevé.
 
 **C6. Une tête derrière le curseur gardé vaut un `409`.** Un serveur restauré
@@ -1198,8 +1200,8 @@ bureau.
 
 **BU2. La copie du catalogue** (gros, données seulement). *Construit le
 27/12 (lot 35) ; les écrans attendent BU3.* Les tables sous la
-clé du compte, dans leur propre base (C1), le premier relevé par `/albums`, `/artists` et
-`/songs` sur un réseau non facturé, le relevé lancé à la main sur tout
+clé du compte, dans leur propre base (C1), le premier relevé par
+`/albums`, `/artists` et `/songs` sur un réseau non facturé, le relevé lancé à la main sur tout
 réseau, l'estimation de son volume, son plafond de transfert compté en
 octets compressés et ses pages taillées sur ce qui reste, la reprise par
 `offset` de ligne, la relève par le flux d'événements sur tout réseau, le
