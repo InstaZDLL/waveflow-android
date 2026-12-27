@@ -2,7 +2,8 @@
 
 Règles arrêtées **avant le code**, comme celles des données personnelles
 (`docs/donnees-personnelles.md`) et des playlists du serveur
-(`docs/playlists-du-serveur.md`). Rien de ce qui suit n'est encore construit.
+(`docs/playlists-du-serveur.md`). Ce qui est construit se lit dans « Le
+découpage en lots ».
 Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver par un test,
 et donne sa raison. Une règle qui change se change ici d'abord.
 
@@ -260,7 +261,9 @@ les deux sources.**
   dans un dossier au plus (`track_placement` a le titre pour clé), et ces
   comptes, comme `/api/v2/songs`, ne prennent que les titres disponibles
   (`is_available=1`) : leur somme est le nombre exact de lignes de
-  `/api/v2/songs?library_id=`. Aucune autre route de `/api/v2` ne donne de
+  `/api/v2/songs?library_id=`. Depuis la RFC-036, les deux écartent aussi les
+  fichiers non préférés d'un titre (`version_of`), par la même règle. Aucune
+  autre route de `/api/v2` ne donne de
   total ; `getScanStatus` de Subsonic en donne un, pour tout le compte, mais
   demande un identifiant Subsonic qu'Android n'a pas.
 - **La compression** : les réponses de `/api/v2` sont compressées (gzip ou
@@ -269,7 +272,14 @@ les deux sources.**
   plus petit que le JSON lu.
 - **La relecture groupée** : `POST /api/v2/catalog/lookup` rend en une
   requête les fiches complètes de titres, d'albums et d'artistes nommés par
-  leur identifiant, 500 au plus par type.
+  leur identifiant, 500 au plus par type. Un identifiant invisible au compte
+  manque simplement à la réponse. Elle rend aussi, à la différence des listes,
+  un fichier non préféré, avec son `version_of`.
+- **Ce que le flux n'annonce pas** (lu au commit `61c2441a`) : **la
+  disparition d'un album** n'émet aucun événement, un album vidé par un scan
+  se supprime en silence ; un artiste n'en émet un qu'à son portrait ou à une
+  décision de crédit. Un titre qui revient peut n'annoncer que lui-même. Le
+  `409` d'un curseur trop ancien porte le code `conflict`.
 - **Les identifiants** des albums et des artistes sont dérivés de leur
   contenu et survivent à une réinstallation. **Un artiste a un identifiant
   par bibliothèque** : *déduit*, un même artiste présent dans deux
@@ -286,6 +296,11 @@ sur Android (le hash BLAKE3 du fichier entier de chaque titre de l'appareil,
 puis les liens prouvés) ont leur issue, #177, qui dépend de la copie du
 catalogue (BU2) : c'est la copie qui porte le `full_hash` des titres du
 serveur.
+
+*Ajouté le 27/12, en construisant BU2 :* depuis la RFC-036 du serveur, la
+copie ne porte que le `full_hash` du fichier **préféré** de chaque titre. Les
+autres fichiers d'un même titre n'y sont pas ; #177 devra en tenir compte
+(voir « La copie telle qu'elle est construite », C2).
 
 **Q2. Le catalogue du serveur se copie dans Room** (l'option B de la partie
 suivante). Les règles U13 à U15 et le lot BU2 en découlent ; la fusion de
@@ -468,8 +483,10 @@ Ce que ça demande :
   comptes (albums, titres) se comptent dans la copie, jamais sur la fiche
   du serveur, qui ne reçoit pas d'événement quand ils changent. Un `409`
   demande le relevé complet de cette bibliothèque (U14).
-- **Une migration** de Room (version 5 à 6) : trois tables et une table de
-  curseurs, toutes sous la clé du compte.
+- **Une base à elle**, `catalogue.db`, hors de la sauvegarde d'Android :
+  trois tables et une table de curseurs, toutes sous la clé du compte. La
+  conception prévoyait une migration de `waveflow.db` ; voir C1 pour la
+  raison du changement.
 - **Son effacement** avec le reste du compte, par « Se déconnecter et effacer
   ses données » (D8 bis), et sa conservation à la simple déconnexion.
 
@@ -711,7 +728,7 @@ Q8) :
   Quinze minutes est une valeur de départ, que la décision Q4 n'a pas
   discutée, à revoir à l'usage. La raison : le catalogue d'un serveur change
   peu, et une relève sans changement ne coûte que la liste des
-  bibliothèques et une requête par bibliothèque.
+  bibliothèques, puis une requête par bibliothèque qui a bougé (C6).
 
 Un relevé complet qui échoue autrement que par la perte de son réseau (le
 serveur injoignable, un `5xx`) s'arrête à sa page, et l'avis de U13 dit
@@ -855,6 +872,8 @@ un réseau non facturé, et le bouton se propose de nouveau.
 **L'estimation du volume**, lue avant la confirmation, sans relevé, pour
 les seules bibliothèques que le bouton va relever :
 
+0. **Les bibliothèques** : `GET /api/v2/libraries`, qui dit lesquelles sont
+   encore à relever. Quelques centaines d'octets, comptés dans le budget.
 1. **Le nombre de titres** : pour chaque bibliothèque,
    `GET /api/v2/libraries/{id}/folders` ; la somme des `track_count` et de
    `unfiled_track_count` est le nombre exact de titres que le relevé lira
@@ -989,6 +1008,67 @@ un `409` obéit à la même règle. Les doublons qu'un ajout pendant le
 relevé ferait paraître se reconnaissent à l'identifiant et ne s'écrivent
 qu'une fois.
 
+### La copie telle qu'elle est construite
+
+Ajouté le 27/12 avec le lot BU2 (lot 35), là où le code a demandé une règle
+de plus.
+
+**C1. La copie a sa propre base Room, `catalogue.db`**, et `waveflow.db` ne
+change pas. La raison : la copie se redemande au serveur, l'historique et les
+playlists de l'appareil non. Séparées, la première peut être vidée sans
+toucher aux secondes.
+
+- Elle **n'entre ni dans la sauvegarde d'Android ni dans le transfert
+  d'appareil**, elle et ses fichiers annexes (`-wal`, `-shm`, `-journal`) :
+  quelques Mo qui se relisent n'ont pas à prendre la place de ce qui ne se
+  relit pas (la sauvegarde s'arrête à 25 Mo pour toute l'application).
+- Absente, illisible ou d'une autre version, elle **se recrée vide**, et un
+  relevé complet se redemande selon U14. L'application ne tombe pas.
+- L'effacement d'un compte touche donc deux bases, et n'est plus une seule
+  transaction. **La copie s'efface d'abord**, le reste ensuite, et la
+  fermeture du compte reste à reprendre au démarrage (D8 ter) tant que les
+  deux ne sont pas faits. La copie ne se lit que par la session ouverte :
+  celle d'un compte fermé ne se montre pas, même entre les deux.
+
+**C2. La copie suit `/api/v2/songs`** : un titre y a une ligne, celle de son
+fichier préféré. Un titre que la relève relit avec un `version_of` en sort.
+La raison : sinon, un même titre se montrerait une fois après un relevé, et
+deux après une relève. **La limite, pour #177** : le `full_hash` des fichiers
+non préférés n'est pas dans la copie, et un fichier de l'appareil identique à
+l'un d'eux ne s'y reconnaîtra pas.
+
+**C3. Un artiste crédité seulement comme compositeur, producteur ou autre
+reste dans la copie**, comme dans `/api/v2/artists`. Son nombre de titres ne
+compte que ses crédits d'artiste : il peut être nul. La raison : la liste du
+serveur les montre ; les écarter est un choix d'affichage, qui revient à BU3.
+
+**C4. Rien dans la copie ne cite un absent.** Un album sans plus aucun titre
+sort de la copie à la fin de la relève, puisque le serveur n'annonce pas sa
+disparition ; de même un artiste que plus rien ne cite. À l'inverse, un titre
+relu qui cite un album ou un artiste que la copie n'a pas fait relire cet
+album et cet artiste, dans la même page : le serveur peut n'annoncer que le
+titre. Si l'album reste introuvable, le titre s'écrit sans album ; un artiste
+introuvable, de même, ne laisse que son nom.
+
+**C5. Un relevé en cours ne se voit pas.** Ses lignes portent un numéro de
+relevé, propre à une bibliothèque du compte, et la copie montrée est celle dont sa bibliothèque porte le numéro :
+la publication change ce numéro et retire les anciennes lignes, dans une
+transaction. Une copie existante reste entière pendant qu'on la relit, au
+prix du double de place le temps du relevé.
+
+**C6. Une tête derrière le curseur gardé vaut un `409`.** Un serveur restauré
+d'une sauvegarde peut reculer ; il répondrait alors des pages vides, et la
+copie se croirait à jour. Elle attend un relevé complet. À l'inverse, une tête
+égale au curseur dit que rien n'a bougé : aucune requête ne part pour cette
+bibliothèque.
+
+**C7. Un réseau perdu n'est pas une panne.** Une relève coupée parce que le
+réseau a changé ne dit pas « Serveur injoignable » : elle repart quand un
+réseau arrive. Une relève en panne se retente aussi d'elle-même sur un autre
+réseau, jamais sur celui où elle a échoué. L'estimation, elle, ne repart que
+sur « Réessayer » : sa confirmation ne doit pas s'ouvrir longtemps après
+l'appui.
+
 ### La provenance et l'appui
 
 **U16. Sous « Tout », un élément du serveur porte une marque discrète ; un
@@ -1116,8 +1196,9 @@ Indépendant de tout le reste, et utile même sans serveur : il range enfin
 les trois listes par la même règle. Éprouvé sur la JVM, sur les cas du
 bureau.
 
-**BU2. La copie du catalogue** (gros, données seulement). Les tables sous la
-clé du compte, la migration, le premier relevé par `/albums`, `/artists` et
+**BU2. La copie du catalogue** (gros, données seulement). *Construit le
+27/12 (lot 35) ; les écrans attendent BU3.* Les tables sous la
+clé du compte, dans leur propre base (C1), le premier relevé par `/albums`, `/artists` et
 `/songs` sur un réseau non facturé, le relevé lancé à la main sur tout
 réseau, l'estimation de son volume, son plafond de transfert compté en
 octets compressés et ses pages taillées sur ce qui reste, la reprise par
