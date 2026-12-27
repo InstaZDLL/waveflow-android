@@ -14,8 +14,13 @@ WaveFlow** dans le navigateur, revenir avec un code à usage unique, et
 l'échanger contre une session. L'application ne parle jamais au fournisseur
 d'identité et ne voit jamais ses jetons.
 
+Lot 33 : D8 et D9, vérifier l'émetteur du retour ([RFC 9207][rfc9207]).
+
 Lu au commit `5478fec8` de waveflow-server (« serveur » plus bas), `7ad73f29`
-de WaveFlow (« Desktop ») et `318f9a3a` de ce dépôt.
+de WaveFlow (« Desktop ») et `318f9a3a` de ce dépôt. Pour `iss`, lu au commit
+`da36e0ba` de waveflow-server (InstaZDLL/waveflow-server#597, pas encore
+fusionnée le 27/12), section « The issuer of the response » de
+`docs/guides/api-v2-guide.md`.
 
 ## Ce que le serveur offre
 
@@ -35,6 +40,7 @@ de WaveFlow (« Desktop ») et `318f9a3a` de ce dépôt.
 | Usage unique | Le code est dépensé **à la première présentation**, même ratée. | serveur `src/storage/database/sessions.rs:262-278` |
 | Erreurs de l'échange | Un seul `401` pour tout code refusé, quelle que soit la cause, ou un `503`. Un corps mal formé est refusé avant, par un autre `4xx`. | serveur `src/api/oauth.rs:92-121` |
 | Retour | `?code&state` après accord, `?error=access_denied&state` après « Annuler ». | serveur `src/auth/oauth/mod.rs:93-106`, `authorize-page.tsx` (`deny`) |
+| Émetteur | Avec waveflow-server#597, le retour porte aussi `iss`, après accord comme après refus : l'origine où se trouve le navigateur, `schéma://hôte[:port]`, sans chemin. `methods` l'annonce par `authorization_response_iss_parameter_supported: true`. Un serveur antérieur n'envoie ni l'un ni l'autre. | serveur `docs/guides/api-v2-guide.md`, `src/api/web_session/mod.rs` (`response_issuer`) |
 | Échec chez le fournisseur | Il **ne revient pas** à l'application : la page du serveur l'affiche et y reste. | serveur `webapp/src/pages/root/oidc-page.tsx:57-74` |
 | Mode fournisseur seul | `POST /api/v2/auth/login` répond `403 password_sign_in_disabled` avant de lire le compte. Chaque démarrage du serveur révoque les sessions que le fournisseur n'a pas ouvertes. | serveur `src/api/auth.rs:39-43`, `src/api/error.rs:219-223`, RFC-031 décision 7 |
 | Adresse publique | Quand `WAVEFLOW_PUBLIC_URL` est réglé, la page ne connecte personne depuis une autre adresse, **ni par le fournisseur ni par mot de passe** : elle le dit et ne revient pas. Avec un fournisseur, ce réglage est obligatoire, et en `https` hors boucle locale. `available_here` n'en dit rien : il n'est faux que dans le panneau de Home Assistant. | serveur `src/api/web_session/mod.rs:163-187`, `src/api/auth.rs:128`, `src/api/oidc.rs:124-127`, `src/config/oidc/mod.rs:158` |
@@ -46,12 +52,13 @@ jamais le mot de passe.
 
 ### Ce qui manque côté serveur
 
-**M1 — La réponse ne dit pas quel serveur l'a émise.** Le retour ne porte que
-`code` et `state`. La [RFC 9700, § 4.4][rfc9700] demande à tout client de
-plusieurs serveurs une défense contre la confusion entre eux. Celle qui convient
-est le paramètre `iss` de la [RFC 9207][rfc9207], que le serveur ne rend pas
-encore ; une redirection par serveur ne protège pas ici, faute de registre des
-clients. En attendant : B3.
+**M1 — La réponse d'un serveur antérieur à waveflow-server#597 ne dit pas qui
+l'a émise.** Le retour n'y porte que `code` et `state`. La
+[RFC 9700, § 4.4][rfc9700] demande à tout client de plusieurs serveurs de savoir
+les distinguer. Le moyen qui convient est le paramètre `iss` de la
+[RFC 9207][rfc9207] ; une redirection par serveur n'y suffit pas ici, faute de
+registre des clients. Les serveurs qui rendent `iss` sont vérifiés (D8). Pour les
+autres, il ne reste que B3.
 
 **M2 — La page de consentement ne nomme pas le compte.** Avec une session déjà
 ouverte dans le navigateur, elle propose d'autoriser sans dire pour qui.
@@ -133,8 +140,9 @@ chemin décrit ici comme repli. Il est à reprendre ensuite.
 
 **B3 — L'adresse est annoncée avant d'ouvrir.** Sous le bouton : « Votre
 navigateur s'ouvrira sur *hôte*. Vérifiez cette adresse avant d'autoriser. »
-*hôte* comprend le port s'il n'est pas celui par défaut. C'est la parade
-partielle à M1. Un nom accentué s'affiche sous la forme où il part (`xn--…`).
+*hôte* comprend le port s'il n'est pas celui par défaut. Face à un serveur qui
+ne nomme pas son émetteur (M1), c'est la seule vérification. Un nom accentué
+s'affiche sous la forme où il part (`xn--…`).
 
 **B4 — L'adresse ouverte** est `<serveur>/authorize`, construite comme celles
 des appels (préfixe de chemin conservé, tout encodé), avec :
@@ -173,8 +181,11 @@ sans remplissage (43 caractères). C'est la recommandation de la
 
 **C2 — Une demande porte** l'adresse du serveur, le vérificateur, le `state`,
 l'heure de sa création, et la réponse d'A2 (mot de passe offert ou non, nom du
-fournisseur). Cette réponse permet de retrouver les bons choix après un échec,
-même si le processus est mort entre-temps. La redirection et le `client_id` sont des constantes.
+fournisseur, émetteur annoncé ou non). Cette réponse permet de retrouver les bons
+choix après un échec, et de juger l'émetteur (D8), même si le processus est mort
+entre-temps. Une demande écrite avant le lot 33 ne dit rien de l'émetteur : elle
+se relit, et vaut « non annoncé ». La redirection et le `client_id` sont des
+constantes.
 
 **C3 — Elle survit à la mort du processus.** Pendant
 que l'on cherche un second facteur dans une autre application, Android peut
@@ -255,6 +266,8 @@ exactement `app.waveflow:/connexion`, sans hôte ni fragment.
 - un `code` vide ou de plus de 512 caractères.
 
 Les paramètres inconnus sont ignorés, ainsi que les compléments de l'intention.
+Un `iss` refusé ne relève pas de cette règle, mais de D8 : avec le bon `state`,
+il termine la demande, même si `code` ou `error` sont mal formés.
 
 **D4 — Seul le bon `state` agit, une seule fois.** Comparer le `state`, puis
 retirer la demande du disque, se fait en **une seule opération**, sous le verrou
@@ -272,11 +285,13 @@ verrou, le second retour la trouve encore.
 | retour après « Annuler » | ignoré | rien ne s'ouvre ; l'application montre les choix d'A2 |
 | retour d'un ancien serveur, après une nouvelle demande | ignoré (`state` étranger) | l'attente du nouveau |
 | bon `state`, demande expirée | effacée, pas d'échange | « La demande a expiré. » |
+| bon `state`, émetteur refusé (D8), avec `code` comme avec `error` | effacée, pas d'échange | le message de D9 |
 | `error=access_denied` | demande effacée | « Connexion annulée dans le navigateur. » |
 | autre `error` | demande effacée | « La connexion n'a pas abouti. » |
 | `code` | demande effacée, puis échange | « Connexion… » |
 
-Un `state` étranger n'annule pas la demande : sinon, n'importe quelle page
+Les lignes se lisent de haut en bas : la première qui convient l'emporte. Un
+`state` étranger n'annule pas la demande : sinon, n'importe quelle page
 pourrait empêcher de se connecter. Le texte d'`error` n'est jamais affiché.
 
 **D6 — Au démarrage à froid**, le retour attend que la session et la demande
@@ -294,6 +309,47 @@ session qu'il vient d'ouvrir. L'écran dit alors « Une session est déjà ouver
 Déconnectez-vous d'abord. » Dans les deux voies, la vérification et l'appel se
 font sous le même verrou.
 
+**D8 — L'émetteur se vérifie avant `code` et `error`** ([RFC 9207][rfc9207]), et
+donc avant tout envoi au serveur :
+
+| `iss` dans le retour | Serveur qui l'avait annoncé | Serveur qui n'a rien annoncé |
+|---|---|---|
+| absent | refusé | accepté |
+| une fois, de l'origine ouverte | accepté | accepté |
+| une fois, d'une autre origine | refusé | refusé |
+| une fois, illisible ou vide | refusé | refusé |
+| répété, même à valeurs égales | refusé | refusé |
+
+- **L'origine ouverte** est celle de l'adresse de la demande, donnée au
+  navigateur (B4). On compare le schéma, l'hôte et le port **après analyse**,
+  jamais les textes : la casse, le port par défaut, l'écriture d'une IPv6 et
+  celle d'un nom accentué ne comptent pas. Le chemin de l'adresse saisie non plus.
+- **Illisible** : tout ce qui n'est pas exactement `http(s)://hôte[:port]`. Un
+  chemin, une barre finale, une requête, un fragment, un identifiant, un blanc, un
+  port vide ou un caractère encodé suffisent ; le serveur n'en envoie jamais.
+- **L'annonce** est lue par « Continuer » (A1), avant d'ouvrir la page, et gardée
+  avec la demande (C2). Si `methods` n'a rien dit de lisible (dernière ligne
+  d'A2), rien n'est annoncé ; un `iss` présent se vérifie quand même.
+- **Le `state` passe d'abord.** Un retour sans le bon `state` ne lance rien et
+  laisse la demande en attente, quel que soit son `iss` (D3, D4).
+- **Un refus termine la demande** : le vérificateur est effacé avec elle, le code
+  n'est ni gardé ni envoyé. Si le disque refuse, C8 s'applique.
+
+**D9 — Le message du refus** nomme l'hôte attendu, jamais celui reçu, qui est un
+texte venu du dehors : « Rien ne confirme que la réponse vient de *hôte*.
+Connexion arrêtée. » S'y ajoute, selon l'adresse de la demande :
+- en `http` : « Si ce serveur est en https, touchez « Changer d'adresse » et
+  saisissez-la avec https://. » C'est le cas honnête d'un navigateur passé seul en `https`, par son
+  propre réglage ou par un relais qui ne redirige que les pages ;
+- en `https` : « Touchez « Changer d'adresse », vérifiez-la, puis recommencez. »
+
+Ce geste, suivi de « Continuer », relit aussi ce que le serveur annonce ;
+toucher de nouveau le bouton du navigateur garderait l'annonce précédente (C2).
+
+L'application n'adopte ni ne propose jamais l'adresse nommée par le retour.
+Quand le serveur redirige l'appel de « Continuer », A3 a déjà proposé `https`
+avant d'ouvrir le navigateur.
+
 ## L'échange
 
 **E1 — Un seul envoi, à l'adresse de la demande.** L'appel part vers le serveur
@@ -304,8 +360,8 @@ plafond de 30 secondes. Une réponse perdue se
 recommence par une nouvelle demande, puisque le code est dépensé.
 
 **E2 — Rien ne se journalise** : ni le code, ni le vérificateur, ni le
-`state`, ni l'adresse ouverte, ni celle du retour, ni l'intention, ni le corps
-de l'échange, **ni les jetons reçus**. Le `toString()` de la demande, du retour,
+`state`, ni l'`iss` reçu, ni l'adresse ouverte, ni celle du retour, ni
+l'intention, ni le corps de l'échange, **ni les jetons reçus**. Le `toString()` de la demande, du retour,
 d'`AuthTokens` et de `ServerSession.Connected` les masque. Une réponse illisible
 ne recopie ni le message de l'analyseur JSON, qui peut citer le corps, donc un
 jeton, ni sa cause. Le corps d'un refus de l'échange ne sort pas non plus : un
@@ -387,7 +443,7 @@ sauvegardé.
 
 ## Ce qui n'est pas fait
 
-- L'Auth Tab (B2), la vérification d'`iss` (M1) : la seconde attend le serveur.
+- L'Auth Tab (B2).
 - Un retour par lien `https` vérifié : il faudrait un domaine commun, alors que
   chacun héberge son serveur.
 - Se déconnecter du fournisseur depuis l'application.
@@ -412,6 +468,8 @@ Avec un vrai navigateur et un vrai fournisseur d'identité :
   activités » ;
 - « Annuler », le bouton retour, l'onglet fermé ;
 - une adresse locale, que la page refuse ;
+- l'émetteur d'un serveur qui porte waveflow-server#597, après accord et après
+  « Annuler », et une adresse en `http` que le navigateur passe seul en `https` ;
 - le client web du serveur installé comme application : l'intention de repli
   pourrait l'ouvrir à la place du navigateur ;
 - TalkBack au retour dans l'application.

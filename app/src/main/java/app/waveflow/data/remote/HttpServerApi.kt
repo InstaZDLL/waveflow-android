@@ -42,6 +42,7 @@ class HttpServerApi(
                 MethodesDuServeur(
                     motDePasse = it.password,
                     fournisseur = it.oidc?.takeIf(OidcResponse::availableHere)?.name,
+                    emetteurAnnonce = it.emetteurAnnonce,
                 )
             }
         } catch (error: SerializationException) {

@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * La demande au navigateur et la lecture de son retour
- * (`docs/connexion-navigateur.md`, B3, B4, C1, D2, D3).
+ * (`docs/connexion-navigateur.md`, B3, B4, C1, D2, D3, D8).
  *
  * Robolectric parce que le retour se lit par `android.net.Uri`.
  */
@@ -21,8 +21,8 @@ class DemandeDeConnexionTest {
 
     private val choix = ChoixDeConnexion(motDePasse = false, navigateur = true, fournisseur = "Authentik")
 
-    private fun demande(serverUrl: String = "https://musique.test") =
-        DemandeDeConnexion.nouvelle(serverUrl, choix, maintenant = 0L)
+    private fun demande(serverUrl: String = "https://musique.test", emetteurAnnonce: Boolean = false) =
+        DemandeDeConnexion.nouvelle(serverUrl, choix.copy(emetteurAnnonce = emetteurAnnonce), maintenant = 0L)
 
     @Test
     fun `le defi est celui de l'exemple de la RFC 7636`() {
@@ -123,8 +123,9 @@ class DemandeDeConnexionTest {
 
     @Test
     fun `un retour bien forme se lit, ses parametres inconnus ignores`() {
-        val accord = lireLeRetour("app.waveflow:/connexion?code=abc&state=xyz&iss=ailleurs")
+        val accord = lireLeRetour("app.waveflow:/connexion?code=abc&state=xyz&autre=ailleurs")
         assertEquals("xyz", accord?.state)
+        assertEquals(emptyList<String>(), accord?.emetteurs)
         assertEquals("abc", (accord?.issue as RetourDuNavigateur.Issue.Code).code)
 
         val refus = lireLeRetour("app.waveflow:/connexion?error=access_denied&state=xyz")
@@ -149,19 +150,134 @@ class DemandeDeConnexionTest {
             "app.waveflow:/autre?code=abc$state",
             "https:/connexion?code=abc$state",
             "app.waveflow:/connexion?code=abc$state#fin",
-            // Répétés, ensemble, ou absents.
-            "app.waveflow:/connexion?code=abc&code=def$state",
             "app.waveflow:/connexion?code=abc$state$state",
-            "app.waveflow:/connexion?error=a&error=b$state",
-            "app.waveflow:/connexion?code=abc&error=access_denied$state",
-            "app.waveflow:/connexion?state=xyz",
-            "app.waveflow:/connexion",
-            // Un code vide ou trop long.
-            "app.waveflow:/connexion?code=$state",
-            "app.waveflow:/connexion?code=${"a".repeat(513)}$state",
             // Trop longue, par un paramètre qu'on ignorerait.
             "app.waveflow:/connexion?code=abc$state&x=${"a".repeat(2_048)}",
         ).forEach { assertNull(it, lireLeRetour(it)) }
+    }
+
+    @Test
+    fun `un code ou une erreur mal formes laissent un retour sans issue`() {
+        val state = "&state=xyz"
+        listOf(
+            // Répétés, ensemble, ou absents.
+            "app.waveflow:/connexion?code=abc&code=def$state",
+            "app.waveflow:/connexion?error=a&error=b$state",
+            "app.waveflow:/connexion?code=abc&error=access_denied$state",
+            "app.waveflow:/connexion?state=xyz",
+            // Un code vide ou trop long.
+            "app.waveflow:/connexion?code=$state",
+            "app.waveflow:/connexion?code=${"a".repeat(513)}$state",
+        ).forEach {
+            val retour = requireNotNull(lireLeRetour(it)) { it }
+            assertEquals(it, "xyz", retour.state)
+            assertNull(it, retour.issue)
+        }
+        assertNull(lireLeRetour("app.waveflow:/connexion")?.issue)
+    }
+
+    @Test
+    fun `chaque iss recu est rapporte, et le texte du retour les tait`() {
+        val retour = lireLeRetour(
+            "app.waveflow:/connexion?code=abc&state=xyz&iss=https%3A%2F%2Fa.test%3A8443&iss=http%3A%2F%2F%5B%3A%3A1%5D",
+        )
+
+        assertEquals(listOf("https://a.test:8443", "http://[::1]"), retour?.emetteurs)
+        assertFalse(retour.toString(), retour.toString().contains("test"))
+    }
+
+    @Test
+    fun `un emetteur de l'origine ouverte est admis, quelle que soit son ecriture`() {
+        listOf(
+            "https://musique.test" to "https://musique.test",
+            "musique.test" to "https://musique.test",
+            " https://musique.test/ " to "https://musique.test",
+            // Le chemin de l'adresse saisie ne compte pas.
+            "https://musique.test/prefixe/" to "https://musique.test",
+            // Le port par défaut, dit d'un côté ou de l'autre.
+            "https://musique.test:443" to "https://musique.test",
+            "https://musique.test" to "https://musique.test:443",
+            "http://musique.test" to "http://musique.test:80",
+            "http://192.168.1.10:4533" to "http://192.168.1.10:4533",
+            // La casse.
+            "HTTPS://Musique.Test" to "https://musique.test",
+            "https://musique.test" to "HTTPS://MUSIQUE.TEST",
+            // L'écriture d'une IPv6.
+            "http://[FD00:0:0:0:0:0:0:10]:4533" to "http://[fd00::10]:4533",
+            // Un nom accentué, que le navigateur donne en `xn--`.
+            "https://é.test" to "https://xn--9ca.test",
+            "https://xn--9ca.test" to "https://É.test",
+        ).forEach { (saisie, iss) ->
+            listOf(true, false).forEach { annonce ->
+                assertTrue("$saisie, $iss", demande(saisie, annonce).confirmeePar(listOf(iss)))
+            }
+        }
+    }
+
+    @Test
+    fun `un emetteur d'une autre origine est refuse, annonce ou non`() {
+        listOf(
+            "https://musique.test" to "http://musique.test",
+            "http://musique.test" to "https://musique.test",
+            // Même port, autre schéma.
+            "http://musique.test:8443" to "https://musique.test:8443",
+            "https://musique.test" to "https://musique.test:8443",
+            "https://musique.test:8443" to "https://musique.test",
+            "https://musique.test" to "https://autre.test",
+            "https://musique.test" to "https://musique.test.autre.test",
+            "https://musique.test" to "https://sous.musique.test",
+            "http://[fd00::10]:4533" to "http://[fd00::11]:4533",
+            "https://é.test" to "https://e.test",
+        ).forEach { (saisie, iss) -> assertRefuse(saisie, iss) }
+    }
+
+    @Test
+    fun `un emetteur qui n'est pas une simple origine est refuse, annonce ou non`() {
+        listOf(
+            "",
+            " ",
+            "musique.test",
+            "//musique.test",
+            "https:musique.test",
+            "https:/musique.test",
+            "https:///musique.test",
+            "https:\\\\musique.test",
+            "https://",
+            "https://musique.test:",
+            "https://musique%2Etest",
+            "https://musique.test:port",
+            "https://musique.test:99999",
+            "ftp://musique.test",
+            "https://musique.test/",
+            "https://musique.test/prefixe",
+            "https://musique.test\\prefixe",
+            "https://musique.test?a=b",
+            "https://musique.test#ancre",
+            "https://nom@musique.test",
+            " https://musique.test",
+            "https://musique.test\n",
+            "https://musique.test https://musique.test",
+            "null",
+        ).forEach { assertRefuse("https://musique.test", it) }
+    }
+
+    @Test
+    fun `un emetteur absent n'est refuse que s'il etait annonce`() {
+        assertTrue(demande(emetteurAnnonce = false).confirmeePar(emptyList()))
+        assertFalse(demande(emetteurAnnonce = true).confirmeePar(emptyList()))
+    }
+
+    @Test
+    fun `un emetteur repete est refuse, meme a valeurs egales`() {
+        val bon = "https://musique.test"
+        listOf(listOf(bon, bon), listOf(bon, "https://autre.test"), listOf("https://autre.test", bon)).forEach {
+            assertFalse("$it", demande(emetteurAnnonce = true).confirmeePar(it))
+            assertFalse("$it", demande(emetteurAnnonce = false).confirmeePar(it))
+        }
+    }
+
+    private fun assertRefuse(saisie: String, iss: String) = listOf(true, false).forEach { annonce ->
+        assertFalse("$saisie, « $iss »", demande(saisie, annonce).confirmeePar(listOf(iss)))
     }
 
     private companion object {

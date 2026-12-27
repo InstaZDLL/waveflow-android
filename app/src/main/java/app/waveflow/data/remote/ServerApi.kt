@@ -57,8 +57,14 @@ interface ServerApi {
  *
  * @property fournisseur le nom du fournisseur d'identité, tel que le serveur
  *   l'écrit ; `null` s'il n'en a pas, ou s'il ne s'offre pas à cette adresse.
+ * @property emetteurAnnonce si le retour du navigateur nommera le serveur qui
+ *   l'a émis (`iss`, RFC 9207).
  */
-data class MethodesDuServeur(val motDePasse: Boolean, val fournisseur: String?)
+data class MethodesDuServeur(
+    val motDePasse: Boolean,
+    val fournisseur: String?,
+    val emetteurAnnonce: Boolean = false,
+)
 
 /** Jetons renvoyés par une connexion ou un renouvellement. */
 data class AuthTokens(

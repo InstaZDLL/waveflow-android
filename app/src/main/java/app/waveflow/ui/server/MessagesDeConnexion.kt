@@ -3,6 +3,7 @@ package app.waveflow.ui.server
 import app.waveflow.data.remote.ChoixDeConnexion
 import app.waveflow.data.remote.EchecDuNavigateur
 import app.waveflow.data.remote.ServerException
+import app.waveflow.data.remote.hoteAnnonce
 
 private const val HTTP_INTERDIT = 403
 
@@ -61,6 +62,16 @@ internal fun EchecDuNavigateur.message(): String = when (this) {
     EchecDuNavigateur.AnnuleeDansLeNavigateur -> "Connexion annulée dans le navigateur."
     EchecDuNavigateur.NonAboutie -> "La connexion n'a pas abouti."
     EchecDuNavigateur.Expiree -> "La demande a expiré."
+    is EchecDuNavigateur.EmetteurNonConfirme ->
+        "Rien ne confirme que la réponse vient de ${hoteAnnonce(serverUrl)}. Connexion arrêtée. " +
+            // Recommencer tout de suite reprendrait la même annonce : seul ce
+            // bouton la fait relire (D9). En HTTP, le navigateur a pu passer
+            // seul en HTTPS ; tiré de l'adresse saisie, jamais du retour.
+            if (serverUrl.trim().startsWith("http://", ignoreCase = true)) {
+                "Si ce serveur est en https, touchez « Changer d'adresse » et saisissez-la avec https://."
+            } else {
+                "Touchez « Changer d'adresse », vérifiez-la, puis recommencez."
+            }
     EchecDuNavigateur.AucunNavigateur -> "Aucun navigateur n'a pu s'ouvrir sur cet appareil."
     EchecDuNavigateur.DemandeNonEcrite -> "La demande n'a pas pu être enregistrée sur l'appareil."
     EchecDuNavigateur.AdresseImpropre ->

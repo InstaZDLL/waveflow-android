@@ -10,12 +10,16 @@ import kotlinx.serialization.Serializable
  * @property fournisseur le nom à montrer du fournisseur d'identité
  *   ([nomDuFournisseur]), `null` quand le serveur n'en a pas annoncé : le
  *   navigateur s'offre alors sans nom.
+ * @property emetteurAnnonce si ce serveur a annoncé que son retour nommerait
+ *   son émetteur (D8). Gardé ici pour suivre la demande jusque sur le disque ;
+ *   absent d'une demande écrite par une version antérieure, il vaut faux.
  */
 @Serializable
 data class ChoixDeConnexion(
     val motDePasse: Boolean,
     val navigateur: Boolean,
     val fournisseur: String? = null,
+    val emetteurAnnonce: Boolean = false,
 ) {
     /** Les choix après un `403 password_sign_in_disabled` : le navigateur seul (A6). */
     fun sansMotDePasse() = copy(
@@ -49,6 +53,7 @@ internal suspend fun ServerApi.choixDeConnexion(serverUrl: String): ChoixDeConne
         motDePasse = methodes.motDePasse,
         navigateur = methodes.fournisseur != null,
         fournisseur = methodes.fournisseur?.let(::nomDuFournisseur),
+        emetteurAnnonce = methodes.emetteurAnnonce,
     )
 }
 

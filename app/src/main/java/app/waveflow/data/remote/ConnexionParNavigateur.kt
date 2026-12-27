@@ -47,6 +47,13 @@ sealed interface EchecDuNavigateur {
 
     data object Expiree : EchecDuNavigateur
 
+    /**
+     * Rien ne confirme que le retour vient du serveur ouvert (D8).
+     *
+     * @property serverUrl l'adresse de la demande, jamais l'émetteur reçu.
+     */
+    data class EmetteurNonConfirme(val serverUrl: String) : EchecDuNavigateur
+
     data object AucunNavigateur : EchecDuNavigateur
 
     /** La demande ne s'est pas écrite : la page ne s'est pas ouverte (B5). */
@@ -203,17 +210,23 @@ class ConnexionParNavigateur(
 
     /**
      * Compare et retire la demande en une seule opération : de deux retours
-     * simultanés, un seul la trouve (D4). À n'appeler que sous le verrou.
+     * simultanés, un seul la trouve (D4). L'émetteur se juge une fois le `state`
+     * reconnu, et avant l'issue (D8). À n'appeler que sous le verrou.
      */
     private suspend fun conclure(retour: RetourDuNavigateur): Boolean {
-        val attendue = demandeDe(retour) ?: return false
+        val issue = retour.issue
+        // Ni code ni erreur lisibles, d'un émetteur admis : rien ne change (D3).
+        val attendue = demandeDe(retour)
+            ?.takeUnless { issue == null && it.confirmeePar(retour.emetteurs) }
+            ?: return false
+        val confirmee = attendue.confirmeePar(retour.emetteurs)
         if (session.session.value is ServerSession.Connected) {
             if (retirer(attendue)) _etat.value = EtatDuNavigateur.Aucun
             return false
         }
-        val issue = retour.issue
         when {
             attendue.expiree(now()) -> terminer(attendue, EchecDuNavigateur.Expiree)
+            !confirmee -> terminer(attendue, EchecDuNavigateur.EmetteurNonConfirme(attendue.serverUrl))
             issue is RetourDuNavigateur.Issue.Refus ->
                 terminer(attendue, EchecDuNavigateur.AnnuleeDansLeNavigateur)
             issue is RetourDuNavigateur.Issue.Code -> if (retirer(attendue)) {
