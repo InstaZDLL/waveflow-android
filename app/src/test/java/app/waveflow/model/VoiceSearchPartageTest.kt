@@ -245,6 +245,28 @@ class VoiceSearchPartageTest {
         }
     }
 
+    @Test
+    fun `R17 une tres longue phrase se partage comme une courte`() {
+        val titre = List(LONGUE_PHRASE) { "mot$it" }.joinToString(" ")
+        val longue = Library(isLoading = false, songs = library.songs + song(8L, titre, artist = "TWICE"))
+
+        assertEquals(listOf(8L), longue.joue("TWICE $titre"))
+        assertEquals(listOf(8L), longue.joue("$titre de TWICE"))
+        assertEquals(emptyList<Long>(), longue.joue("TWICE $titre bonjour"))
+    }
+
+    @Test
+    fun `R17 un artiste ne se cherche pas au-dela du plus long nom de la bibliotheque`() {
+        // La borne du coût, sans horloge : deux tailles, quelle que soit la phrase.
+        val artistes = listOf(listOf("twice"), listOf("de", "palmas"))
+
+        assertEquals(listOf(2, 1), taillesDArtiste(LONGUE_PHRASE, artistes).toList())
+        assertEquals("il reste un mot pour le nom", listOf(1), taillesDArtiste(2, artistes).toList())
+        assertEquals(emptyList<Int>(), taillesDArtiste(1, artistes).toList())
+        assertEquals(emptyList<Int>(), taillesDArtiste(0, artistes).toList())
+        assertEquals("sans artiste", emptyList<Int>(), taillesDArtiste(LONGUE_PHRASE, emptyList()).toList())
+    }
+
     // --- À côté des stations (R14) ---
 
     private fun station(nom: String) =
@@ -270,5 +292,10 @@ class VoiceSearchPartageTest {
     @Test
     fun `R14 une phrase que le partage explique lit quand meme les stations`() {
         assertTrue(library.voiceSearchNeedsStations(VoiceRequest("TWICE Magical")))
+    }
+
+    private companion object {
+        /** En mots. */
+        const val LONGUE_PHRASE = 5_000
     }
 }

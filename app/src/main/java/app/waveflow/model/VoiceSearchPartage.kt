@@ -14,7 +14,9 @@ package app.waveflow.model
  * entière.
  *
  * Seuls les noms d'artistes se comparent à la phrase, une fois chacun. Les
- * titres ne se lisent que si l'un d'eux y est, et seulement les siens.
+ * titres ne se lisent que si l'un d'eux y est, et seulement les siens. La
+ * phrase n'a pas de longueur maximale, une autre application peut la donner :
+ * elle ne se parcourt qu'en proportion de sa longueur ([taillesDArtiste]).
  */
 internal fun Library.artisteEtNom(query: String): List<Song> {
     val phrase = query.searchKey()
@@ -44,7 +46,8 @@ private class Mot(val texte: String, val place: IntRange)
  */
 private class Partage(val graphies: Set<String>, val nom: List<Mot>) {
 
-    val mots: List<String> get() = nom.map { it.texte }
+    /** Lus une fois : ils se comparent à chaque titre de l'artiste. */
+    val mots: List<String> = nom.map { it.texte }
 
     fun nomme(song: Song): Boolean =
         song.artist.knownArtist() in graphies || song.albumArtist.knownArtist() in graphies
@@ -65,10 +68,10 @@ private fun Library.partagesDe(phrase: List<Mot>): List<Partage> {
         .flatMapTo(LinkedHashSet()) { listOfNotNull(it.artist.knownArtist(), it.albumArtist.knownArtist()) }
         .groupBy { it.enMots() }
 
-    return (mots.size - 1 downTo 1).flatMap { taille ->
+    return taillesDArtiste(mots.size, artistes.keys).flatMap { taille ->
         val auDebut = artistes[mots.take(taille)]
         val aLaFin = artistes[mots.takeLast(taille)]
-        val avantLaFin = phrase.dropLast(taille)
+        val avantLaFin = phrase.subList(0, phrase.size - taille)
         listOfNotNull(
             auDebut?.let { Partage(it.toSet(), phrase.drop(taille)) },
             aLaFin?.let { Partage(it.toSet(), avantLaFin) },
@@ -78,6 +81,17 @@ private fun Library.partagesDe(phrase: List<Mot>): List<Partage> {
         )
     }
 }
+
+/**
+ * Les longueurs à essayer pour l'artiste d'une phrase de [mots] mots, la plus
+ * longue d'abord : jamais plus que le plus long nom de la bibliothèque, et au
+ * moins un mot de reste.
+ *
+ * Aller jusqu'au bout de la phrase ne trouverait rien de plus, et coûterait le
+ * carré de sa longueur.
+ */
+internal fun taillesDArtiste(mots: Int, artistes: Collection<List<String>>): IntProgression =
+    minOf(mots - 1, artistes.maxOfOrNull { it.size } ?: 0) downTo 1
 
 /**
  * Les pistes de l'album de l'artiste nommé, dans l'ordre du disque.
