@@ -159,6 +159,10 @@ class ConnexionParNavigateur(
     /** Aucun navigateur ne s'est ouvert : personne ne reviendra (B5). */
     suspend fun navigateurIntrouvable() = clore(EchecDuNavigateur.AucunNavigateur)
 
+    /** Si [page] est celle de la demande en attente, et que celle-ci vaut encore (B6). */
+    fun attend(page: String): Boolean =
+        demande?.let { !it.expiree(now()) && pageDeConsentement(it, appareil) == page } == true
+
     /** Oublie comment la dernière demande a fini : un nouveau geste commence (E5). */
     fun oublierLaFin() {
         val vue = _etat.value
@@ -213,22 +217,27 @@ class ConnexionParNavigateur(
             issue is RetourDuNavigateur.Issue.Refus ->
                 terminer(attendue, EchecDuNavigateur.AnnuleeDansLeNavigateur)
             issue is RetourDuNavigateur.Issue.Code -> if (retirer(attendue)) {
-                _etat.value = EtatDuNavigateur.Echange(attendue.serverUrl)
-                portee.launch { echanger(attendue, issue.code) }
+                val enCours = EtatDuNavigateur.Echange(attendue.serverUrl)
+                _etat.value = enCours
+                portee.launch { echanger(attendue, issue.code, enCours) }
             }
             else -> terminer(attendue, EchecDuNavigateur.NonAboutie)
         }
         return true
     }
 
-    /** Un seul envoi, vers le serveur de la demande (E1) ; tout échec devient un état (E5). */
-    private suspend fun echanger(demande: DemandeDeConnexion, code: String) {
+    /**
+     * Un seul envoi, vers le serveur de la demande (E1) ; tout échec devient un
+     * état (E5). La fin s'écrit hors du verrou : elle ne remplace qu'[enCours],
+     * car une session a pu s'ouvrir par mot de passe entre-temps.
+     */
+    private suspend fun echanger(demande: DemandeDeConnexion, code: String, enCours: EtatDuNavigateur.Echange) {
         val echec = try {
             val ouverte = session.ouvrir(demande.serverUrl) {
                 api.echanger(demande.serverUrl, code, demande.verificateur)
             }
             // Une session ouverte entre-temps n'est pas remplacée (D7).
-            if (!ouverte) _etat.value = EtatDuNavigateur.Aucun
+            if (!ouverte) _etat.compareAndSet(enCours, EtatDuNavigateur.Aucun)
             return
         } catch (annulation: CancellationException) {
             throw annulation
@@ -239,7 +248,7 @@ class ConnexionParNavigateur(
             Log.w(TAG, "Session non enregistrée après l'échange", panne)
             EchecDuNavigateur.SessionNonEcrite
         }
-        _etat.value = EtatDuNavigateur.Terminee(demande.serverUrl, demande.choix, echec)
+        _etat.compareAndSet(enCours, EtatDuNavigateur.Terminee(demande.serverUrl, demande.choix, echec))
     }
 
     private suspend fun clore(echec: EchecDuNavigateur?) = session.sousLeVerrou {

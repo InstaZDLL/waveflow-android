@@ -8,6 +8,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -25,7 +26,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowLog
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.PrintStream
 
 /**
  * La connexion par le navigateur, de la demande à la session
@@ -337,6 +340,20 @@ class ConnexionParNavigateurTest {
     }
 
     @Test
+    fun `une page ne vaut que pour la demande en attente, et tant qu'elle vaut`() = runTest {
+        val p = Processus(this).demarrer()
+        val ancienne = requireNotNull(p.connexion.commencer(SERVEUR, CHOIX))
+        assertTrue(p.connexion.attend(ancienne))
+
+        val nouvelle = requireNotNull(p.connexion.commencer(SERVEUR, CHOIX))
+        assertFalse("remplacée", p.connexion.attend(ancienne))
+        assertTrue(p.connexion.attend(nouvelle))
+
+        maintenant += 31 * 60_000L
+        assertFalse("expirée", p.connexion.attend(nouvelle))
+    }
+
+    @Test
     fun `le premier plan efface la demande expiree, et elle seule`() = runTest {
         val p = Processus(this).demarrer()
         p.demander()
@@ -370,6 +387,39 @@ class ConnexionParNavigateurTest {
         assertTrue(refus.toString(), refus is ServerException.Rejected)
         assertEquals("admin", (p.session.session.value as ServerSession.Connected).username)
         assertNull("le mot de passe n'est même pas parti", api.lastDeviceName)
+    }
+
+    @Test
+    fun `un echec perime ne remplace pas ce qui a suivi`() = runTest {
+        val p = Processus(this).demarrer()
+        val state = p.demander()
+        // L'échec se journalise une fois le verrou rendu : une connexion par
+        // mot de passe passe à ce moment précis.
+        var connectee = false
+        val panne = object : IOException("disque plein") {
+            override fun printStackTrace(s: PrintStream) {
+                if (connectee) return
+                connectee = true
+                store.writeFailure = null
+                runBlocking { p.session.connect(SERVEUR, "admin", "secret") }
+            }
+        }
+        val journal = ShadowLog.stream
+        ShadowLog.stream = PrintStream(ByteArrayOutputStream())
+        try {
+            api.echangeGate = CompletableDeferred()
+            assertTrue(p.connexion.recevoir(accord(state)))
+            runCurrent()
+            store.writeFailure = panne
+            requireNotNull(api.echangeGate).complete(Unit)
+            advanceUntilIdle()
+        } finally {
+            ShadowLog.stream = journal
+        }
+
+        assertTrue("la connexion est passée", connectee)
+        assertTrue(p.session.session.value is ServerSession.Connected)
+        assertEquals(EtatDuNavigateur.Aucun, p.connexion.etat.value)
     }
 
     @Test

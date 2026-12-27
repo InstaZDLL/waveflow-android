@@ -117,8 +117,13 @@ navigateur, et Android garde l'application au premier plan pendant ce temps
 ([documentation][customtabs]). C'est moins de risques d'être tuée, pas aucun :
 C3 reste utile. L'onglet vise le navigateur par défaut, nommé : une autre
 application qui ouvre les liens de cette adresse ne s'y substitue pas. Si ce
-navigateur n'a pas les Custom Tabs, la même intention part sans nom et ouvre le
-navigateur ordinaire.
+navigateur n'a pas les Custom Tabs, la même intention part sans nom, et Android
+la donne d'ordinaire au navigateur. Une application que l'utilisateur a
+autorisée à ouvrir les liens de ce serveur peut alors la recevoir à sa place :
+elle n'y trouve que le `state` et le défi, ni code, ni vérificateur. Reconnaître
+soi-même un navigateur demanderait de voir tous ceux de l'appareil, et
+laisserait sans issue celui qu'on ne reconnaît pas : ce repli reste donc tel
+quel.
 
 Deux voies sont écartées : une simple intention `ACTION_VIEW`, qui fait passer
 l'application en arrière-plan, où elle peut être tuée ; et un Auth Tab, qui rend
@@ -147,7 +152,14 @@ du compte (G1). La voie du mot de passe ne change pas.
 
 **B5 — La demande est écrite sur le disque avant l'ouverture.** Si l'écriture
 échoue, le navigateur ne s'ouvre pas ; une demande qui attendait déjà attend
-encore. Si aucun navigateur ne s'ouvre, la demande est effacée.
+encore. Si aucun navigateur ne s'ouvre, la demande est effacée. Pendant cette
+écriture, que rien n'interrompt, l'écran montre « Ouverture du navigateur… » :
+ni l'adresse, ni le mot de passe, ni une autre demande ne passent.
+
+**B6 — La page attend l'écran.** Elle ne s'ouvre qu'activité reprise : depuis
+l'arrière-plan, Android peut refuser l'ouverture sans le dire. Prête avant, elle
+est gardée, une rotation comprise, et s'ouvre une seule fois au retour. Elle ne
+s'ouvre plus si sa demande a été annulée, remplacée ou a expiré.
 
 ## La demande en cours
 
@@ -294,10 +306,12 @@ de l'échange, **ni les jetons reçus**. Le `toString()` de la demande, du retou
 d'`AuthTokens` et de `ServerSession.Connected` les masque. Une réponse illisible
 ne recopie ni le message de l'analyseur JSON, qui peut citer le corps, donc un
 jeton, ni sa cause. Le corps d'un refus de l'échange ne sort pas non plus : un
-relais pourrait y répéter la requête. Le rafraîchissement suit les deux règles :
-son jeton vaut plus que le code. Un test passe une connexion réussie, une refusée
-et un `200` tronqué, et cherche ces valeurs dans le journal et dans les
-exceptions.
+relais pourrait y répéter la requête. Une panne du réseau ne garde que le nom de
+sa cause : devant une réponse mal découpée, OkHttp cite ce qu'il a lu, en clair
+ou en hexadécimal. Le rafraîchissement suit ces trois règles : son jeton vaut
+plus que le code. Des tests passent une connexion réussie, une refusée, un `200`
+tronqué et des réponses mal découpées, et cherchent ces valeurs dans le journal
+ou dans les exceptions.
 
 **E3 — Le HTTP en clair suit les règles actuelles** : HTTPS par défaut,
 `http://` si l'utilisateur l'écrit. Quelqu'un qui écoute ce réseau y lirait les
@@ -309,7 +323,8 @@ il ne s'annule plus : « Annuler » a disparu.
 
 **E5 — Le dépôt tient l'état de l'échange** : en cours, ou dernier échec, gardé
 jusqu'au geste suivant (recommencer, changer d'adresse, entrer par mot de
-passe). Quitter l'écran et y revenir montre « Connexion… », pas un formulaire
+passe). Un échec qui arrive après l'ouverture d'une autre session se tait.
+Quitter l'écran et y revenir montre « Connexion… », pas un formulaire
 vierge. **Tout échec devient un état**, une panne du disque comprise : une
 exception perdue dans la portée de l'application la ferait tomber.
 

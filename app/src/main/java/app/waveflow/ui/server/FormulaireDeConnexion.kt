@@ -145,6 +145,7 @@ private fun EtapeDesChoix(
 ) {
     val choix = etape.choix
     val hote = hoteAnnonce(etape.serverUrl)
+    val occupe = state.isConnecting || state.ouvertureEnCours
     // Hors de l'état sauvegardé, qui survit au processus : un simple
     // `remember`, et non `rememberTextFieldState`, qui le sauvegarderait (H4).
     // Le champ retiré (A6) ou l'étape quittée, il est oublié.
@@ -159,7 +160,7 @@ private fun EtapeDesChoix(
         // L'étape change sans que le foyer bouge : c'est ce qui dit qu'il a répondu (H1).
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
-    if (!state.isConnecting) {
+    if (!occupe) {
         Spacer(Modifier.height(8.dp))
         SonicPill(
             text = "Changer d'adresse",
@@ -171,14 +172,14 @@ private fun EtapeDesChoix(
     Spacer(Modifier.height(20.dp))
 
     val valider = {
-        if (!state.isConnecting) actions.onConnect(etape.serverUrl, identifiant, motDePasse.text.toString())
+        if (!occupe) actions.onConnect(etape.serverUrl, identifiant, motDePasse.text.toString())
     }
     if (choix.motDePasse) {
         ChampsDuMotDePasse(
             identifiant = identifiant,
             onIdentifiant = onIdentifiant,
             motDePasse = motDePasse,
-            actifs = !state.isConnecting,
+            actifs = !occupe,
             onValider = valider,
         )
     }
@@ -186,10 +187,10 @@ private fun EtapeDesChoix(
         Explication("Ce serveur n'accepte pas de connexion depuis cette adresse.")
     }
     Erreur(state.errorMessage)
-    if (state.isConnecting) {
-        // Pendant la connexion, plus de bouton à toucher deux fois.
+    if (occupe) {
+        // Plus de bouton à toucher deux fois.
         Spacer(Modifier.height(24.dp))
-        EnCours("Connexion…")
+        EnCours(if (state.isConnecting) "Connexion…" else "Ouverture du navigateur…")
         return
     }
     if (choix.motDePasse) {

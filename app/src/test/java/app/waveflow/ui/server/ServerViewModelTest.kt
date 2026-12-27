@@ -128,8 +128,8 @@ class ServerViewModelTest {
             val store = FakeSessionStore().apply { demandeGate = ecriture }
             val viewModel = viewModel(apiAvecAuthentik(), store)
             connexion.relire()
-            val pages = mutableListOf<String>()
-            backgroundScope.launch { viewModel.pagesAOuvrir.collect { pages += it } }
+            val pages = mutableListOf<String?>()
+            backgroundScope.launch { viewModel.pageAOuvrir.collect { pages += it } }
             viewModel.chercher("https://musique.test")
 
             viewModel.ouvrirLeNavigateur()
@@ -137,9 +137,121 @@ class ServerViewModelTest {
             ecriture.complete(Unit)
             advanceUntilIdle()
 
-            assertEquals(1, pages.size)
-            assertTrue(pages.single().startsWith("https://musique.test/authorize?"))
+            assertEquals(1, pages.filterNotNull().size)
+            assertTrue(requireNotNull(pages.last()).startsWith("https://musique.test/authorize?"))
             assertEquals(EtapeDeConnexion.Attente("https://musique.test"), viewModel.etape)
+        }
+
+    /** Un ViewModel dont la demande vers « ancien.test » attend [ecriture] pour s'écrire. */
+    private suspend fun pendantLEcriture(api: FakeServerApi, ecriture: CompletableDeferred<Unit>): ServerViewModel {
+        val viewModel = viewModel(api, FakeSessionStore().apply { demandeGate = ecriture })
+        connexion.relire()
+        viewModel.chercher("https://ancien.test")
+        viewModel.ouvrirLeNavigateur()
+        assertTrue(viewModel.state.value.ouvertureEnCours)
+        return viewModel
+    }
+
+    @Test
+    fun `pendant l'ecriture de la demande, aucun autre geste ne passe`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val gestes = mapOf<String, (ServerViewModel) -> Unit>(
+                "changer d'adresse" to { it.changerDAdresse() },
+                "chercher" to { it.chercher("https://nouveau.test") },
+                "mot de passe" to { it.connect("https://nouveau.test", "admin", "secret") },
+            )
+            gestes.forEach { (nom, geste) ->
+                val api = apiAvecAuthentik()
+                val ecriture = CompletableDeferred<Unit>()
+                val viewModel = pendantLEcriture(api, ecriture)
+                val avant = viewModel.state.value
+
+                geste(viewModel)
+
+                assertEquals(nom, avant, viewModel.state.value)
+                assertEquals(nom, EtapeDeConnexion.Choix("https://ancien.test", authentik), viewModel.etape)
+                ecriture.complete(Unit)
+                advanceUntilIdle()
+                assertNull(nom, api.lastDeviceName)
+                assertEquals(nom, EtapeDeConnexion.Attente("https://ancien.test"), viewModel.etape)
+                assertFalse(nom, viewModel.state.value.ouvertureEnCours)
+            }
+        }
+
+    @Test
+    fun `une ecriture refusee rend la main, sans page`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeSessionStore(writeFailure = IOException("disque plein"))
+            val viewModel = viewModel(apiAvecAuthentik(), store)
+            viewModel.chercher("https://musique.test")
+            viewModel.ouvrirLeNavigateur()
+            advanceUntilIdle()
+
+            assertNull(viewModel.pageAOuvrir.value)
+            assertFalse(viewModel.state.value.ouvertureEnCours)
+            viewModel.changerDAdresse()
+            advanceUntilIdle()
+            assertEquals(EtapeDeConnexion.Adresse, viewModel.etape)
+        }
+
+    @Test
+    fun `une page ne s'ouvre qu'une fois, et seulement si sa demande attend encore`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModel(apiAvecAuthentik())
+            val ouvertes = mutableListOf<String>()
+            fun ouvrirLaPage() = viewModel.ouvrirLaPage { ouvertes.add(it) }
+            viewModel.chercher("https://musique.test")
+
+            viewModel.ouvrirLeNavigateur()
+            advanceUntilIdle()
+            repeat(2) { ouvrirLaPage() }
+            assertEquals(1, ouvertes.size)
+
+            // La même page se rouvre ; celle que personne n'a prise est remplacée.
+            repeat(2) {
+                viewModel.rouvrir()
+                advanceUntilIdle()
+            }
+            repeat(2) { ouvrirLaPage() }
+            assertEquals(2, ouvertes.size)
+
+            // La demande finit avant que l'écran ait pris la page.
+            viewModel.rouvrir()
+            advanceUntilIdle()
+            connexion.annuler()
+            ouvrirLaPage()
+            assertEquals(2, ouvertes.size)
+        }
+
+    @Test
+    fun `annuler pendant qu'une nouvelle demande s'ecrit n'ouvre pas sa page`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeSessionStore()
+            val api = apiAvecAuthentik()
+            val session = ServerSessionRepository(api, store, "Pixel de test", now = { 0L })
+            var maintenant = 0L
+            connexion = connexionDeTest(session, mainDispatcherRule.dispatcher, api, store) { maintenant }
+            val viewModel = ServerViewModel(session, connexion)
+            val pages = mutableListOf<String?>()
+            viewModel.chercher("https://musique.test")
+            viewModel.ouvrirLeNavigateur()
+            advanceUntilIdle()
+            viewModel.ouvrirLaPage { true }
+            backgroundScope.launch { viewModel.pageAOuvrir.collect { pages += it } }
+
+            // Trop vieille pour se rouvrir telle quelle : une autre s'écrit (C7).
+            maintenant = 15 * 60_000L
+            val ecriture = CompletableDeferred<Unit>()
+            store.demandeGate = ecriture
+            viewModel.rouvrir()
+            viewModel.annuler()
+            ecriture.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(listOf<String?>(null), pages)
+            assertNull(store.demande)
+            assertEquals(EtapeDeConnexion.Choix("https://musique.test", authentik), viewModel.etape)
+            assertFalse(viewModel.state.value.ouvertureEnCours)
         }
 
     @Test
@@ -155,7 +267,8 @@ class ServerViewModelTest {
             assertEquals(choix to null, viewModel.etape to viewModel.state.value.errorMessage)
 
             viewModel.ouvrirLeNavigateur()
-            viewModel.navigateurIntrouvable()
+            advanceUntilIdle()
+            viewModel.ouvrirLaPage { false }
             advanceUntilIdle()
             assertEquals(
                 choix to "Aucun navigateur n'a pu s'ouvrir sur cet appareil.",

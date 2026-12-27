@@ -15,6 +15,7 @@ import app.waveflow.data.remote.SessionDesignee
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -53,14 +54,15 @@ class ServerViewModel(
      */
     val deconnexionsRatees: Flow<DeconnexionRatee> = _deconnexionsRatees.receiveAsFlow()
 
-    private val _pagesAOuvrir = Channel<String>(Channel.BUFFERED)
+    private val _pageAOuvrir = MutableStateFlow<String?>(null)
 
     /**
-     * Les pages à ouvrir dans le navigateur. C'est l'écran qui les ouvre :
-     * l'onglet se pose sur son activité. Une page porte le secret de sa
-     * demande : elle ne se journalise pas (E2 de `docs/connexion-navigateur.md`).
+     * La page à ouvrir dans le navigateur, gardée jusqu'à ce que l'écran la
+     * prenne par [ouvrirLaPage] : l'activité peut être recréée ou arrêtée
+     * entre-temps (B6 de `docs/connexion-navigateur.md`). Elle porte le secret
+     * de sa demande et ne se journalise pas (E2).
      */
-    val pagesAOuvrir: Flow<String> = _pagesAOuvrir.receiveAsFlow()
+    val pageAOuvrir: StateFlow<String?> = _pageAOuvrir.asStateFlow()
 
     private val _retours = Channel<Unit>(Channel.CONFLATED)
 
@@ -71,12 +73,19 @@ class ServerViewModel(
     private var recherche: Job? = null
 
     /**
-     * L'écriture en cours d'une demande : deux appuis n'en font pas deux, dont
-     * la première page ne vaudrait plus rien. Rouvrir deux fois de suite la
+     * L'écriture en cours d'une demande. Commencée, elle va au bout même
+     * annulée : c'est [occupe] qui retient les autres gestes. Rouvrir deux fois de suite la
      * même demande peut empiler deux onglets : ils valent autant l'un que
      * l'autre, et le retour ferme les deux.
      */
     private var ouverture: Job? = null
+
+    /**
+     * Une connexion par mot de passe est partie, ou une demande s'écrit : un
+     * autre geste laisserait finir la première, qui effacerait ce qu'il vient
+     * de poser et ouvrirait la page de l'ancienne adresse (B5).
+     */
+    private val occupe get() = local.value.run { isConnecting || ouvertureEnCours }
 
     /**
      * Part de ce que le dépôt sait déjà : la première composition le voit, au
@@ -139,6 +148,7 @@ class ServerViewModel(
 
     /** Demande au serveur par quoi entrer (A1). Rien ne part avant ce geste. */
     fun chercher(serverUrl: String) {
+        if (occupe) return
         changerDAdresse()
         val url = serverUrl.trim()
         if (url.isEmpty()) {
@@ -157,6 +167,7 @@ class ServerViewModel(
 
     /** L'adresse change : ce que l'ancienne a répondu, ou répondra, ne vaut plus (A4). */
     fun changerDAdresse() {
+        if (occupe) return
         recherche?.cancel()
         navigateur.oublierLaFin()
         local.value = ServerUiState()
@@ -164,13 +175,9 @@ class ServerViewModel(
 
     /** Ouvre la page du serveur dans le navigateur (B4, B5). */
     fun ouvrirLeNavigateur() {
+        if (occupe) return
         val etape = reprendreLaMain() ?: return
-        ouvrir {
-            navigateur.commencer(etape.serverUrl, etape.choix)
-                // Le navigateur dicte désormais l'étape, échec compris : gardés
-                // ici, ces choix reparaîtraient une fois la session refermée.
-                .also { local.value = ServerUiState() }
-        }
+        ouvrir { navigateur.commencer(etape.serverUrl, etape.choix) }
     }
 
     /** Le navigateur vient de rendre la main à l'application. */
@@ -182,19 +189,40 @@ class ServerViewModel(
     fun rouvrir() = ouvrir { navigateur.rouvrir() }
 
     private fun ouvrir(page: suspend () -> String?) {
-        if (ouverture?.isActive == true) return
+        if (occupe) return
+        local.value = local.value.copy(ouvertureEnCours = true)
         ouverture = viewModelScope.launch {
-            page()?.let { _pagesAOuvrir.send(it) }
+            try {
+                val prete = page()
+                // Annulée pendant l'écriture, sa page ne s'ouvre pas.
+                ensureActive()
+                _pageAOuvrir.value = prete
+            } finally {
+                // Le navigateur dicte désormais l'étape, échec compris : gardés
+                // ici, les choix reparaîtraient une fois la session refermée.
+                local.value = ServerUiState()
+            }
         }
     }
 
     /** « Annuler », pendant l'attente. */
     fun annuler() {
+        ouverture?.cancel()
+        _pageAOuvrir.value = null
         viewModelScope.launch { navigateur.annuler() }
     }
 
-    /** Aucun navigateur n'a ouvert la page rendue par [pagesAOuvrir]. */
-    fun navigateurIntrouvable() {
+    /**
+     * Prend la page de [pageAOuvrir] et la confie à [lancer], une seule
+     * fois, si sa demande attend encore. À n'appeler qu'activité reprise :
+     * depuis l'arrière-plan, Android peut refuser l'ouverture sans le dire (B6).
+     *
+     * @param lancer rend faux si aucun navigateur ne s'est ouvert.
+     */
+    fun ouvrirLaPage(lancer: (page: String) -> Boolean) {
+        val page = _pageAOuvrir.value ?: return
+        _pageAOuvrir.value = null
+        if (!navigateur.attend(page) || lancer(page)) return
         viewModelScope.launch { navigateur.navigateurIntrouvable() }
     }
 
@@ -210,7 +238,7 @@ class ServerViewModel(
     }
 
     fun connect(serverUrl: String, username: String, password: String) {
-        if (local.value.isConnecting) return
+        if (occupe) return
         val choix = reprendreLaMain()?.choix
 
         val url = serverUrl.trim()

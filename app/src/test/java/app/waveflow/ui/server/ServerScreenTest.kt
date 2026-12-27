@@ -405,6 +405,18 @@ class ServerScreenTest {
         compose.onNodeWithText("Mot de passe").assertIsNotEnabled()
     }
 
+    @Test
+    fun `pendant l'ecriture de la demande, plus de bouton a toucher et les champs sont inactifs`() {
+        afficher(ServerUiState(etape = choix(navigateur = true), ouvertureEnCours = true))
+
+        compose.onNodeWithText("Ouverture du navigateur…").assertIsDisplayed()
+        assertEquals(0, boutonsSeConnecter())
+        assertEquals(0, compose.occurrencesDe("Changer d'adresse"))
+        assertEquals(0, compose.occurrencesDe("Se connecter par le navigateur"))
+        compose.onNodeWithText("Identifiant").assertIsNotEnabled()
+        compose.onNodeWithText("Mot de passe").assertIsNotEnabled()
+    }
+
     /** Les nœuds dont le texte est exactement « Se connecter » : le bouton. */
     private fun boutonsSeConnecter(): Int =
         compose.onAllNodesWithText("Se connecter").fetchSemanticsNodes().size

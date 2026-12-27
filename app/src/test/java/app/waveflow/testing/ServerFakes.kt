@@ -603,11 +603,12 @@ fun connexionDeTest(
     dispatcher: CoroutineDispatcher,
     api: ServerApi = FakeServerApi(),
     store: SessionStore = FakeSessionStore(),
+    now: () -> Long = { 0L },
 ) = ConnexionParNavigateur(
     api = api,
     store = store,
     session = session,
     appareil = "Pixel de test",
     portee = CoroutineScope(SupervisorJob() + dispatcher),
-    now = { 0L },
+    now = now,
 )

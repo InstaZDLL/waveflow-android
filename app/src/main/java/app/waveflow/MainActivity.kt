@@ -38,7 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -126,6 +129,7 @@ import app.waveflow.ui.settings.SettingsScreen
 import app.waveflow.ui.settings.SettingsViewModel
 import app.waveflow.ui.theme.SystemBarsFollowTheme
 import app.waveflow.ui.theme.WaveFlowTheme
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
@@ -235,9 +239,12 @@ private fun AllerRetourAuNavigateur(
     }
 
     val context = LocalContext.current
-    LaunchedEffect(serverViewModel, context) {
-        serverViewModel.pagesAOuvrir.collect { page ->
-            if (!ouvrirDansLeNavigateur(context, page)) serverViewModel.navigateurIntrouvable()
+    val cycleDeVie = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(serverViewModel, context, cycleDeVie) {
+        cycleDeVie.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            serverViewModel.pageAOuvrir.filterNotNull().collect {
+                serverViewModel.ouvrirLaPage { page -> ouvrirDansLeNavigateur(context, page) }
+            }
         }
     }
 }

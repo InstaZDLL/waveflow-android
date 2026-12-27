@@ -13,6 +13,7 @@ import app.waveflow.model.ServerSession
  * @param etape où l'on en est de la connexion, tant qu'il n'y a pas de session.
  * @param rechercheEnCours le serveur est interrogé sur ses connexions.
  * @param isConnecting une connexion par mot de passe est partie.
+ * @param ouvertureEnCours une demande s'écrit, avant d'ouvrir le navigateur.
  * @param sessionRestored si [session] dit ce que sait le disque. Faux au
  *   démarrage, le temps que la session persistée soit relue : [session] vaut
  *   alors [ServerSession.Disconnected] sans que la session soit fermée.
@@ -23,6 +24,7 @@ data class ServerUiState(
     val etape: EtapeDeConnexion = EtapeDeConnexion.Adresse,
     val rechercheEnCours: Boolean = false,
     val isConnecting: Boolean = false,
+    val ouvertureEnCours: Boolean = false,
     val errorMessage: String? = null,
 ) {
     val isConnected: Boolean get() = session is ServerSession.Connected
