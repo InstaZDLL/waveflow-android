@@ -1,7 +1,10 @@
 package app.waveflow.data
 
+import app.waveflow.model.Library
+import app.waveflow.model.Song
 import app.waveflow.testing.FakeMusicRepository
 import app.waveflow.testing.song
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -48,6 +51,59 @@ class LibraryStoreTest {
         assertEquals(2, library.albums.size)
         assertEquals(2, library.artists.size)
         assertEquals(songs[1], library.songsById[2L])
+    }
+
+    /** Une liste qui compte ses lectures : une vue calculée après coup la relit. */
+    private class ListeComptee(private val contenu: List<Song>) : AbstractList<Song>() {
+        var lectures = 0
+        override val size: Int get() = contenu.size
+        override fun get(index: Int): Song = contenu[index].also { lectures++ }
+    }
+
+    /** Les vues que l'écran lit pendant sa composition, sur le fil principal. */
+    private fun vuesDe(library: Library) =
+        listOf(library.albums, library.albumsByArtist, library.artists, library.songsByArtist)
+
+    @Test
+    fun `une bibliotheque publiee a deja ses vues rangees`() = runTest {
+        val songs = ListeComptee(listOf(song(id = 1L), song(id = 2L)))
+        val store = LibraryStore(FakeMusicRepository(flowOf(songs)), testStoreScope())
+        store.load()
+        advanceUntilIdle()
+
+        songs.lectures = 0
+        assertTrue(vuesDe(store.library.value).all { it.size == 2 })
+        assertEquals(0, songs.lectures)
+    }
+
+    @Test
+    fun `une relance et un echec gardent des vues deja rangees`() = runTest {
+        val songs = ListeComptee(listOf(song(id = 1L), song(id = 2L)))
+        val relance = CompletableDeferred<Unit>()
+        var essais = 0
+        val store = LibraryStore(
+            FakeMusicRepository(
+                flow {
+                    if (essais++ == 0) emit(songs) else relance.await()
+                    error("illisible")
+                },
+            ),
+            testStoreScope(),
+        )
+        store.load()
+        advanceUntilIdle()
+
+        assertEquals("illisible", store.library.value.errorMessage)
+        songs.lectures = 0
+        assertTrue(vuesDe(store.library.value).all { it.size == 2 })
+        assertEquals("après l'échec", 0, songs.lectures)
+
+        store.retry()
+        advanceUntilIdle()
+        assertTrue(store.library.value.isLoading)
+        songs.lectures = 0
+        assertTrue(vuesDe(store.library.value).all { it.size == 2 })
+        assertEquals("pendant la relance", 0, songs.lectures)
     }
 
     @Test

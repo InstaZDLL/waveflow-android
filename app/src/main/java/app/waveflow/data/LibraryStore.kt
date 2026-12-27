@@ -21,6 +21,9 @@ import kotlinx.coroutines.launch
  * MediaStore complète. Ici, la lecture n'a lieu qu'une fois et survit à la
  * recréation des ViewModels.
  *
+ * Chaque bibliothèque publiée a ses vues déjà calculées ([Library.preparer]),
+ * sur le fil de [scope] : jamais le fil principal.
+ *
  * [scope] vit aussi longtemps que le processus : l'observation du MediaStore
  * n'est pas censée s'arrêter tant que l'application tourne.
  */
@@ -72,17 +75,17 @@ class LibraryStore(
             // plus ancienne avoir le dernier mot.
             previous?.cancelAndJoin()
             musicRepository.observeSongs()
-                .onStart { _library.update { it.copy(isLoading = true, errorMessage = null) } }
+                .onStart { _library.update { it.copy(isLoading = true, errorMessage = null).preparer() } }
                 .catch { error ->
                     _library.update {
                         it.copy(
                             isLoading = false,
                             errorMessage = error.message ?: "Impossible de lire la bibliothèque.",
-                        )
+                        ).preparer()
                     }
                 }
                 .collect { songs ->
-                    _library.value = Library(isLoading = false, songs = songs)
+                    _library.value = Library(isLoading = false, songs = songs).preparer()
                 }
         }
 
