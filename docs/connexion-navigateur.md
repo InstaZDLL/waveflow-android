@@ -325,8 +325,8 @@ donc avant tout envoi au serveur :
   jamais les textes : la casse, le port par défaut, l'écriture d'une IPv6 et
   celle d'un nom accentué ne comptent pas. Le chemin de l'adresse saisie non plus.
 - **Illisible** : tout ce qui n'est pas exactement `http(s)://hôte[:port]`. Un
-  chemin, une barre finale, une requête, un fragment, un identifiant ou un blanc
-  suffisent ; le serveur n'en envoie jamais.
+  chemin, une barre finale, une requête, un fragment, un identifiant, un blanc, un
+  port vide ou un caractère encodé suffisent ; le serveur n'en envoie jamais.
 - **L'annonce** est lue par « Continuer » (A1), avant d'ouvrir la page, et gardée
   avec la demande (C2). Si `methods` n'a rien dit de lisible (dernière ligne
   d'A2), rien n'est annoncé ; un `iss` présent se vérifie quand même.

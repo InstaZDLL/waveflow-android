@@ -200,8 +200,8 @@ internal fun DemandeDeConnexion.confirmeePar(emetteurs: List<String>): Boolean =
     else -> false
 }
 
-/** Une origine et rien d'autre : ni chemin, ni requête, ni fragment, ni identifiant, ni blanc. */
-private val ORIGINE = Regex("https?://[^/\\\\?#@\\s]+", RegexOption.IGNORE_CASE)
+/** Une origine et rien d'autre : ni chemin, requête, fragment, identifiant, blanc, port vide ou caractère encodé. */
+private val ORIGINE = Regex("https?://[^/\\\\?#@%\\s]*[^/\\\\?#@%\\s:]", RegexOption.IGNORE_CASE)
 
 /** [texte] lu comme une origine, `null` s'il n'en a pas la forme : l'analyse d'OkHttp, seule, en corrigerait. */
 private fun origineLue(texte: String): HttpUrl? = texte.takeIf(ORIGINE::matches)?.toHttpUrlOrNull()

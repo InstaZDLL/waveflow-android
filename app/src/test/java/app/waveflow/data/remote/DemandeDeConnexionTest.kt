@@ -243,6 +243,8 @@ class DemandeDeConnexionTest {
             "https:///musique.test",
             "https:\\\\musique.test",
             "https://",
+            "https://musique.test:",
+            "https://musique%2Etest",
             "https://musique.test:port",
             "https://musique.test:99999",
             "ftp://musique.test",

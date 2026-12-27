@@ -394,15 +394,21 @@ class ConnexionParNavigateurTest {
     }
 
     @Test
-    fun `un emetteur refuse n'echange rien quand le disque garde la demande`() = runTest {
+    fun `un emetteur refuse le reste quand le disque a garde la demande`() = runTest {
         val p = Processus(this).demarrer()
         val state = p.demander(choix = ANNONCE)
         store.writeFailure = IOException("disque plein")
 
         assertTrue(p.connexion.recevoir("${accord(state)}&iss=$AUTRE"))
+        assertEquals(EtatDuNavigateur.EnAttente(SERVEUR, disqueEnPanne = true), p.connexion.etat.value)
+
+        // Le disque revenu, le même retour n'en devient pas acceptable.
+        store.writeFailure = null
+        assertTrue(p.connexion.recevoir("${accord(state)}&iss=$AUTRE"))
         advanceUntilIdle()
 
-        assertEquals(EtatDuNavigateur.EnAttente(SERVEUR, disqueEnPanne = true), p.connexion.etat.value)
+        assertNull(store.demande)
+        assertEquals(terminee(EchecDuNavigateur.EmetteurNonConfirme(SERVEUR), ANNONCE), p.connexion.etat.value)
         assertTrue(api.echanges.isEmpty())
     }
 
@@ -722,6 +728,7 @@ class ConnexionParNavigateurTest {
                     val _ = p.connexion.etat.first { it !is EtatDuNavigateur.Echange }
                 }
                 assertTrue(p.session.session.value is ServerSession.Connected)
+                server.enqueue(MockResponse().setResponseCode(204))
                 p.session.disconnect()
 
                 val state = p.demander(adresse)
