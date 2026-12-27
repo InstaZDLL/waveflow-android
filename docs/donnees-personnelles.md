@@ -227,7 +227,11 @@ avant le disque ne confirme rien.
   sauf si le compte s'est rouvert depuis la fermeture : la fermeture d'une
   session plus récente du même compte reste alors à reprendre. Un effacement
   que la base refuse (« Réessayer », D8 bis) laisse la fermeture : si
-  l'utilisateur ne réessaie pas, le démarrage suivant efface.
+  l'utilisateur ne réessaie pas, le démarrage suivant efface. La copie du
+  catalogue a sa propre base depuis le 27/12 (C1 de
+  `docs/bibliotheque-unifiee.md`) : elle s'efface d'abord, le reste ensuite,
+  même si elle refuse, et l'effacement ne se dit fait que les deux bases
+  vidées.
 - **Un fichier de session illisible** ne reprend rien : sans savoir quels
   comptes sont fermés, rien ne s'efface, et les fermetures attendent un
   démarrage qui sait les lire. La session, elle, se relit fermée, comme

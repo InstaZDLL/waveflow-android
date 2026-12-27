@@ -1,0 +1,194 @@
+package app.waveflow.data.remote
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.waveflow.data.local.CatalogueDao
+import app.waveflow.data.local.CatalogueDatabase
+import app.waveflow.data.local.LignesDuCatalogue
+import app.waveflow.data.local.WaveFlowDatabase
+import app.waveflow.model.ServerSession
+import app.waveflow.testing.AlbumServi
+import app.waveflow.testing.ArtisteServi
+import app.waveflow.testing.FakeServerApi
+import app.waveflow.testing.FakeSessionStore
+import app.waveflow.testing.FauxServeurDuCatalogue
+import app.waveflow.testing.TitreServi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+
+/** La relève par le flux d'événements (U14, C2, C4 et C6 de `docs/bibliotheque-unifiee.md`). */
+@RunWith(RobolectricTestRunner::class)
+internal class FluxDuCatalogueTest : BancDuCatalogue() {
+
+    @Test
+    fun `une releve sans changement ne coute que la liste des bibliotheques`() = eprouver {
+        copierPuis {}
+
+        assertEquals(listOf("/api/v2/libraries"), releverParLeFlux())
+    }
+
+    @Test
+    fun `le flux rattrape la copie sur un reseau facture`() = eprouver {
+        copierPuis {
+            serveur.titres.removeIf { it.id == "b1-t00000" }
+            serveur.annoncer("track", "b1-t00000", "delete")
+            serveur.titres += TitreServi("neuf", album = "a-b1", artistes = listOf("p-b1"))
+            serveur.annoncer("track", "neuf")
+        }
+        liaisons.value = FACTUREE
+
+        val demandes = releverParLeFlux()
+
+        assertEquals(setOf("b1-t00001", "b1-t00002", "neuf"), copie().titres.map { it.id }.toSet())
+        assertEquals(12L, bibliotheque().curseur)
+        assertEquals(
+            listOf("/api/v2/libraries", "/api/v2/libraries/b1/events?after=10&limit=500", "/api/v2/catalog/lookup"),
+            demandes,
+        )
+    }
+
+    @Test
+    fun `une page du flux ecrite le reste quand la suivante echoue`() = eprouver {
+        copierPuis {
+            repeat(600) {
+                serveur.titres += TitreServi("neuf$it", album = "a-b1", artistes = listOf("p-b1"))
+                serveur.annoncer("track", "neuf$it")
+            }
+        }
+        serveur.avant = { if ("after=510" in it.path!!) MockResponse().setResponseCode(500) else null }
+        releverParLeFlux()
+        assertEquals(510L, bibliotheque().curseur)
+        assertEquals(503, copie().titres.size)
+
+        serveur.avant = { null }
+        val demandes = releverParLeFlux()
+
+        assertTrue("/api/v2/libraries/b1/events?after=510&limit=500" in demandes)
+        assertEquals(603, copie().titres.size)
+    }
+
+    @Test
+    fun `un titre devenu la version d'un autre sort de la copie`() = eprouver {
+        copierPuis {
+            serveur.titres.replaceAll { if (it.id == "b1-t00001") it.copy(versionDe = "b1-t00000") else it }
+            serveur.annoncer("track", "b1-t00001")
+        }
+
+        releverParLeFlux()
+
+        assertEquals(setOf("b1-t00000", "b1-t00002"), copie().titres.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `un album vide sort sans annonce, et revient avec son titre, annonce seul`() = eprouver {
+        val dernier = TitreServi("seul", album = "a9", artistes = listOf("p9"), contributeurs = listOf("compositeur"))
+        serveur.titres += dernier
+        serveur.albums += AlbumServi("a9", artiste = "p9")
+        serveur.artistes += listOf(ArtisteServi("p9"), ArtisteServi("compositeur"))
+        copierPuis {
+            serveur.titres.remove(dernier)
+            serveur.annoncer("track", "seul", "delete")
+        }
+        releverParLeFlux()
+        assertEquals(listOf("a-b1"), copie().albums.map { it.id })
+        assertEquals(listOf("p-b1"), copie().artistes.map { it.id })
+
+        serveur.titres += dernier
+        serveur.annoncer("track", "seul")
+        releverParLeFlux()
+
+        val copie = copie()
+        assertEquals("a9", copie.titres.single { it.id == "seul" }.albumId)
+        assertEquals(setOf("a-b1", "a9"), copie.albums.map { it.id }.toSet())
+        assertEquals(setOf("p-b1", "p9", "compositeur"), copie.artistes.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `un titre dont l'album reste introuvable s'ecrit sans album`() = eprouver {
+        copierPuis {
+            serveur.titres += TitreServi("orphelin", album = "inconnu", artistes = listOf("p-b1"))
+            serveur.annoncer("track", "orphelin")
+        }
+
+        releverParLeFlux()
+
+        assertNull(copie().titres.single { it.id == "orphelin" }.albumId)
+    }
+
+    @Test
+    fun `apres un 409, la copie reste et attend un reseau libre`() = eprouver {
+        copierPuis {
+            serveur.titres.removeAt(0)
+            serveur.annoncer("track", "b1-t00000", "delete")
+            serveur.elague["b1"] = 11
+        }
+        liaisons.value = FACTUREE
+
+        releverParLeFlux()
+        assertEquals(3, copie().titres.size)
+        assertTrue(bibliotheque().perimee)
+        // Le flux ne se redemande plus : il ne peut plus rien rattraper.
+        assertEquals(listOf("/api/v2/libraries"), releverParLeFlux())
+
+        liaisons.value = LIBRE
+        releve.tournee()
+        assertEquals(2, copie().titres.size)
+        assertFalse(bibliotheque().perimee)
+        assertEquals(11L, bibliotheque().curseur)
+    }
+
+    @Test
+    fun `une tete derriere le curseur vaut un 409`() = eprouver {
+        copierPuis { serveur.bibliotheques["b1"] = 4 }
+        liaisons.value = FACTUREE
+
+        releverParLeFlux()
+
+        assertTrue(bibliotheque().perimee)
+        assertEquals(3, copie().titres.size)
+    }
+
+    @Test
+    fun `une bibliotheque rejointe attend son reseau sans arreter le flux des autres`() = eprouver {
+        copierPuis {
+            serveur.bibliotheques["b2"] = 1
+            serveur.remplir(2, "b2")
+            serveur.titres += TitreServi("neuf", album = "a-b1", artistes = listOf("p-b1"))
+            serveur.annoncer("track", "neuf")
+        }
+        liaisons.value = FACTUREE
+
+        releverParLeFlux()
+        assertEquals(4, copie().titres.size)
+        assertNull(bibliotheque("b2").copie)
+
+        liaisons.value = LIBRE
+        releve.tournee()
+        assertEquals(6, copie().titres.size)
+    }
+}

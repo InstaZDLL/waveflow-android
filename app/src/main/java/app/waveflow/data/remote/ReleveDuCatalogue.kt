@@ -1,0 +1,309 @@
+package app.waveflow.data.remote
+
+import android.database.sqlite.SQLiteException
+import android.util.Log
+import app.waveflow.data.local.CatalogueDao
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration.Companion.minutes
+
+/**
+ * La relève du catalogue : elle tient la copie du compte ouvert à jour, par le
+ * flux d'événements sur tout réseau, et par des relevés complets sur un réseau
+ * non facturé ou sous un accord. Les règles U13 à U15 et C1 à C7 sont dans
+ * `docs/bibliotheque-unifiee.md`.
+ *
+ * Tout se fait dans [tourner], une boucle pour le processus. Les gestes de
+ * l'utilisateur changent [memoire] et réveillent la boucle ; ils n'appellent
+ * jamais le serveur eux-mêmes. Une seule relève à la fois.
+ *
+ * Elle écrit par [ReleveDesDonnees.ecrire], sous le verrou de l'effacement d'un
+ * compte : ce qu'elle a lu avant un effacement est jeté (D6 de
+ * `docs/donnees-personnelles.md`).
+ *
+ * Les journaux ne nomment que la sorte d'une panne : le message d'une panne du
+ * réseau peut porter l'adresse du serveur.
+ *
+ * @param liaisons le réseau du moment, puis chacun de ses changements.
+ * @param maintenant une horloge qui ne recule pas, en millisecondes.
+ */
+@Suppress("TooManyFunctions") // Un geste public par action de l'avis, et les étapes d'une tournée.
+class ReleveDuCatalogue internal constructor(
+    private val dao: CatalogueDao,
+    client: ClientDuCatalogue,
+    private val session: ServerSessionRepository,
+    donnees: ReleveDesDonnees,
+    private val liaisons: Flow<EtatDeLiaison>,
+    private val maintenant: () -> Long,
+) {
+
+    private val reveil = Channel<Unit>(Channel.CONFLATED)
+
+    /** Une tournée à la fois : deux ne se partagent ni un curseur ni un `offset`. */
+    private val travail = Mutex()
+
+    private val liaisonVive = MutableStateFlow(EtatDeLiaison(Liaison.ABSENTE))
+    internal val liaison: StateFlow<EtatDeLiaison> = liaisonVive.asStateFlow()
+
+    private val memoireVive = MutableStateFlow(MemoireDuCatalogue())
+    internal val memoire: StateFlow<MemoireDuCatalogue> = memoireVive.asStateFlow()
+
+    private val moyens = MoyensDuCatalogue(dao, client, session, donnees, memoireVive, liaison)
+
+    /** La boucle de relève, jusqu'à l'annulation de l'appelant. */
+    suspend fun tourner() {
+        coroutineScope {
+            launch(start = CoroutineStart.UNDISPATCHED) { ecouter() }
+            while (true) {
+                reveil.receive()
+                tournee()
+            }
+        }
+    }
+
+    /** Suit le réseau et la session, qui réveillent la boucle ; à part pour s'éprouver sans elle. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal suspend fun ecouter() {
+        coroutineScope {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                session.session.map { session.designee() != null }
+                    .distinctUntilChanged()
+                    // Sans session, rien n'attend le réseau : on ne le suit pas.
+                    .flatMapLatest { ouverte -> if (ouverte) liaisons else flowOf(EtatDeLiaison(Liaison.ABSENTE)) }
+                    .collect {
+                        liaisonVive.value = it
+                        reveiller()
+                    }
+            }
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                session.session.map { session.designee() }.collect {
+                    adopter(it)
+                    reveiller()
+                }
+            }
+        }
+    }
+
+    /** La Bibliothèque s'ouvre : une relève part si la dernière date de plus de quinze minutes (U14). */
+    fun bibliothequeOuverte() {
+        val voulue = changer {
+            val derniere = it.derniereReleve
+            if (derniere != null && maintenant() - derniere <= SEUIL_MS) it else it.copy(fluxVoulu = true)
+        }
+        if (voulue) reveiller()
+    }
+
+    /** « Réessayer » : relance ce qui a échoué, l'estimation comme le reste (U14). */
+    fun reessayer() {
+        val _ = changer {
+            val panne = it.panne
+            val estimation = panne?.estimation == true
+            it.copy(
+                panne = null,
+                estimationVoulue = it.estimationVoulue || estimation,
+                fluxVoulu = it.fluxVoulu || panne == null || !panne.estimation || panne.flux,
+            )
+        }
+        reveiller()
+    }
+
+    /**
+     * « Relever maintenant » : estime le volume, puis pose une demande dans
+     * l'état, que l'écran montre (U14). Rien ne se relève avant [accepter].
+     */
+    fun releverMaintenant() {
+        val _ = changer {
+            if (it.accord != null || it.demande != null) it else it.copy(panne = null, estimationVoulue = true)
+        }
+        reveiller()
+    }
+
+    /**
+     * Donne l'accord que [demande] propose. Une demande remplacée, déjà
+     * répondue, ou d'une session fermée ne donne rien.
+     *
+     * @return vrai si l'accord est donné.
+     */
+    fun accepter(demande: DemandeDAccord): Boolean {
+        val donne = changer {
+            if (it.demande !== demande) {
+                it
+            } else {
+                it.copy(
+                    demande = null,
+                    panne = null,
+                    accord = Accord(
+                        bibliotheques = demande.bibliotheques,
+                        plafond = demande.plafond,
+                        transfert = Transfert(),
+                        dejaRecu = demande.dejaRecu,
+                        mesures = demande.mesures,
+                    ),
+                    essais = it.essais - demande.bibliotheques,
+                    enPause = it.enPause - demande.bibliotheques,
+                )
+            }
+        }
+        if (donne) reveiller()
+        return donne
+    }
+
+    /** Referme [demande] : les relevés attendent toujours un réseau non facturé. */
+    fun refuser(demande: DemandeDAccord) {
+        val _ = changer { if (it.demande === demande) it.copy(demande = null) else it }
+    }
+
+    private fun reveiller() {
+        val _ = reveil.trySend(Unit)
+    }
+
+    /** Prend [designee] pour session ; une autre session repart d'une mémoire neuve. */
+    private fun adopter(designee: SessionDesignee?) {
+        memoireVive.update { if (it.session == designee) it else MemoireDuCatalogue.de(designee) }
+    }
+
+    /** Un geste de l'utilisateur, qui ne vaut que pour la session ouverte. @return vrai si la mémoire a changé. */
+    private fun changer(geste: (MemoireDuCatalogue) -> MemoireDuCatalogue): Boolean {
+        adopter(session.designee())
+        var change = false
+        memoireVive.update { avant ->
+            val apres = if (avant.session == null) avant else geste(avant)
+            change = apres != avant
+            apres
+        }
+        return change
+    }
+
+    /**
+     * Une tournée : ce que la mémoire demande et que le réseau permet. Elle ne
+     * lève que l'annulation ; une panne se range dans la mémoire.
+     */
+    internal suspend fun tournee() = travail.withLock {
+        val designee = session.designee()
+        adopter(designee)
+        if (designee != null) {
+            // Les demandes se prennent en une fois : celle qui arrive pendant
+            // la tournée en vaut une autre.
+            val prise = memoireVive.getAndUpdate {
+                if (it.session == designee) it.copy(fluxVoulu = false, estimationVoulue = false) else it
+            }
+            if (prise.session == designee) {
+                Tournee(designee, prise).garder()
+                memoireVive.update {
+                    if (it.session == designee) it.copy(activite = ActiviteDuCatalogue.REPOS) else it
+                }
+            }
+        }
+    }
+
+    /** Une tournée de la session [designee], pour ce que [prise] demandait. */
+    private inner class Tournee(private val designee: SessionDesignee, private val prise: MemoireDuCatalogue) {
+
+        private val depart = liaisonVive.value
+
+        /** Une panne se retente sur un autre réseau (C7). */
+        private val panneARetenter = prise.panne?.takeIf { it.liaison != depart }
+
+        private var fluxAFaire = prise.fluxVoulu || panneARetenter?.flux == true
+
+        suspend fun garder() {
+            try {
+                faire()
+            } catch (annulee: CancellationException) {
+                throw annulee
+            } catch (arret: ArretDuCatalogue) {
+                Log.i(TAG, "Relève du catalogue arrêtée : ${arret.raison}")
+                if (arret.raison == Arret.RESEAU) redemander()
+            } catch (panne: ServerException) {
+                Log.i(TAG, "Relève du catalogue sans suite : ${panne.javaClass.simpleName}")
+                tomber(PanneDuCatalogue.SERVEUR)
+            } catch (panne: SQLiteException) {
+                Log.w(TAG, "Copie du catalogue refusée : ${panne.javaClass.simpleName}")
+                tomber(PanneDuCatalogue.TELEPHONE)
+            } catch (panne: Exception) {
+                Log.w(TAG, "Relève du catalogue interrompue : ${panne.javaClass.simpleName}")
+                tomber(PanneDuCatalogue.TELEPHONE)
+            }
+        }
+
+        /** Le réseau a manqué : ce qui restait à faire attend qu'il en vienne un (C7). */
+        private fun redemander() = noter {
+            when {
+                // La confirmation ne s'ouvre pas longtemps après l'appui.
+                prise.estimationVoulue -> it.copy(fluxVoulu = fluxAFaire, panne = enPanne(PanneDuCatalogue.SERVEUR))
+                fluxAFaire -> it.copy(fluxVoulu = true)
+                else -> it
+            }
+        }
+
+        private fun tomber(cause: PanneDuCatalogue) = noter { it.copy(panne = enPanne(cause)) }
+
+        private fun enPanne(cause: PanneDuCatalogue) =
+            Panne(cause, liaisonVive.value, flux = fluxAFaire, estimation = prise.estimationVoulue)
+
+        private fun noter(changement: (MemoireDuCatalogue) -> MemoireDuCatalogue) =
+            memoireVive.update { if (it.session == designee) changement(it) else it }
+
+        private suspend fun faire() {
+            if (!aFaire()) return
+            if (depart.liaison == Liaison.ABSENTE) throw ArretDuCatalogue(Arret.RESEAU)
+            val lecture = moyens.ouvrir(designee) ?: throw ArretDuCatalogue(Arret.SESSION)
+            if (fluxAFaire) suivreLeFlux(lecture)
+            if (prise.estimationVoulue && depart.liaison == Liaison.FACTUREE) {
+                noter { it.copy(activite = ActiviteDuCatalogue.ESTIMATION) }
+                val demande = EstimationDuCatalogue(lecture).demande()
+                noter { it.copy(demande = demande) }
+            } else {
+                RelevesComplets(lecture).faire()
+            }
+            noter { it.copy(panne = null) }
+        }
+
+        private suspend fun suivreLeFlux(lecture: LectureDuCatalogue) {
+            noter {
+                it.copy(
+                    derniereReleve = maintenant(),
+                    essais = emptyMap(),
+                    enPause = emptySet(),
+                    activite = ActiviteDuCatalogue.FLUX,
+                )
+            }
+            FluxDuCatalogue(lecture).suivre(lecture.lireLesBibliotheques(Transfert()))
+            fluxAFaire = false
+        }
+
+        /**
+         * Vrai si cette tournée a une raison d'appeler le serveur. Un relevé
+         * dû n'en est pas une sur le réseau où il vient d'échouer, ni sur un
+         * réseau facturé sans accord.
+         */
+        private suspend fun aFaire(): Boolean {
+            if (fluxAFaire || prise.estimationVoulue) return true
+            if (prise.panne != null && panneARetenter == null) return false
+            return dao.bibliotheques(designee.compte).any(moyens::permis)
+        }
+    }
+
+    companion object {
+        private const val TAG = "ReleveDuCatalogue"
+
+        /** U14 : l'âge d'une relève au-delà duquel l'ouverture de la Bibliothèque en relance une. */
+        private val SEUIL_MS = 15.minutes.inWholeMilliseconds
+    }
+}

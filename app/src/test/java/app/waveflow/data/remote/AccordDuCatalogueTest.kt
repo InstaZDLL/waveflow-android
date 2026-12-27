@@ -1,0 +1,250 @@
+package app.waveflow.data.remote
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.waveflow.data.local.CatalogueDao
+import app.waveflow.data.local.CatalogueDatabase
+import app.waveflow.data.local.LignesDuCatalogue
+import app.waveflow.data.local.WaveFlowDatabase
+import app.waveflow.model.ServerSession
+import app.waveflow.testing.AlbumServi
+import app.waveflow.testing.ArtisteServi
+import app.waveflow.testing.FakeServerApi
+import app.waveflow.testing.FakeSessionStore
+import app.waveflow.testing.FauxServeurDuCatalogue
+import app.waveflow.testing.TitreServi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+
+/** « Relever maintenant » : estimation, accord et plafond (U14, Q8 à Q14 de `docs/bibliotheque-unifiee.md`). */
+@RunWith(RobolectricTestRunner::class)
+internal class AccordDuCatalogueTest : BancDuCatalogue() {
+
+    @Test
+    fun `l'estimation compte les titres et pese les lignes, sans rien relever`() = eprouver {
+        serveur.remplir(2_000) { bruit(it, 2_000) }
+        val demande = estimer()
+
+        assertEquals(2_000L, demande.titres)
+        // Une ligne de titre pèse environ 1 500 octets une fois compressée ; l'album et l'artiste, presque rien.
+        assertTrue("volume ${demande.volume}", demande.volume!! in 2_500_000L..5_000_000L)
+        assertEquals(maxOf(5_000_000L, (demande.volume * 3 + 1) / 2), demande.plafond)
+        assertEquals(0L, demande.dejaRecu)
+        assertEquals(
+            listOf(
+                "/api/v2/libraries",
+                "/api/v2/libraries/b1/folders",
+                "/api/v2/songs?offset=0&limit=20",
+                "/api/v2/albums?offset=0&limit=20",
+                "/api/v2/artists?offset=0&limit=20",
+            ),
+            serveur.demandes(),
+        )
+        assertEquals(0, lignesEcrites())
+    }
+
+    @Test
+    fun `un accord releve sur le forfait, et ne sert qu'une fois`() = eprouver {
+        serveur.remplir(700)
+        val demande = estimer()
+
+        assertTrue(releve.accepter(demande))
+        assertFalse(releve.accepter(demande))
+        releve.tournee()
+
+        assertEquals(700, copie().titres.size)
+        assertNull(releve.memoire.value.accord)
+        // Un relevé d'après attend de nouveau : l'accord ne se garde pas.
+        dao.garder(bibliotheque().copy(perimee = true))
+        serveur.demandes()
+        releve.tournee()
+        assertEquals(emptyList<String>(), serveur.demandes())
+    }
+
+    @Test
+    fun `un refus laisse le releve attendre`() = eprouver {
+        serveur.remplir(3)
+        val demande = estimer()
+        serveur.demandes()
+
+        releve.refuser(demande)
+        releve.tournee()
+
+        assertNull(releve.memoire.value.demande)
+        assertFalse(releve.accepter(demande))
+        assertEquals(emptyList<String>(), serveur.demandes())
+    }
+
+    @Test
+    fun `une reponse a la demande d'une session fermee ne donne rien`() = eprouver {
+        serveur.remplir(3)
+        val demande = estimer()
+        rouvrir()
+
+        assertFalse(releve.accepter(demande))
+        assertNull(releve.memoire.value.accord)
+    }
+
+    @Test
+    fun `au plafond, le releve s'arrete entre deux pages et redemande sur ce qui reste`() = eprouver {
+        // Les vingt lignes de l'échantillon sont légères ; les autres, trente fois plus lourdes.
+        serveur.remplir(900) { if (it < 20) bruit(it, 300) else bruit(it, 12_000) }
+        val demande = estimer()
+        assertEquals(5_000_000L, demande.plafond)
+        serveur.demandes()
+
+        assertTrue(releve.accepter(demande))
+        releve.tournee()
+
+        val nouvelle = releve.memoire.value.demande
+        assertNotNull(nouvelle)
+        assertNull(releve.memoire.value.accord)
+        assertTrue("reçu ${nouvelle!!.dejaRecu}", nouvelle.dejaRecu >= demande.plafond)
+        // Le dépassement tient à une ligne : la plus lourde pèse moins de 13 Ko.
+        assertTrue("reçu ${nouvelle.dejaRecu}", nouvelle.dejaRecu < demande.plafond + 13_000)
+        assertEquals(LignesDuCatalogue(), copie())
+        val lus = bibliotheque().titres.lus
+        assertTrue("lus $lus", lus in 400..899)
+
+        assertTrue(releve.accepter(nouvelle))
+        serveur.demandes()
+        releve.tournee()
+        assertTrue(pages().first().startsWith("songs?offset=$lus&"))
+        assertEquals(900, copie().titres.size)
+    }
+
+    @Test
+    fun `le transfert compte est celui que le serveur a envoye, compresse`() = eprouver {
+        serveur.remplir(900) { if (it < 20) bruit(it, 300) else bruit(it, 12_000) }
+        val demande = estimer()
+        serveur.demandes()
+        assertTrue(releve.accepter(demande))
+
+        releve.tournee()
+
+        val envoyes = synchronized(serveur.envois) { serveur.envois.sumOf { it.octets } }
+        assertEquals(envoyes, releve.memoire.value.demande!!.dejaRecu)
+    }
+
+    @Test
+    fun `un releve sous accord reprend apres une panne, dans le meme plafond`() = eprouver {
+        serveur.remplir(900) { bruit(it, 3_000) }
+        val demande = estimer()
+        assertTrue(releve.accepter(demande))
+        serveur.avant =
+            { if ("offset=0" !in it.path!! && "songs" in it.path!!) MockResponse().setResponseCode(502) else null }
+        releve.tournee()
+        val accord = releve.memoire.value.accord
+        assertNotNull(accord)
+        val recus = accord!!.transfert.factures
+        assertTrue(recus > 0)
+
+        serveur.avant = { null }
+        releve.reessayer()
+        releve.tournee()
+
+        assertEquals(900, copie().titres.size)
+        assertTrue(accord.transfert.factures > recus)
+    }
+
+    @Test
+    fun `trois essais decales terminent l'accord`() = eprouver {
+        serveur.remplir(3)
+        val demande = estimer()
+        assertTrue(releve.accepter(demande))
+        serveur.avant = {
+            if ("artists" in it.path!!) serveur.annoncer("track", "b1-t00000")
+            null
+        }
+
+        releve.tournee()
+
+        assertNull(releve.memoire.value.accord)
+        assertEquals(LignesDuCatalogue(), copie())
+    }
+
+    @Test
+    fun `des echantillons trop lourds laissent le nombre de titres, sans volume`() = eprouver {
+        serveur.remplir(30) { bruit(it, 100_000) }
+
+        val demande = estimer()
+
+        assertEquals(30L, demande.titres)
+        assertNull(demande.volume)
+        assertEquals(5_000_000L, demande.plafond)
+        // Sans poids connu, la première page est d'une ligne (Q13).
+        serveur.demandes()
+        assertTrue(releve.accepter(demande))
+        releve.tournee()
+        assertEquals("songs?offset=0&limit=1&library_id=b1", pages().first())
+        assertEquals(30, copie().titres.size)
+    }
+
+    @Test
+    fun `un arbre de dossiers trop lourd ouvre une demande sans rien d'autre que le plafond`() = eprouver {
+        serveur.remplir(3)
+        serveur.avant = {
+            if ("folders" in it.path!!) {
+                FauxServeurDuCatalogue.json(
+                    """{"folders":[],"unfiled_track_count":3,"lest":"${bruit(1, 3_000_000)}"}""",
+                )
+            } else {
+                null
+            }
+        }
+
+        val demande = estimer()
+
+        assertNull(demande.titres)
+        assertNull(demande.volume)
+        assertEquals(5_000_000L, demande.plafond)
+        assertFalse(serveur.demandes().any { "songs" in it })
+    }
+
+    @Test
+    fun `une estimation en panne ne s'ouvre pas, et Reessayer la relance`() = eprouver {
+        serveur.remplir(3)
+        liaisons.value = FACTUREE
+        releve.tournee()
+        serveur.avant = { if ("albums" in it.path!!) MockResponse().setResponseCode(500) else null }
+        releve.releverMaintenant()
+        releve.tournee()
+        assertNull(releve.memoire.value.demande)
+        assertEquals(PanneDuCatalogue.SERVEUR, releve.memoire.value.panne?.cause)
+
+        // D'elle-même, elle ne repart pas, même sur un autre réseau (C7).
+        serveur.avant = { null }
+        liaisons.value = EtatDeLiaison(Liaison.FACTUREE, 8)
+        releve.tournee()
+        assertNull(releve.memoire.value.demande)
+
+        releve.reessayer()
+        releve.tournee()
+        assertEquals(3L, releve.memoire.value.demande?.titres)
+    }
+}
