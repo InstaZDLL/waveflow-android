@@ -957,8 +957,9 @@ aussi : rien ne bornerait ce qu'elles reçoivent. Elles ont donc un budget.
   inconnu, et le texte dit « volume restant inconnu ». Le nouveau plafond
   suit la même règle, plancher compris.
 
-Ainsi, la lecture s'arrête au premier octet au-delà du budget, et l'accord reste
-éclairé : l'utilisateur voit toujours où le relevé s'arrêtera. Ce que le
+Ainsi, aucun octet au-delà du budget ne part sans accord, à celui près qui le
+constate, et l'accord reste éclairé : l'utilisateur voit toujours où le relevé
+s'arrêtera. Ce que le
 réseau avait déjà en route quand la requête s'annule n'est pas compté : le
 téléphone ne le voit pas.
 

@@ -158,6 +158,25 @@ internal class AccordDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `au plafond, une bibliotheque quittee ne se redemande pas`() = eprouver {
+        serveur.remplir(900) { if (it < 20) bruit(it, 300) else bruit(it, 12_000) }
+        val demande = estimer()
+        var pages = 0
+        serveur.avant = {
+            if ("songs" in it.path!!) pages++
+            if (it.path == "/api/v2/libraries" && pages > 0) serveur.bibliotheques.clear()
+            null
+        }
+        assertTrue(releve.accepter(demande))
+
+        releve.tournee()
+
+        assertTrue(pages > 0)
+        assertNull(releve.memoire.value.demande)
+        assertNull(releve.memoire.value.accord)
+    }
+
+    @Test
     fun `le transfert compte est celui que le serveur a envoye, compresse`() = eprouver {
         serveur.remplir(900) { if (it < 20) bruit(it, 300) else bruit(it, 12_000) }
         val demande = estimer()

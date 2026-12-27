@@ -132,7 +132,9 @@ internal class RelevesComplets(private val lecture: LectureDuCatalogue) {
         tetes = lecture.lireLesBibliotheques(accord.transfert)
         val restantes = dao.bibliotheques(lecture.compte).filter { it.id in accord.bibliotheques }
             .map { it.reprise(tetes) }
-        val demande = demandePour(restantes, accord.mesures, accord.dejaRecu + accord.transfert.factures)
+        // Le compte a pu quitter ses bibliothèques : il n'y a alors rien à redemander.
+        val demande = restantes.takeIf { it.isNotEmpty() }
+            ?.let { demandePour(it, accord.mesures, accord.dejaRecu + accord.transfert.factures) }
         lecture.noter { it.copy(accord = null, demande = demande) }
     }
 
