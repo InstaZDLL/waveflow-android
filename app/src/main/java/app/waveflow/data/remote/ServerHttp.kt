@@ -254,9 +254,8 @@ class ServerHttp(
             coupure = coupe
             ""
         }
-        val message = runCatching { json.decodeFromString<ErrorBody>(raw).message }
-            .getOrNull()
-            ?: raw.ifBlank { "Erreur $code" }
+        val erreur = runCatching { json.decodeFromString<ErrorBody>(raw) }.getOrNull()
+        val message = erreur?.message ?: raw.ifBlank { "Erreur $code" }
 
         return when (code) {
             in DEPLACEMENTS -> ServerException.Redirected(
@@ -265,12 +264,12 @@ class ServerHttp(
                 adresseHttps(serverUrl, depart = request.url, location = header("Location")),
                 coupure,
             )
-            401, 403 -> ServerException.Unauthorized(message, coupure)
+            401, 403 -> ServerException.Unauthorized(message, coupure, httpCode = code, code = erreur?.code)
             in 400..499 -> ServerException.Rejected(
                 message,
                 httpCode = code,
                 cause = coupure,
-                code = runCatching { json.decodeFromString<ErrorBody>(raw).code }.getOrNull(),
+                code = erreur?.code,
             )
             else -> ServerException.Unexpected(message, coupure, httpCode = code)
         }

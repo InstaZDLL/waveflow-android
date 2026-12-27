@@ -55,8 +55,11 @@ class HttpServerApi(
                 expiresInSeconds = it.expiresIn,
             )
         }
-    } catch (error: SerializationException) {
-        throw ServerException.Unexpected("Réponse illisible du serveur : ${error.message}", error)
+    } catch (_: SerializationException) {
+        // Ni son message, ni elle en cause : l'analyseur cite le corps autour
+        // de la faute, donc parfois un jeton, et l'échec se journalise
+        // (`docs/connexion-navigateur.md`, E2).
+        throw ServerException.Unexpected("Réponse illisible du serveur.")
     }
 
     private companion object {

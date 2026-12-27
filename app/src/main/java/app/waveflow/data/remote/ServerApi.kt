@@ -45,7 +45,10 @@ data class AuthTokens(
     val deviceId: String,
     /** Durée de vie de [accessToken], en secondes, à compter de la réception. */
     val expiresInSeconds: Long,
-)
+) {
+    /** Sans les jetons : ce texte peut finir dans un journal (E2 de `docs/connexion-navigateur.md`). */
+    override fun toString(): String = "AuthTokens(username=$username, deviceId=$deviceId, jetons masqués)"
+}
 
 /**
  * Un appel qui n'a pas abouti.
@@ -58,8 +61,24 @@ sealed class ServerException(
     cause: Throwable? = null,
 ) : Exception(message, cause) {
 
-    /** Identifiants refusés, ou jeton de rafraîchissement périmé. */
-    class Unauthorized(message: String, cause: Throwable? = null) : ServerException(message, cause)
+    /**
+     * Identifiants refusés, ou jeton de rafraîchissement périmé.
+     *
+     * Un `401` et un `403` se traitent partout de même, sauf à la connexion :
+     * elle les distingue par [httpCode] et [code]
+     * (`docs/connexion-navigateur.md`, F1 et F3).
+     *
+     * @property httpCode le code de la réponse, `null` pour un refus du client
+     *   lui-même.
+     * @property code le `code` du corps d'erreur du serveur, quand il en a
+     *   rendu un.
+     */
+    class Unauthorized(
+        message: String,
+        cause: Throwable? = null,
+        val httpCode: Int? = null,
+        val code: String? = null,
+    ) : ServerException(message, cause)
 
     /**
      * Requête rejetée : adresse mal formée, nom d'appareil vide.

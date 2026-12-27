@@ -103,6 +103,36 @@ class ServerViewModelTest {
         }
 
     @Test
+    fun `un 403 a la connexion n'accuse pas le mot de passe`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // F1 de `docs/connexion-navigateur.md` : le serveur réglé pour son
+            // seul fournisseur, puis un relais devant lui.
+            val api = FakeServerApi(
+                loginFailure = ServerException.Unauthorized(
+                    "Password sign-in is disabled",
+                    httpCode = 403,
+                    code = "password_sign_in_disabled",
+                ),
+            )
+            val viewModel = viewModel(api = api)
+
+            viewModel.connect("https://musique.test", "admin", "secret")
+            advanceUntilIdle()
+            assertEquals(
+                "Ce serveur n'accepte pas de mot de passe. Connectez-vous avec votre fournisseur d'identité.",
+                viewModel.state.value.errorMessage,
+            )
+
+            api.loginFailure = ServerException.Unauthorized("Forbidden", httpCode = 403)
+            viewModel.connect("https://musique.test", "admin", "secret")
+            advanceUntilIdle()
+            assertEquals(
+                "L'accès au serveur est refusé, peut-être par un relais placé devant lui.",
+                viewModel.state.value.errorMessage,
+            )
+        }
+
+    @Test
     fun `un serveur injoignable se distingue d'un refus`() =
         runTest(mainDispatcherRule.dispatcher) {
             val api = FakeServerApi(loginFailure = ServerException.Unreachable("connection reset"))

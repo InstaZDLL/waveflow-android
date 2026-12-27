@@ -1,5 +1,6 @@
 package app.waveflow.data.remote
 
+import app.waveflow.model.ServerSession
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -84,6 +85,24 @@ class HttpServerApiTest {
 
         assertTrue(error.toString(), error is ServerException.Unauthorized)
         assertEquals("Authentication failed", error.message)
+    }
+
+    @Test
+    fun `un 403 reste un refus, et garde de quoi le distinguer d'un 401`() = runTest {
+        // Ailleurs qu'à la connexion, un `403` se traite comme un `401` (F3 de
+        // `docs/connexion-navigateur.md`) : la classe ne change pas.
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .setBody("""{"code":"password_sign_in_disabled","message":"Password sign-in is disabled"}"""),
+        )
+        server.enqueue(MockResponse().setResponseCode(401).setBody("<html>Refusé</html>"))
+
+        val interdit = echecDe { api.login(url(), "admin", "secret", "Pixel") } as ServerException.Unauthorized
+        val refuse = echecDe { api.login(url(), "admin", "secret", "Pixel") } as ServerException.Unauthorized
+
+        assertEquals(403 to "password_sign_in_disabled", interdit.httpCode to interdit.code)
+        assertEquals(401 to null, refuse.httpCode to refuse.code)
     }
 
     @Test
@@ -180,6 +199,47 @@ class HttpServerApiTest {
         val error = echecDe { api.login(url(), "admin", "secret", "Pixel") }
 
         assertTrue(error.toString(), error is ServerException.Unexpected)
+    }
+
+    @Test
+    fun `une reponse illisible ne recopie aucun jeton dans l'exception`() = runTest {
+        // Le message de l'analyseur JSON cite le corps autour de la faute : le
+        // jeton y passerait, puis dans le journal (E2 de
+        // `docs/connexion-navigateur.md`). Le corps est tronqué juste après lui.
+        val tronque = """{"access_token":"wfa_jeton_factice","refresh_token":"wfr_jeton_factice","expires_in":"""
+        val appels = listOf<suspend () -> Unit>(
+            { api.login(url(), "admin", "secret", "Pixel") },
+            { api.refresh(url(), "wfr_ancien") },
+        )
+        appels.forEach { appel ->
+            server.enqueue(MockResponse().setBody(tronque))
+
+            val error = echecDe(appel)
+
+            assertTrue(error.toString(), error is ServerException.Unexpected)
+            val trace = error.stackTraceToString()
+            assertFalse(trace, trace.contains("jeton_factice"))
+        }
+    }
+
+    @Test
+    fun `les jetons ne paraissent dans aucun texte`() = runTest {
+        server.enqueue(MockResponse().setBody(AUTH_BODY))
+        val jetons = api.login(url(), "admin", "secret", "Pixel")
+        val session = ServerSession.Connected(
+            serverUrl = url(),
+            username = jetons.username,
+            accessToken = jetons.accessToken,
+            refreshToken = jetons.refreshToken,
+            deviceId = jetons.deviceId,
+            accessExpiresAtMs = 0L,
+        )
+
+        listOf(jetons.toString(), session.toString()).forEach { texte ->
+            assertTrue(texte, texte.contains("admin"))
+            assertFalse(texte, texte.contains(jetons.accessToken))
+            assertFalse(texte, texte.contains(jetons.refreshToken))
+        }
     }
 
     @Test

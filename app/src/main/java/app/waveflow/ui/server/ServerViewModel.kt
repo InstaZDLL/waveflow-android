@@ -183,11 +183,23 @@ class ServerViewModel(
     }
 
     private fun ServerException.toMessage(): String = when (this) {
-        is ServerException.Unauthorized -> "Identifiant ou mot de passe refusé."
+        is ServerException.Unauthorized -> refus()
         is ServerException.Rejected -> message ?: "Requête refusée par le serveur."
         is ServerException.Unreachable -> "Serveur injoignable. Vérifiez l'adresse et le réseau."
         is ServerException.Redirected -> conseilDAdresse()
         is ServerException.Unexpected -> "Le serveur a répondu de façon inattendue."
+    }
+
+    /**
+     * Un `403` ne juge pas les identifiants : le serveur n'en rend qu'un à cet
+     * appel, quand il n'accepte que son fournisseur d'identité ; tout autre
+     * vient d'un relais (`docs/connexion-navigateur.md`, F1).
+     */
+    private fun ServerException.Unauthorized.refus(): String = when {
+        httpCode != HTTP_INTERDIT -> "Identifiant ou mot de passe refusé."
+        code == MOT_DE_PASSE_DESACTIVE ->
+            "Ce serveur n'accepte pas de mot de passe. Connectez-vous avec votre fournisseur d'identité."
+        else -> "L'accès au serveur est refusé, peut-être par un relais placé devant lui."
     }
 
     /**
@@ -201,6 +213,10 @@ class ServerViewModel(
 
     companion object {
         private const val TAG = "ServerViewModel"
+        private const val HTTP_INTERDIT = 403
+
+        /** Le `code` du serveur quand il n'accepte que son fournisseur d'identité. */
+        private const val MOT_DE_PASSE_DESACTIVE = "password_sign_in_disabled"
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
