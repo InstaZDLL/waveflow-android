@@ -64,12 +64,13 @@ internal fun EchecDuNavigateur.message(): String = when (this) {
     EchecDuNavigateur.Expiree -> "La demande a expiré."
     is EchecDuNavigateur.EmetteurNonConfirme ->
         "Rien ne confirme que la réponse vient de ${hoteAnnonce(serverUrl)}. Connexion arrêtée. " +
-            // Seul le navigateur a pu passer en HTTPS (D9). Tiré de l'adresse
-            // saisie, jamais de celle que la réponse nomme.
+            // Recommencer tout de suite reprendrait la même annonce : seul ce
+            // bouton la fait relire (D9). En HTTP, le navigateur a pu passer
+            // seul en HTTPS ; tiré de l'adresse saisie, jamais du retour.
             if (serverUrl.trim().startsWith("http://", ignoreCase = true)) {
-                "Si ce serveur est en https, saisissez son adresse avec https://."
+                "Si ce serveur est en https, touchez « Changer d'adresse » et saisissez-la avec https://."
             } else {
-                "Vérifiez l'adresse du serveur, puis recommencez."
+                "Touchez « Changer d'adresse », vérifiez-la, puis recommencez."
             }
     EchecDuNavigateur.AucunNavigateur -> "Aucun navigateur n'a pu s'ouvrir sur cet appareil."
     EchecDuNavigateur.DemandeNonEcrite -> "La demande n'a pas pu être enregistrée sur l'appareil."

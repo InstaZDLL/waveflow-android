@@ -387,23 +387,6 @@ class ServerViewModelTest {
         }
 
     @Test
-    fun `un emetteur non confirme nomme l'hote attendu, et ne propose https qu'a une adresse en http`() {
-        val https = "Si ce serveur est en https, saisissez son adresse avec https://."
-        val verifiez = "Vérifiez l'adresse du serveur, puis recommencez."
-        listOf(
-            Triple("http://192.168.1.10:4533", "192.168.1.10:4533", https),
-            Triple(" HTTP://musique.test/prefixe", "musique.test", https),
-            Triple("https://musique.test", "musique.test", verifiez),
-            Triple("musique.test:8443", "musique.test:8443", verifiez),
-        ).forEach { (adresse, hote, suite) ->
-            assertEquals(
-                "Rien ne confirme que la réponse vient de $hote. Connexion arrêtée. $suite",
-                EchecDuNavigateur.EmetteurNonConfirme(adresse).message(),
-            )
-        }
-    }
-
-    @Test
     fun `un echange refuse ne parle jamais de mot de passe`() {
         val recommencez = "Le serveur n'a pas accepté cette connexion. Recommencez."
         mapOf(

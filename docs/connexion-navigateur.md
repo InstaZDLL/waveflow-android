@@ -338,10 +338,13 @@ donc avant tout envoi au serveur :
 **D9 — Le message du refus** nomme l'hôte attendu, jamais celui reçu, qui est un
 texte venu du dehors : « Rien ne confirme que la réponse vient de *hôte*.
 Connexion arrêtée. » S'y ajoute, selon l'adresse de la demande :
-- en `http` : « Si ce serveur est en https, saisissez son adresse avec
-  https://. » C'est le cas honnête d'un navigateur passé seul en `https`, par son
+- en `http` : « Si ce serveur est en https, touchez « Changer d'adresse » et
+  saisissez-la avec https://. » C'est le cas honnête d'un navigateur passé seul en `https`, par son
   propre réglage ou par un relais qui ne redirige que les pages ;
-- en `https` : « Vérifiez l'adresse du serveur, puis recommencez. »
+- en `https` : « Touchez « Changer d'adresse », vérifiez-la, puis recommencez. »
+
+Ce geste, suivi de « Continuer », relit aussi ce que le serveur annonce ;
+toucher de nouveau le bouton du navigateur garderait l'annonce précédente (C2).
 
 L'application n'adopte ni ne propose jamais l'adresse nommée par le retour.
 Quand le serveur redirige l'appel de « Continuer », A3 a déjà proposé `https`
