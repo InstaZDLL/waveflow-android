@@ -214,11 +214,12 @@ class ConnexionParNavigateur(
      * reconnu, et avant l'issue (D8). À n'appeler que sous le verrou.
      */
     private suspend fun conclure(retour: RetourDuNavigateur): Boolean {
-        val attendue = demandeDe(retour) ?: return false
-        val confirmee = attendue.confirmeePar(retour.emetteurs)
         val issue = retour.issue
         // Ni code ni erreur lisibles, d'un émetteur admis : rien ne change (D3).
-        if (confirmee && issue == null) return false
+        val attendue = demandeDe(retour)
+            ?.takeUnless { issue == null && it.confirmeePar(retour.emetteurs) }
+            ?: return false
+        val confirmee = attendue.confirmeePar(retour.emetteurs)
         if (session.session.value is ServerSession.Connected) {
             if (retirer(attendue)) _etat.value = EtatDuNavigateur.Aucun
             return false
