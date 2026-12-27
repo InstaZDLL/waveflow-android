@@ -12,6 +12,7 @@ import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.FauxPodcastsApi
 import app.waveflow.testing.MainDispatcherRule
+import app.waveflow.testing.changerDeCompte
 import app.waveflow.testing.podcastChannel
 import app.waveflow.testing.podcastEpisode
 import kotlinx.coroutines.CompletableDeferred
@@ -133,7 +134,7 @@ class PodcastsViewModelTest {
             assertNull(vm.vue.value.apercu)
             assertTrue(vm.vue.value.derniersParus.isEmpty())
 
-            sessions.connect("https://autre.test", "invite", password = "secret")
+            sessions.changerDeCompte("https://autre.test", "invite", password = "secret")
             advanceUntilIdle()
             assertEquals(listOf("https://autre.test"), vm.vue.value.abonnements.map { it.title })
         }
@@ -149,7 +150,7 @@ class PodcastsViewModelTest {
             advanceUntilIdle()
             assertEquals("abonnement-1", vm.page.value.detail?.abonnement?.id)
 
-            sessions.connect(connected.serverUrl, "invite", password = "secret")
+            sessions.changerDeCompte(connected.serverUrl, "invite", password = "secret")
             advanceUntilIdle()
 
             assertEquals(2, api.appels.count { it == "abonnement abonnement-1" })
@@ -165,7 +166,7 @@ class PodcastsViewModelTest {
             vm.ouvrirAbonnement("abonnement-1")
             advanceUntilIdle()
 
-            sessions.connect("https://autre.test", "admin", password = "secret")
+            sessions.changerDeCompte("https://autre.test", "admin", password = "secret")
             advanceUntilIdle()
 
             assertTrue(vm.page.value.autreServeur)
@@ -226,7 +227,7 @@ class PodcastsViewModelTest {
             val presente = MutableStateFlow<ServerSession>(connected)
             val vm = PodcastsViewModel(PodcastsRepository(api, sessions, PositionsDesEpisodes()), presente)
             advanceUntilIdle()
-            sessions.connect(connected.serverUrl, "invite", password = "secret")
+            sessions.changerDeCompte(connected.serverUrl, "invite", password = "secret")
             advanceUntilIdle()
 
             vm.actualiser()
@@ -440,7 +441,7 @@ class PodcastsViewModelTest {
             api.pendantLAppel = { if (it.startsWith("sAbonner")) porte.await() }
             vm.sAbonner("https://flux.test/rss")
 
-            sessions.connect(connected.serverUrl, "invite", password = "secret")
+            sessions.changerDeCompte(connected.serverUrl, "invite", password = "secret")
             advanceUntilIdle()
             porte.complete(Unit)
             advanceUntilIdle()

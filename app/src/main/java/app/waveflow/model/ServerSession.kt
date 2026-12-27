@@ -31,5 +31,10 @@ sealed interface ServerSession {
         val refreshToken: String,
         val deviceId: String,
         val accessExpiresAtMs: Long,
-    ) : ServerSession
+    ) : ServerSession {
+        /** Sans les jetons : ce texte peut finir dans un journal (E2 de `docs/connexion-navigateur.md`). */
+        override fun toString(): String =
+            "Connected(serverUrl=$serverUrl, username=$username, deviceId=$deviceId, " +
+                "accessExpiresAtMs=$accessExpiresAtMs, jetons masqués)"
+    }
 }

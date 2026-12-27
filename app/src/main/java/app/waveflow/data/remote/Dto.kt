@@ -43,6 +43,28 @@ internal data class UserResponse(
     val role: String,
 )
 
+/** `GET /api/v2/web/auth/methods` ; `oidc` est nul sans fournisseur d'identité. */
+@Serializable
+internal data class MethodesResponse(
+    val password: Boolean,
+    val oidc: OidcResponse? = null,
+)
+
+@Serializable
+internal data class OidcResponse(
+    val name: String = "",
+    @SerialName("available_here") val availableHere: Boolean = true,
+)
+
+/** `POST /api/v2/oauth/token`. Pas une `data class` : son texte dirait le code et le vérificateur. */
+@Serializable
+internal class EchangeRequest(
+    val code: String,
+    @SerialName("code_verifier") val codeVerifier: String,
+    @SerialName("client_id") val clientId: String,
+    @SerialName("redirect_uri") val redirectUri: String,
+)
+
 /** Corps d'erreur du serveur : `{"code": "...", "message": "..."}`. */
 @Serializable
 internal data class ErrorBody(

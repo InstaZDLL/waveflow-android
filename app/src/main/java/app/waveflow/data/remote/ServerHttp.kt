@@ -79,12 +79,15 @@ class ServerHttp(
      * réponses, un `408`, ou un `503` qui demande de reprendre sans délai, et
      * une connexion tombée pendant l'envoi : un corps qui ne se rejoue pas
      * l'en empêche, et la réponse revient telle quelle à l'appelant.
+     *
+     * @param accessToken `null` pour un appel qui n'en a pas encore : l'échange
+     *   du code d'une connexion.
      */
     suspend fun postUneFois(
         serverUrl: String,
         path: String,
         body: String,
-        accessToken: String,
+        accessToken: String? = null,
     ): String = execute(serverUrl, path, accessToken) {
         post(body.toRequestBody(JSON_MEDIA_TYPE).nonRejouable())
     }
@@ -254,9 +257,8 @@ class ServerHttp(
             coupure = coupe
             ""
         }
-        val message = runCatching { json.decodeFromString<ErrorBody>(raw).message }
-            .getOrNull()
-            ?: raw.ifBlank { "Erreur $code" }
+        val erreur = runCatching { json.decodeFromString<ErrorBody>(raw) }.getOrNull()
+        val message = erreur?.message ?: raw.ifBlank { "Erreur $code" }
 
         return when (code) {
             in DEPLACEMENTS -> ServerException.Redirected(
@@ -265,12 +267,12 @@ class ServerHttp(
                 adresseHttps(serverUrl, depart = request.url, location = header("Location")),
                 coupure,
             )
-            401, 403 -> ServerException.Unauthorized(message, coupure)
+            401, 403 -> ServerException.Unauthorized(message, coupure, httpCode = code, code = erreur?.code)
             in 400..499 -> ServerException.Rejected(
                 message,
                 httpCode = code,
                 cause = coupure,
-                code = runCatching { json.decodeFromString<ErrorBody>(raw).code }.getOrNull(),
+                code = erreur?.code,
             )
             else -> ServerException.Unexpected(message, coupure, httpCode = code)
         }

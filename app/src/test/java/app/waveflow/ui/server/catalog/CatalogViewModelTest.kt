@@ -11,8 +11,11 @@ import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.MainDispatcherRule
 import app.waveflow.testing.PagingCatalogApi
+import app.waveflow.testing.changerDeCompte
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -272,11 +275,11 @@ class CatalogViewModelTest {
             viewModel.openAlbum("id-1")
             viewModel.openArtist("artiste-1")
             advanceUntilIdle()
-            sessions.connect("https://autre.test", connected.username, password = "secret")
+            remplacer(sessions, "https://autre.test", connected.username, password = "secret")
             advanceUntilIdle()
             val detailsAvant = catalog.detailCalls
 
-            sessions.connect("https://autre.test", "invite", password = "secret")
+            remplacer(sessions, "https://autre.test", "invite", password = "secret")
             advanceUntilIdle()
 
             assertEquals("invite", (sessions.session.value as ServerSession.Connected).username)
@@ -298,15 +301,15 @@ class CatalogViewModelTest {
             viewModel.openAlbum("id-1")
             viewModel.openArtist("artiste-1")
             advanceUntilIdle()
-            sessions.connect("https://autre.test", connected.username, password = "secret")
+            remplacer(sessions, "https://autre.test", connected.username, password = "secret")
             advanceUntilIdle()
             sessions.disconnect()
             advanceUntilIdle()
-            sessions.connect("https://autre.test", connected.username, password = "secret")
+            remplacer(sessions, "https://autre.test", connected.username, password = "secret")
             advanceUntilIdle()
             val detailsAvant = catalog.detailCalls
 
-            sessions.connect("https://autre.test", "invite", password = "secret")
+            remplacer(sessions, "https://autre.test", "invite", password = "secret")
             advanceUntilIdle()
 
             assertEquals("aucun détail de l'ancien serveur n'est demandé au nouveau", detailsAvant, catalog.detailCalls)
@@ -315,11 +318,23 @@ class CatalogViewModelTest {
         }
 
     /**
-     * Une session qui en remplace une autre sans passer par la déconnexion
-     * (#136), par `ServerSessionRepository.connect` comme depuis la vue
-     * Serveur : rien de l'ancien compte ne doit rester, et ce qui se relit se
-     * demande au nouveau. Le serveur et l'utilisateur se changent chacun seul :
-     * l'un ou l'autre suffit à faire un autre compte.
+     * Ferme la session et en ouvre une autre d'un trait. Un `StateFlow` ne
+     * garde que sa dernière valeur : lancé ainsi, le ViewModel ne reprend la
+     * main qu'à la fin, et passe d'un compte à l'autre sans voir l'entre-deux.
+     */
+    private suspend fun TestScope.remplacer(
+        sessions: ServerSessionRepository,
+        serverUrl: String,
+        username: String,
+        password: String,
+    ) = launch { sessions.changerDeCompte(serverUrl, username, password) }.join()
+
+    /**
+     * Une session qui en remplace une autre sans que le ViewModel voie la
+     * déconnexion entre les deux (#136, voir [remplacer]) : rien de l'ancien
+     * compte ne doit rester, et ce qui se relit se demande au nouveau. Le
+     * serveur et l'utilisateur se changent chacun seul : l'un ou l'autre suffit
+     * à faire un autre compte.
      *
      * @param detail ce que devient l'album et l'artiste ouverts, d'après le
      *   nombre de détails demandés depuis le changement et le nom du nouveau
@@ -345,7 +360,7 @@ class CatalogViewModelTest {
         val avant = catalog.requests.size
         val detailsAvant = catalog.detailCalls
 
-        sessions.connect(serverUrl, username, password = "secret")
+        remplacer(sessions, serverUrl, username, password = "secret")
         advanceUntilIdle()
 
         val session = sessions.session.value as ServerSession.Connected
@@ -587,7 +602,7 @@ class CatalogViewModelTest {
             assertEquals(0, viewModel.radios.value.items.size)
             assertFalse("de nouveau jamais lue", viewModel.radios.value.endReached)
 
-            sessions.connect("https://autre.test", "invite", password = "secret")
+            remplacer(sessions, "https://autre.test", "invite", password = "secret")
             advanceUntilIdle()
             val session = sessions.session.value as ServerSession.Connected
             assertEquals(

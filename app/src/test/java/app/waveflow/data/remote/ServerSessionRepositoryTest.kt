@@ -118,10 +118,8 @@ class ServerSessionRepositoryTest {
     }
 
     @Test
-    fun `une connexion refusee laisse la session precedente intacte`() = runTest {
-        val store = FakeSessionStore(stored = connectedSession())
-        val api = FakeServerApi(loginFailure = ServerException.Unauthorized("refusé"))
-        val repository = repository(api = api, store = store)
+    fun `une connexion refusee remonte et n'ouvre rien`() = runTest {
+        val repository = repository(api = FakeServerApi(loginFailure = ServerException.Unauthorized("refusé")))
         repository.restore()
 
         val error = runCatching {
@@ -129,7 +127,29 @@ class ServerSessionRepositoryTest {
         }.exceptionOrNull()
 
         assertTrue(error is ServerException.Unauthorized)
-        assertEquals(connectedSession(), repository.session.value)
+        assertEquals(ServerSession.Disconnected, repository.session.value)
+    }
+
+    @Test
+    fun `une session ouverte n'est jamais remplacee, meme pas encore relue`() = runTest {
+        // D7 de `docs/connexion-navigateur.md`. Avant la relecture, seul le
+        // disque sait qu'une session est ouverte.
+        listOf(true, false).forEach { relue ->
+            val store = FakeSessionStore(stored = connectedSession())
+            val api = FakeServerApi()
+            val repository = repository(api = api, store = store)
+            if (relue) repository.restore()
+
+            val error = runCatching {
+                repository.connect("https://autre.test", "bruno", "secret")
+            }.exceptionOrNull()
+
+            assertTrue("relue : $relue", error is ServerException.Rejected)
+            assertNull("rien ne part au serveur", api.lastDeviceName)
+            assertNull("rien ne s'écrit", store.written)
+            assertEquals("la session reste", connectedSession(), store.read())
+            if (relue) assertEquals(connectedSession(), repository.session.value)
+        }
     }
 
     @Test

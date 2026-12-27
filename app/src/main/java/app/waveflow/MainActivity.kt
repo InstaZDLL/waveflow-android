@@ -32,13 +32,18 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -68,6 +73,7 @@ import app.waveflow.ui.navigation.currentShellLayout
 import app.waveflow.ui.navigation.openTabAsState
 import app.waveflow.ui.navigation.rememberTabNavController
 import app.waveflow.ui.navigation.selectLibraryTab
+import app.waveflow.ui.navigation.selectLibraryTabRoot
 import app.waveflow.ui.navigation.selectTab
 import app.waveflow.ui.navigation.showsTopBar
 import app.waveflow.ui.navigation.topBarTitle
@@ -107,6 +113,7 @@ import app.waveflow.ui.podcasts.podcastActions
 import app.waveflow.ui.quality.StreamQualityViewModel
 import app.waveflow.ui.search.SearchScreen
 import app.waveflow.ui.search.SearchViewModel
+import app.waveflow.ui.server.ActionsDeConnexion
 import app.waveflow.ui.server.ServerAccountScreen
 import app.waveflow.ui.server.ServerSignInScreen
 import app.waveflow.ui.server.ServerViewModel
@@ -117,10 +124,13 @@ import app.waveflow.ui.server.catalog.RemoteAlbumScreen
 import app.waveflow.ui.server.catalog.RemoteArtistScreen
 import app.waveflow.ui.server.catalog.ServerCatalogScreen
 import app.waveflow.ui.server.openServerFromSettings
+import app.waveflow.ui.server.ouvrirDansLeNavigateur
 import app.waveflow.ui.settings.SettingsScreen
 import app.waveflow.ui.settings.SettingsViewModel
 import app.waveflow.ui.theme.SystemBarsFollowTheme
 import app.waveflow.ui.theme.WaveFlowTheme
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
 
@@ -131,13 +141,16 @@ class MainActivity : ComponentActivity() {
      */
     private val playerViewModel: PlayerViewModel by viewModels { PlayerViewModel.Factory }
 
+    /** Le même que celui que compose [WaveFlowRoot], comme le lecteur : il attend le retour du navigateur. */
+    private val serverViewModel: ServerViewModel by viewModels { ServerViewModel.Factory }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Une activité recréée (rotation, retour d'un processus tué) garde
         // l'intention qui l'a lancée : la demande vocale a déjà été relayée.
         // Rouverte depuis les récents, elle la reçoit aussi, marquée cette
         // fois : `voiceRequestOf` l'écarte.
-        if (savedInstanceState == null) relayVoiceSearch(intent)
+        if (savedInstanceState == null) relayer(intent)
         enableEdgeToEdge()
         setContent {
             // Au-dessus du thème, et non dans un écran : le choix habille toute
@@ -161,7 +174,11 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Le retour au premier plan relève les données personnelles (D10 de
         // `docs/donnees-personnelles.md`) : pas de minuteur, ni de socket.
-        (application as WaveFlowApp).container.releveDesDonnees.reveiller()
+        val container = (application as WaveFlowApp).container
+        container.releveDesDonnees.reveiller()
+        // Une connexion laissée en attente au navigateur a pu expirer
+        // (C5 de `docs/connexion-navigateur.md`).
+        container.connexionParNavigateur.auPremierPlan()
     }
 
     override fun onResume() {
@@ -177,7 +194,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        relayer(intent)
+    }
+
+    private fun relayer(intent: Intent?) {
         relayVoiceSearch(intent)
+        if (demandeLeServeur(intent)) serverViewModel.revenuDuNavigateur()
     }
 
     /**
@@ -192,6 +214,38 @@ class MainActivity : ComponentActivity() {
      */
     private fun relayVoiceSearch(intent: Intent?) {
         voiceRequestOf(intent)?.let(playerViewModel::playFromSearch)
+    }
+}
+
+/**
+ * Ouvre dans le navigateur les pages de connexion, et mène au retour à la vue
+ * Serveur, où que l'on ait été, le lecteur plein écran et les feuilles compris
+ * (D6 de `docs/connexion-navigateur.md`).
+ */
+@Composable
+private fun AllerRetourAuNavigateur(
+    serverViewModel: ServerViewModel,
+    navController: NavHostController,
+    onRetour: () -> Unit,
+) {
+    val auRetour by rememberUpdatedState(onRetour)
+    LaunchedEffect(serverViewModel, navController) {
+        serverViewModel.retours.collect {
+            // À froid, la pile ne naît qu'avec le `NavHost`, après cet effet.
+            val _ = navController.currentBackStackEntryFlow.first()
+            auRetour()
+            navController.selectLibraryTabRoot(LibraryTab.Server)
+        }
+    }
+
+    val context = LocalContext.current
+    val cycleDeVie = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(serverViewModel, context, cycleDeVie) {
+        cycleDeVie.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            serverViewModel.pageAOuvrir.filterNotNull().collect {
+                serverViewModel.ouvrirLaPage { page -> ouvrirDansLeNavigateur(context, page) }
+            }
+        }
     }
 }
 
@@ -349,6 +403,17 @@ private fun WaveFlowRoot(
     val lyricsVisibility = remember(playerViewModel) { LyricsVisibility(playerViewModel::lyricsOnScreen) }
     // La file entière, ouverte depuis le panneau de lecture.
     var queueOpen by rememberSaveable { mutableStateOf(false) }
+    AllerRetourAuNavigateur(
+        serverViewModel,
+        navController,
+        // Tout ce qui se pose par-dessus les destinations.
+        onRetour = {
+            playerExpanded = false
+            queueOpen = false
+            songToAdd = null
+            pisteAAjouterAuServeur = null
+        },
+    )
     val nowPlayingActions = NowPlayingActions(
         onCollapse = { playerExpanded = false },
         onTogglePlayPause = playerViewModel::togglePlayPause,
@@ -597,7 +662,14 @@ private fun WaveFlowRoot(
                         if (connected == null) {
                             ServerSignInScreen(
                                 state = serverState,
-                                onConnect = serverViewModel::connect,
+                                actions = ActionsDeConnexion(
+                                    onChercher = serverViewModel::chercher,
+                                    onChangerDAdresse = serverViewModel::changerDAdresse,
+                                    onConnect = serverViewModel::connect,
+                                    onNavigateur = serverViewModel::ouvrirLeNavigateur,
+                                    onRouvrir = serverViewModel::rouvrir,
+                                    onAnnuler = serverViewModel::annuler,
+                                ),
                                 onSelectTab = navController::selectLibraryTab,
                             )
                         } else {

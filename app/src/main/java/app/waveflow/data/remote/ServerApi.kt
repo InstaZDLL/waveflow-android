@@ -20,6 +20,21 @@ interface ServerApi {
     ): AuthTokens
 
     /**
+     * `GET /api/v2/web/auth/methods` : par quoi ce serveur laisse entrer. Un
+     * serveur antérieur à la v2.4.0 répond `404`
+     * (`docs/connexion-navigateur.md`, A1 et A2).
+     */
+    suspend fun methodes(serverUrl: String): MethodesDuServeur
+
+    /**
+     * `POST /api/v2/oauth/token` : échange le [code] rendu par le navigateur
+     * contre une session. Le serveur le dépense à la première présentation :
+     * l'appel ne part qu'une fois (E1). Ni le code, ni [verificateur], ni le
+     * corps de la réponse ne passent dans l'exception d'un échec (E2).
+     */
+    suspend fun echanger(serverUrl: String, code: String, verificateur: String): AuthTokens
+
+    /**
      * `POST /api/v2/auth/refresh`.
      *
      * Le serveur invalide [refreshToken] dès qu'il répond : la réponse perdue
@@ -37,6 +52,14 @@ interface ServerApi {
     suspend fun logout(serverUrl: String, accessToken: String)
 }
 
+/**
+ * Ce que le serveur dit de ses connexions.
+ *
+ * @property fournisseur le nom du fournisseur d'identité, tel que le serveur
+ *   l'écrit ; `null` s'il n'en a pas, ou s'il ne s'offre pas à cette adresse.
+ */
+data class MethodesDuServeur(val motDePasse: Boolean, val fournisseur: String?)
+
 /** Jetons renvoyés par une connexion ou un renouvellement. */
 data class AuthTokens(
     val accessToken: String,
@@ -45,7 +68,10 @@ data class AuthTokens(
     val deviceId: String,
     /** Durée de vie de [accessToken], en secondes, à compter de la réception. */
     val expiresInSeconds: Long,
-)
+) {
+    /** Sans les jetons : ce texte peut finir dans un journal (E2 de `docs/connexion-navigateur.md`). */
+    override fun toString(): String = "AuthTokens(username=$username, deviceId=$deviceId, jetons masqués)"
+}
 
 /**
  * Un appel qui n'a pas abouti.
@@ -58,8 +84,24 @@ sealed class ServerException(
     cause: Throwable? = null,
 ) : Exception(message, cause) {
 
-    /** Identifiants refusés, ou jeton de rafraîchissement périmé. */
-    class Unauthorized(message: String, cause: Throwable? = null) : ServerException(message, cause)
+    /**
+     * Identifiants refusés, ou jeton de rafraîchissement périmé.
+     *
+     * Un `401` et un `403` se traitent partout de même, sauf à la connexion :
+     * elle les distingue par [httpCode] et [code]
+     * (`docs/connexion-navigateur.md`, F1 et F3).
+     *
+     * @property httpCode le code de la réponse, `null` pour un refus du client
+     *   lui-même.
+     * @property code le `code` du corps d'erreur du serveur, quand il en a
+     *   rendu un.
+     */
+    class Unauthorized(
+        message: String,
+        cause: Throwable? = null,
+        val httpCode: Int? = null,
+        val code: String? = null,
+    ) : ServerException(message, cause)
 
     /**
      * Requête rejetée : adresse mal formée, nom d'appareil vide.

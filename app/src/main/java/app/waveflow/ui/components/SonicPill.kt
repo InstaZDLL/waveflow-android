@@ -57,6 +57,8 @@ import app.waveflow.ui.theme.WaveFlowTheme
  *   Playing, posée entre le sillage et les commandes, en a besoin (#135).
  * @param description ce que dit le lecteur d'écran, quand l'étiquette seule ne
  *   suffit pas (« Tout voir » → « Voir tous les albums »).
+ * @param maxLines les lignes que peut prendre l'étiquette, si elle vient
+ *   d'ailleurs (le nom d'un fournisseur d'identité).
  */
 @Composable
 fun SonicPill(
@@ -68,6 +70,7 @@ fun SonicPill(
     compact: Boolean = false,
     fullTouchTarget: Boolean = false,
     description: String? = null,
+    maxLines: Int = 1,
 ) {
     val colors = WaveFlowTheme.colors
     val encre = if (selected == true) colors.accent else colors.ink2
@@ -95,6 +98,7 @@ fun SonicPill(
                 icon = icon,
                 compact = compact,
                 encre = encre,
+                maxLines = maxLines,
                 modifier = Modifier
                     .clip(WaveFlowTheme.shapes.pill)
                     .background(colors.surface)
@@ -114,7 +118,7 @@ fun SonicPill(
             // Le `Surface(onClick)` de material3 ne pose pas le rôle.
             modifier = modifier.then(etat),
         ) {
-            PillContent(text = text, icon = icon, compact = compact, encre = encre)
+            PillContent(text = text, icon = icon, compact = compact, encre = encre, maxLines = maxLines)
         }
     }
 }
@@ -126,6 +130,7 @@ private fun PillContent(
     icon: ImageVector?,
     compact: Boolean,
     encre: Color,
+    maxLines: Int,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -151,7 +156,7 @@ private fun PillContent(
             // Une étiquette trop longue (« Ensuite · » et un titre,
             // une grande police) finit par « … » : coupée net, elle
             // tombait au dernier mot entier et semblait complète.
-            maxLines = 1,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
     }

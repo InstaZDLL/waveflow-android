@@ -5,6 +5,7 @@ import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.FauxPodcastsApi
+import app.waveflow.testing.changerDeCompte
 import app.waveflow.testing.podcastChannel
 import app.waveflow.testing.podcastEpisode
 import kotlinx.coroutines.CompletableDeferred
@@ -112,7 +113,8 @@ class PodcastsRepositoryTest {
         api.jetonsRefuses += "wfa_0"
         val (depot, sessions) = depot()
         // Pendant le premier essai, un autre compte du même serveur se connecte.
-        api.pendantLAppel = { if (api.appels.size == 1) sessions.connect("https://musique.test", "invite", "secret") }
+        api.pendantLAppel =
+            { if (api.appels.size == 1) sessions.changerDeCompte("https://musique.test", "invite", "secret") }
 
         val echec = runCatching { depot.seDesabonner(compte, "abonnement-1") }.exceptionOrNull()
 
@@ -128,7 +130,7 @@ class PodcastsRepositoryTest {
         val porte = CompletableDeferred<Unit>()
         serveur.loginGate = porte
         // Une connexion tient la session pendant que l'écriture est demandée.
-        val connexion = launch { sessions.connect("https://musique.test", "invite", "secret") }
+        val connexion = launch { sessions.changerDeCompte("https://musique.test", "invite", "secret") }
         runCurrent()
         val ecriture = async { runCatching { depot.actualiser(compte) }.exceptionOrNull() }
         runCurrent()

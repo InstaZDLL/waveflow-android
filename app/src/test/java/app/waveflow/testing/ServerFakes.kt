@@ -2,8 +2,12 @@ package app.waveflow.testing
 
 import app.waveflow.data.remote.AuthTokens
 import app.waveflow.data.remote.CatalogApi
+import app.waveflow.data.remote.ConnexionParNavigateur
+import app.waveflow.data.remote.DemandeDeConnexion
+import app.waveflow.data.remote.MethodesDuServeur
 import app.waveflow.data.remote.ServerApi
 import app.waveflow.data.remote.ServerException
+import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.SessionStore
 import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.model.Lyrics
@@ -17,6 +21,9 @@ import app.waveflow.model.RemoteSong
 import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamRendering
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Serveur simulé.
@@ -52,8 +59,33 @@ class FakeServerApi(
     var revokedAccessToken: String? = null
         private set
 
+    /** Ce que rend [methodes], ou l'exception qu'il lève. */
+    var methodes: Result<MethodesDuServeur> = Result.success(MethodesDuServeur(motDePasse = true, fournisseur = null))
+
+    /** Si non nul, `methodes` attend ce signal. */
+    var methodesGate: CompletableDeferred<Unit>? = null
+
+    /** Les échanges demandés : l'adresse, le code et le vérificateur de chacun. */
+    val echanges = mutableListOf<Triple<String, String, String>>()
+    var echangeFailure: Throwable? = null
+
+    /** Si non nul, `echanger` attend ce signal : l'échange tient la session pendant ce temps. */
+    var echangeGate: CompletableDeferred<Unit>? = null
+
     private var generation = 0
     private var username = "admin"
+
+    override suspend fun methodes(serverUrl: String): MethodesDuServeur {
+        methodesGate?.await()
+        return methodes.getOrThrow()
+    }
+
+    override suspend fun echanger(serverUrl: String, code: String, verificateur: String): AuthTokens {
+        echanges += Triple(serverUrl, code, verificateur)
+        echangeGate?.await()
+        echangeFailure?.let { throw it }
+        return nextTokens(username)
+    }
 
     override suspend fun login(
         serverUrl: String,
@@ -497,6 +529,7 @@ class FakeSessionStore(
             is ServerSession.Connected -> {
                 writeFailure?.let { throw it }
                 fermees = fermees - cleDuCompte(session.serverUrl, session.username)
+                demande = null
                 stored = session
                 written = session
                 acquittement?.await()
@@ -529,4 +562,58 @@ class FakeSessionStore(
         fermees = fermees - comptes
         acquittement?.await()
     }
+
+    /** La demande de connexion sur le disque ; un test peut l'y poser avant le démarrage. */
+    var demande: DemandeDeConnexion? = null
+
+    /** Si non nul, l'écriture d'une demande attend ce signal avant d'atteindre le disque. */
+    var demandeGate: CompletableDeferred<Unit>? = null
+
+    /** Combien de demandes sont parties s'écrire, abouties ou non. */
+    var demandesEcrites = 0
+        private set
+
+    /** Si non nul, un retrait attend ce signal avant d'atteindre le disque. */
+    var retraitGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun demandeDeConnexion(): DemandeDeConnexion? = demande
+
+    override suspend fun ecrireLaDemande(demande: DemandeDeConnexion) {
+        demandesEcrites++
+        demandeGate?.await()
+        writeFailure?.let { throw it }
+        this.demande = demande
+    }
+
+    override suspend fun retirerLaDemande() {
+        retraitGate?.await()
+        writeFailure?.let { throw it }
+        demande = null
+    }
 }
+
+/**
+ * Passe à un autre compte comme l'application le permet : une session ouverte
+ * n'est jamais remplacée, il faut d'abord la fermer
+ * (`docs/connexion-navigateur.md`, D7).
+ */
+suspend fun ServerSessionRepository.changerDeCompte(serverUrl: String, username: String, password: String) {
+    disconnect()
+    connect(serverUrl, username, password)
+}
+
+/** La connexion par le navigateur sur [session], déjà relue ; [api] et [store] sont à partager avec elle. */
+fun connexionDeTest(
+    session: ServerSessionRepository,
+    dispatcher: CoroutineDispatcher,
+    api: ServerApi = FakeServerApi(),
+    store: SessionStore = FakeSessionStore(),
+    now: () -> Long = { 0L },
+) = ConnexionParNavigateur(
+    api = api,
+    store = store,
+    session = session,
+    appareil = "Pixel de test",
+    portee = CoroutineScope(SupervisorJob() + dispatcher),
+    now = now,
+)

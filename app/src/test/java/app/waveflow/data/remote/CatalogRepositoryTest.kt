@@ -5,6 +5,7 @@ import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeCatalogApi
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
+import app.waveflow.testing.changerDeCompte
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -136,7 +137,7 @@ class CatalogRepositoryTest {
         catalog.pendantLAppel = {
             // Une seule fois : c'est la bascule qu'on veut, pas une boucle.
             catalog.pendantLAppel = null
-            sessions.connect("https://ailleurs.test", "autre", "secret")
+            sessions.changerDeCompte("https://ailleurs.test", "autre", "secret")
         }
         val repository = CatalogRepository(catalog, sessions)
 
@@ -155,7 +156,7 @@ class CatalogRepositoryTest {
         val sessions = connectedSessionRepository()
         catalog.pendantLAppel = {
             catalog.pendantLAppel = null
-            sessions.connect("https://musique.test", "bruno", "secret")
+            sessions.changerDeCompte("https://musique.test", "bruno", "secret")
         }
         val repository = CatalogRepository(catalog, sessions)
 
