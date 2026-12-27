@@ -271,7 +271,8 @@ class ServerViewModelTest {
             maintenant = 15 * 60_000L
             val ecriture = CompletableDeferred<Unit>()
             store.demandeGate = ecriture
-            viewModel.rouvrir()
+            // Le second appui est ignoré : « Annuler » vise la seule en cours.
+            repeat(2) { viewModel.rouvrir() }
             viewModel.annuler()
             ecriture.complete(Unit)
             advanceUntilIdle()
