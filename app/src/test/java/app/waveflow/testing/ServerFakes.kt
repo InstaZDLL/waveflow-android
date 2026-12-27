@@ -2,6 +2,7 @@ package app.waveflow.testing
 
 import app.waveflow.data.remote.AuthTokens
 import app.waveflow.data.remote.CatalogApi
+import app.waveflow.data.remote.MethodesDuServeur
 import app.waveflow.data.remote.ServerApi
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.SessionStore
@@ -52,8 +53,33 @@ class FakeServerApi(
     var revokedAccessToken: String? = null
         private set
 
+    /** Ce que rend [methodes], ou l'exception qu'il lève. */
+    var methodes: Result<MethodesDuServeur> = Result.success(MethodesDuServeur(motDePasse = true, fournisseur = null))
+
+    /** Si non nul, `methodes` attend ce signal. */
+    var methodesGate: CompletableDeferred<Unit>? = null
+
+    /** Les échanges demandés : l'adresse, le code et le vérificateur de chacun. */
+    val echanges = mutableListOf<Triple<String, String, String>>()
+    var echangeFailure: Throwable? = null
+
+    /** Si non nul, `echanger` attend ce signal : l'échange tient la session pendant ce temps. */
+    var echangeGate: CompletableDeferred<Unit>? = null
+
     private var generation = 0
     private var username = "admin"
+
+    override suspend fun methodes(serverUrl: String): MethodesDuServeur {
+        methodesGate?.await()
+        return methodes.getOrThrow()
+    }
+
+    override suspend fun echanger(serverUrl: String, code: String, verificateur: String): AuthTokens {
+        echanges += Triple(serverUrl, code, verificateur)
+        echangeGate?.await()
+        echangeFailure?.let { throw it }
+        return nextTokens(username)
+    }
 
     override suspend fun login(
         serverUrl: String,

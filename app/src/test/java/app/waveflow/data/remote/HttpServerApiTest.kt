@@ -2,8 +2,10 @@ package app.waveflow.data.remote
 
 import app.waveflow.model.ServerSession
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.QueueDispatcher
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -277,6 +279,118 @@ class HttpServerApiTest {
     }
 
     @Test
+    fun `les methodes se demandent sans jeton, et disent le fournisseur offert`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"password":false,"autostart":true,"oidc":{"name":"Authentik","available_here":true}}""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"password":true,"autostart":false,"oidc":{"name":"Authentik","available_here":false}}""",
+            ),
+        )
+        server.enqueue(MockResponse().setBody("""{"password":true,"autostart":false,"oidc":null}"""))
+
+        assertEquals(MethodesDuServeur(motDePasse = false, fournisseur = "Authentik"), api.methodes(url()))
+        assertEquals(MethodesDuServeur(motDePasse = true, fournisseur = null), api.methodes(url()))
+        assertEquals(MethodesDuServeur(motDePasse = true, fournisseur = null), api.methodes(url()))
+
+        val request = server.takeRequest()
+        assertEquals("GET /api/v2/web/auth/methods HTTP/1.1", request.requestLine)
+        assertNull(request.getHeader("Authorization"))
+    }
+
+    @Test
+    fun `la question des methodes ne suit pas une redirection, et propose HTTPS`() = runTest {
+        val hote = server.url("/").host
+        server.enqueue(
+            MockResponse().setResponseCode(301)
+                .setHeader("Location", "https://$hote:${server.port}/api/v2/web/auth/methods"),
+        )
+
+        val error = echecDe { api.methodes(url()) }
+
+        assertEquals("https://$hote:${server.port}", assertRedirectionRendue(error, 301).adresseHttps)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `l'echange envoie le code et le verificateur, sans jeton`() = runTest {
+        server.enqueue(MockResponse().setBody(AUTH_BODY))
+
+        val jetons = api.echanger(url(), CODE, VERIFICATEUR)
+
+        val request = server.takeRequest()
+        assertEquals("POST /api/v2/oauth/token HTTP/1.1", request.requestLine)
+        assertNull(request.getHeader("Authorization"))
+        assertEquals(
+            Json.parseToJsonElement(
+                """{"code":"$CODE","code_verifier":"$VERIFICATEUR",""" +
+                    """"client_id":"waveflow-android","redirect_uri":"app.waveflow:/connexion"}""",
+            ),
+            Json.parseToJsonElement(request.body.readUtf8()),
+        )
+        assertEquals("wfa_acces", jetons.accessToken)
+    }
+
+    @Test
+    fun `l'echange ne part qu'une fois, meme quand le serveur invite a reprendre`() = runTest {
+        // OkHttp reprend de lui-même un `408`, et un `503` qui demande de
+        // reprendre sans délai : le code, déjà dépensé, serait refusé (E1).
+        listOf(
+            MockResponse().setResponseCode(408),
+            MockResponse().setResponseCode(503).setHeader("Retry-After", "0"),
+        ).forEachIndexed { rang, reponse ->
+            server.enqueue(reponse)
+            // Ce que recevrait un second envoi.
+            server.enqueue(MockResponse().setBody(AUTH_BODY))
+
+            val echec = runCatching { api.echanger(url(), CODE, VERIFICATEUR) }.exceptionOrNull()
+
+            assertTrue(echec.toString(), echec is ServerException)
+            assertEquals("un seul envoi", rang + 1, server.requestCount)
+            server.dispatcher = QueueDispatcher()
+        }
+    }
+
+    @Test
+    fun `un echange redirige n'emporte pas le code ailleurs`() = runTest {
+        val ailleurs = MockWebServer()
+        ailleurs.start()
+        try {
+            ailleurs.enqueue(MockResponse().setBody(AUTH_BODY))
+            server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", ailleurs.url("/capture")))
+
+            val error = echecDe { api.echanger(url(), CODE, VERIFICATEUR) }
+
+            assertRedirectionRendue(error, 307)
+            assertEquals("rien n'est parti vers l'autre hôte", 0, ailleurs.requestCount)
+        } finally {
+            ailleurs.shutdown()
+        }
+    }
+
+    @Test
+    fun `un echange rate ne repete ni la requete ni la reponse`() = runTest {
+        // Un relais peut recopier la requête dans sa page d'erreur ; un `200`
+        // tronqué porte déjà les jetons (E2).
+        val echo = """{"code":"refus","message":"$CODE $VERIFICATEUR wfr_jeton_factice"}"""
+        listOf(401, 403, 422, 500, 302).forEach { server.enqueue(MockResponse().setResponseCode(it).setBody(echo)) }
+        server.enqueue(MockResponse().setBody("""{"access_token":"wfa_jeton_factice","refresh_token":"wfr_jeton_"""))
+
+        repeat(6) {
+            val error = echecDe { api.echanger(url(), CODE, VERIFICATEUR) }
+
+            assertTrue(error.toString(), error is ServerException)
+            val trace = error.stackTraceToString()
+            listOf(CODE, VERIFICATEUR, "jeton_factice").forEach { secret ->
+                assertFalse(trace, trace.contains(secret))
+            }
+        }
+    }
+
+    @Test
     fun `une deconnexion redirigee n'est pas tenue pour faite`() = runTest {
         // Suivi, le `302` changerait le `POST` en `GET` sans corps vers la page
         // de connexion du relais, dont le `200` passerait pour la révocation
@@ -425,6 +539,9 @@ class HttpServerApiTest {
     private companion object {
         /** La page de connexion d'un relais placé devant le serveur. */
         const val PAGE_DE_CONNEXION = "/connexion"
+
+        const val CODE = "code_factice"
+        const val VERIFICATEUR = "verificateur_factice"
 
         val AUTH_BODY = """
             {

@@ -35,6 +35,55 @@ class HttpServerApi(
         ),
     ).toTokens()
 
+    override suspend fun methodes(serverUrl: String): MethodesDuServeur {
+        val corps = http.get(serverUrl = serverUrl, path = METHODES)
+        return try {
+            http.json.decodeFromString<MethodesResponse>(corps).let {
+                MethodesDuServeur(
+                    motDePasse = it.password,
+                    fournisseur = it.oidc?.takeIf(OidcResponse::availableHere)?.name,
+                )
+            }
+        } catch (error: SerializationException) {
+            throw ServerException.Unexpected("Réponse illisible du serveur.", error)
+        }
+    }
+
+    override suspend fun echanger(serverUrl: String, code: String, verificateur: String): AuthTokens = try {
+        http.postUneFois(
+            serverUrl = serverUrl,
+            path = OAUTH_TOKEN,
+            body = http.json.encodeToString(
+                EchangeRequest(
+                    code = code,
+                    codeVerifier = verificateur,
+                    clientId = CLIENT_ID,
+                    redirectUri = REDIRECTION,
+                ),
+            ),
+        ).toTokens()
+    } catch (refus: ServerException) {
+        throw refus.sansLeCorps()
+    }
+
+    /**
+     * Le même refus, sans ce que la réponse disait : un relais peut y répéter
+     * la requête, donc le code et le vérificateur (E2). Une réponse illisible
+     * et une panne du réseau ne citent déjà plus rien du corps.
+     */
+    private fun ServerException.sansLeCorps(): ServerException = when (this) {
+        is ServerException.Unauthorized -> ServerException.Unauthorized("Échange refusé.", cause, httpCode, code)
+        is ServerException.Rejected -> ServerException.Rejected("Échange refusé.", httpCode, cause, code)
+        is ServerException.Redirected -> ServerException.Redirected(
+            message = "Échange redirigé.",
+            httpCode = httpCode ?: 0,
+            adresseHttps = adresseHttps,
+            cause = cause,
+        )
+        is ServerException.Unexpected -> ServerException.Unexpected("Échange impossible.", cause, httpCode)
+        is ServerException.Unreachable -> this
+    }
+
     override suspend fun refresh(serverUrl: String, refreshToken: String): AuthTokens = http.post(
         serverUrl = serverUrl,
         path = AUTH_REFRESH,
@@ -63,6 +112,8 @@ class HttpServerApi(
     }
 
     private companion object {
+        const val METHODES = "api/v2/web/auth/methods"
+        const val OAUTH_TOKEN = "api/v2/oauth/token"
         const val AUTH_LOGIN = "api/v2/auth/login"
         const val AUTH_REFRESH = "api/v2/auth/refresh"
         const val AUTH_LOGOUT = "api/v2/auth/logout"

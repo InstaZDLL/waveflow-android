@@ -20,6 +20,21 @@ interface ServerApi {
     ): AuthTokens
 
     /**
+     * `GET /api/v2/web/auth/methods` : par quoi ce serveur laisse entrer. Un
+     * serveur antérieur à la v2.4.0 répond `404`
+     * (`docs/connexion-navigateur.md`, A1 et A2).
+     */
+    suspend fun methodes(serverUrl: String): MethodesDuServeur
+
+    /**
+     * `POST /api/v2/oauth/token` : échange le [code] rendu par le navigateur
+     * contre une session. Le serveur le dépense à la première présentation :
+     * l'appel ne part qu'une fois (E1). Ni le code, ni [verificateur], ni le
+     * corps de la réponse ne passent dans l'exception d'un échec (E2).
+     */
+    suspend fun echanger(serverUrl: String, code: String, verificateur: String): AuthTokens
+
+    /**
      * `POST /api/v2/auth/refresh`.
      *
      * Le serveur invalide [refreshToken] dès qu'il répond : la réponse perdue
@@ -36,6 +51,14 @@ interface ServerApi {
      */
     suspend fun logout(serverUrl: String, accessToken: String)
 }
+
+/**
+ * Ce que le serveur dit de ses connexions.
+ *
+ * @property fournisseur le nom du fournisseur d'identité, tel que le serveur
+ *   l'écrit ; `null` s'il n'en a pas, ou s'il ne s'offre pas à cette adresse.
+ */
+data class MethodesDuServeur(val motDePasse: Boolean, val fournisseur: String?)
 
 /** Jetons renvoyés par une connexion ou un renouvellement. */
 data class AuthTokens(
