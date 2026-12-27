@@ -63,8 +63,9 @@ class TriCommunTest {
         // regardant le contexte, les deux seraient à égalité de pli.
         assertTrue(CleFold("ΑΣ") > CleFold("ας"))
         assertTrue(CleFold("ΑΣ") > CleFold("αςα"))
-        // « İ » a pour minuscule un i suivi d'un point : après « i ».
-        assertTrue(CleFold("İ") > CleFold("i"))
+        // « İ » a pour minuscule un i suivi d'un point combinant, qui passe
+        // après « á » : un simple « i » rangerait « İa » avant.
+        assertTrue(CleFold("İa") > CleFold("iá"))
     }
 
     // --- La clé canonique ----------------------------------------------------------

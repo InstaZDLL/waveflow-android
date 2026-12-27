@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
  * La bibliothèque est bâtie pour que chaque règle se départage de la suivante :
  * un album et un morceau qui s'appellent tous deux « Nevermind », un artiste
  * et un morceau qui s'appellent « Nirvana », un morceau « Yesterday » et un
- * album « Yesterday and Today ». Elle est dans l'ordre du MediaStore, par
+ * album « Yesterday and Today ». Elle est dans son ordre, par
  * titre : c'est ce qui rend observable un classement qui le corrige.
  */
 @RunWith(RobolectricTestRunner::class)
