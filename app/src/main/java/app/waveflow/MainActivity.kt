@@ -32,6 +32,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -68,6 +70,7 @@ import app.waveflow.ui.navigation.currentShellLayout
 import app.waveflow.ui.navigation.openTabAsState
 import app.waveflow.ui.navigation.rememberTabNavController
 import app.waveflow.ui.navigation.selectLibraryTab
+import app.waveflow.ui.navigation.selectLibraryTabRoot
 import app.waveflow.ui.navigation.selectTab
 import app.waveflow.ui.navigation.showsTopBar
 import app.waveflow.ui.navigation.topBarTitle
@@ -121,6 +124,7 @@ import app.waveflow.ui.settings.SettingsScreen
 import app.waveflow.ui.settings.SettingsViewModel
 import app.waveflow.ui.theme.SystemBarsFollowTheme
 import app.waveflow.ui.theme.WaveFlowTheme
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
 
@@ -131,13 +135,16 @@ class MainActivity : ComponentActivity() {
      */
     private val playerViewModel: PlayerViewModel by viewModels { PlayerViewModel.Factory }
 
+    /** Le même que celui que compose [WaveFlowRoot], comme le lecteur : il attend le retour du navigateur. */
+    private val serverViewModel: ServerViewModel by viewModels { ServerViewModel.Factory }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Une activité recréée (rotation, retour d'un processus tué) garde
         // l'intention qui l'a lancée : la demande vocale a déjà été relayée.
         // Rouverte depuis les récents, elle la reçoit aussi, marquée cette
         // fois : `voiceRequestOf` l'écarte.
-        if (savedInstanceState == null) relayVoiceSearch(intent)
+        if (savedInstanceState == null) relayer(intent)
         enableEdgeToEdge()
         setContent {
             // Au-dessus du thème, et non dans un écran : le choix habille toute
@@ -161,7 +168,11 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Le retour au premier plan relève les données personnelles (D10 de
         // `docs/donnees-personnelles.md`) : pas de minuteur, ni de socket.
-        (application as WaveFlowApp).container.releveDesDonnees.reveiller()
+        val container = (application as WaveFlowApp).container
+        container.releveDesDonnees.reveiller()
+        // Une connexion laissée en attente au navigateur a pu expirer
+        // (C5 de `docs/connexion-navigateur.md`).
+        container.connexionParNavigateur.auPremierPlan()
     }
 
     override fun onResume() {
@@ -177,7 +188,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        relayer(intent)
+    }
+
+    private fun relayer(intent: Intent?) {
         relayVoiceSearch(intent)
+        if (demandeLeServeur(intent)) serverViewModel.revenuDuNavigateur()
     }
 
     /**
@@ -192,6 +208,27 @@ class MainActivity : ComponentActivity() {
      */
     private fun relayVoiceSearch(intent: Intent?) {
         voiceRequestOf(intent)?.let(playerViewModel::playFromSearch)
+    }
+}
+
+/**
+ * Mène, au retour du navigateur, à la vue Serveur, où que l'on ait été, le
+ * lecteur plein écran compris (D6 de `docs/connexion-navigateur.md`).
+ */
+@Composable
+private fun AllerRetourAuNavigateur(
+    serverViewModel: ServerViewModel,
+    navController: NavHostController,
+    onRetour: () -> Unit,
+) {
+    val auRetour by rememberUpdatedState(onRetour)
+    LaunchedEffect(serverViewModel, navController) {
+        serverViewModel.retours.collect {
+            // À froid, la pile ne naît qu'avec le `NavHost`, après cet effet.
+            val _ = navController.currentBackStackEntryFlow.first()
+            auRetour()
+            navController.selectLibraryTabRoot(LibraryTab.Server)
+        }
     }
 }
 
@@ -258,6 +295,8 @@ private fun WaveFlowRoot(
 
     var playerExpanded by rememberSaveable { mutableStateOf(false) }
     var songToAdd by remember { mutableStateOf<Song?>(null) }
+
+    AllerRetourAuNavigateur(serverViewModel, navController, onRetour = { playerExpanded = false })
 
     val nowPlayingId = playerState.track?.localSongId
     val hasTrack = playerState.track != null

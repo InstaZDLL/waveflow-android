@@ -61,6 +61,30 @@
             </intent-filter>
         </activity>
 
+        <!-- Le retour du navigateur après une connexion
+             (docs/connexion-navigateur.md, D1). Hors des récentes, où l'adresse
+             survivrait, et sans l'affinité de l'application : à froid, elle
+             serait sinon la racine de sa tâche, et l'en ferait disparaître.
+             Elle ne se recrée pour aucun changement de configuration : le
+             verdict qu'elle attend serait perdu. Le chemin ne peut pas se
+             restreindre ici, faute d'hôte ; c'est le code qui le vérifie. -->
+        <activity
+            android:name=".RetourDeConnexionActivity"
+            android:configChanges="colorMode|density|fontScale|fontWeightAdjustment|grammaticalGender|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="app.waveflow" />
+            </intent-filter>
+        </activity>
+
         <!-- Déclare l'application à Android Auto. Sans cette entrée, Auto ne la
              voit pas, quelle que soit la session qu'elle publie. -->
         <meta-data

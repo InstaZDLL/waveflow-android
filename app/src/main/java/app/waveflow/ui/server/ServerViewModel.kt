@@ -49,6 +49,11 @@ class ServerViewModel(
      */
     val deconnexionsRatees: Flow<DeconnexionRatee> = _deconnexionsRatees.receiveAsFlow()
 
+    private val _retours = Channel<Unit>(Channel.CONFLATED)
+
+    /** Les retours du navigateur : chacun mène à la vue Serveur (D6). */
+    val retours: Flow<Unit> = _retours.receiveAsFlow()
+
     /**
      * Part de ce que le dépôt sait déjà : la première composition le voit, au
      * lieu d'attendre que [combine] le livre une image plus tard.
@@ -83,6 +88,11 @@ class ServerViewModel(
     private fun withSession(local: ServerUiState): ServerUiState {
         val restored = sessionRepository.restored.value
         return local.copy(session = sessionRepository.session.value, sessionRestored = restored)
+    }
+
+    /** Le navigateur vient de rendre la main à l'application. */
+    fun revenuDuNavigateur() {
+        val _ = _retours.trySend(Unit)
     }
 
     fun connect(serverUrl: String, username: String, password: String) {
