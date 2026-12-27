@@ -1,18 +1,28 @@
 package app.waveflow
 
+import android.Manifest
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSessionService
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.playback.PlaybackService
 import app.waveflow.testing.FauxMediaStore
+import app.waveflow.testing.song
 import app.waveflow.ui.server.EtapeDeConnexion
 import app.waveflow.ui.server.ServerViewModel
 import kotlinx.coroutines.runBlocking
@@ -50,7 +60,11 @@ class RetourAuServeurShellTest {
 
     @Before
     fun setUp() {
-        FauxMediaStore.installer(emptyList())
+        // Avant le service, qui lit la bibliothèque dès sa création.
+        FauxMediaStore.installer(
+            listOf(song(id = 1L, title = "Aube", artist = "Alba", artistId = 20L, album = "Mer", albumId = 100L)),
+        )
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
         val demarre = Robolectric.buildService(PlaybackService::class.java).create()
         service = demarre
         val composant = ComponentName(app, PlaybackService::class.java)
@@ -89,6 +103,30 @@ class RetourAuServeurShellTest {
         compose.waitForIdle()
 
         compose.onNodeWithText(CONNEXION).assertIsDisplayed()
+    }
+
+    @Test
+    fun `le retour ferme la feuille ouverte, qui cacherait la vue Serveur`() {
+        val lancee = lancer(Intent(Intent.ACTION_MAIN))
+        compose.onAllNodesWithText("Bibliothèque")[0].performClick()
+        val titres = hasText("Titres") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        attendreNoeud(titres)
+        compose.onAllNodes(titres)[0].performClick()
+        attendreNoeud(hasContentDescription("Options de Aube"))
+        compose.onNodeWithContentDescription("Options de Aube").performClick()
+        attendreNoeud(hasText("Ajouter à une playlist"))
+        compose.onNodeWithText("Ajouter à une playlist").performClick()
+        attendreNoeud(hasText("Ajouter à une playlist") and hasClickAction().not())
+
+        lancee.newIntent(versLeServeur(app))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Ajouter à une playlist").assertDoesNotExist()
+        compose.onNodeWithText(CONNEXION).assertIsDisplayed()
+    }
+
+    private fun attendreNoeud(matcher: SemanticsMatcher) {
+        compose.waitUntil(10_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     }
 
     /** Le disque et le réseau répondent sur de vrais fils : on laisse passer le fil principal. */

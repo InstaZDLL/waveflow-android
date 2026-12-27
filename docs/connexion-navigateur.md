@@ -153,8 +153,10 @@ du compte (G1). La voie du mot de passe ne change pas.
 **B5 — La demande est écrite sur le disque avant l'ouverture.** Si l'écriture
 échoue, le navigateur ne s'ouvre pas ; une demande qui attendait déjà attend
 encore. Si aucun navigateur ne s'ouvre, la demande est effacée. Pendant cette
-écriture, que rien n'interrompt, l'écran montre « Ouverture du navigateur… » :
-ni l'adresse, ni le mot de passe, ni une autre demande ne passent.
+écriture, que rien n'interrompt, les choix d'A2 laissent place à « Ouverture du
+navigateur… » : ni l'adresse, ni le mot de passe, ni une autre demande ne
+passent. Pendant l'attente (C7), l'écran ne change pas : un second « Rouvrir »
+est ignoré, « Annuler » passe.
 
 **B6 — La page attend l'écran.** Elle ne s'ouvre qu'activité reprise : depuis
 l'arrière-plan, Android peut refuser l'ouverture sans le dire. Prête avant, elle
@@ -279,7 +281,8 @@ pourrait empêcher de se connecter. Le texte d'`error` n'est jamais affiché.
 
 **D6 — Au démarrage à froid**, le retour attend que la session et la demande
 soient relues du disque. À froid comme à chaud, un bon retour mène à la vue
-Serveur, où que l'on ait été : l'intention remise à `MainActivity` porte un
+Serveur, où que l'on ait été, le lecteur plein écran et les feuilles ouvertes se
+fermant : l'intention remise à `MainActivity` porte un
 simple marqueur pour cela. Une autre application qui l'enverrait n'obtiendrait
 que l'ouverture de cette vue.
 

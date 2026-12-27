@@ -222,8 +222,13 @@ class ServerViewModel(
     fun ouvrirLaPage(lancer: (page: String) -> Boolean) {
         val page = _pageAOuvrir.value ?: return
         _pageAOuvrir.value = null
-        if (!navigateur.attend(page) || lancer(page)) return
-        viewModelScope.launch { navigateur.navigateurIntrouvable() }
+        if (!navigateur.attend(page)) {
+            // Expirée sans que l'activité se soit arrêtée, sa demande n'a
+            // encore été close par personne (C5).
+            navigateur.auPremierPlan()
+        } else if (!lancer(page)) {
+            viewModelScope.launch { navigateur.navigateurIntrouvable() }
+        }
     }
 
     /**

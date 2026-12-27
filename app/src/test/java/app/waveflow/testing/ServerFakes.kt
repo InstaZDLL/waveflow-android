@@ -569,12 +569,17 @@ class FakeSessionStore(
     /** Si non nul, l'écriture d'une demande attend ce signal avant d'atteindre le disque. */
     var demandeGate: CompletableDeferred<Unit>? = null
 
+    /** Combien de demandes sont parties s'écrire, abouties ou non. */
+    var demandesEcrites = 0
+        private set
+
     /** Si non nul, un retrait attend ce signal avant d'atteindre le disque. */
     var retraitGate: CompletableDeferred<Unit>? = null
 
     override suspend fun demandeDeConnexion(): DemandeDeConnexion? = demande
 
     override suspend fun ecrireLaDemande(demande: DemandeDeConnexion) {
+        demandesEcrites++
         demandeGate?.await()
         writeFailure?.let { throw it }
         this.demande = demande

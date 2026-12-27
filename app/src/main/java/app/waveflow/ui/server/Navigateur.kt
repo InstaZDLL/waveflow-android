@@ -12,7 +12,8 @@ import androidx.core.net.toUri
  *
  * Le navigateur est nommé quand il sait le faire : sans nom, une autre
  * application qui ouvre les liens de ce serveur pourrait prendre sa place. S'il
- * ne sait pas, la même intention ouvre le navigateur ordinaire.
+ * ne sait pas, la même intention part sans nom : Android la donne d'ordinaire au
+ * navigateur, mais une application autorisée à ouvrir ces liens peut la prendre.
  *
  * @param context celui de l'activité : l'onglet vit dans sa tâche, et le retour
  *   le ferme.

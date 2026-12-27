@@ -137,6 +137,9 @@ class ServerViewModelTest {
             ecriture.complete(Unit)
             advanceUntilIdle()
 
+            // Une seconde page remplacerait la première avant d'être vue :
+            // c'est l'écriture qui se compte.
+            assertEquals(1, store.demandesEcrites)
             assertEquals(1, pages.filterNotNull().size)
             assertTrue(requireNotNull(pages.last()).startsWith("https://musique.test/authorize?"))
             assertEquals(EtapeDeConnexion.Attente("https://musique.test"), viewModel.etape)
@@ -221,6 +224,31 @@ class ServerViewModelTest {
             connexion.annuler()
             ouvrirLaPage()
             assertEquals(2, ouvertes.size)
+        }
+
+    @Test
+    fun `une page expiree ne s'ouvre pas, et l'ecran le dit au lieu d'attendre`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeSessionStore()
+            val api = apiAvecAuthentik()
+            val session = ServerSessionRepository(api, store, "Pixel de test", now = { 0L })
+            var maintenant = 0L
+            connexion = connexionDeTest(session, mainDispatcherRule.dispatcher, api, store) { maintenant }
+            connexion.relire()
+            val viewModel = ServerViewModel(session, connexion)
+            viewModel.chercher("https://musique.test")
+            viewModel.ouvrirLeNavigateur()
+            advanceUntilIdle()
+
+            maintenant = 31 * 60_000L
+            val ouvertes = mutableListOf<String>()
+            viewModel.ouvrirLaPage { ouvertes.add(it) }
+            advanceUntilIdle()
+
+            assertEquals(emptyList<String>(), ouvertes)
+            assertNull(store.demande)
+            assertEquals(EtapeDeConnexion.Choix("https://musique.test", authentik), viewModel.etape)
+            assertTrue(requireNotNull(viewModel.state.value.errorMessage).contains("expiré"))
         }
 
     @Test
