@@ -232,6 +232,9 @@ class ReleveDuCatalogue internal constructor(
 
         private var fluxAFaire = prise.fluxVoulu || panneARetenter?.flux == true
 
+        /** Faux dès qu'elle a son issue : une demande reçue ensuite est une autre, que cette tournée laisse. */
+        private var estimationAFaire = prise.estimationVoulue
+
         private var lecture: LectureDuCatalogue? = null
 
         suspend fun garder() {
@@ -258,7 +261,7 @@ class ReleveDuCatalogue internal constructor(
         private fun redemander() = noter {
             when {
                 // La confirmation ne s'ouvre pas longtemps après l'appui.
-                prise.estimationVoulue ->
+                estimationAFaire ->
                     it.estimee().copy(fluxVoulu = fluxAFaire, panne = enPanne(PanneDuCatalogue.SERVEUR))
                 fluxAFaire -> it.copy(fluxVoulu = true)
                 else -> it
@@ -275,12 +278,12 @@ class ReleveDuCatalogue internal constructor(
             cause = cause,
             liaison = lecture?.derniereLiaison ?: depart,
             flux = fluxAFaire,
-            estimation = prise.estimationVoulue,
+            estimation = estimationAFaire,
         )
 
         /** L'estimation que cette tournée a prise a son issue ; celle demandée depuis attend toujours. */
         private fun MemoireDuCatalogue.estimee() =
-            if (prise.estimationVoulue) copy(estimationVoulue = false) else this
+            if (estimationAFaire) copy(estimationVoulue = false) else this
 
         private fun noter(changement: (MemoireDuCatalogue) -> MemoireDuCatalogue) =
             memoireVive.update { if (it.session == designee) changement(it) else it }
@@ -299,6 +302,7 @@ class ReleveDuCatalogue internal constructor(
             } else {
                 // Le réseau n'est pas facturé : le relevé part sans estimation, et l'état le dit.
                 noter { it.estimee() }
+                estimationAFaire = false
                 RelevesComplets(lecture).faire()
             }
             noter { it.copy(panne = null) }

@@ -312,6 +312,33 @@ internal class AccordDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `un appui pendant le releve qui remplace l'estimation n'est pas perdu`() = eprouver {
+        serveur.remplir(3)
+        liaisons.value = FACTUREE
+        releve.tournee()
+        serveur.avant = { MockResponse().setResponseCode(500) }
+        releve.releverMaintenant()
+        releve.tournee()
+        // Reprise sur un réseau libre, qui se perd en pleine page ; l'utilisateur appuie alors.
+        serveur.avant = {
+            if ("songs" in it.path!!) {
+                liaisons.value = FACTUREE
+                releve.releverMaintenant()
+            }
+            null
+        }
+        liaisons.value = LIBRE
+        releve.reessayer()
+        releve.tournee()
+        assertNull(releve.memoire.value.demande)
+        serveur.avant = { null }
+
+        releve.tournee()
+
+        assertEquals(3L, releve.memoire.value.demande?.titres)
+    }
+
+    @Test
     fun `une demande sans reponse se retire si le compte quitte sa bibliotheque`() = eprouver {
         serveur.remplir(3)
         val demande = estimer()
