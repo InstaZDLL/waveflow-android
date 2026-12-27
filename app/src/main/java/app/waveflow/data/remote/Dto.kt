@@ -48,6 +48,8 @@ internal data class UserResponse(
 internal data class MethodesResponse(
     val password: Boolean,
     val oidc: OidcResponse? = null,
+    /** Absent d'un serveur qui ne nomme pas son émetteur (RFC 9207). */
+    @SerialName("authorization_response_iss_parameter_supported") val emetteurAnnonce: Boolean = false,
 )
 
 @Serializable

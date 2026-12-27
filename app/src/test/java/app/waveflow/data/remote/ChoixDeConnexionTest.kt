@@ -4,6 +4,7 @@ import app.waveflow.testing.FakeServerApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Ce que l'écran propose selon la réponse du serveur (`docs/connexion-navigateur.md`, A2, A3, A5). */
@@ -30,6 +31,16 @@ class ChoixDeConnexionTest {
             ChoixDeConnexion(motDePasse = false, navigateur = false),
             choix(Result.success(MethodesDuServeur(motDePasse = false, fournisseur = null))),
         )
+    }
+
+    @Test
+    fun `l'annonce de l'emetteur suit les choix, mot de passe ferme compris`() = runTest {
+        val annonce = choix(
+            Result.success(MethodesDuServeur(motDePasse = true, fournisseur = "Authentik", emetteurAnnonce = true)),
+        )
+
+        assertTrue(annonce.emetteurAnnonce)
+        assertTrue(annonce.sansMotDePasse().emetteurAnnonce)
     }
 
     @Test

@@ -104,6 +104,37 @@ class DataStoreSessionStoreTest {
     }
 
     @Test
+    fun `une demande ecrite avant l'annonce de l'emetteur se relit, sans annonce`() = runTest {
+        val portee = CoroutineScope(Job() + Dispatchers.IO)
+        try {
+            val fichier = dossier.newFolder().resolve("session.preferences_pb")
+            val donnees = PreferenceDataStoreFactory.create(scope = portee) { fichier }
+            // Le texte exact qu'écrivait le lot 32.
+            donnees.edit {
+                it[stringPreferencesKey("demande_de_connexion")] =
+                    """{"serverUrl":"https://musique.test","verificateur":"v","state":"s","creeeA":12,""" +
+                    """"choix":{"motDePasse":false,"navigateur":true,"fournisseur":"Authentik"}}"""
+            }
+
+            val attendue = DemandeDeConnexion(
+                serverUrl = "https://musique.test",
+                verificateur = "v",
+                state = "s",
+                creeeA = 12L,
+                choix = ChoixDeConnexion(
+                    motDePasse = false,
+                    navigateur = true,
+                    fournisseur = "Authentik",
+                    emetteurAnnonce = false,
+                ),
+            )
+            assertEquals(attendue, DataStoreSessionStore(donnees).demandeDeConnexion())
+        } finally {
+            portee.coroutineContext[Job]?.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun `une demande d'une autre forme vaut aucune demande, et ne se journalise pas`() = runTest {
         ShadowLog.clear()
         val portee = CoroutineScope(Job() + Dispatchers.IO)
@@ -124,7 +155,7 @@ class DataStoreSessionStoreTest {
 
     private fun demande(serverUrl: String) = DemandeDeConnexion.nouvelle(
         serverUrl,
-        ChoixDeConnexion(motDePasse = true, navigateur = true, fournisseur = "Authentik"),
+        ChoixDeConnexion(motDePasse = true, navigateur = true, fournisseur = "Authentik", emetteurAnnonce = true),
         maintenant = 12L,
     )
 

@@ -32,7 +32,7 @@ import java.io.PrintStream
 
 /**
  * La connexion par le navigateur, de la demande à la session
- * (`docs/connexion-navigateur.md`, B5, C3 à C8, D3 à D7, E1 à E5, G1).
+ * (`docs/connexion-navigateur.md`, B5, C3 à C8, D3 à D8, E1 à E5, G1).
  *
  * Robolectric pour `android.net.Uri` et `android.util.Log`.
  */
@@ -62,15 +62,16 @@ class ConnexionParNavigateurTest {
         }
 
         /** Commence une demande et rend le `state` de sa page. */
-        suspend fun demander(serverUrl: String = SERVEUR): String =
-            requireNotNull(connexion.commencer(serverUrl, CHOIX)).stateDeLaPage()
+        suspend fun demander(serverUrl: String = SERVEUR, choix: ChoixDeConnexion = CHOIX): String =
+            requireNotNull(connexion.commencer(serverUrl, choix)).stateDeLaPage()
     }
 
     private fun String.stateDeLaPage() = requireNotNull(toHttpUrl().queryParameter("state"))
 
     private fun accord(state: String, code: String = CODE) = "$REDIRECTION?code=$code&state=$state"
 
-    private fun terminee(echec: EchecDuNavigateur?) = EtatDuNavigateur.Terminee(SERVEUR, CHOIX, echec)
+    private fun terminee(echec: EchecDuNavigateur?, choix: ChoixDeConnexion = CHOIX) =
+        EtatDuNavigateur.Terminee(SERVEUR, choix, echec)
 
     @Test
     fun `la demande est sur le disque avant que la page soit rendue`() = runTest {
@@ -293,6 +294,128 @@ class ConnexionParNavigateurTest {
         assertEquals(terminee(EchecDuNavigateur.NonAboutie), p.connexion.etat.value)
         advanceUntilIdle()
         assertTrue(api.echanges.isEmpty())
+    }
+
+    @Test
+    fun `l'emetteur ouvert laisse passer l'accord comme le refus`() = runTest {
+        val p = Processus(this).demarrer()
+
+        val refus = "$REDIRECTION?error=access_denied&state=${p.demander(choix = ANNONCE)}&iss=$SERVEUR"
+        assertTrue(p.connexion.recevoir(refus))
+        assertEquals(terminee(EchecDuNavigateur.AnnuleeDansLeNavigateur, ANNONCE), p.connexion.etat.value)
+
+        assertTrue(p.connexion.recevoir("${accord(p.demander(choix = ANNONCE))}&iss=$SERVEUR"))
+        advanceUntilIdle()
+        assertEquals(listOf(SERVEUR), api.echanges.map { it.first })
+        assertTrue(p.session.session.value is ServerSession.Connected)
+    }
+
+    @Test
+    fun `un emetteur refuse termine la demande avant de lire le code ou l'erreur`() = runTest {
+        val p = Processus(this).demarrer()
+        val issues = listOf(
+            "code=$CODE",
+            "error=access_denied",
+            "error=server_error",
+            // Mal formées : avec un émetteur admis, elles laisseraient la demande.
+            "code=",
+            "code=$CODE&error=access_denied",
+            "autre=x",
+        )
+        val emetteurs = listOf(
+            ANNONCE to "",
+            ANNONCE to "&iss=$AUTRE",
+            ANNONCE to "&iss=$SERVEUR&iss=$SERVEUR",
+            ANNONCE to "&iss=",
+            // Rien n'était annoncé : un émetteur présent se vérifie quand même.
+            CHOIX to "&iss=$AUTRE",
+            CHOIX to "&iss=$SERVEUR&iss=$SERVEUR",
+            CHOIX to "&iss=illisible",
+        )
+        for (issue in issues) {
+            for ((choix, iss) in emetteurs) {
+                val retour = "$REDIRECTION?$issue&state=${p.demander(choix = choix)}$iss"
+
+                assertTrue(retour, p.connexion.recevoir(retour))
+                advanceUntilIdle()
+
+                assertNull(retour, store.demande)
+                val fin = terminee(EchecDuNavigateur.EmetteurNonConfirme(SERVEUR), choix)
+                assertEquals(retour, fin, p.connexion.etat.value)
+                assertFalse("le même retour ne trouve plus rien", p.connexion.recevoir(retour))
+            }
+        }
+        assertTrue("rien n'est parti", api.echanges.isEmpty())
+    }
+
+    @Test
+    fun `sans le bon state, aucun emetteur ne touche a la demande`() = runTest {
+        val p = Processus(this).demarrer()
+        val state = p.demander(choix = ANNONCE)
+        val ecrite = store.demande
+
+        listOf("", "&iss=$SERVEUR", "&iss=$AUTRE", "&iss=$AUTRE&iss=$AUTRE", "&iss=").forEach { iss ->
+            listOf(accord("etranger"), "$REDIRECTION?code=$CODE", "$REDIRECTION?error=access_denied&state=etranger")
+                .forEach { assertFalse(it + iss, p.connexion.recevoir(it + iss)) }
+        }
+        advanceUntilIdle()
+
+        assertEquals(ecrite, store.demande)
+        assertEquals(EtatDuNavigateur.EnAttente(SERVEUR), p.connexion.etat.value)
+        assertTrue(api.echanges.isEmpty())
+        assertTrue("le vrai retour agit encore", p.connexion.recevoir("${accord(state)}&iss=$SERVEUR"))
+    }
+
+    @Test
+    fun `un code mal forme de l'emetteur ouvert laisse la demande`() = runTest {
+        val p = Processus(this).demarrer()
+        val state = p.demander(choix = ANNONCE)
+
+        assertFalse(p.connexion.recevoir("$REDIRECTION?code=&state=$state&iss=$SERVEUR"))
+
+        assertEquals(state, store.demande?.state)
+        assertEquals(EtatDuNavigateur.EnAttente(SERVEUR), p.connexion.etat.value)
+    }
+
+    @Test
+    fun `l'annonce suit la demande renouvelee, et survit a la mort du processus`() = runTest {
+        val premier = Processus(this).demarrer()
+        premier.demander(choix = ANNONCE)
+        maintenant += 10 * MINUTE + 1
+        val state = requireNotNull(premier.connexion.rouvrir()).stateDeLaPage()
+
+        val p = Processus(this).demarrer()
+        assertTrue(p.connexion.recevoir(accord(state)))
+        advanceUntilIdle()
+
+        val fin = terminee(EchecDuNavigateur.EmetteurNonConfirme(SERVEUR), ANNONCE)
+        assertEquals(fin, p.connexion.etat.value)
+        assertTrue(api.echanges.isEmpty())
+    }
+
+    @Test
+    fun `un emetteur refuse n'echange rien quand le disque garde la demande`() = runTest {
+        val p = Processus(this).demarrer()
+        val state = p.demander(choix = ANNONCE)
+        store.writeFailure = IOException("disque plein")
+
+        assertTrue(p.connexion.recevoir("${accord(state)}&iss=$AUTRE"))
+        advanceUntilIdle()
+
+        assertEquals(EtatDuNavigateur.EnAttente(SERVEUR, disqueEnPanne = true), p.connexion.etat.value)
+        assertTrue(api.echanges.isEmpty())
+    }
+
+    @Test
+    fun `une demande expiree se dit telle, quel que soit l'emetteur`() = runTest {
+        val p = Processus(this).demarrer()
+        val state = p.demander(choix = ANNONCE)
+        maintenant += TRENTE_MINUTES
+
+        assertTrue(p.connexion.recevoir("${accord(state)}&iss=$AUTRE"))
+
+        assertNull(store.demande)
+        assertEquals(terminee(EchecDuNavigateur.Expiree, ANNONCE), p.connexion.etat.value)
     }
 
     @Test
@@ -599,6 +722,16 @@ class ConnexionParNavigateurTest {
                     val _ = p.connexion.etat.first { it !is EtatDuNavigateur.Echange }
                 }
                 assertTrue(p.session.session.value is ServerSession.Connected)
+                p.session.disconnect()
+
+                val state = p.demander(adresse)
+                secrets += state
+                secrets += requireNotNull(store.demande).verificateur
+                secrets += "autre.test"
+                assertTrue(p.connexion.recevoir("${accord(state)}&iss=$AUTRE"))
+                val fin = p.connexion.etat.value
+                assertTrue("$fin", (fin as EtatDuNavigateur.Terminee).echec is EchecDuNavigateur.EmetteurNonConfirme)
+                secrets.forEach { assertFalse(it, "$fin".contains(it)) }
             }
 
             val journal = ShadowLog.getLogs()
@@ -615,7 +748,11 @@ class ConnexionParNavigateurTest {
         const val CODE = "code_factice"
         const val MINUTE = 60_000L
         const val TRENTE_MINUTES = 30 * MINUTE
+        const val AUTRE = "https://autre.test"
         val CHOIX = ChoixDeConnexion(motDePasse = false, navigateur = true, fournisseur = "Authentik")
+
+        /** Les mêmes choix, d'un serveur qui annonce qu'il nommera son émetteur. */
+        val ANNONCE = CHOIX.copy(emetteurAnnonce = true)
         val SESSION = ServerSession.Connected(
             serverUrl = SERVEUR,
             username = "deja",

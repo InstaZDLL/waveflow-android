@@ -1,8 +1,10 @@
 package app.waveflow.data.remote
 
+import android.net.Uri
 import androidx.core.net.toUri
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -130,8 +132,13 @@ fun hoteAnnonce(serverUrl: String): String = try {
     serverUrl
 }
 
-/** Ce que le navigateur rapporte, une fois lu ([lireLeRetour]). */
-internal class RetourDuNavigateur(val state: String?, val issue: Issue) {
+/**
+ * Ce que le navigateur rapporte, une fois lu ([lireLeRetour]).
+ *
+ * @property emetteurs chaque `iss` reçu, tel quel ([DemandeDeConnexion.confirmeePar]).
+ * @property issue `null` si `code` et `error` n'ont pas la forme attendue (D3).
+ */
+internal class RetourDuNavigateur(val state: String?, val emetteurs: List<String>, val issue: Issue?) {
 
     sealed interface Issue {
         class Code(val code: String) : Issue
@@ -150,7 +157,9 @@ private const val CODE_MAX = 512
 
 /**
  * Lit l'adresse de retour, que n'importe quelle page ou application a pu
- * forger : `null` si elle n'a pas exactement la forme attendue (D2, D3).
+ * forger : `null` si elle n'a pas exactement la forme attendue (D2, D3). Un
+ * `code` ou un `error` mal formés laissent seulement l'issue vide : l'émetteur
+ * se juge avant eux (D8).
  *
  * Le texte est jugé avant toute analyse : la lecture des paramètres lève sur
  * une adresse opaque, et un filtre d'intention ne restreint pas le chemin.
@@ -159,12 +168,17 @@ internal fun lireLeRetour(adresse: String?): RetourDuNavigateur? {
     val uri = adresse?.takeIf {
         it.length <= RETOUR_MAX && '#' !in it && it.substringBefore('?') == REDIRECTION
     }?.toUri() ?: return null
-    val codes = uri.getQueryParameters("code")
     val states = uri.getQueryParameters("state")
+    if (states.size > 1) return null
+    return RetourDuNavigateur(states.singleOrNull(), uri.getQueryParameters("iss"), lireLIssue(uri))
+}
+
+private fun lireLIssue(uri: Uri): RetourDuNavigateur.Issue? {
+    val codes = uri.getQueryParameters("code")
     val erreurs = uri.getQueryParameters("error")
     // Un seul des deux, une seule fois.
-    if (codes.size + erreurs.size != 1 || states.size > 1) return null
-    val issue = when (val code = codes.singleOrNull()) {
+    if (codes.size + erreurs.size != 1) return null
+    return when (val code = codes.singleOrNull()) {
         null -> if (erreurs.single() == "access_denied") {
             RetourDuNavigateur.Issue.Refus
         } else {
@@ -172,8 +186,29 @@ internal fun lireLeRetour(adresse: String?): RetourDuNavigateur? {
         }
         else -> RetourDuNavigateur.Issue.Code(code).takeIf { code.isNotBlank() && code.length <= CODE_MAX }
     }
-    return issue?.let { RetourDuNavigateur(states.singleOrNull(), it) }
 }
+
+/**
+ * Vrai si les [emetteurs] d'un retour, c'est-à-dire ses `iss`, permettent de
+ * l'attribuer au serveur de cette demande (D8, RFC 9207) : un seul, de même
+ * origine que l'adresse ouverte dans le navigateur ; ou aucun, si le serveur
+ * n'en avait pas annoncé. Répété, il est refusé, même à valeurs égales.
+ */
+internal fun DemandeDeConnexion.confirmeePar(emetteurs: List<String>): Boolean = when (emetteurs.size) {
+    0 -> !choix.emetteurAnnonce
+    1 -> origineLue(emetteurs.single())?.memeOrigineQue(ServerHttp.parseBase(serverUrl)) == true
+    else -> false
+}
+
+/** Une origine et rien d'autre : ni chemin, ni requête, ni fragment, ni identifiant, ni blanc. */
+private val ORIGINE = Regex("https?://[^/\\\\?#@\\s]+", RegexOption.IGNORE_CASE)
+
+/** [texte] lu comme une origine, `null` s'il n'en a pas la forme : l'analyse d'OkHttp, seule, en corrigerait. */
+private fun origineLue(texte: String): HttpUrl? = texte.takeIf(ORIGINE::matches)?.toHttpUrlOrNull()
+
+/** Compare après analyse : casse, port par défaut, IPv6 et noms accentués y ont déjà une seule forme. */
+private fun HttpUrl.memeOrigineQue(autre: HttpUrl): Boolean =
+    scheme == autre.scheme && host == autre.host && port == autre.port
 
 /** Compare deux secrets sans que la durée dise où ils diffèrent. */
 internal fun memeSecret(attendu: String, recu: String?): Boolean =

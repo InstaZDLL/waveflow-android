@@ -280,6 +280,18 @@ class HttpServerApiTest {
     }
 
     @Test
+    fun `les methodes disent si l'emetteur sera nomme, et un champ absent vaut non`() = runTest {
+        listOf(
+            ""","authorization_response_iss_parameter_supported":true""" to true,
+            ""","authorization_response_iss_parameter_supported":false""" to false,
+            "" to false,
+        ).forEach { (champ, annonce) ->
+            server.enqueue(MockResponse().setBody("""{"password":true,"autostart":false,"oidc":null$champ}"""))
+            assertEquals(champ, annonce, api.methodes(url()).emetteurAnnonce)
+        }
+    }
+
+    @Test
     fun `les methodes se demandent sans jeton, et disent le fournisseur offert`() = runTest {
         server.enqueue(
             MockResponse().setBody(
