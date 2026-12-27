@@ -61,17 +61,22 @@ internal class CoursesDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
-    fun `une session fermee arrete le releve a sa page`() = eprouver {
+    fun `un changement de compte arrete le releve de l'ancien a sa page`() = eprouver {
         serveur.remplir(1_600)
         serveur.avant = {
-            if ("offset=500" in it.path!!) runBlocking { session.disconnect() }
+            if ("offset=500" in it.path!!) {
+                runBlocking {
+                    session.disconnect()
+                    session.connect(serveur.adresse, "autre", "x")
+                }
+            }
             null
         }
 
         releve.tournee()
 
         assertFalse(pages().any { "offset=1000" in it })
-        assertNull(releve.memoire.value.session)
+        assertEquals(cleDuCompte(serveur.adresse, "autre"), releve.memoire.value.session?.compte)
     }
 
     @Test

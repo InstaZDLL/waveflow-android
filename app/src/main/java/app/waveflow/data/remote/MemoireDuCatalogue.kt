@@ -34,6 +34,13 @@ internal fun demandePour(
     )
 }
 
+/**
+ * La bibliothèque telle que son relevé la reprendra : ce qu'il a déjà écrit ne
+ * sert que si la tête de [tetes] est toujours la sienne (U15).
+ */
+internal fun BibliothequeDuCatalogueEntity.reprise(tetes: Map<String, Long>?): BibliothequeDuCatalogueEntity =
+    if (tete != null && tete == tetes?.get(id)) this else sansBrouillon()
+
 /** Rien pour une liste finie ; `null` si on ne sait pas combien de titres elle suit. */
 private fun BibliothequeDuCatalogueEntity.lignesRestantes(liste: ListeDuCatalogue, titres: Long?): Long? {
     val avancement = avancement(liste)

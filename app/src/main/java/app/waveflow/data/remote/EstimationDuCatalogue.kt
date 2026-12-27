@@ -20,8 +20,7 @@ internal class EstimationDuCatalogue(private val lecture: LectureDuCatalogue) {
             lecture.lireLesBibliotheques(transfert, VolumeDuReleve.BUDGET_DE_L_ESTIMATION)
         }
         val dues = lecture.dao.bibliotheques(lecture.compte).filter { it.releveDu }
-            // Un relevé interrompu reprend si la tête n'a pas bougé ; sinon, tout est à relire (U15).
-            .map { if (it.tete != null && it.tete == connues?.get(it.id)) it else it.sansBrouillon() }
+            .map { it.reprise(connues) }
         if (dues.isEmpty()) return null
         val nombres = if (connues == null) null else tantQueLeBudgetTient { compter(dues.map { it.id }) }
         val poids = PoidsDesListes()

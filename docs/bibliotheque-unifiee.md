@@ -729,7 +729,8 @@ Q8) :
   Quinze minutes est une valeur de départ, que la décision Q4 n'a pas
   discutée, à revoir à l'usage. La raison : le catalogue d'un serveur change
   peu, et une relève sans changement ne coûte que la liste des
-  bibliothèques, puis une requête par bibliothèque qui a bougé (C6).
+  bibliothèques ; s'y ajoutent, pour une bibliothèque qui a bougé, les pages
+  de son flux et la relecture de ce qu'elles nomment (C6).
 
 Un relevé complet qui échoue autrement que par la perte de son réseau (le
 serveur injoignable, un `5xx`) s'arrête à sa page, et l'avis de U13 dit
@@ -956,7 +957,7 @@ aussi : rien ne bornerait ce qu'elles reçoivent. Elles ont donc un budget.
   inconnu, et le texte dit « volume restant inconnu ». Le nouveau plafond
   suit la même règle, plancher compris.
 
-Ainsi, aucun octet au-delà du budget ne se lit sans accord, et l'accord reste
+Ainsi, la lecture s'arrête au premier octet au-delà du budget, et l'accord reste
 éclairé : l'utilisateur voit toujours où le relevé s'arrêtera. Ce que le
 réseau avait déjà en route quand la requête s'annule n'est pas compté : le
 téléphone ne le voit pas.

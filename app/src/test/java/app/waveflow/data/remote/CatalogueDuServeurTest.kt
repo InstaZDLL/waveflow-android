@@ -33,7 +33,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Ce que les écrans lisent de la copie, et son effacement avec le compte, sur
@@ -119,7 +119,7 @@ class CatalogueDuServeurTest {
         serveur.remplir(3)
         ouvrir()
         releve.tournee()
-        val vus = Collections.synchronizedList(mutableListOf<ContenuDuCatalogue>())
+        val vus = CopyOnWriteArrayList<ContenuDuCatalogue>()
         val suivi = launch(Dispatchers.Default) { copie.contenu.collect { vus += it } }
         attendre { vus.any { it is ContenuDuCatalogue.Pret && it.titres.size == 3 } }
 
@@ -192,8 +192,8 @@ class CatalogueDuServeurTest {
         releve.tournee()
         val sql = catalogue.openHelper.writableDatabase
         sql.execSQL("ALTER TABLE bibliotheques_du_catalogue RENAME TO mise_de_cote")
-        val vus = Collections.synchronizedList(mutableListOf<ContenuDuCatalogue>())
-        val etats = Collections.synchronizedList(mutableListOf<EtatDuCatalogue>())
+        val vus = CopyOnWriteArrayList<ContenuDuCatalogue>()
+        val etats = CopyOnWriteArrayList<EtatDuCatalogue>()
         val suivis = listOf(
             launch(Dispatchers.Default) { copie.contenu.collect { vus += it } },
             launch(Dispatchers.Default) { copie.etat.collect { etats += it } },
