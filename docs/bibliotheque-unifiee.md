@@ -2,7 +2,8 @@
 
 Règles arrêtées **avant le code**, comme celles des données personnelles
 (`docs/donnees-personnelles.md`) et des playlists du serveur
-(`docs/playlists-du-serveur.md`). Rien de ce qui suit n'est encore construit.
+(`docs/playlists-du-serveur.md`). Du découpage en lots, **seul BU1, le tri
+commun, est construit** ; « Ce qu'Android a aujourd'hui » décrit l'état d'avant.
 Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver par un test,
 et donne sa raison. Une règle qui change se change ici d'abord.
 
@@ -630,18 +631,31 @@ actuel de l'appareil : « Émilie » quitte la fin de la liste.
   (celles d'ICU) ne sont pas celles du bureau ni n'écartent d'article : le
   tri se fait en mémoire, comme aujourd'hui pour les albums. Une clé
   repliée peut se calculer à l'écriture de la copie pour l'accélérer.
+- **Les deux sources passent par `normalize_name`**, y compris l'appareil. Le
+  bureau ne le fait que pour le serveur : ses clés locales viennent de
+  `canonical_name`, qui garde les accents et ne change pas « & » en « and ».
+  Une seule clé pour les deux est ce qui met « Björk » et « bjork » à égalité.
+- Un nom fait de seule ponctuation (« ??? ») a une clé vide : il se range
+  avant tous les autres, comme sur le bureau. Ce n'est pas une absence.
 
 **U9. Une valeur absente se range en dernier**, quel que soit le tri : un
 titre sans artiste après tous les artistes nommés, sous « Artiste inconnu ».
 La raison : c'est ce que fait le bureau pour les titres (`expr IS NULL` en
 tête de clé), et ce que fait le serveur pour les siens (`NULLS LAST`), et
 ranger « Artiste inconnu » parmi les A, comme aujourd'hui, mélange un nom et
-une absence. « Artistes variés » est un nom, et se range comme tel.
+une absence. « Artistes variés » est un nom, et se range comme tel. Par nombre
+de titres aussi, « Artiste inconnu » reste après tous les artistes nommés, même
+quand il en a le plus. Pour un album sans tag (« Album inconnu »), l'absence est
+celle du titre. Dans le tri par titre, il passe en dernier ; dans le tri par
+artiste, il suit les autres albums de son artiste. Dans le tri par ajout, sa date
+est connue, et c'est elle qui le place.
 
 **U10. Une égalité se départage par la source, l'appareil d'abord, puis par
 l'identifiant.** La raison : un ordre total, donc stable d'une composition à
 l'autre et d'un filtre à l'autre ; c'est le départage du bureau (`source,
-id`).
+id`). Avant ce départage, une égalité d'artiste, de date d'ajout ou de nombre
+de titres garde l'ordre des titres ou des noms, comme avant ce chantier. Le
+bureau fait de même, sauf pour ses albums par ajout, qu'aucun titre ne départage.
 
 **U11. Les tris proposés sont ceux que les deux sources savent donner :**
 
@@ -1110,8 +1124,9 @@ maintenant » (U13, U14) et la partie « Sur le serveur » de la Recherche
 
 Chaque lot se livre seul, avec ses tests, et laisse l'application cohérente.
 
-**BU1. Le tri commun** (petit). La comparaison `FOLD` et `NAME` en Kotlin
-(U8), l'absence en dernier (U9), appliquées aux trois listes de l'appareil.
+**BU1. Le tri commun** (petit, **construit** : `model/TriCommun.kt`). La
+comparaison `FOLD` et `NAME` en Kotlin (U8), l'absence en dernier (U9),
+appliquées aux trois listes de l'appareil.
 Indépendant de tout le reste, et utile même sans serveur : il range enfin
 les trois listes par la même règle. Éprouvé sur la JVM, sur les cas du
 bureau.

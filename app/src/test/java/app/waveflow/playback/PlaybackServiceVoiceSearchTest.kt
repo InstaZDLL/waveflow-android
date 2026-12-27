@@ -474,7 +474,7 @@ class PlaybackServiceVoiceSearchTest {
 
         const val TOUTES_LES_PISTES = "${BrowseTree.BROWSE_PREFIX}songs"
 
-        /** Dans l'ordre du MediaStore, par titre. */
+        /** Dans l'ordre de la bibliothèque, par titre. */
         val BIBLIOTHEQUE = listOf(
             song(1L, "Come As You Are", artist = "Nirvana", artistId = 10L, album = "Nevermind", albumId = 100L),
             song(2L, "Lithium", artist = "Nirvana", artistId = 10L, album = "Nevermind", albumId = 100L),

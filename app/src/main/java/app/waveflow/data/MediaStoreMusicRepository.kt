@@ -9,6 +9,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.net.toUri
 import app.waveflow.model.Song
+import app.waveflow.model.parTitre
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -64,11 +65,10 @@ class MediaStoreMusicRepository(
 
         // Uniquement les vrais morceaux de musique (pas les sonneries/notifs).
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-        val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
 
         val songs = mutableListOf<Song>()
 
-        contentResolver.query(COLLECTION, projection, selection, null, sortOrder)?.use { cursor ->
+        contentResolver.query(COLLECTION, projection, selection, null, null)?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
@@ -110,7 +110,9 @@ class MediaStoreMusicRepository(
             }
         }
 
-        return songs
+        // Le tri commun, que SQLite ne sait pas faire : le `NOCASE` du
+        // MediaStore ne replie que l'ASCII, et range « Émilie » après « Zoé ».
+        return songs.parTitre()
     }
 
     private companion object {

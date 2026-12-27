@@ -14,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class VoiceSearchPartageTest {
 
-    /** Dans l'ordre du MediaStore, par titre : « Magical » d'une autre vient avant celui de TWICE. */
+    /** Dans l'ordre de la bibliothèque, par titre : « Magical » d'une autre vient avant celui de TWICE. */
     private val library = Library(
         isLoading = false,
         songs = listOf(

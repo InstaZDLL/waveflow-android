@@ -9,7 +9,7 @@ import org.robolectric.RobolectricTestRunner
 /**
  * L'ordre des pistes d'un album local.
  *
- * La bibliothèque est donnée dans l'ordre du MediaStore, par titre : c'est ce
+ * La bibliothèque est donnée dans son ordre, par titre : c'est ce
  * qui rend observable un classement qui le corrige.
  */
 @RunWith(RobolectricTestRunner::class)
