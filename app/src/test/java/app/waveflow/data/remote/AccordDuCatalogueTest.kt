@@ -339,6 +339,46 @@ internal class AccordDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `une estimation reprise suit le reseau du moment, pas celui du depart`() = eprouver {
+        serveur.remplir(3)
+        liaisons.value = FACTUREE
+        serveur.avant = { MockResponse().setResponseCode(500) }
+        releve.releverMaintenant()
+        releve.tournee()
+        // Reprise sur un réseau libre, qui devient facturé pendant la relève par le flux.
+        serveur.avant = {
+            liaisons.value = FACTUREE
+            null
+        }
+        liaisons.value = LIBRE
+        releve.reessayer()
+
+        releve.tournee()
+
+        assertEquals(3L, releve.memoire.value.demande?.titres)
+    }
+
+    @Test
+    fun `une estimation reprise sans plus de reseau le dit`() = eprouver {
+        serveur.remplir(3)
+        liaisons.value = FACTUREE
+        serveur.avant = { MockResponse().setResponseCode(500) }
+        releve.releverMaintenant()
+        releve.tournee()
+        liaisons.value = LIBRE
+        releve.reessayer()
+        // Le réseau se perd pendant la relève par le flux, qui aboutit tout de même.
+        serveur.avant = {
+            liaisons.value = ABSENTE
+            null
+        }
+
+        releve.tournee()
+
+        assertEquals(true, releve.memoire.value.panne?.estimation)
+    }
+
+    @Test
     fun `une demande sans reponse se retire si le compte quitte sa bibliotheque`() = eprouver {
         serveur.remplir(3)
         val demande = estimer()
@@ -370,7 +410,12 @@ internal class AccordDuCatalogueTest : BancDuCatalogue() {
         // Rien n'a bougé depuis : c'est toujours elle, et elle se répond.
         releve.tournee()
         assertSame(reste, releve.memoire.value.demande)
-        assertTrue(releve.accepter(reste))
+        // La tête bouge : tout est à relire, et l'ancienne demande ne vaut plus.
+        serveur.annoncer("track", "b1-t00000")
+        releve.reessayer()
+        releve.tournee()
+        assertEquals(demande.volume, releve.memoire.value.demande?.volume)
+        assertFalse(releve.accepter(reste))
     }
 
     @Test

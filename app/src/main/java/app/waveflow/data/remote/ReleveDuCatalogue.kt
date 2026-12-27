@@ -295,7 +295,7 @@ class ReleveDuCatalogue internal constructor(
             val lecture = moyens.ouvrir(designee) ?: throw ArretDuCatalogue(Arret.SESSION)
             this.lecture = lecture
             if (fluxAFaire) suivreLeFlux(lecture)
-            if (prise.estimationVoulue && depart.liaison == Liaison.FACTUREE) {
+            if (estimationAFaire && surReseauFacture()) {
                 noter { it.copy(activite = ActiviteDuCatalogue.ESTIMATION) }
                 val demande = EstimationDuCatalogue(lecture).demande()
                 noter { it.estimee().copy(demande = demande) }
@@ -306,6 +306,13 @@ class ReleveDuCatalogue internal constructor(
                 RelevesComplets(lecture).faire()
             }
             noter { it.copy(panne = null) }
+        }
+
+        /** Le réseau du moment : il a pu changer pendant le flux, et l'estimation demandée se perdrait. */
+        private fun surReseauFacture(): Boolean {
+            val liaison = liaisonVive.value.liaison
+            if (liaison == Liaison.ABSENTE) throw ArretDuCatalogue(Arret.RESEAU)
+            return liaison == Liaison.FACTUREE
         }
 
         /**
