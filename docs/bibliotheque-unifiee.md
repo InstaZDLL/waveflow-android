@@ -645,7 +645,10 @@ tête de clé), et ce que fait le serveur pour les siens (`NULLS LAST`), et
 ranger « Artiste inconnu » parmi les A, comme aujourd'hui, mélange un nom et
 une absence. « Artistes variés » est un nom, et se range comme tel. Par nombre
 de titres aussi, « Artiste inconnu » reste après tous les artistes nommés, même
-quand il en a le plus. Un album sans tag (« Album inconnu ») suit la même règle.
+quand il en a le plus. Pour un album sans tag (« Album inconnu »), l'absence est
+celle du titre. Dans le tri par titre, il passe en dernier ; dans le tri par
+artiste, il suit les autres albums de son artiste. Dans le tri par ajout, sa date
+est connue, et c'est elle qui le place.
 
 **U10. Une égalité se départage par la source, l'appareil d'abord, puis par
 l'identifiant.** La raison : un ordre total, donc stable d'une composition à
