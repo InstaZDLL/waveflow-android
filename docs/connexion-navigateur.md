@@ -1,14 +1,13 @@
 # Se connecter par le navigateur
 
-Règles proposées **avant le code**, à valider : aucune n'est encore appliquée.
-Chacune dit ce qu'on doit observer, pour pouvoir s'éprouver par un test. Le
-code et les tests les citeront par leur numéro. Une règle qui change se change
-ici d'abord.
+Règles numérotées, validées avant le code : chacune dit ce qu'on doit observer,
+pour pouvoir s'éprouver par un test. Le code et les tests les citent par leur
+numéro. Une règle qui change se change ici d'abord.
 
 Lot 32. Un serveur réglé pour n'accepter que son fournisseur d'identité (OIDC :
 Authentik, Keycloak…) refuse tout mot de passe. Un compte créé par ce
-fournisseur n'a pas non plus de mot de passe connu. L'application ne sait
-aujourd'hui se connecter que par mot de passe : ces comptes n'y entrent pas.
+fournisseur n'a pas non plus de mot de passe connu. Par le seul mot de passe,
+ces comptes n'entraient pas dans l'application.
 
 La voie est celle du Desktop : ouvrir la page `/authorize` **du serveur
 WaveFlow** dans le navigateur, revenir avec un code à usage unique, et
@@ -48,17 +47,11 @@ jamais le mot de passe.
 ### Ce qui manque côté serveur
 
 **M1 — La réponse ne dit pas quel serveur l'a émise.** Le retour ne porte que
-`code` et `state`, et le serveur accepte n'importe quelle redirection privée.
-Un serveur malveillant, dont on aurait saisi l'adresse, peut donc renvoyer le
-navigateur vers la page `/authorize` d'un serveur honnête, avec les paramètres
-de l'application. Si l'on autorise là, l'application remet le code du serveur
-honnête **et son vérificateur** au serveur malveillant, qui les échange. PKCE
-n'y peut rien : c'est l'application qui livre le vérificateur. C'est l'attaque
-« mix-up » de la [RFC 9700, § 4.4][rfc9700], qui impose une défense à tout
-client de plusieurs serveurs. Celle qui convient est le paramètre `iss` de la
-[RFC 9207][rfc9207]. L'autre, une redirection par serveur, ne protège pas ici,
-faute de registre des clients. Le Desktop est exposé de la même façon. En
-attendant : B3.
+`code` et `state`. La [RFC 9700, § 4.4][rfc9700] demande à tout client de
+plusieurs serveurs une défense contre la confusion entre eux. Celle qui convient
+est le paramètre `iss` de la [RFC 9207][rfc9207], que le serveur ne rend pas
+encore ; une redirection par serveur ne protège pas ici, faute de registre des
+clients. En attendant : B3.
 
 **M2 — La page de consentement ne nomme pas le compte.** Avec une session déjà
 ouverte dans le navigateur, elle propose d'autoriser sans dire pour qui.
@@ -115,29 +108,26 @@ montre le seul navigateur, avec le message de F1. Sans nom connu, celui d'A5.
 [RFC 8252, § 8.12][rfc8252] l'interdit : l'application pourrait y lire le mot
 de passe. Aucune `WebView` dans l'application.
 
-**B2 — Un Custom Tab, avec repli sur le navigateur entier** *(proposé, à
-trancher)*. Trois voies sont possibles :
+**B2 — Un Custom Tab, avec repli sur le navigateur entier.** Par
+`androidx.browser` (1.10.0, licence Apache 2.0, 289 Ko), l'onglet s'ouvre
+par-dessus l'application, avec les sessions et les mots de passe enregistrés du
+navigateur, et Android garde l'application au premier plan pendant ce temps
+([documentation][customtabs]). C'est moins de risques d'être tuée, pas aucun :
+C3 reste utile. L'onglet vise le navigateur par défaut, nommé : une autre
+application qui ouvre les liens de cette adresse ne s'y substitue pas. Si ce
+navigateur n'a pas les Custom Tabs, la même intention part sans nom et ouvre le
+navigateur ordinaire.
 
-- **une simple intention `ACTION_VIEW`** : aucune dépendance, mais on quitte
-  l'application, qui passe en arrière-plan et peut être tuée ;
-- **un Custom Tab, par `androidx.browser`** : l'onglet s'ouvre par-dessus
-  l'application, avec les sessions et les mots de passe enregistrés du
-  navigateur, et Android garde l'application au premier plan pendant ce temps
-  ([documentation][customtabs]). C'est moins de risques d'être tuée, pas
-  aucun : C3 reste utile. Sans navigateur compatible, la même intention
-  ouvre le navigateur ordinaire. La bibliothèque est en version 1.10.0, sous
-  licence Apache 2.0, et son archive pèse 289 Ko. **Elle n'est pas ajoutée par
-  cette note** ;
-- **un Auth Tab, par la même bibliothèque** : le navigateur rend l'adresse de
-  retour directement à l'application, sans passer par le schéma privé
-  ([documentation][authtab]). Il demande Chrome 137 ou plus, et le repli
-  garderait de toute façon le chemin décrit ici. Écarté de ce lot, à reprendre
-  ensuite.
+Deux voies sont écartées : une simple intention `ACTION_VIEW`, qui fait passer
+l'application en arrière-plan, où elle peut être tuée ; et un Auth Tab, qui rend
+l'adresse de retour sans passer par le schéma privé
+([documentation][authtab]), mais demande Chrome 137 ou plus et garderait le
+chemin décrit ici comme repli. Il est à reprendre ensuite.
 
 **B3 — L'adresse est annoncée avant d'ouvrir.** Sous le bouton : « Votre
 navigateur s'ouvrira sur *hôte*. Vérifiez cette adresse avant d'autoriser. »
 *hôte* comprend le port s'il n'est pas celui par défaut. C'est la parade
-partielle à M1.
+partielle à M1. Un nom accentué s'affiche sous la forme où il part (`xn--…`).
 
 **B4 — L'adresse ouverte** est `<serveur>/authorize`, construite comme celles
 des appels (préfixe de chemin conservé, tout encodé), avec :
@@ -170,7 +160,7 @@ l'heure de sa création, et la réponse d'A2 (mot de passe offert ou non, nom du
 fournisseur). Cette réponse permet de retrouver les bons choix après un échec,
 même si le processus est mort entre-temps. La redirection et le `client_id` sont des constantes.
 
-**C3 — Elle survit à la mort du processus** *(proposé, à trancher)*. Pendant
+**C3 — Elle survit à la mort du processus.** Pendant
 que l'on cherche un second facteur dans une autre application, Android peut
 tuer la nôtre. Gardée en mémoire seulement, la demande serait perdue et la
 connexion à refaire. Elle va dans le fichier `session_serveur`, déjà exclu des
@@ -181,9 +171,11 @@ le jeton de rafraîchissement, qui vaut bien davantage.
 
 **C5 — Elle vaut 30 minutes** : de quoi couvrir les 10 minutes chez le
 fournisseur, les 10 du code, et une hésitation. Passé ce délai, ou si l'horloge
-a reculé avant sa création, elle ne vaut plus rien : elle est effacée à la
-première lecture. L'écran d'attente vérifie l'échéance à chaque retour au
-premier plan, et la dit.
+a reculé avant sa création, elle ne vaut plus rien. L'échéance se vérifie au
+retour du navigateur, et chaque fois que l'application revient au premier plan,
+démarrage compris : la demande expirée est alors effacée, et l'écran le dit. Sa
+seule relecture du disque ne l'efface pas : un retour qui relance l'application
+trouverait sinon « aucune demande », et l'onglet resterait ouvert sans rien dire.
 
 **C6 — Ouvrir une session l'efface**, quelle que soit la voie, dans la même
 écriture que la session.
@@ -226,7 +218,10 @@ dépôt de la session **en mémoire** et attend son verdict sur le `state`.
 - **Tout le reste** : elle se termine sans rien lancer. Sinon, un retour forgé
   fermerait l'onglet où l'on est en train de s'authentifier.
 
-Elle ne reste pas dans les applications récentes, où l'adresse survivrait.
+Elle ne reste pas dans les applications récentes, où l'adresse survivrait, et
+n'a pas l'affinité de tâche de l'application : à froid, elle deviendrait sinon la
+racine de sa tâche, et l'application entière disparaîtrait des récentes. Une
+rotation ne la recrée pas : le verdict attendu serait perdu.
 
 **D2 — Le schéma suit la [RFC 8252, § 7.1][rfc8252]** : un nom de domaine
 inversé et une seule barre oblique. Comme un filtre sans hôte ne peut pas
@@ -275,9 +270,9 @@ que l'ouverture de cette vue.
 **D7 — Une session déjà ouverte n'est jamais remplacée.** Un retour qui la
 trouve efface la demande, n'échange rien, et ne ferme rien. Pour changer de
 compte, on se déconnecte d'abord, comme aujourd'hui. **La connexion par mot de
-passe suit la même règle**, alors que `connect` remplace aujourd'hui la session
-sans regarder : partie pendant un échange, elle écraserait la session qu'il vient
-d'ouvrir. Dans les deux voies, la vérification et l'appel se font sous le même
+passe suit la même règle** : partie pendant un échange, elle écraserait la
+session qu'il vient d'ouvrir. L'écran dit alors « Une session est déjà ouverte.
+Déconnectez-vous d'abord. » Dans les deux voies, la vérification et l'appel se font sous le même
 verrou.
 
 ## L'échange
@@ -293,8 +288,9 @@ recommence par une nouvelle demande, puisque le code est dépensé.
 `state`, ni l'adresse ouverte, ni celle du retour, ni l'intention, ni le corps
 de l'échange, **ni les jetons reçus**. Le `toString()` de la demande, du retour,
 d'`AuthTokens` et de `ServerSession.Connected` les masque. Une réponse illisible
-ne recopie plus le message de l'analyseur JSON, qui peut citer le corps, donc un
-jeton (`HttpServerApi.kt:58-59`, qui sert aussi au rafraîchissement). Un test
+ne recopie ni le message de l'analyseur JSON, qui peut citer le corps, donc un
+jeton, ni sa cause ; le rafraîchissement suit la même règle. Le corps d'un refus
+de l'échange ne sort pas non plus : un relais pourrait y répéter la requête. Un test
 passe une connexion réussie, une refusée et un `200` tronqué, et cherche ces
 valeurs dans le journal et dans les exceptions.
 
@@ -307,7 +303,7 @@ l'application. Une rotation ou un écran quitté ne le coupe pas. Une fois parti
 il ne s'annule plus : « Annuler » a disparu.
 
 **E5 — Le dépôt tient l'état de l'échange** : en cours, ou dernier échec, gardé
-jusqu'à ce qu'un écran l'ait montré. Quitter l'écran et y revenir montre
+jusqu'au geste suivant (recommencer, changer d'adresse, entrer par mot de passe). Quitter l'écran et y revenir montre
 « Connexion… », pas un formulaire vierge. **Tout échec devient un état**, une
 panne du disque comprise : une exception perdue dans la portée de l'application
 la ferait tomber.
@@ -330,7 +326,8 @@ message : il faut recommencer.
 **F2 — À l'échange :**
 - `401`, `403`, autre `4xx`, `5xx` : « Le serveur n'a pas accepté cette
   connexion. Recommencez. » Jamais « mot de passe refusé » ;
-- injoignable, redirection, session non enregistrée : les messages actuels.
+- injoignable, redirection, réponse illisible, session non enregistrée : les
+  mêmes messages qu'au mot de passe.
 
 Après tout échec, l'écran revient aux choix d'A2 pour la même adresse. Il
 suffit de toucher le bouton pour recommencer.
