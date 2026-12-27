@@ -147,6 +147,8 @@ class ServerSessionRepositoryTest {
             assertTrue("relue : $relue", error is ServerException.Rejected)
             assertNull("rien ne part au serveur", api.lastDeviceName)
             assertNull("rien ne s'écrit", store.written)
+            assertEquals("la session reste", connectedSession(), store.read())
+            if (relue) assertEquals(connectedSession(), repository.session.value)
         }
     }
 

@@ -301,7 +301,12 @@ class ConnexionParNavigateurTest {
         runCurrent()
         assertFalse("rien n'est relu : le retour attend", retour.isCompleted)
 
-        p.demarrer()
+        // La session seule ne suffit pas : la demande se relit à part.
+        p.session.restore()
+        runCurrent()
+        assertFalse("la demande n'est pas relue : le retour attend", retour.isCompleted)
+
+        p.connexion.relire()
         advanceUntilIdle()
 
         assertTrue(retour.await())
