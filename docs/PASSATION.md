@@ -4,7 +4,7 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-26**. **La vague 6 est achevée** : le lot 14
+Dernière mise à jour : **2026-12-27**. **La vague 6 est achevée** : le lot 14
 (les pastilles de Now Playing, #144) est fusionné (#149), puis le lot 13 (les
 écoutes envoyées au serveur, #142) (#151). Le lot 15 a ramené `main` à zéro
 avertissement (#152). Le lot 16 a fermé #150 : l'authentification ne suit plus
@@ -23,14 +23,15 @@ puis le lot 27 a fermé #171, la révision de la file de lecture (#179).
 séance de #61 est faite, et les cinq défauts qu'elle a trouvés sont corrigés
 par le lot 28 (#183, Refs #61). Le lot 29 (#184) a ensuite fiabilisé les tests
 de lecture, et le lot 30 (#185) a corrigé les quatre écarts de la séance 2,
-Android Auto. `main` = `7e421c0`. Voir « La validation sur
+Android Auto. Le lot 31 (#186) joue l'artiste et le titre dits dans la même
+phrase. `main` = `5a91fa8`. Voir « La validation sur
 le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `7e421c0`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `5a91fa8`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -39,10 +40,10 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **1983 tests verts** au dernier `checks.sh` complet du lot 30 (`7728f2f5`,
+- **2010 tests verts** au dernier `checks.sh` complet du lot 31 (`c5e0c2c9`,
   la tête fusionnée, sur le VPS). La base Room est en **version 6** (le lot 27
   ajoute `revisions_de_la_file`, migration 5→6). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
@@ -543,12 +544,26 @@ se lancent. **Pas revu sur l'appareil** : la liste supprimée entre l'affichage 
 l'appui (`7728f2f5`, tests seuls).
 
 **Suites du lot 30** :
-- « TWICE Magical » (artiste et titre dans une même phrase) ne trouve rien : la
-  recherche compare la phrase entière à chaque champ. À corriger dans un lot.
+- « TWICE Magical » (artiste et titre dans une même phrase) ne trouvait rien :
+  corrigé par le lot 31, ci-dessous.
 - La liste d'un album ne marque pas la piste en cours dans la voiture ; la file
   d'attente, si. On ne sait pas si c'était déjà le cas avant F1.
 - Gemini comprend parfois « Waze » pour « WaveFlow ». Aucun alias vocal n'est
   documenté pour une app musicale : on attend les retours de la bêta.
+
+**Le lot 31 (Refs #61, fusionné le 27/12 par #186)** : quand rien d'autre ne
+répond, une phrase se partage entre un artiste de l'appareil et un album ou un
+titre, dans les deux ordres (R17 de `docs/recherche-vocale.md`). La voix seule
+change, pas l'écran de recherche. Vu au micro du DHU sur `5f1d83c8`, avec un
+build qui journalisait la phrase reçue : « Twice Magical », « Magical Twice »,
+« Twice Strategy » et « RTS La Première » jouent ce qu'il faut. L'Assistant ôte
+lui-même « de » et « la radio », et n'envoie ni focus utile ni complément.
+- **Reste connu** : un artiste écrit autrement que dans le tag ne se trouve pas
+  (« Beatles » pour « The Beatles »).
+- **À corriger dans un lot à part** : `searchKey` a un coût quadratique sur de
+  longues suites d'accents combinants (3,6 s pour 80 000 signes sur la JVM).
+  Seul un texte piégé, envoyé par une autre application, a cette forme.
+  L'écran de recherche emploie la même fonction.
 
 **À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
 de piste, alors que celui du système revient au début (R13) ; une mise en page
