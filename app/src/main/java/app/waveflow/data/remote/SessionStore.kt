@@ -15,6 +15,9 @@ import app.waveflow.model.ServerSession
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.IOException
 
 /**
@@ -29,7 +32,8 @@ interface SessionStore {
      * Écrit [session]. Une session ouverte retire son compte des fermetures
      * pour effacer, dans la même écriture : une reconnexion annule
      * l'effacement confirmé de ce compte, et de lui seul
-     * (`docs/donnees-personnelles.md`, D8 ter).
+     * (`docs/donnees-personnelles.md`, D8 ter). Elle retire aussi la demande
+     * de connexion en attente (`docs/connexion-navigateur.md`, C6).
      */
     suspend fun write(session: ServerSession)
 
@@ -53,6 +57,18 @@ interface SessionStore {
 
     /** Retire [comptes] des fermetures pour effacer : leurs données sont effacées. */
     suspend fun oublierLesFermetures(comptes: Set<String>)
+
+    /**
+     * La connexion demandée au navigateur, encore en attente ; `null` s'il n'y
+     * en a pas, ou si elle ne se lit pas (`docs/connexion-navigateur.md`, C3).
+     */
+    suspend fun demandeDeConnexion(): DemandeDeConnexion?
+
+    /** Range [demande], à la place de celle qui attendait (C4). */
+    suspend fun ecrireLaDemande(demande: DemandeDeConnexion)
+
+    /** @throws IOException si le retrait n'atteint pas le disque : il n'est alors pas fait (C8). */
+    suspend fun retirerLaDemande()
 }
 
 /**
@@ -99,6 +115,7 @@ class DataStoreSessionStore internal constructor(private val dataStore: DataStor
                 it[REFRESH_TOKEN] = session.refreshToken
                 it[DEVICE_ID] = session.deviceId
                 it[ACCESS_EXPIRES_AT] = session.accessExpiresAtMs
+                it.remove(DEMANDE)
             }
         }
     }
@@ -121,6 +138,30 @@ class DataStoreSessionStore internal constructor(private val dataStore: DataStor
         dataStore.edit { prefs ->
             prefs[FERMEES_POUR_EFFACER]?.let { prefs[FERMEES_POUR_EFFACER] = it - comptes }
         }
+    }
+
+    override suspend fun demandeDeConnexion(): DemandeDeConnexion? {
+        val texte = try {
+            dataStore.data.first()[DEMANDE] ?: return null
+        } catch (illisible: IOException) {
+            Log.w(TAG, "Demande de connexion illisible, elle est à refaire", illisible)
+            return null
+        }
+        return try {
+            Json.decodeFromString<DemandeDeConnexion>(texte)
+        } catch (_: SerializationException) {
+            // Sans l'exception : son message cite le texte, donc les secrets (E2).
+            Log.w(TAG, "Demande de connexion d'une autre forme, elle est à refaire")
+            null
+        }
+    }
+
+    override suspend fun ecrireLaDemande(demande: DemandeDeConnexion) {
+        dataStore.edit { it[DEMANDE] = Json.encodeToString(demande) }
+    }
+
+    override suspend fun retirerLaDemande() {
+        dataStore.edit { it.remove(DEMANDE) }
     }
 
     private fun MutablePreferences.oublierLaSession() {
@@ -164,6 +205,9 @@ class DataStoreSessionStore internal constructor(private val dataStore: DataStor
 
         /** Les comptes fermés pour être effacés (D8 ter), sous leur clé ([cleDuCompte]). */
         val FERMEES_POUR_EFFACER = stringSetPreferencesKey("fermees_pour_effacer")
+
+        /** La connexion demandée au navigateur, en une valeur : jamais à moitié écrite. */
+        val DEMANDE = stringPreferencesKey("demande_de_connexion")
     }
 }
 

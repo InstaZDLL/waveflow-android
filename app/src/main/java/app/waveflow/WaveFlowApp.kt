@@ -21,6 +21,7 @@ import app.waveflow.data.lyrics.LyricsRepository
 import app.waveflow.data.lyrics.SidecarLyricsReader
 import app.waveflow.data.preferencesStoreOf
 import app.waveflow.data.remote.CatalogRepository
+import app.waveflow.data.remote.ConnexionParNavigateur
 import app.waveflow.data.remote.DataStoreSessionStore
 import app.waveflow.data.remote.DonneesPersonnelles
 import app.waveflow.data.remote.EnvoiDesEcoutes
@@ -187,6 +188,10 @@ class AppContainer(app: Application) {
      */
     private val serverHttp = ServerHttp()
 
+    private val serverApi = HttpServerApi(serverHttp)
+
+    private val sessionStore = DataStoreSessionStore(app)
+
     /**
      * Session serveur, indépendante de la bibliothèque locale : elle n'a besoin
      * ni de la permission audio ni du MediaStore.
@@ -195,9 +200,21 @@ class AppContainer(app: Application) {
      * sessions ; `Build.MODEL` est ce que l'utilisateur reconnaîtra.
      */
     val serverSessionRepository = ServerSessionRepository(
-        api = HttpServerApi(serverHttp),
-        store = DataStoreSessionStore(app),
+        api = serverApi,
+        store = sessionStore,
         deviceName = Build.MODEL ?: "Android",
+    )
+
+    /**
+     * La connexion par le navigateur (`docs/connexion-navigateur.md`). Portée
+     * par l'application : l'échange du code ne dépend d'aucun écran (E4).
+     */
+    val connexionParNavigateur = ConnexionParNavigateur(
+        api = serverApi,
+        store = sessionStore,
+        session = serverSessionRepository,
+        appareil = Build.MODEL.orEmpty(),
+        portee = applicationScope,
     )
 
     private val catalogApi = HttpCatalogApi(serverHttp)
@@ -338,12 +355,14 @@ class AppContainer(app: Application) {
      * Relit la session persistée, sans bloquer le démarrage. Avant de la
      * publier, elle efface les comptes fermés pour être effacés dont le
      * processus est mort avant l'effacement (`docs/donnees-personnelles.md`,
-     * D8 ter).
+     * D8 ter). La connexion en attente au navigateur se relit à part : ni
+     * l'une ni l'autre ne manque quand sa voisine ne se lit pas.
      */
     fun restoreServerSession() {
         applicationScope.launch {
             serverSessionRepository.restore(reprendre = donneesPersonnelles::reprendreLesEffacements)
         }
+        applicationScope.launch { connexionParNavigateur.relire() }
     }
 
     /** Lance l'envoi des écoutes, pour la vie du processus (N12, N13). */

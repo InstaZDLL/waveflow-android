@@ -2,9 +2,11 @@ package app.waveflow.testing
 
 import app.waveflow.data.remote.AuthTokens
 import app.waveflow.data.remote.CatalogApi
+import app.waveflow.data.remote.DemandeDeConnexion
 import app.waveflow.data.remote.MethodesDuServeur
 import app.waveflow.data.remote.ServerApi
 import app.waveflow.data.remote.ServerException
+import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.SessionStore
 import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.model.Lyrics
@@ -523,6 +525,7 @@ class FakeSessionStore(
             is ServerSession.Connected -> {
                 writeFailure?.let { throw it }
                 fermees = fermees - cleDuCompte(session.serverUrl, session.username)
+                demande = null
                 stored = session
                 written = session
                 acquittement?.await()
@@ -555,4 +558,33 @@ class FakeSessionStore(
         fermees = fermees - comptes
         acquittement?.await()
     }
+
+    /** La demande de connexion sur le disque ; un test peut l'y poser avant le démarrage. */
+    var demande: DemandeDeConnexion? = null
+
+    /** Si non nul, un retrait attend ce signal avant d'atteindre le disque. */
+    var retraitGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun demandeDeConnexion(): DemandeDeConnexion? = demande
+
+    override suspend fun ecrireLaDemande(demande: DemandeDeConnexion) {
+        writeFailure?.let { throw it }
+        this.demande = demande
+    }
+
+    override suspend fun retirerLaDemande() {
+        retraitGate?.await()
+        writeFailure?.let { throw it }
+        demande = null
+    }
+}
+
+/**
+ * Passe à un autre compte comme l'application le permet : une session ouverte
+ * n'est jamais remplacée, il faut d'abord la fermer
+ * (`docs/connexion-navigateur.md`, D7).
+ */
+suspend fun ServerSessionRepository.changerDeCompte(serverUrl: String, username: String, password: String) {
+    disconnect()
+    connect(serverUrl, username, password)
 }

@@ -85,6 +85,7 @@ internal fun adresseDuCompte(serverUrl: String): String = try {
  * @param now horloge injectée — l'échéance du jeton se calcule ici, et un test
  *   doit pouvoir la franchir sans attendre.
  */
+@Suppress("TooManyFunctions") // Une fonction par geste sur la session, toutes sous le même verrou.
 class ServerSessionRepository(
     private val api: ServerApi,
     private val store: SessionStore,
@@ -230,20 +231,56 @@ class ServerSessionRepository(
     }
 
     /**
-     * Ouvre une session.
+     * Ouvre une session par mot de passe.
      *
-     * @throws ServerException si le serveur refuse ou reste injoignable ; la
-     *   session en cours, s'il y en avait une, n'est pas touchée.
+     * @throws ServerException si le serveur refuse ou reste injoignable, ou si
+     *   une session est déjà ouverte : elle n'est jamais remplacée
+     *   (`docs/connexion-navigateur.md`, D7).
      */
-    suspend fun connect(serverUrl: String, username: String, password: String) = mutex.withLock {
-        val tokens = api.login(serverUrl, username, password, deviceName)
-        val ouverte = tokens.toSession(serverUrl)
+    suspend fun connect(serverUrl: String, username: String, password: String) {
+        if (!ouvrir(serverUrl) { api.login(serverUrl, username, password, deviceName) }) {
+            throw ServerException.Rejected("Une session est déjà ouverte. Déconnectez-vous d'abord.")
+        }
+    }
+
+    /**
+     * Ouvre une session avec les [jetons] qu'un appel au serveur rend. La
+     * vérification et l'appel se font sous le même verrou : une autre
+     * connexion ne passe pas entre les deux (D7).
+     *
+     * @return faux, sans rien demander au serveur, si une session est ouverte.
+     */
+    internal suspend fun ouvrir(serverUrl: String, jetons: suspend () -> AuthTokens): Boolean = mutex.withLock {
+        // Avant la relecture, [session] ne sait rien : c'est le disque qui dit
+        // si une session est ouverte.
+        val enCours = if (_restored.value) _session.value else store.read()
+        if (enCours is ServerSession.Connected) return@withLock false
+        val ouverte = jetons().toSession(serverUrl)
         persist(ouverte) {
             // Écrite, mais pas encore publiée : qui la voit ouverte voit aussi
             // cette ouverture comptée, et une écriture refusée ne compte pas.
             ouverturesDesComptes.merge(cleDuCompte(ouverte.serverUrl, ouverte.username), 1, Int::plus)
         }
+        true
     }
+
+    /**
+     * Fait [bloc] sous le verrou de la session : ni connexion, ni
+     * déconnexion, ni renouvellement ne passe pendant ce temps. [bloc] ne
+     * rappelle aucune fonction de ce dépôt qui le prend. Commencé, il ne
+     * s'annule plus : il écrirait sur le disque sans le dire en mémoire.
+     */
+    internal suspend fun <T> sousLeVerrou(bloc: suspend () -> T): T = mutex.withLock {
+        withContext(NonCancellable) { bloc() }
+    }
+
+    /**
+     * Appelé sous le verrou dès qu'une session ouverte est publiée : son
+     * écriture vient de retirer la demande de connexion en attente
+     * (`docs/connexion-navigateur.md`, C6).
+     */
+    @Volatile
+    internal var aLOuverture: () -> Unit = {}
 
     /**
      * Ferme la session.
@@ -380,6 +417,7 @@ class ServerSessionRepository(
         designeePubliee = designer(session)
         _session.value = session
         _restored.value = true
+        if (session is ServerSession.Connected) aLOuverture()
     }
 
     private fun AuthTokens.toSession(serverUrl: String) = ServerSession.Connected(

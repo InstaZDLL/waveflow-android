@@ -3,6 +3,7 @@ package app.waveflow.data.remote
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
+import app.waveflow.testing.changerDeCompte
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
@@ -176,7 +177,7 @@ class ServerImageAuthInterceptorTest {
                     if (!bascule) {
                         bascule = true
                         val ailleurs = autre.url("/").toString().trimEnd('/')
-                        runBlocking { sessions.connect(ailleurs, "autre", "secret") }
+                        runBlocking { sessions.changerDeCompte(ailleurs, "autre", "secret") }
                     }
                     return MockResponse().setResponseCode(401)
                 }

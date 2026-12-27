@@ -1,6 +1,8 @@
 package app.waveflow.data.remote
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import app.waveflow.model.ServerSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -8,11 +10,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
 
 /**
  * Les fermetures pour effacer du vrai magasin de session
@@ -70,6 +77,56 @@ class DataStoreSessionStoreTest {
 
         assertEquals(setOf(BRUNO), magasin.fermeesPourEffacer())
     }
+
+    @Test
+    fun `une demande de connexion se relit entiere, et une nouvelle la remplace`() = avecLeMagasin { magasin ->
+        assertNull(magasin.demandeDeConnexion())
+        magasin.ecrireLaDemande(demande("https://ancien.test"))
+        val nouvelle = demande(URL_DU_SERVEUR)
+
+        magasin.ecrireLaDemande(nouvelle)
+        assertEquals(nouvelle, magasin.demandeDeConnexion())
+
+        magasin.retirerLaDemande()
+        assertNull(magasin.demandeDeConnexion())
+    }
+
+    @Test
+    fun `ouvrir une session efface la demande, la fermer n'y touche pas`() = avecLeMagasin { magasin ->
+        // C6 de `docs/connexion-navigateur.md`.
+        magasin.ecrireLaDemande(demande(URL_DU_SERVEUR))
+        magasin.write(ServerSession.Disconnected)
+        assertNotNull(magasin.demandeDeConnexion())
+
+        magasin.write(session("admin"))
+        assertNull(magasin.demandeDeConnexion())
+        assertEquals(session("admin"), magasin.read())
+    }
+
+    @Test
+    fun `une demande d'une autre forme vaut aucune demande, et ne se journalise pas`() = runTest {
+        ShadowLog.clear()
+        val portee = CoroutineScope(Job() + Dispatchers.IO)
+        try {
+            val fichier = dossier.newFolder().resolve("session.preferences_pb")
+            val donnees = PreferenceDataStoreFactory.create(scope = portee) { fichier }
+            donnees.edit { it[stringPreferencesKey("demande_de_connexion")] = """{"verificateur":"secret_factice"""" }
+
+            assertNull(DataStoreSessionStore(donnees).demandeDeConnexion())
+
+            val journal = ShadowLog.getLogs().joinToString { "${it.msg} ${it.throwable?.stackTraceToString()}" }
+            assertTrue(journal, journal.contains("Demande de connexion"))
+            assertFalse(journal, journal.contains("secret_factice"))
+        } finally {
+            portee.coroutineContext[Job]?.cancelAndJoin()
+        }
+    }
+
+    private fun demande(serverUrl: String) = DemandeDeConnexion.nouvelle(
+        serverUrl,
+        ChoixDeConnexion(motDePasse = true, navigateur = true, fournisseur = "Authentik"),
+        maintenant = 12L,
+    )
 
     /** Un magasin sur un fichier neuf, fermé à la fin du test. */
     private fun avecLeMagasin(test: suspend (DataStoreSessionStore) -> Unit) = runTest {
