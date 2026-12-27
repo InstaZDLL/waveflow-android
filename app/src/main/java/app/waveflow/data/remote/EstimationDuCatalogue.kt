@@ -19,24 +19,17 @@ internal class EstimationDuCatalogue(private val lecture: LectureDuCatalogue) {
         val connues = tantQueLeBudgetTient {
             lecture.lireLesBibliotheques(transfert, VolumeDuReleve.BUDGET_DE_L_ESTIMATION)
         }
-        val dues = lecture.dao.bibliotheques(lecture.compte).filter { it.releveDu }.map { it.id }
+        val dues = lecture.dao.bibliotheques(lecture.compte).filter { it.releveDu }
+            // Un relevé interrompu reprend si la tête n'a pas bougé ; sinon, tout est à relire (U15).
+            .map { if (it.tete != null && it.tete == connues?.get(it.id)) it else it.sansBrouillon() }
         if (dues.isEmpty()) return null
-        val nombres = if (connues == null) null else tantQueLeBudgetTient { compter(dues) }
+        val nombres = if (connues == null) null else tantQueLeBudgetTient { compter(dues.map { it.id }) }
         val poids = PoidsDesListes()
         // Sans le nombre de titres, le poids d'une ligne ne dirait rien (Q14).
         if (nombres != null) {
             val _ = tantQueLeBudgetTient { ListeDuCatalogue.entries.forEach { echantillonner(it, poids) } }
         }
-        val titres = nombres?.values?.sum()
-        val volume = VolumeDuReleve.reste(ListeDuCatalogue.entries.associateWith { titres }, poids)
-        return DemandeDAccord(
-            titres = titres,
-            volume = volume,
-            plafond = VolumeDuReleve.plafond(volume),
-            dejaRecu = 0,
-            bibliotheques = dues.toSet(),
-            mesures = MesuresDuCatalogue(nombres.orEmpty(), poids),
-        )
+        return demandePour(dues, MesuresDuCatalogue(nombres.orEmpty(), poids), dejaRecu = 0)
     }
 
     private suspend fun compter(bibliotheques: List<String>): Map<String, Long> = bibliotheques.associateWith { id ->

@@ -232,8 +232,9 @@ internal class ReleveDuCatalogueTest : BancDuCatalogue() {
     @Test
     fun `une panne ne se retente pas sur son reseau, mais sur un autre`() = eprouver {
         serveur.remplir(3)
-        serveur.avant = { MockResponse().setResponseCode(503) }
+        serveur.avant = { if ("songs" in it.path!!) MockResponse().setResponseCode(503) else null }
         releve.tournee()
+        assertTrue(bibliotheque().releveDu)
         serveur.avant = { null }
         serveur.demandes()
 
@@ -244,6 +245,26 @@ internal class ReleveDuCatalogueTest : BancDuCatalogue() {
         releve.tournee()
         assertEquals(3, copie().titres.size)
         assertNull(releve.memoire.value.panne)
+    }
+
+    @Test
+    fun `une panne recue apres un changement de reseau se retente sur le nouveau`() = eprouver {
+        serveur.remplir(3)
+        serveur.avant = {
+            if ("songs" in it.path!!) {
+                liaisons.value = EtatDeLiaison(Liaison.LIBRE, 7)
+                MockResponse().setResponseCode(502)
+            } else {
+                null
+            }
+        }
+        releve.tournee()
+        assertEquals(PanneDuCatalogue.SERVEUR, releve.memoire.value.panne?.cause)
+        serveur.avant = { null }
+
+        releve.tournee()
+
+        assertEquals(3, copie().titres.size)
     }
 
     @Test

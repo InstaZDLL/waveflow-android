@@ -174,6 +174,24 @@ internal class FluxDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `un flux qui n'avance pas est une panne, et la releve s'arrete`() = eprouver {
+        copierPuis { serveur.annoncer("track", "b1-t00000") }
+        serveur.avant = {
+            if ("events" in it.path!!) {
+                FauxServeurDuCatalogue.json("""{"events":[],"next_cursor":10,"has_more":true,"purged_through":0}""")
+            } else {
+                null
+            }
+        }
+
+        val demandes = withTimeout(10_000) { releverParLeFlux() }
+
+        assertEquals(1, demandes.count { "events" in it })
+        assertEquals(PanneDuCatalogue.SERVEUR, releve.memoire.value.panne?.cause)
+        assertEquals(10L, bibliotheque().curseur)
+    }
+
+    @Test
     fun `une bibliotheque rejointe attend son reseau sans arreter le flux des autres`() = eprouver {
         copierPuis {
             serveur.bibliotheques["b2"] = 1

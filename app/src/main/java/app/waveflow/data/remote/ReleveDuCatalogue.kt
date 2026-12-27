@@ -64,6 +64,10 @@ class ReleveDuCatalogue internal constructor(
     private val memoireVive = MutableStateFlow(MemoireDuCatalogue())
     internal val memoire: StateFlow<MemoireDuCatalogue> = memoireVive.asStateFlow()
 
+    /** Avancé par [reessayer] : une lecture de la copie tombée en panne repart. */
+    private val relancesVives = MutableStateFlow(0)
+    internal val relances: StateFlow<Int> = relancesVives.asStateFlow()
+
     private val moyens = MoyensDuCatalogue(dao, client, session, donnees, memoireVive, liaison)
 
     /** La boucle de relève, jusqu'à l'annulation de l'appelant. */
@@ -109,8 +113,12 @@ class ReleveDuCatalogue internal constructor(
         if (voulue) reveiller()
     }
 
-    /** « Réessayer » : relance ce qui a échoué, l'estimation comme le reste (U14). */
+    /**
+     * « Réessayer » : relance ce qui a échoué, l'estimation comme le reste
+     * (U14), et la lecture de la copie si la base l'a refusée.
+     */
     fun reessayer() {
+        relancesVives.update { it + 1 }
         val _ = changer {
             val panne = it.panne
             val estimation = panne?.estimation == true
@@ -126,10 +134,12 @@ class ReleveDuCatalogue internal constructor(
     /**
      * « Relever maintenant » : estime le volume, puis pose une demande dans
      * l'état, que l'écran montre (U14). Rien ne se relève avant [accepter].
+     * Un second appui pendant l'estimation n'en lance pas une deuxième.
      */
     fun releverMaintenant() {
         val _ = changer {
-            if (it.accord != null || it.demande != null) it else it.copy(panne = null, estimationVoulue = true)
+            val occupee = it.accord != null || it.demande != null || it.estimationVoulue
+            if (occupee) it else it.copy(panne = null, estimationVoulue = true)
         }
         reveiller()
     }
@@ -199,9 +209,10 @@ class ReleveDuCatalogue internal constructor(
         adopter(designee)
         if (designee != null) {
             // Les demandes se prennent en une fois : celle qui arrive pendant
-            // la tournée en vaut une autre.
+            // la tournée en vaut une autre. L'estimation, elle, reste voulue
+            // jusqu'à son issue : un second appui n'en lance pas une autre.
             val prise = memoireVive.getAndUpdate {
-                if (it.session == designee) it.copy(fluxVoulu = false, estimationVoulue = false) else it
+                if (it.session == designee) it.copy(fluxVoulu = false) else it
             }
             if (prise.session == designee) {
                 Tournee(designee, prise).garder()
@@ -222,6 +233,8 @@ class ReleveDuCatalogue internal constructor(
 
         private var fluxAFaire = prise.fluxVoulu || panneARetenter?.flux == true
 
+        private var lecture: LectureDuCatalogue? = null
+
         suspend fun garder() {
             try {
                 faire()
@@ -229,7 +242,7 @@ class ReleveDuCatalogue internal constructor(
                 throw annulee
             } catch (arret: ArretDuCatalogue) {
                 Log.i(TAG, "Relève du catalogue arrêtée : ${arret.raison}")
-                if (arret.raison == Arret.RESEAU) redemander()
+                if (arret.raison == Arret.RESEAU) redemander() else noter { it.estimee() }
             } catch (panne: ServerException) {
                 Log.i(TAG, "Relève du catalogue sans suite : ${panne.javaClass.simpleName}")
                 tomber(PanneDuCatalogue.SERVEUR)
@@ -246,33 +259,61 @@ class ReleveDuCatalogue internal constructor(
         private fun redemander() = noter {
             when {
                 // La confirmation ne s'ouvre pas longtemps après l'appui.
-                prise.estimationVoulue -> it.copy(fluxVoulu = fluxAFaire, panne = enPanne(PanneDuCatalogue.SERVEUR))
+                prise.estimationVoulue ->
+                    it.estimee().copy(fluxVoulu = fluxAFaire, panne = enPanne(PanneDuCatalogue.SERVEUR))
                 fluxAFaire -> it.copy(fluxVoulu = true)
                 else -> it
             }
         }
 
-        private fun tomber(cause: PanneDuCatalogue) = noter { it.copy(panne = enPanne(cause)) }
+        private fun tomber(cause: PanneDuCatalogue) = noter { it.estimee().copy(panne = enPanne(cause)) }
 
-        private fun enPanne(cause: PanneDuCatalogue) =
-            Panne(cause, liaisonVive.value, flux = fluxAFaire, estimation = prise.estimationVoulue)
+        /**
+         * Elle retient le réseau de la dernière requête, pas celui où sa
+         * réponse est arrivée : il a pu changer entre les deux (C7).
+         */
+        private fun enPanne(cause: PanneDuCatalogue) = Panne(
+            cause = cause,
+            liaison = lecture?.derniereLiaison ?: depart,
+            flux = fluxAFaire,
+            estimation = prise.estimationVoulue,
+        )
+
+        /** L'estimation que cette tournée a prise a son issue ; celle demandée depuis attend toujours. */
+        private fun MemoireDuCatalogue.estimee() =
+            if (prise.estimationVoulue) copy(estimationVoulue = false) else this
 
         private fun noter(changement: (MemoireDuCatalogue) -> MemoireDuCatalogue) =
             memoireVive.update { if (it.session == designee) changement(it) else it }
 
         private suspend fun faire() {
+            oublierLesFinis()
             if (!aFaire()) return
             if (depart.liaison == Liaison.ABSENTE) throw ArretDuCatalogue(Arret.RESEAU)
             val lecture = moyens.ouvrir(designee) ?: throw ArretDuCatalogue(Arret.SESSION)
+            this.lecture = lecture
             if (fluxAFaire) suivreLeFlux(lecture)
             if (prise.estimationVoulue && depart.liaison == Liaison.FACTUREE) {
                 noter { it.copy(activite = ActiviteDuCatalogue.ESTIMATION) }
                 val demande = EstimationDuCatalogue(lecture).demande()
-                noter { it.copy(demande = demande) }
+                noter { it.estimee().copy(demande = demande) }
             } else {
                 RelevesComplets(lecture).faire()
             }
-            noter { it.copy(panne = null) }
+            noter { it.estimee().copy(panne = null) }
+        }
+
+        /**
+         * Un accord ne nomme que des relevés encore dus. Donné à l'instant où
+         * l'un d'eux aboutit sur un réseau non facturé, il le nommerait encore :
+         * il ne finirait pas, et servirait à un relevé que personne n'a
+         * accepté (Q10).
+         */
+        private suspend fun oublierLesFinis() {
+            val sue = memoireVive.value
+            if (sue.accord == null && sue.demande == null) return
+            val dues = dao.bibliotheques(designee.compte).filter { it.releveDu }
+            noter { it.limiteeA(dues) }
         }
 
         private suspend fun suivreLeFlux(lecture: LectureDuCatalogue) {

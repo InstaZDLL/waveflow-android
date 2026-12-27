@@ -1,5 +1,6 @@
 package app.waveflow.data.remote
 
+import okhttp3.Call
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.Response
@@ -78,23 +79,28 @@ internal class MesureDeRequete(
         private set
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        verifierLeReseau()
+        verifierLeReseau(chain.call())
         val reponse = chain.proceed(chain.request())
-        return reponse.newBuilder().body(CorpsMesure(reponse.body)).build()
+        return reponse.newBuilder().body(CorpsMesure(reponse.body, chain.call())).build()
     }
 
-    private fun verifierLeReseau() {
-        if (sansFacture && liaison() == Liaison.FACTUREE) couper(Coupure.RESEAU_FACTURE)
+    private fun verifierLeReseau(appel: Call) {
+        if (sansFacture && liaison() == Liaison.FACTUREE) couper(Coupure.RESEAU_FACTURE, appel)
     }
 
-    private fun couper(raison: Coupure): Nothing {
+    /**
+     * Annule l'appel, et ne fait pas que refermer sa réponse : OkHttp lirait
+     * sinon la suite un moment, sans nous, pour garder la connexion.
+     */
+    private fun couper(raison: Coupure, appel: Call): Nothing {
         coupure = raison
+        appel.cancel()
         throw IOException("Lecture du catalogue coupée")
     }
 
-    private inner class CorpsMesure(private val corps: ResponseBody) : ResponseBody() {
+    private inner class CorpsMesure(private val corps: ResponseBody, private val appel: Call) : ResponseBody() {
 
-        private val mesuree: BufferedSource by lazy { Lecture(corps.source()).buffer() }
+        private val mesuree: BufferedSource by lazy { Lecture(corps.source(), appel).buffer() }
 
         override fun contentType(): MediaType? = corps.contentType()
 
@@ -103,10 +109,10 @@ internal class MesureDeRequete(
         override fun source(): BufferedSource = mesuree
     }
 
-    private inner class Lecture(source: Source) : ForwardingSource(source) {
+    private inner class Lecture(source: Source, private val appel: Call) : ForwardingSource(source) {
 
         override fun read(sink: Buffer, byteCount: Long): Long {
-            verifierLeReseau()
+            verifierLeReseau(appel)
             // Un octet de plus que le budget suffit à savoir qu'il est passé :
             // une réponse qui s'arrête juste dessus est entière.
             val permis = budget?.let { minOf(byteCount, it - transfert.factures + 1).coerceAtLeast(1) } ?: byteCount
@@ -114,7 +120,7 @@ internal class MesureDeRequete(
             if (lus > 0) {
                 recus += lus
                 if (liaison() == Liaison.FACTUREE) transfert.ajouter(lus)
-                if (budget != null && transfert.factures > budget) couper(Coupure.BUDGET)
+                if (budget != null && transfert.factures > budget) couper(Coupure.BUDGET, appel)
             }
             return lus
         }

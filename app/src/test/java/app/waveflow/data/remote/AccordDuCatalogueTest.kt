@@ -131,6 +131,8 @@ internal class AccordDuCatalogueTest : BancDuCatalogue() {
         val lus = bibliotheque().titres.lus
         assertTrue("lus $lus", lus in 400..899)
 
+        // La demande remplacée ne vaut plus rien : seule la nouvelle dit ce qui reste.
+        assertFalse(releve.accepter(demande))
         assertTrue(releve.accepter(nouvelle))
         serveur.demandes()
         releve.tournee()
@@ -246,5 +248,65 @@ internal class AccordDuCatalogueTest : BancDuCatalogue() {
         releve.reessayer()
         releve.tournee()
         assertEquals(3L, releve.memoire.value.demande?.titres)
+    }
+
+    @Test
+    fun `une bibliotheque relevee entre-temps sort de la demande, et l'accord finit avec l'autre`() = eprouver {
+        serveur.bibliotheques["b2"] = 1
+        serveur.remplir(3)
+        serveur.remplir(2, "b2")
+        val demande = estimer()
+        assertEquals(5L, demande.titres)
+        // Un réseau libre passe : la première s'y relève, la seconde y échoue.
+        serveur.avant = {
+            if ("library_id=b2" in it.path!!) MockResponse().setResponseCode(500) else null
+        }
+        liaisons.value = LIBRE
+        releve.tournee()
+        serveur.avant = { null }
+
+        val reduite = releve.memoire.value.demande!!
+        assertEquals(2L, reduite.titres)
+        assertFalse(releve.accepter(demande))
+        liaisons.value = FACTUREE
+        assertTrue(releve.accepter(reduite))
+        releve.tournee()
+        assertEquals(5, copie().titres.size)
+        assertNull(releve.memoire.value.accord)
+    }
+
+    @Test
+    fun `un accord sur une bibliotheque deja relevee ne sert pas a un releve d'apres`() = eprouver {
+        serveur.remplir(3)
+        val demande = estimer()
+        // Le relevé aboutit sur un réseau libre à l'instant où l'accord se donne.
+        dao.garder(bibliotheque().copy(copie = 1, curseur = 10))
+        assertTrue(releve.accepter(demande))
+        serveur.elague["b1"] = 11
+        serveur.annoncer("track", "b1-t00000")
+        serveur.demandes()
+
+        releve.reessayer()
+        releve.tournee()
+
+        assertTrue(bibliotheque().perimee)
+        assertNull(releve.memoire.value.accord)
+        assertEquals(emptyList<String>(), pages())
+    }
+
+    @Test
+    fun `l'estimation ne compte pas les lignes deja ecrites, si la tete n'a pas bouge`() = eprouver {
+        serveur.remplir(1_000) { bruit(it, 6_000) }
+        serveur.avant = { if ("offset=500" in it.path!!) MockResponse().setResponseCode(500) else null }
+        releve.tournee()
+        assertEquals(500, bibliotheque().titres.lus)
+        serveur.avant = { null }
+
+        val reste = estimer()
+        releve.refuser(reste)
+        serveur.annoncer("track", "b1-t00000")
+        val tout = estimer()
+
+        assertTrue("${reste.volume} puis ${tout.volume}", reste.volume!! < tout.volume!! * 6 / 10)
     }
 }

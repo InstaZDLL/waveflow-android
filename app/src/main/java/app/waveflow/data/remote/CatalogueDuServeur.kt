@@ -15,10 +15,10 @@ import app.waveflow.model.ServerSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.retryWhen
 
 /** Un titre de la copie. [fullHash] est l'empreinte de son fichier préféré (C2). */
 data class TitreDeLaCopie(val titre: RemoteSong, val bibliotheque: String, val fullHash: String?)
@@ -103,16 +104,27 @@ class CatalogueDuServeur internal constructor(
     }.distinctUntilChanged().flatMapLatest { (relue, ouverte) ->
         when {
             ouverte != null -> contenuDe(ouverte)
-            relue -> flowOf(ContenuDuCatalogue.SansSession)
+            // Le drapeau et la session se collectent à part : il peut passer
+            // avant la session qu'il suit. Course non éprouvée.
+            relue && session.designee() == null -> flowOf(ContenuDuCatalogue.SansSession)
             else -> flowOf(ContenuDuCatalogue.Chargement)
         }
     }
 
-    private fun bibliothequesDe(ouverte: SessionDesignee): Flow<List<BibliothequeDuCatalogueEntity>> =
-        dao.observerBibliotheques(ouverte.compte).catch { panne ->
-            Log.w(TAG, "Copie du catalogue illisible : ${panne.javaClass.simpleName}")
-            emit(emptyList())
-        }
+    /** `null` tant que la base les refuse. */
+    private fun bibliothequesDe(ouverte: SessionDesignee): Flow<List<BibliothequeDuCatalogueEntity>?> =
+        dao.observerBibliotheques(ouverte.compte)
+            .map<List<BibliothequeDuCatalogueEntity>, List<BibliothequeDuCatalogueEntity>?> { it }
+            .relanceApres(null)
+
+    /** Une lecture que la base refuse montre [refus], et repart au prochain « Réessayer ». */
+    private fun <T> Flow<T>.relanceApres(refus: T): Flow<T> = retryWhen { panne, _ ->
+        val vues = releve.relances.value
+        Log.w(TAG, "Copie du catalogue illisible : ${panne.javaClass.simpleName}")
+        emit(refus)
+        val _ = releve.relances.first { it != vues }
+        true
+    }
 
     private fun contenuDe(ouverte: SessionDesignee): Flow<ContenuDuCatalogue> = flow {
         emit(ContenuDuCatalogue.Chargement)
@@ -125,10 +137,7 @@ class CatalogueDuServeur internal constructor(
                 // La session a pu se fermer pendant la lecture.
                 .mapNotNull { lue -> lue?.takeIf { session.designee() == ouverte } },
         )
-    }.catch { panne ->
-        Log.w(TAG, "Copie du catalogue illisible : ${panne.javaClass.simpleName}")
-        emit(ContenuDuCatalogue.Illisible(ouverte))
-    }.flowOn(Dispatchers.Default)
+    }.relanceApres(ContenuDuCatalogue.Illisible(ouverte)).flowOn(Dispatchers.Default)
 
     /** @return `null` si la session n'est plus [ouverte]. */
     private fun composer(ouverte: SessionDesignee, copie: CopieDuCompte): ContenuDuCatalogue.Pret? {
@@ -164,7 +173,7 @@ class CatalogueDuServeur internal constructor(
 
     private fun etatDe(
         ouverte: SessionDesignee,
-        bibliotheques: List<BibliothequeDuCatalogueEntity>,
+        bibliotheques: List<BibliothequeDuCatalogueEntity>?,
         memoire: MemoireDuCatalogue,
         liaison: Liaison,
     ): EtatDuCatalogue {
@@ -172,11 +181,18 @@ class CatalogueDuServeur internal constructor(
         val sue = memoire.takeIf { it.session == ouverte } ?: MemoireDuCatalogue.de(ouverte)
         return EtatDuCatalogue(
             session = ouverte,
-            bibliotheques = bibliotheques.map { BibliothequeDuCompte(it.id, it.nom, it.copie != null, it.releveDu) },
+            bibliotheques = bibliotheques.orEmpty().map {
+                BibliothequeDuCompte(it.id, it.nom, it.copie != null, it.releveDu)
+            },
             liaison = liaison,
-            activite = sue.activite,
+            // L'estimation commence à l'appui : le bouton ne s'offre pas deux fois.
+            activite = if (sue.estimationVoulue) ActiviteDuCatalogue.ESTIMATION else sue.activite,
             // Sans réseau, le serveur n'est pas en panne : on ne l'a pas joint (C7).
-            panne = sue.panne?.cause?.takeUnless { liaison == Liaison.ABSENTE && it == PanneDuCatalogue.SERVEUR },
+            panne = if (bibliotheques == null) {
+                PanneDuCatalogue.TELEPHONE
+            } else {
+                sue.panne?.cause?.takeUnless { liaison == Liaison.ABSENTE && it == PanneDuCatalogue.SERVEUR }
+            },
             demande = sue.demande,
             sousAccord = sue.accord != null,
         )

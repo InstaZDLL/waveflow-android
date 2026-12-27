@@ -20,9 +20,6 @@ internal class RelevesComplets(private val lecture: LectureDuCatalogue) {
             lecture.noter { it.copy(activite = ActiviteDuCatalogue.RELEVE) }
             relever(due.id)
         }
-        // Un relevé fait sur un réseau non facturé répond à sa demande.
-        val dues = dao.bibliotheques(lecture.compte).filter { it.releveDu }.map { it.id }.toSet()
-        lecture.noter { if (it.demande?.bibliotheques.orEmpty().any(dues::contains)) it else it.copy(demande = null) }
     }
 
     /**
@@ -36,7 +33,9 @@ internal class RelevesComplets(private val lecture: LectureDuCatalogue) {
             tete = if (lue == null) null else tete(id)
             if (lue != null && tete == lue.tete) {
                 lecture.ecrire { dao.publier(lue) }
-                lecture.noter { it.sansAccordPour(id).copy(essais = it.essais - id) }
+                // La demande aussi : elle ne propose plus que ce qui reste dû.
+                val dues = dao.bibliotheques(lecture.compte).filter { it.releveDu }
+                lecture.noter { it.limiteeA(dues).copy(essais = it.essais - id) }
                 tete = null
             }
         }
@@ -122,25 +121,8 @@ internal class RelevesComplets(private val lecture: LectureDuCatalogue) {
     /** Le plafond est atteint : l'accord prend fin, et un nouveau se demande sur ce qui reste (Q10). */
     private suspend fun redemander(accord: Accord) {
         val restantes = dao.bibliotheques(lecture.compte).filter { it.id in accord.bibliotheques }
-        val lignes = ListeDuCatalogue.entries.associateWith { liste ->
-            restantes.map { it.lignesRestantes(liste, accord.mesures.titres[it.id]) }.sommeConnue()
-        }
-        val volume = VolumeDuReleve.reste(lignes, accord.mesures.poids)
-        val demande = DemandeDAccord(
-            titres = restantes.map { accord.mesures.titres[it.id] }.sommeConnue(),
-            volume = volume,
-            plafond = VolumeDuReleve.plafond(volume),
-            dejaRecu = accord.dejaRecu + accord.transfert.factures,
-            bibliotheques = accord.bibliotheques,
-            mesures = accord.mesures,
-        )
+        val demande = demandePour(restantes, accord.mesures, accord.dejaRecu + accord.transfert.factures)
         lecture.noter { it.copy(accord = null, demande = demande) }
-    }
-
-    /** Rien pour une liste finie ; `null` si on ne sait pas combien de titres elle suit. */
-    private fun BibliothequeDuCatalogueEntity.lignesRestantes(liste: ListeDuCatalogue, titres: Long?): Long? {
-        val avancement = avancement(liste)
-        return if (avancement.finie) 0 else titres?.let { (it - avancement.lus).coerceAtLeast(0) }
     }
 
     private companion object {
@@ -164,6 +146,3 @@ internal fun FichesRecues.pourLaCopie(bibliotheque: BibliothequeDuCatalogueEntit
     artistes = artistes.filter { it.bibliotheque == bibliotheque.id }
         .map { it.pourLaCopie(bibliotheque.compte, releve) },
 )
-
-/** La somme, ou `null` si un des nombres manque. */
-internal fun List<Long?>.sommeConnue(): Long? = if (any { it == null }) null else filterNotNull().sum()

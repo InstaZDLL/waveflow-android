@@ -2,6 +2,9 @@ package app.waveflow.data.remote
 
 import app.waveflow.testing.FauxServeurDuCatalogue
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -10,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 /** Le compte des octets du forfait, face à des réponses gzip de taille connue (Q10, Q12, Q14). */
@@ -80,9 +84,30 @@ class MesureDeRequeteTest {
         assertEquals(0L, transfert.factures)
     }
 
-    private fun lire(reponse: MockResponse, mesure: MesureDeRequete): Result<String> = runBlocking {
+    @Test
+    fun `une requete coupee est annulee, et sa suite ne se lit pas dans son dos`() {
+        val annules = AtomicInteger()
+        val client = OkHttpClient.Builder().eventListener(
+            object : EventListener() {
+                override fun canceled(call: Call) {
+                    annules.incrementAndGet()
+                }
+            },
+        ).build()
+        val mesure = MesureDeRequete(transfert, { Liaison.FACTUREE }, budget = 50_000)
+
+        assertTrue(lire(bruyante(200_000), mesure, ServerHttp(client)).isFailure)
+
+        assertEquals(1, annules.get())
+    }
+
+    private fun lire(
+        reponse: MockResponse,
+        mesure: MesureDeRequete,
+        http: ServerHttp = ServerHttp(),
+    ): Result<String> = runBlocking {
         serveur.enqueue(reponse)
-        runCatching { ServerHttp().observePar(mesure).get(serveur.url("/").toString(), "x") }
+        runCatching { http.observePar(mesure).get(serveur.url("/").toString(), "x") }
     }
 
     private fun compressible() = FauxServeurDuCatalogue.json("a".repeat(100_000))

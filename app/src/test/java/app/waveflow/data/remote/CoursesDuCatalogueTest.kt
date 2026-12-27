@@ -77,6 +77,11 @@ internal class CoursesDuCatalogueTest : BancDuCatalogue() {
     @Test
     fun `deux tournees lancees ensemble ne se croisent pas`() = eprouver {
         serveur.remplir(1_200)
+        // Le relevé est dû et connu : chaque tournée a une raison de le faire.
+        liaisons.value = FACTUREE
+        releve.tournee()
+        serveur.demandes()
+        liaisons.value = LIBRE
         serveur.retouche = { _, reponse -> reponse.setBodyDelay(20, TimeUnit.MILLISECONDS) }
 
         List(3) { async(Dispatchers.IO) { releve.tournee() } }.awaitAll()
@@ -137,13 +142,18 @@ internal class CoursesDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
-    fun `un second appui pendant l'estimation ne change rien`() = eprouver {
+    fun `un second appui pendant l'estimation n'en lance pas une deuxieme`() = eprouver {
         serveur.remplir(3)
+        serveur.avant = {
+            if ("folders" in it.path!!) releve.releverMaintenant()
+            null
+        }
         val demande = estimer()
+        serveur.demandes()
 
-        releve.releverMaintenant()
         releve.tournee()
 
         assertSame(demande, releve.memoire.value.demande)
+        assertEquals(emptyList<String>(), serveur.demandes())
     }
 }

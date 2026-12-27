@@ -40,7 +40,7 @@ enum class PanneDuCatalogue {
  * [ReleveDuCatalogue.refuser]. Les volumes sont en octets ; [enMoSuperieurs]
  * les arrondit comme la confirmation les montre.
  *
- * @property titres le nombre exact de titres à relever ; `null` s'il n'a pas
+ * @property titres le nombre exact de titres des bibliothèques à relever ; `null` s'il n'a pas
  *   tenu dans le budget de l'estimation (Q14).
  * @property volume l'estimation de ce qui reste à recevoir ; `null` si elle est
  *   inconnue.

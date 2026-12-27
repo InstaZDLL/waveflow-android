@@ -900,7 +900,9 @@ les seules bibliothèques que le bouton va relever :
    (`src/services/projections.rs`) ; un artiste par titre est une marge,
    *déduite* : un catalogue a bien moins d'artistes que de titres. **Ce
    n'est pas une borne** : la moyenne de vingt lignes peut se tromper, dans
-   un sens ou dans l'autre. C'est le plafond qui protège le forfait.
+   un sens ou dans l'autre. C'est le plafond qui protège le forfait. Les
+   lignes déjà écrites d'un relevé interrompu ne se comptent pas, si la tête
+   n'a pas bougé : il reprendra après elles (U15).
 
 La confirmation donne le nombre de titres, l'estimation et le plafond, tous
 deux arrondis au Mo supérieur, par exemple : « Relever le catalogue du
@@ -954,8 +956,10 @@ aussi : rien ne bornerait ce qu'elles reçoivent. Elles ont donc un budget.
   inconnu, et le texte dit « volume restant inconnu ». Le nouveau plafond
   suit la même règle, plancher compris.
 
-Ainsi, aucun octet au-delà du budget ne part sans accord, et l'accord reste
-éclairé : l'utilisateur voit toujours où le relevé s'arrêtera.
+Ainsi, aucun octet au-delà du budget ne se lit sans accord, et l'accord reste
+éclairé : l'utilisateur voit toujours où le relevé s'arrêtera. Ce que le
+réseau avait déjà en route quand la requête s'annule n'est pas compté : le
+téléphone ne le voit pas.
 
 Si l'une des requêtes de l'estimation échoue, aucune
 confirmation ne s'ouvre : l'avis dit « Serveur injoignable » avec

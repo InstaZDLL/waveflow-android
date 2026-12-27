@@ -1,5 +1,8 @@
 package app.waveflow.data.remote
 
+import app.waveflow.data.local.BibliothequeDuCatalogueEntity
+import app.waveflow.data.local.ListeDuCatalogue
+
 /**
  * Ce que l'estimation a appris du catalogue, pour tailler les pages et compter
  * ce qui reste.
@@ -7,6 +10,38 @@ package app.waveflow.data.remote
  * @property titres le nombre de titres par bibliothèque ; vide s'il est inconnu.
  */
 internal class MesuresDuCatalogue(val titres: Map<String, Long>, val poids: PoidsDesListes)
+
+/**
+ * La demande à montrer pour relever [bibliotheques] : elle ne compte pas les
+ * lignes que leur relevé en cours a déjà écrites (Q10).
+ */
+internal fun demandePour(
+    bibliotheques: List<BibliothequeDuCatalogueEntity>,
+    mesures: MesuresDuCatalogue,
+    dejaRecu: Long,
+): DemandeDAccord {
+    val lignes = ListeDuCatalogue.entries.associateWith { liste ->
+        bibliotheques.map { it.lignesRestantes(liste, mesures.titres[it.id]) }.sommeConnue()
+    }
+    val volume = VolumeDuReleve.reste(lignes, mesures.poids)
+    return DemandeDAccord(
+        titres = bibliotheques.map { mesures.titres[it.id] }.sommeConnue(),
+        volume = volume,
+        plafond = VolumeDuReleve.plafond(volume),
+        dejaRecu = dejaRecu,
+        bibliotheques = bibliotheques.map { it.id }.toSet(),
+        mesures = mesures,
+    )
+}
+
+/** Rien pour une liste finie ; `null` si on ne sait pas combien de titres elle suit. */
+private fun BibliothequeDuCatalogueEntity.lignesRestantes(liste: ListeDuCatalogue, titres: Long?): Long? {
+    val avancement = avancement(liste)
+    return if (avancement.finie) 0 else titres?.let { (it - avancement.lus).coerceAtLeast(0) }
+}
+
+/** La somme, ou `null` si un des nombres manque. */
+private fun List<Long?>.sommeConnue(): Long? = if (any { it == null }) null else filterNotNull().sum()
 
 /**
  * Un accord donné sur un réseau facturé (Q10). Il ne se garde pas : la fin de
@@ -47,7 +82,8 @@ internal data class Panne(
  * relevé ne se croisent pas.
  *
  * @property fluxVoulu une relève par le flux est demandée.
- * @property estimationVoulue « Relever maintenant » attend son estimation.
+ * @property estimationVoulue « Relever maintenant » attend son estimation, ou
+ *   elle est en cours.
  * @property derniereReleve le début de la dernière relève par le flux, au sens
  *   du seuil de U14.
  * @property essais les relevés commencés par bibliothèque, depuis la dernière
@@ -70,6 +106,21 @@ internal data class MemoireDuCatalogue(
     fun sansAccordPour(bibliotheque: String): MemoireDuCatalogue {
         val restantes = accord?.bibliotheques.orEmpty() - bibliotheque
         return copy(accord = accord?.copy(bibliotheques = restantes)?.takeIf { restantes.isNotEmpty() })
+    }
+
+    /** L'accord et la demande, réduits à ceux de leurs relevés que [dues] attend encore. */
+    fun limiteeA(dues: List<BibliothequeDuCatalogueEntity>): MemoireDuCatalogue {
+        val ids = dues.map { it.id }.toSet()
+        val tenu = accord?.let { it.copy(bibliotheques = it.bibliotheques intersect ids) }
+        val restantes = dues.filter { it.id in demande?.bibliotheques.orEmpty() }
+        return copy(
+            accord = tenu?.takeIf { it.bibliotheques.isNotEmpty() },
+            demande = when {
+                demande == null || restantes.isEmpty() -> null
+                restantes.size == demande.bibliotheques.size -> demande
+                else -> demandePour(restantes, demande.mesures, demande.dejaRecu)
+            },
+        )
     }
 
     companion object {

@@ -54,6 +54,10 @@ internal class LectureDuCatalogue(
     val client: ClientDuCatalogue get() = moyens.client
     val liaison: Liaison get() = moyens.liaison.value.liaison
     val accord: Accord? get() = memoire?.accord
+
+    /** Le réseau où la dernière requête est partie ; `null` avant la première. */
+    var derniereLiaison: EtatDeLiaison? = null
+        private set
     private val memoire: MemoireDuCatalogue? get() = moyens.memoire.value.takeIf { it.session == designee }
 
     /** Les relevés de [bibliotheque] commencés depuis la dernière occasion (U15). */
@@ -69,6 +73,7 @@ internal class LectureDuCatalogue(
     suspend fun <T> demander(mesure: MesureDeRequete, requete: suspend (AuthorizedCall) -> T): T {
         if (moyens.session.designee() != designee) throw ArretDuCatalogue(Arret.SESSION)
         val avant = moyens.liaison.value
+        derniereLiaison = avant
         return try {
             jeton.appeler(requete)
         } catch (panne: ServerException.Unreachable) {

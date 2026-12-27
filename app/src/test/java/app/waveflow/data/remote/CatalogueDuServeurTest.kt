@@ -185,6 +185,30 @@ class CatalogueDuServeurTest {
         assertEquals(ContenuDuCatalogue.Illisible(session.designee()!!), lue)
     }
 
+    @Test
+    fun `une lecture tombee repart au Reessayer, et l'etat dit le telephone en panne d'ici la`() = eprouver {
+        serveur.remplir(3)
+        ouvrir()
+        releve.tournee()
+        val sql = catalogue.openHelper.writableDatabase
+        sql.execSQL("ALTER TABLE bibliotheques_du_catalogue RENAME TO mise_de_cote")
+        val vus = Collections.synchronizedList(mutableListOf<ContenuDuCatalogue>())
+        val etats = Collections.synchronizedList(mutableListOf<EtatDuCatalogue>())
+        val suivis = listOf(
+            launch(Dispatchers.Default) { copie.contenu.collect { vus += it } },
+            launch(Dispatchers.Default) { copie.etat.collect { etats += it } },
+        )
+        attendre { vus.lastOrNull() is ContenuDuCatalogue.Illisible }
+        attendre { etats.lastOrNull()?.panne == PanneDuCatalogue.TELEPHONE }
+
+        sql.execSQL("ALTER TABLE mise_de_cote RENAME TO bibliotheques_du_catalogue")
+        releve.reessayer()
+
+        attendre { vus.last().let { it is ContenuDuCatalogue.Pret && it.titres.size == 3 } }
+        attendre { etats.last().let { it.panne == null && it.bibliotheques.size == 1 } }
+        suivis.forEach { it.cancel() }
+    }
+
     // --- L'effacement, sur deux bases (C1, D8 ter) ---
 
     @Test
