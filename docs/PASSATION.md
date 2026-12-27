@@ -26,14 +26,15 @@ de lecture, et le lot 30 (#185) a corrigé les quatre écarts de la séance 2,
 Android Auto. Le lot 31 (#186) joue l'artiste et le titre dits dans la même
 phrase. Le lot 32 (#187) ajoute la connexion par le navigateur, pour un
 serveur relié à un fournisseur d'identité, et le lot 33 (#188) y vérifie
-l'émetteur de la réponse. `main` = `835468f`. Voir « La validation sur
+l'émetteur de la réponse. Le lot 34 (#189) commence la bibliothèque unifiée
+(#176) par le tri commun. `main` = `a8914cf`. Voir « La validation sur
 le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `835468f`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `a8914cf`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -42,11 +43,12 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **2127 tests verts** au dernier `checks.sh` complet du lot 33 (`e58e0360`,
-  sur le VPS) ; la tête fusionnée, `363fb112`, est verte en CI. La base Room est en **version 6** (le lot 27
+- **2148 tests verts** au dernier `checks.sh` complet du lot 34 (`1bdbf4f1`,
+  sur le VPS) ; la tête fusionnée, `0cf21f6`, n'y ajoute que de la
+  documentation. La base Room est en **version 6** (le lot 27
   ajoute `revisions_de_la_file`, migration 5→6). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
@@ -609,14 +611,32 @@ depuis waveflow-server#597. Règles D8 et D9 de `docs/connexion-navigateur.md`.
 - **Reste** : la même vérification dans le Desktop, et la sortie d'une version
   du serveur qui contient #597.
 
+**Le lot 34 (BU1 de #176, fusionné le 27/12 par #189)** : le tri commun.
+Règles U8 à U10 de `docs/bibliotheque-unifiee.md`, code dans
+`model/TriCommun.kt`.
+- Albums, artistes et titres de l'appareil se rangent par les deux comparaisons
+  du bureau. « Émilie » est avec les E, « The Beatles » sous B ; les titres de
+  morceaux gardent leur article. « Artiste inconnu » passe en dernier, aussi
+  dans « Nombre de titres ».
+- Les vues se calculent dans le `LibraryStore`, avant la publication, et non
+  plus pendant la composition. 20 000 titres : environ 30 ms pour les titres et
+  37 à 64 ms pour le reste, sur la JVM du VPS à chaud.
+- **Pour BU3** : `rangesPar` ne sait rien de la source ; ranger d'abord par
+  source puis identifiant, et l'appeler ensuite.
+- **Pas vérifié** : l'affichage et la durée sur un téléphone, à voir avec BU3.
+- **Refusé** (CodeRabbit) : les tables Unicode d'Android 8 ignorent des lettres
+  récentes ; embarquer les nôtres serait disproportionné.
+
 **À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
 de piste, alors que celui du système revient au début (R13) ; une mise en page
 propre au mode Flex.
 
-Ensuite, dans l'ordre retenu par le mainteneur : l'écoute hors ligne (E2), la
-minuterie de veille (fin de piste, fondu), la sélection multiple et les listes
-M3U, les dossiers et genres après #176, puis les traductions. Les lots BU1 à
-BU5 de #176 restent à faire.
+Ensuite, dans l'ordre retenu par le mainteneur le 27/12 : la bibliothèque
+unifiée d'abord (#176), car l'écoute hors ligne s'appuiera sur sa copie du
+catalogue. BU1 est fait, BU2 (la copie, lot 35) est en cours, puis BU3 à BU5.
+Viennent après l'écoute hors ligne (E2), la minuterie de veille (fin de piste,
+fondu), la sélection multiple et les listes M3U, les dossiers et genres, puis
+les traductions.
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
 
