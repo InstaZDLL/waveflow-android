@@ -312,6 +312,19 @@ internal class AccordDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `une demande se retire des que son dernier releve aboutit sur un reseau libre`() = eprouver {
+        serveur.remplir(3)
+        val demande = estimer()
+        liaisons.value = LIBRE
+
+        releve.tournee()
+
+        assertEquals(3, copie().titres.size)
+        assertNull(releve.memoire.value.demande)
+        assertFalse(releve.accepter(demande))
+    }
+
+    @Test
     fun `un appui pendant le releve qui remplace l'estimation n'est pas perdu`() = eprouver {
         serveur.remplir(3)
         liaisons.value = FACTUREE
