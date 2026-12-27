@@ -1,6 +1,7 @@
 name: Bug report
 description: Something behaves incorrectly in WaveFlow for Android.
 labels: ["type: fix", "needs triage"]
+type: Bug
 body:
   - type: markdown
     attributes:

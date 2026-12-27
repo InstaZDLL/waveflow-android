@@ -1,6 +1,7 @@
 name: Feature request
 description: Propose a concrete change to WaveFlow for Android.
 labels: ["type: feat", "needs triage"]
+type: Feature
 body:
   - type: markdown
     attributes:
