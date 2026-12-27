@@ -1070,7 +1070,8 @@ disparition ; de même un artiste que plus rien ne cite. À l'inverse, un titre
 relu qui cite un album ou un artiste que la copie n'a pas fait relire cet
 album et cet artiste, dans la même page : le serveur peut n'annoncer que le
 titre. Si l'album reste introuvable, le titre s'écrit sans album ; un artiste
-introuvable, de même, ne laisse que son nom.
+introuvable, de même, ne laisse que son nom. Une fiche que la relecture n'a pas
+demandée est jetée : sinon, un serveur fautif en ferait relire sans fin.
 
 **C5. Un relevé en cours ne se voit pas.** Ses lignes portent un numéro de
 relevé, propre à une bibliothèque du compte, et la copie montrée est celle

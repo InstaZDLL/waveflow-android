@@ -141,6 +141,38 @@ internal class FluxDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `une fiche que personne n'a demandee ne s'ecrit pas, et n'en fait pas relire d'autres`() = eprouver {
+        copierPuis { serveur.annoncer("artist", "p-b1") }
+        var relectures = 0
+        // Chaque réponse ajoute un album qui cite un artiste nouveau ; dix au
+        // plus, pour que le test tombe au lieu de tourner sans fin.
+        serveur.avant = {
+            if ("catalog/lookup" !in it.path!!) {
+                null
+            } else {
+                val rang = ++relectures
+                val intrus = """{"id":"intrus$rang","library_id":"b1","title":"Intrus","artist_id":"inconnu$rang"}"""
+                FauxServeurDuCatalogue.json(
+                    """
+                    {
+                      "tracks": [{"id":"intrus","library_id":"b1","title":"Intrus","duration_ms":1}],
+                      "albums": [${if (rang <= 10) intrus else ""}],
+                      "artists": [{"id":"p-b1","library_id":"b1","name":"Relu"}]
+                    }
+                    """,
+                )
+            }
+        }
+
+        releverParLeFlux()
+
+        assertEquals(1, relectures)
+        assertEquals("Relu", copie().artistes.single().nom)
+        assertEquals(3, copie().titres.size)
+        assertEquals(11L, bibliotheque().curseur)
+    }
+
+    @Test
     fun `apres un 409, la copie reste et attend un reseau libre`() = eprouver {
         copierPuis {
             serveur.titres.removeAt(0)

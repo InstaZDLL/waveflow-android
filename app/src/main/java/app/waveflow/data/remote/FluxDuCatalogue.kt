@@ -90,6 +90,9 @@ internal class FluxDuCatalogue(private val lecture: LectureDuCatalogue) {
     /**
      * Ajoute à [fiches] les albums et les artistes qu'elles citent et que la
      * copie n'a pas : le serveur peut n'annoncer qu'un titre qui revient (C4).
+     *
+     * La boucle finit : [relire] ne rend que ce qu'on lui demande. Les titres
+     * ne changent donc pas, ni les albums qu'ils citent, ni leurs artistes.
      */
     private suspend fun completer(
         bibliotheque: BibliothequeDuCatalogueEntity,
@@ -120,7 +123,7 @@ internal class FluxDuCatalogue(private val lecture: LectureDuCatalogue) {
         }
     }
 
-    /** Les fiches de [demande], par tranches que le serveur accepte. */
+    /** Les fiches de [demande], et elles seules, par tranches que le serveur accepte. */
     private suspend fun relire(demande: FichesDemandees): FichesRecues {
         val titres = demande.titres.chunked(VolumeDuReleve.PAGE)
         val albums = demande.albums.chunked(VolumeDuReleve.PAGE)
@@ -133,7 +136,7 @@ internal class FluxDuCatalogue(private val lecture: LectureDuCatalogue) {
                 artistes.getOrElse(rang) { emptyList() },
             )
             val mesure = lecture.mesure(Transfert())
-            val fiches = lecture.demander(mesure) { client.fiches(it, tranche, mesure) }
+            val fiches = lecture.demander(mesure) { client.fiches(it, tranche, mesure) }.parmi(tranche)
             recues = FichesRecues(
                 recues.titres + fiches.titres,
                 recues.albums + fiches.albums,
@@ -142,6 +145,13 @@ internal class FluxDuCatalogue(private val lecture: LectureDuCatalogue) {
         }
         return recues
     }
+
+    /** Ces fiches, sans celles que [demande] ne nomme pas : elles en feraient relire d'autres, sans fin. */
+    private fun FichesRecues.parmi(demande: FichesDemandees) = FichesRecues(
+        titres = titres.filter { it.id in demande.titres },
+        albums = albums.filter { it.id in demande.albums },
+        artistes = artistes.filter { it.id in demande.artistes },
+    )
 
     private companion object {
         const val CONFLIT = 409
