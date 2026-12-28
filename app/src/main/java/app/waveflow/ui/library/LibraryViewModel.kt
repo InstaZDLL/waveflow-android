@@ -137,7 +137,7 @@ class LibraryViewModel(
         emitAll(
             combine(library, contenuDe(session)) { appareil, contenu -> appareil to contenu }
                 .transformLatest { (appareil, contenu) ->
-                    // Avant tout calcul : l'état suivant peut couper celui-ci.
+                    // Avant tout calcul : l'état suivant peut couper celui-ci. Course non éprouvée.
                     if (appareil.isLoading) {
                         appareilMontre = false
                         relu = appareil.relecture

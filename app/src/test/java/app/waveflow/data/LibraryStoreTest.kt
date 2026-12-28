@@ -116,7 +116,10 @@ class LibraryStoreTest {
                     when (essais++) {
                         0 -> awaitCancellation()
                         1 -> error("illisible")
-                        else -> suite.await()
+                        2 -> {
+                            suite.await()
+                            error("encore illisible")
+                        }
                     }
                     emit(listOf(song(id = 1L)))
                 },
@@ -137,7 +140,13 @@ class LibraryStoreTest {
         assertTrue(store.library.value.isLoading)
         assertTrue(store.library.value.relecture)
 
+        // Sinon l'écran dirait « Lecture… » à la place de ce second échec.
         suite.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("encore illisible", store.library.value.errorMessage)
+        assertEquals("la relecture finit aussi en échec", false, store.library.value.relecture)
+
+        store.retry()
         advanceUntilIdle()
         assertEquals(1, store.library.value.songs.size)
         assertEquals(false, store.library.value.relecture)
