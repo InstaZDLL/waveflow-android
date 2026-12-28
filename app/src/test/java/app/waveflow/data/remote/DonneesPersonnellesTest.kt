@@ -155,6 +155,22 @@ class DonneesPersonnellesTest {
     }
 
     @Test
+    fun `un compte qui refuse de s'effacer n'empeche pas d'effacer les suivants`() = runTest {
+        val magasin = magasin()
+        val session = sessionSur(magasin).also { it.restore() }
+        for ((nom, compte) in listOf("admin" to COMPTE, "bruno" to BRUNO)) {
+            session.connect(URL_DU_SERVEUR, nom, "secret")
+            assertTrue(donnees(session).basculerFavori(compte, EntiteDuServeur(SORTE_PISTE, PISTE)))
+            assertTrue(session.disconnect(session.designee(), pourEffacer = true))
+        }
+        val reprise = donnees(session) { if (it == COMPTE) throw SQLiteException("copie illisible") }
+
+        assertEquals(setOf(BRUNO), reprise.reprendreLesEffacements(linkedSetOf(COMPTE, BRUNO)))
+
+        assertTrue(base.ecrituresEnAttenteDao().toutes().isEmpty())
+    }
+
+    @Test
     fun `une reconnexion au compte annule son effacement confirme`() = runTest {
         val magasin = magasin()
         val session = sessionSur(magasin).also {
@@ -251,6 +267,7 @@ class DonneesPersonnellesTest {
     private fun donnees(
         session: ServerSessionRepository,
         dao: DonneesPersoDao = base.donneesPersoDao(),
+        effacerLaCopie: suspend (String) -> Unit = {},
     ) = DonneesPersonnelles(
         dao = dao,
         file = FileDesEcritures(
@@ -262,7 +279,7 @@ class DonneesPersonnellesTest {
             },
             ouverte = base::fileDEcrituresOuverte,
         ),
-        releve = ReleveDesDonnees(base.donneesPersoDao(), HttpSynchroApi(), session),
+        releve = ReleveDesDonnees(base.donneesPersoDao(), HttpSynchroApi(), session, effacerLaCopie),
         session = session,
     )
 
