@@ -75,12 +75,19 @@ class LibraryStore(
             // plus ancienne avoir le dernier mot.
             previous?.cancelAndJoin()
             musicRepository.observeSongs()
-                .onStart { _library.update { it.copy(isLoading = true, errorMessage = null).preparer() } }
+                .onStart {
+                    _library.update {
+                        // Relancée avant d'avoir abouti, une première lecture en reste une.
+                        val relecture = !it.isLoading || it.relecture
+                        it.copy(isLoading = true, errorMessage = null, relecture = relecture).preparer()
+                    }
+                }
                 .catch { error ->
                     _library.update {
                         it.copy(
                             isLoading = false,
                             errorMessage = error.message ?: "Impossible de lire la bibliothèque.",
+                            relecture = false,
                         ).preparer()
                     }
                 }

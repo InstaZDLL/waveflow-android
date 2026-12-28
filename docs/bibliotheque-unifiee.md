@@ -890,7 +890,9 @@ un réseau non facturé, et le bouton se propose de nouveau.
 les seules bibliothèques que le bouton va relever :
 
 0. **Les bibliothèques** : `GET /api/v2/libraries`, qui dit lesquelles sont
-   encore à relever. Quelques centaines d'octets, comptés dans le budget.
+   encore à relever. Quelques centaines d'octets, comptés dans le budget. La
+   copie s'aligne sur cette réponse, comme à toute relève : celle d'une
+   bibliothèque que le compte n'a plus est retirée.
 1. **Le nombre de titres** : pour chaque bibliothèque,
    `GET /api/v2/libraries/{id}/folders` ; la somme des `track_count` et de
    `unfiled_track_count` est le nombre exact de titres que le relevé lira
@@ -952,7 +954,8 @@ aussi : rien ne bornerait ce qu'elles reçoivent. Elles ont donc un budget.
   de titres, exact, passe avant le poids des lignes, qui n'est qu'une
   moyenne.
 - **Au budget**, la requête en cours s'annule, même au milieu d'une
-  réponse : l'estimation n'écrit rien et n'a pas de progression à garder.
+  réponse : l'estimation n'écrit aucune ligne du catalogue, seulement la liste
+  des bibliothèques, et n'a pas de progression à garder.
   Ce qu'elle a déjà reçu sert, ce qui est coupé s'oublie.
 - **Si les échantillons dépassent le budget**, la confirmation s'ouvre sans
   volume : elle garde le nombre de titres, exact, et le plafond tombe à son
@@ -1125,7 +1128,9 @@ l'avis se publient ensemble, avec la session dont ils viennent, et l'écran
 compare cette session à celle du moment juste avant de dessiner. Une
 reconnexion au même compte est une autre session. La raison : l'état suivant
 se calcule encore quand la session change, et l'ancien resterait le temps d'une
-image (U7).
+image (U7). **L'appareil, lui, reste montré** : quand la session se ferme, la
+liste perd ses lignes du serveur, son filtre et son avis, et garde les morceaux
+déjà lus et sa position.
 
 **E4. L'effacement des données d'un compte efface aussi son filtre**
 (décision du 28/12). « Se déconnecter et effacer ses données » retire la clé
@@ -1166,8 +1171,10 @@ remplacée se montre à sa place, avec ses volumes. Écarter la confirmation, pa
 « Annuler » ou à côté d'elle, la refuse.
 
 **E7. L'appareil en échec ne cache pas le serveur.** Sous « Tout », le message
-d'échec et son « Réessayer » se posent au-dessus des lignes du serveur. Un
-appareil sans musique ne dit rien si le serveur a de quoi montrer, et attend
+d'échec et son « Réessayer » se posent au-dessus des lignes du serveur. Elles
+restent pendant la relecture, sous « Lecture de la bibliothèque… », jusqu'à ce
+que l'appareil s'y mêle. Seule la première lecture de l'appareil retient la
+liste (U13). Un appareil sans musique ne dit rien si le serveur a de quoi montrer, et attend
 que la copie soit lue avant de se dire vide.
 
 **E8. Un titre du serveur a le menu qu'il a dans la pastille Serveur** :

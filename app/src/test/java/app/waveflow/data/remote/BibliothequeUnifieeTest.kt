@@ -12,13 +12,18 @@ import app.waveflow.ui.library.EtatDeLaBibliotheque
 import app.waveflow.ui.library.LectureDeLaCopie
 import app.waveflow.ui.library.LibraryViewModel
 import app.waveflow.ui.library.SortOrder
+import app.waveflow.ui.library.vueDe
+import app.waveflow.ui.navigation.LibraryTab
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -49,6 +54,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class BibliothequeUnifieeTest : BancDuCatalogue() {
 
     private val morceaux = MutableStateFlow<List<Song>?>(listOf(song(1L, "Aube"), song(2L, "Brume")))
+    private var lecture: Flow<List<Song>> = morceaux.filterNotNull()
     private val reglages = FakePreferencesStore()
     private lateinit var appareil: LibraryStore
     private lateinit var modele: LibraryViewModel
@@ -58,7 +64,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         Dispatchers.setMain(Dispatchers.Unconfined)
         appareil = LibraryStore(
             object : MusicRepository {
-                override fun observeSongs(): Flow<List<Song>> = morceaux.filterNotNull()
+                override fun observeSongs(): Flow<List<Song>> = lecture
             },
             portee,
         )
@@ -192,6 +198,45 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `relire l'appareil apres un echec ne retire jamais les lignes du serveur`() = eprouver {
+        copierTrois()
+        lecture = flow { error("illisible") }
+        modele.onAudioAccessGranted()
+        modele.bibliothequeOuverte()
+        val enEchec = attendre { it.duServeur() == 3 && it.listes.appareil.errorMessage != null }
+        val vus = CopyOnWriteArrayList<EtatDeLaBibliotheque>()
+        val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it } }
+        val suite = CompletableDeferred<Unit>()
+        lecture = flow {
+            suite.await()
+            // Lente à mêler : une étape qui ne montrerait que l'appareil se verrait.
+            emit(
+                object : AbstractList<Song>() {
+                    override val size = 1
+                    override fun get(index: Int): Song {
+                        if (!appareil.library.value.isLoading) Thread.sleep(100)
+                        return song(1L, "Aube")
+                    }
+                },
+            )
+            awaitCancellation()
+        }
+
+        modele.retry()
+        attendre { it.listes.appareil.relecture }
+        suite.complete(Unit)
+        attendre { it.deLAppareil() == 1 && it.duServeur() == 3 }
+        suivi.cancel()
+
+        assertTrue(vus.first() === enEchec)
+        for (vu in vus) {
+            val vue = vueDe(vu, LibraryTab.Songs, SortOrder.Titre, sansPermission = false)
+            assertNull(vue.attendue)
+            assertEquals(3, vu.titres(vue.montre).count { it is ElementDeListe.DuServeur })
+        }
+    }
+
+    @Test
     fun `la copie ne se lit pas avant l'ouverture de la bibliotheque`() = eprouver {
         copierTrois()
         modele.onAudioAccessGranted()
@@ -307,9 +352,12 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         val etat = attendre { it.copie == LectureDeLaCopie.PRETE && it.listes.appareil.songs.size == 1 }
         lectures.clear()
 
-        for (ordre in SortOrder.entries) {
-            for (filtre in FiltreDeSource.entries) {
-                etat.listes.titres(ordre).sous(filtre)
+        // Celles qui restent quand la session se ferme aussi.
+        for (listes in listOf(etat.listes, etat.sous(null).listes)) {
+            for (ordre in SortOrder.entries) {
+                for (filtre in FiltreDeSource.entries) {
+                    listes.titres(ordre).sous(filtre)
+                }
             }
         }
 

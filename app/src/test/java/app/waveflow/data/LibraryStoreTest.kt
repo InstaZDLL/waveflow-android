@@ -107,6 +107,56 @@ class LibraryStoreTest {
     }
 
     @Test
+    fun `seule une lecture qui en suit une autre est une relecture`() = runTest {
+        val suite = CompletableDeferred<Unit>()
+        var essais = 0
+        val store = LibraryStore(
+            FakeMusicRepository(
+                flow {
+                    when (essais++) {
+                        0 -> awaitCancellation()
+                        1 -> error("illisible")
+                        else -> suite.await()
+                    }
+                    emit(listOf(song(id = 1L)))
+                },
+            ),
+            testStoreScope(),
+        )
+        store.load()
+        advanceUntilIdle()
+        assertEquals("la première", false, store.library.value.relecture)
+
+        store.retry()
+        advanceUntilIdle()
+        assertEquals("illisible", store.library.value.errorMessage)
+        assertEquals("en échec, rien ne se lit", false, store.library.value.relecture)
+
+        store.retry()
+        advanceUntilIdle()
+        assertTrue(store.library.value.isLoading)
+        assertTrue(store.library.value.relecture)
+
+        suite.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, store.library.value.songs.size)
+        assertEquals(false, store.library.value.relecture)
+    }
+
+    @Test
+    fun `une premiere lecture relancee avant d'aboutir reste une premiere lecture`() = runTest {
+        val store = LibraryStore(FakeMusicRepository(flow { awaitCancellation() }), testStoreScope())
+        store.load()
+        advanceUntilIdle()
+
+        store.retry()
+        advanceUntilIdle()
+
+        assertTrue(store.library.value.isLoading)
+        assertEquals(false, store.library.value.relecture)
+    }
+
+    @Test
     fun `une erreur de lecture arrete le chargement et remonte le message`() = runTest {
         val store = LibraryStore(
             FakeMusicRepository(flow { throw SecurityException("permission révoquée") }),

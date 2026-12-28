@@ -147,7 +147,7 @@ private fun BibliothequeEnLecture(
         if (attendue == FiltreDeSource.Serveur) {
             EmptyState("Lecture de la bibliothèque…", "Un instant : la copie du serveur s'ouvre.")
         } else {
-            EmptyState("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")
+            EmptyState("Lecture de la bibliothèque…", APPAREIL_EN_LECTURE)
         }
     }
 }

@@ -2,6 +2,7 @@ package app.waveflow.ui.library
 
 import app.waveflow.data.remote.SessionDesignee
 import app.waveflow.model.FiltreDeSource
+import app.waveflow.model.Library
 import app.waveflow.ui.navigation.LibraryTab
 
 /** Ce que propose un message à la place d'une liste, ou au-dessus d'elle. */
@@ -16,7 +17,7 @@ internal data class MessageDeListe(val titre: String, val detail: String, val ac
  *
  * @property session la session dont le filtre se propose ; `null` quand il ne se propose pas.
  * @property filtre la source que l'écran promet.
- * @property montre ce qui se montre de [liste] : [filtre], sans l'appareil s'il est en échec.
+ * @property montre ce qui se montre de [liste] : [filtre], sans l'appareil s'il est en échec ou se relit.
  * @property attendue la source dont la lecture retient l'écran ; `null` quand rien ne le retient.
  * @property marques vrai si un élément du serveur porte son nuage (U16).
  * @property nombre le nombre d'éléments montrés.
@@ -50,17 +51,14 @@ internal fun vueDe(
     ordre: SortOrder?,
     sansPermission: Boolean,
 ): VueDeLaBibliotheque {
-    val filtre = when {
-        sansPermission -> FiltreDeSource.Serveur
-        etat.session == null -> FiltreDeSource.Appareil
-        else -> etat.filtre
-    }
+    val filtre = filtreApplique(etat, sansPermission)
     val appareil = etat.listes.appareil
     val enEchec = filtre != FiltreDeSource.Serveur && appareil.errorMessage != null
     val liste = libraryViewOf(etat.listes, tab, ordre)
         // L'appareil en échec, seul le serveur reste à montrer.
         .takeUnless { enEchec && filtre == FiltreDeSource.Appareil }
-    val montre = if (enEchec) FiltreDeSource.Serveur else filtre
+    val seRelit = appareil.seRelitSous(filtre)
+    val montre = if (enEchec || seRelit) FiltreDeSource.Serveur else filtre
     val avis = avisDe(etat.catalogue, illisible = etat.copie == LectureDeLaCopie.ILLISIBLE)
     val vide = liste?.liste?.sous(montre).orEmpty().isEmpty()
     return VueDeLaBibliotheque(
@@ -71,11 +69,7 @@ internal fun vueDe(
         liste = liste,
         avis = avis,
         message = when {
-            enEchec -> MessageDeListe(
-                "La bibliothèque n'a pas pu être lue.",
-                appareil.errorMessage.orEmpty(),
-                ActionDuMessage.RELIRE_L_APPAREIL,
-            )
+            enEchec || seRelit -> messageDeLAppareil(appareil)
             !vide -> null
             // Rien n'est encore copié : l'avis tient lieu de liste (U13).
             filtre == FiltreDeSource.Serveur && avis != null && etat.rienNEstCopie() -> null
@@ -83,6 +77,28 @@ internal fun vueDe(
         },
     )
 }
+
+/** Le filtre gardé, s'il s'applique : pas sans permission (U6), ni sans session (U5). */
+private fun filtreApplique(etat: EtatDeLaBibliotheque, sansPermission: Boolean): FiltreDeSource = when {
+    sansPermission -> FiltreDeSource.Serveur
+    etat.session == null -> FiltreDeSource.Appareil
+    else -> etat.filtre
+}
+
+/** Vrai si l'appareil se relit pendant que [filtre] montre aussi le serveur. */
+private fun Library.seRelitSous(filtre: FiltreDeSource) = relecture && filtre == FiltreDeSource.Tout
+
+/** Ce que dit l'appareil au-dessus du serveur : son échec, puis la relecture que « Réessayer » a lancée. */
+private fun messageDeLAppareil(appareil: Library): MessageDeListe =
+    if (appareil.relecture) {
+        MessageDeListe("Lecture de la bibliothèque…", APPAREIL_EN_LECTURE)
+    } else {
+        MessageDeListe(
+            "La bibliothèque n'a pas pu être lue.",
+            appareil.errorMessage.orEmpty(),
+            ActionDuMessage.RELIRE_L_APPAREIL,
+        )
+    }
 
 /** La source sans laquelle [filtre] n'a encore rien à montrer. */
 private fun attendueDe(etat: EtatDeLaBibliotheque, filtre: FiltreDeSource): FiltreDeSource? {
@@ -93,9 +109,14 @@ private fun attendueDe(etat: EtatDeLaBibliotheque, filtre: FiltreDeSource): Filt
     return if (attendLaCopie) {
         FiltreDeSource.Serveur.takeIf { etat.copie == LectureDeLaCopie.EN_COURS }
     } else {
-        FiltreDeSource.Appareil.takeIf { appareil.isLoading }
+        // Une première lecture retient la grille : sa position restaurée attend l'appareil. Une
+        // relecture, sous « Tout », laisse les lignes du serveur où elles étaient (E7).
+        FiltreDeSource.Appareil.takeIf { appareil.isLoading && !appareil.seRelitSous(filtre) }
     }
 }
+
+/** Ce que l'écran dit pendant que l'appareil se lit, en pleine page ou au-dessus du serveur. */
+internal const val APPAREIL_EN_LECTURE = "Un instant : l'appareil compte ses morceaux."
 
 private fun EtatDeLaBibliotheque.rienNEstCopie() =
     copie == LectureDeLaCopie.ILLISIBLE || catalogue?.bibliotheques.orEmpty().none { it.copiee }

@@ -59,12 +59,18 @@ class EtatDeLaBibliotheque(
     val catalogue: EtatDuCatalogue? = null,
 ) {
     /**
-     * Cet état, s'il peut se montrer sous [ouverte] : aucune ligne du serveur
-     * ne se montre sous une autre session que la sienne. Un état sans session
-     * ne tient que l'appareil, et se montre toujours.
+     * Cet état, s'il peut se montrer sous [ouverte] : aucune ligne du serveur,
+     * aucun filtre ni avis ne se montre sous une autre session que la sienne.
+     * L'appareil, lui, reste : il n'est d'aucune session, et le retirer un
+     * instant ferait perdre la position de la liste (E3). Un état sans session
+     * ne tient que lui, et se montre toujours.
      */
     fun sous(ouverte: SessionDesignee?): EtatDeLaBibliotheque =
-        if (session == null || session == ouverte) this else EtatDeLaBibliotheque(ouverte)
+        if (session == null || session == ouverte) {
+            this
+        } else {
+            EtatDeLaBibliotheque(ouverte, listes = listes.appareilSeul)
+        }
 }
 
 /**
@@ -150,7 +156,9 @@ class LibraryViewModel(
                                 if (illisible) LectureDeLaCopie.ILLISIBLE else LectureDeLaCopie.EN_COURS,
                         )
                     }
-                    appareilMontre = !appareil.isLoading
+                    // Une relecture suit un échec, sous lequel le serveur se montrait seul : il ne se
+                    // retire pas le temps de mêler l'appareil retrouvé (E7).
+                    appareilMontre = !appareil.isLoading || appareil.relecture
                 },
         )
     }.flowOn(calcul)

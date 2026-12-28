@@ -10,11 +10,15 @@ package app.waveflow.model
  *
  * Les vues rangées par un nom calculent une clé par élément : trop pour le fil
  * principal sur une grande bibliothèque. [preparer] les calcule d'avance.
+ *
+ * @property relecture vrai pendant une lecture qui en suit une autre, aboutie
+ *   ou en échec : l'écran a déjà montré quelque chose.
  */
 data class Library(
     val isLoading: Boolean = true,
     val songs: List<Song> = emptyList(),
     val errorMessage: String? = null,
+    val relecture: Boolean = false,
 ) {
     val albums: List<Album> by lazy { songs.toAlbums() }
 

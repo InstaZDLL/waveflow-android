@@ -77,6 +77,14 @@ class ListesMelees(
     enAttendant: ListesMelees? = null,
 ) {
 
+    /**
+     * Les mêmes listes sans rien du serveur : ce qui en reste quand leur
+     * session se ferme. L'appareil y garde l'ordre qu'il avait.
+     */
+    val appareilSeul: ListesMelees by lazy {
+        if (serveur == null && enAttendant == null) this else ListesMelees(appareil).preparer()
+    }
+
     private val albumsParTitre by lazy {
         if (serveur == null) {
             seuls(appareil.albums)
@@ -163,6 +171,7 @@ class ListesMelees(
         val _ = rangeesDAlbums
         val _ = rangeesDArtistes
         val _ = rangeesDeTitres
+        val _ = appareilSeul
     }
 }
 

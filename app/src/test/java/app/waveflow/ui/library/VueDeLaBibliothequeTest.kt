@@ -121,6 +121,22 @@ class VueDeLaBibliothequeTest {
     }
 
     @Test
+    fun `l'appareil qui se relit apres un echec laisse les lignes du serveur sous tout`() {
+        val seRelit = Library(isLoading = true, relecture = true)
+        val tout = vue(etat(FiltreDeSource.Tout, appareil = seRelit))
+        assertFalse(tout.enLecture)
+        assertEquals("le seul titre du serveur", 1, tout.nombre)
+        assertEquals("Lecture de la bibliothèque…", tout.message?.titre)
+        assertNull(tout.message?.action)
+
+        // Ses anciens morceaux restent cachés, comme pendant l'échec.
+        assertEquals(1, vue(etat(FiltreDeSource.Tout, appareil = seRelit.copy(songs = lue.songs))).nombre)
+        // Seul, il n'a rien à montrer d'autre que sa lecture.
+        assertTrue(vue(etat(FiltreDeSource.Appareil, appareil = seRelit)).enLecture)
+        assertTrue("la première retient la grille", vue(etat(FiltreDeSource.Tout, Library(isLoading = true))).enLecture)
+    }
+
+    @Test
     fun `avant le premier releve, tout montre l'appareil, et sous serveur l'avis tient lieu de liste`() {
         val tout = vue(etat(FiltreDeSource.Tout, contenu = copieDe(), catalogue = neuve))
         assertEquals(2, tout.nombre)
@@ -185,7 +201,10 @@ class VueDeLaBibliothequeTest {
             assertEquals(autre, montre.session)
             assertEquals(FiltreDeSource.Tout, montre.filtre)
             assertNull(montre.catalogue)
-            assertTrue(montre.listes.albums(null).sous(FiltreDeSource.Tout).isEmpty())
+            assertTrue(montre.listes.albums(null).fileDuServeur().isEmpty())
+            // L'appareil déjà lu reste, à la place où il était.
+            assertFalse(vue(montre).enLecture)
+            assertEquals(2, vue(montre).nombre)
         }
         // L'appareil seul reste montré pendant que la session qui s'ouvre se lit.
         val appareil = EtatDeLaBibliotheque(listes = ListesMelees(lue))

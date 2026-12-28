@@ -1,6 +1,11 @@
 package app.waveflow.ui.library
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
@@ -13,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import app.waveflow.data.remote.BibliothequeDuCompte
 import app.waveflow.data.remote.DemandeDAccord
 import app.waveflow.data.remote.EtatDuCatalogue
@@ -122,6 +128,71 @@ class BibliothequeUnifieeScreenTest {
         compose.onNode(hasText("Brume") and nuage).assertIsDisplayed()
         compose.onNode(hasText("Dune") and nuage).assertIsDisplayed()
         compose.onNode(hasText("Aube") and nuage).assertDoesNotExist()
+    }
+
+    /** L'écran sur [depart]. @return de quoi lui montrer l'état suivant. */
+    private fun suivre(depart: EtatDeLaBibliotheque): (EtatDeLaBibliotheque) -> Unit {
+        var etat by mutableStateOf(depart)
+        compose.setContent {
+            WaveFlowTheme(theme = ThemeChoice.Dark) {
+                LibraryScreen(
+                    etat = etat,
+                    tab = LibraryTab.Songs,
+                    nowPlayingMediaId = null,
+                    actions = LibraryActions({}, { _, _ -> }, {}, {}, SongMenu({}, null, null), {}),
+                )
+            }
+        }
+        return { suivant ->
+            compose.runOnIdle { etat = suivant }
+            compose.waitForIdle()
+        }
+    }
+
+    private val beaucoup = List(80) { song(it + 1L, "Titre %02d".format(it)) }
+
+    private fun defiler() {
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToIndex(60)
+        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+    }
+
+    @Test
+    fun `la session qui se ferme ne fait pas perdre la position de l'appareil`() {
+        val ouverte = EtatDeLaBibliotheque(
+            SESSION_DE_TEST,
+            FiltreDeSource.Appareil,
+            ListesMelees(Library(isLoading = false, songs = beaucoup), copie),
+            LectureDeLaCopie.PRETE,
+            copiee,
+        )
+        val montrer = suivre(ouverte)
+        defiler()
+
+        montrer(ouverte.sous(null))
+        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+        // Puis l'état que le ViewModel calcule sans session.
+        montrer(EtatDeLaBibliotheque(listes = ListesMelees(ouverte.listes.appareil)))
+        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+    }
+
+    @Test
+    fun `reessayer l'appareil garde la position dans les lignes du serveur`() {
+        val longue = copieDe(titres = List(80) { titreCopie("s%02d".format(it), "Titre %02d".format(it)) })
+        fun etat(appareil: Library) = EtatDeLaBibliotheque(
+            SESSION_DE_TEST,
+            FiltreDeSource.Tout,
+            ListesMelees(appareil, longue),
+            LectureDeLaCopie.PRETE,
+            copiee,
+        )
+        val montrer = suivre(etat(Library(isLoading = false, errorMessage = "Accès refusé")))
+        defiler()
+
+        montrer(etat(Library(isLoading = true, relecture = true)))
+        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+        montrer(etat(appareil))
+        compose.onNodeWithText("Titre 60").assertIsDisplayed()
     }
 
     @Test
