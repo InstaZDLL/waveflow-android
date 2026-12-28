@@ -71,11 +71,10 @@ internal class LectureDuCatalogue(
 
     /** Une requête, tant que la session n'a pas changé. */
     suspend fun <T> demander(mesure: MesureDeRequete, requete: suspend (AuthorizedCall) -> T): T {
-        if (moyens.session.designee() != designee) throw ArretDuCatalogue(Arret.SESSION)
         val avant = moyens.liaison.value
         derniereLiaison = avant
         return try {
-            jeton.appeler { mesuree(mesure) { requete(it) } }
+            jeton.appeler { envoyer(mesure) { requete(it) } }
         } catch (panne: ServerException.Unreachable) {
             // Le réseau a changé : le serveur n'y est pour rien (C7).
             throw if (moyens.liaison.value != avant) ArretDuCatalogue(Arret.RESEAU) else panne
@@ -83,13 +82,19 @@ internal class LectureDuCatalogue(
     }
 
     /**
+     * Un envoi, le premier ou le second après un jeton refusé. La session se
+     * vérifie aux deux : rouverte entre-temps, elle n'a pas donné l'accord.
+     *
      * Une réponse en erreur se coupe aussi, et garde alors son statut : la
-     * coupure passe avant lui, et avant le second essai sur un jeton refusé.
+     * coupure passe avant lui, et avant le second essai.
      */
-    private suspend fun <T> mesuree(mesure: MesureDeRequete, requete: suspend () -> T): T = try {
-        requete()
-    } catch (panne: ServerException) {
-        throw arretDe(mesure.coupure) ?: panne
+    private suspend fun <T> envoyer(mesure: MesureDeRequete, requete: suspend () -> T): T {
+        if (moyens.session.designee() != designee) throw ArretDuCatalogue(Arret.SESSION)
+        return try {
+            requete()
+        } catch (panne: ServerException) {
+            throw arretDe(mesure.coupure) ?: panne
+        }
     }
 
     /** Coupée par sa propre mesure, une requête n'a pas échoué. */
