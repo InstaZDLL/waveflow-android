@@ -133,14 +133,18 @@ class LibraryViewModel(
     private fun listesDe(session: SessionDesignee): Flow<Pair<ListesMelees, LectureDeLaCopie>> = flow {
         var appareilMontre = false
         var relu = false
+        var precedent: Library? = null
         var melees: ListesMelees? = null
         emitAll(
             combine(library, contenuDe(session)) { appareil, contenu -> appareil to contenu }
                 .transformLatest { (appareil, contenu) ->
                     // Avant tout calcul : l'état suivant peut couper celui-ci. Course non éprouvée.
-                    if (appareil.isLoading) {
+                    // Ce qui suit un échec le relit, même si la lecture, trop brève, ne s'est pas vue passer.
+                    val suitUnEchec = precedent?.errorMessage != null && precedent !== appareil
+                    precedent = appareil
+                    if (appareil.isLoading || suitUnEchec) {
                         appareilMontre = false
-                        relu = appareil.relecture
+                        relu = suitUnEchec || appareil.relecture
                     }
                     if (contenu is ContenuDuCatalogue.Pret) {
                         // L'appareil n'attend jamais le serveur (U13), pas même le temps de les mêler.

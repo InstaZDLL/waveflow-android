@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import app.waveflow.data.LibraryStore
 import app.waveflow.data.MusicRepository
 import app.waveflow.model.FiltreDeSource
+import app.waveflow.model.Library
 import app.waveflow.model.Song
 import app.waveflow.testing.FakePreferencesStore
 import app.waveflow.testing.song
@@ -15,6 +16,8 @@ import app.waveflow.ui.library.SortOrder
 import app.waveflow.ui.library.vueDe
 import app.waveflow.ui.navigation.LibraryTab
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -43,6 +46,7 @@ import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 /**
  * L'état de la bibliothèque unifiée, avec la vraie copie, sa vraie relève et un
@@ -56,6 +60,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
     private val morceaux = MutableStateFlow<List<Song>?>(listOf(song(1L, "Aube"), song(2L, "Brume")))
     private var lecture: Flow<List<Song>> = morceaux.filterNotNull()
     private var accorde = true
+    private val calcul = CalculRetenable()
     private val reglages = FakePreferencesStore()
     private lateinit var appareil: LibraryStore
     private lateinit var modele: LibraryViewModel
@@ -76,6 +81,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
             FiltresDesComptes(reglages, donneesPersonnelles()),
             CatalogueDuServeur(dao, session, releve, ServerHttp()),
             releve,
+            calcul,
         )
     }
 
@@ -144,7 +150,25 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         }
 
         fun voir(etat: EtatDeLaBibliotheque) {
-            if (etat.titres().size == 2 && etat.deLAppareil() == 2) vu.countDown()
+            if (etat.titres(FiltreDeSource.Appareil).size == 2) vu.countDown()
+        }
+    }
+
+    /** Le fil des listes, qui peut se tenir en suspens : les états publiés entre-temps se fondent en un seul. */
+    private class CalculRetenable : CoroutineDispatcher() {
+        private val file = mutableListOf<Pair<CoroutineContext, Runnable>>()
+        private var retenu = false
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) = synchronized(file) {
+            if (retenu) file += context to block else Dispatchers.Default.dispatch(context, block)
+        }
+
+        fun retenir() = synchronized(file) { retenu = true }
+
+        fun liberer() = synchronized(file) {
+            retenu = false
+            file.forEach { (contexte, bloc) -> Dispatchers.Default.dispatch(contexte, bloc) }
+            file.clear()
         }
     }
 
@@ -290,6 +314,52 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
             assertNull(vue.attendue)
             assertEquals(3, vu.titres(vue.montre).count { it is ElementDeListe.DuServeur })
         }
+    }
+
+    @Test
+    fun `apres un echec, une relecture trop breve pour se voir montre l'appareil et garde le serveur`() = eprouver {
+        lecture = flow { error("illisible") }
+        relireSansSeVoir({ it.errorMessage != null }) { modele.retry() }
+    }
+
+    @Test
+    fun `apres l'accord, une relecture trop breve pour se voir montre l'appareil et garde le serveur`() = eprouver {
+        accorde = false
+        lecture = flow {
+            emit(emptyList())
+            awaitCancellation()
+        }
+        relireSansSeVoir({ it.sansAcces }) {
+            accorde = true
+            modele.onAudioAccessGranted()
+        }
+    }
+
+    /** Lit l'appareil jusqu'à [depart], puis [relire] aboutit pendant que les listes sont retenues. */
+    private suspend fun CoroutineScope.relireSansSeVoir(depart: (Library) -> Boolean, relire: () -> Unit) {
+        copierTrois()
+        appareil.load()
+        modele.bibliothequeOuverte()
+        attendre { it.duServeur() == 3 && depart(it.listes.appareil) }
+        // Le calcul de cet état se termine avant qu'on le retienne.
+        delay(100)
+        val retenus = retenirLesMorceaux()
+        val vus = CopyOnWriteArrayList<EtatDeLaBibliotheque>()
+        val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it.also(retenus::voir) } }
+
+        calcul.retenir()
+        relire()
+        assertFalse("la relecture a abouti", appareil.library.value.isLoading)
+        calcul.liberer()
+        attendre { it.titres().size == 5 }
+        suivi.cancel()
+
+        val relus = vus.drop(1)
+        assertTrue("la lecture ne s'est pas vue", relus.none { it.listes.appareil.isLoading })
+        assertTrue("le mélange n'a pas été retenu", retenus.retenu)
+        // Le mélange attendait cette étape : l'appareil seul, sans lui.
+        assertEquals(2, relus.first().titres(FiltreDeSource.Appareil).size)
+        for (vu in relus) assertEquals(3, vu.titres().count { it is ElementDeListe.DuServeur })
     }
 
     @Test
