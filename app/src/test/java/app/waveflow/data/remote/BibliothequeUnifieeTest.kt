@@ -209,7 +209,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         val suite = CompletableDeferred<Unit>()
         lecture = flow {
             suite.await()
-            // Lente à mêler : une étape qui ne montrerait que l'appareil se verrait.
+            // Lente à mêler : l'étape d'avant le mélange se voit.
             emit(
                 object : AbstractList<Song>() {
                     override val size = 1
@@ -225,10 +225,12 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         modele.retry()
         attendre { it.listes.appareil.relecture }
         suite.complete(Unit)
-        attendre { it.deLAppareil() == 1 && it.duServeur() == 3 }
+        attendre { it.titres().size == 4 }
         suivi.cancel()
 
         assertTrue(vus.first() === enEchec)
+        // Sous « Appareil », les morceaux relus n'attendent pas d'être mêlés (U13).
+        assertTrue(vus.any { it.titres(FiltreDeSource.Appareil).size == 1 && it.titres().size == 3 })
         for (vu in vus) {
             val vue = vueDe(vu, LibraryTab.Songs, SortOrder.Titre, sansPermission = false)
             assertNull(vue.attendue)

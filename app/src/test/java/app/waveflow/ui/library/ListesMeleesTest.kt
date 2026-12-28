@@ -181,6 +181,22 @@ class ListesMeleesTest {
     }
 
     @Test
+    fun `apres une relecture, tout garde les lignes du serveur, et l'appareil se montre deja`() {
+        val appareil = Library(isLoading = false, songs = listOf(song(1L, "Aube")))
+        val montrees = ListesMelees(Library(isLoading = false), copieDe(titres = listOf(titreCopie("s1", "Ciel"))))
+
+        val etape = ListesMelees(appareil, enAttendant = montrees, apresRelecture = true).titres(null)
+        assertEquals(etape.sous(FiltreDeSource.Serveur), etape.sous(FiltreDeSource.Tout))
+        assertEquals(1, etape.fileDuServeur().size)
+        assertEquals(1, etape.sous(FiltreDeSource.Appareil).size)
+
+        // Sans ligne du serveur à garder, l'appareil n'a rien à attendre.
+        val vides = ListesMelees(Library(isLoading = false), copieDe())
+        val seul = ListesMelees(appareil, enAttendant = vides, apresRelecture = true).titres(null)
+        assertEquals(1, seul.sous(FiltreDeSource.Tout).size)
+    }
+
+    @Test
     fun `preparer range les trois listes d'avance`() {
         // Un élément lu après coup dirait un tri fait pendant une composition.
         var lectures = 0

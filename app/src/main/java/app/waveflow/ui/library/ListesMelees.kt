@@ -34,16 +34,20 @@ sealed interface ElementDeListe<out A, out S> {
  *
  * @param serveur ce qu'en montre le filtre « Serveur » : les éléments du
  *   serveur de [tout], sauf pendant qu'une liste attend d'être mêlée.
+ * @param appareil de même pour le filtre « Appareil ».
  */
 class Rangee<out A, out S>(
     private val tout: List<ElementDeListe<A, S>>,
     private val serveur: List<ElementDeListe<A, S>> = tout.filter { it is ElementDeListe.DuServeur },
+    private val appareil: List<ElementDeListe<A, S>> = tout.filter { it is ElementDeListe.DeLAppareil },
 ) {
 
-    private val appareil = tout.filter { it is ElementDeListe.DeLAppareil }
-
-    /** Cette liste, qui garde sous « Serveur » ce que [autre] y montrait. */
-    internal fun avecLeServeurDe(autre: Rangee<@UnsafeVariance A, @UnsafeVariance S>) = Rangee(tout, autre.serveur)
+    /**
+     * Cette liste, qui garde sous « Serveur » ce que [autre] y montrait ; et
+     * sous « Tout » aussi avec [sousTout], s'il y avait quelque chose.
+     */
+    internal fun avecLeServeurDe(autre: Rangee<@UnsafeVariance A, @UnsafeVariance S>, sousTout: Boolean) =
+        Rangee(if (sousTout) autre.serveur.ifEmpty { tout } else tout, autre.serveur, appareil)
 
     /** Ce que [filtre] en montre. */
     fun sous(filtre: FiltreDeSource): List<ElementDeListe<A, S>> = when (filtre) {
@@ -70,11 +74,14 @@ class Rangee<out A, out S>(
  * @param serveur la copie du compte ouvert ; `null` sans session, ou tant qu'elle ne se lit pas.
  * @param enAttendant sans [serveur], les listes déjà montrées, dont le filtre
  *   « Serveur » garde les éléments pendant que les deux sources se mêlent.
+ * @param apresRelecture vrai si « Tout » les garde aussi : il ne montrait
+ *   qu'eux pendant que l'appareil se relisait (E7).
  */
 class ListesMelees(
     val appareil: Library,
     serveur: ContenuDuCatalogue.Pret? = null,
-    enAttendant: ListesMelees? = null,
+    private val enAttendant: ListesMelees? = null,
+    private val apresRelecture: Boolean = false,
 ) {
 
     /**
@@ -120,12 +127,16 @@ class ListesMelees(
         if (serveur == null) seuls(appareil.songsByArtist) else titresParTitre.rangesPar { it.cleDArtisteDuTitre() }
     }
 
+    /** Cette liste, avec ce que [enAttendant] montrait du serveur, s'il y a lieu. */
+    private fun <A, S> Rangee<A, S>.avecLAttente(montree: (ListesMelees) -> Rangee<A, S>): Rangee<A, S> =
+        enAttendant?.let { avecLeServeurDe(montree(it), sousTout = apresRelecture) } ?: this
+
     private val rangeesDAlbums by lazy {
         mapOf(
             SortOrder.Titre to Rangee(albumsParTitre),
             SortOrder.Artiste to Rangee(albumsParArtiste),
             SortOrder.Ajout to Rangee(albumsParTitre.parAjout { it.ajout() }),
-        ).mapValues { (ordre, liste) -> enAttendant?.let { liste.avecLeServeurDe(it.albums(ordre)) } ?: liste }
+        ).mapValues { (ordre, liste) -> liste.avecLAttente { it.albums(ordre) } }
     }
 
     private val rangeesDArtistes by lazy {
@@ -136,7 +147,7 @@ class ListesMelees(
                     compareBy<ArtisteMele> { it.estInconnu() }.thenByDescending { it.nombreDeTitres() },
                 ),
             ),
-        ).mapValues { (ordre, liste) -> enAttendant?.let { liste.avecLeServeurDe(it.artistes(ordre)) } ?: liste }
+        ).mapValues { (ordre, liste) -> liste.avecLAttente { it.artistes(ordre) } }
     }
 
     private val rangeesDeTitres by lazy {
@@ -144,7 +155,7 @@ class ListesMelees(
             SortOrder.Titre to Rangee(titresParTitre),
             SortOrder.Artiste to Rangee(titresParArtiste),
             SortOrder.Ajout to Rangee(titresParTitre.parAjout { it.ajoutDuTitre() }),
-        ).mapValues { (ordre, liste) -> enAttendant?.let { liste.avecLeServeurDe(it.titres(ordre)) } ?: liste }
+        ).mapValues { (ordre, liste) -> liste.avecLAttente { it.titres(ordre) } }
     }
 
     /**

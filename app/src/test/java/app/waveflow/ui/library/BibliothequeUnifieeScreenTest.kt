@@ -177,6 +177,23 @@ class BibliothequeUnifieeScreenTest {
     }
 
     @Test
+    fun `sous tout, la session qui se ferme garde la ligne de l'appareil en tete de l'ecran`() {
+        val ouverte = EtatDeLaBibliotheque(
+            SESSION_DE_TEST,
+            FiltreDeSource.Tout,
+            // « Brume » et « Dune », du serveur, sont au-dessus : les retirer décale les rangs.
+            ListesMelees(Library(isLoading = false, songs = beaucoup), copie),
+            LectureDeLaCopie.PRETE,
+            copiee,
+        )
+        val montrer = suivre(ouverte)
+        defiler()
+
+        montrer(ouverte.sous(null))
+        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+    }
+
+    @Test
     fun `reessayer l'appareil garde la position dans les lignes du serveur`() {
         val longue = copieDe(titres = List(80) { titreCopie("s%02d".format(it), "Titre %02d".format(it)) })
         fun etat(appareil: Library) = EtatDeLaBibliotheque(

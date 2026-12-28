@@ -132,17 +132,24 @@ class LibraryViewModel(
 
     private fun listesDe(session: SessionDesignee): Flow<Pair<ListesMelees, LectureDeLaCopie>> = flow {
         var appareilMontre = false
+        var relu = false
         var melees: ListesMelees? = null
         emitAll(
             combine(library, contenuDe(session)) { appareil, contenu -> appareil to contenu }
                 .transformLatest { (appareil, contenu) ->
+                    // Avant tout calcul : l'état suivant peut couper celui-ci.
+                    if (appareil.isLoading) {
+                        appareilMontre = false
+                        relu = appareil.relecture
+                    }
                     if (contenu is ContenuDuCatalogue.Pret) {
                         // L'appareil n'attend jamais le serveur (U13), pas même le temps de les mêler.
-                        // Le filtre « Serveur », lui, garde la liste qu'il montrait déjà. Un appareil
+                        // Le filtre « Serveur », lui, garde la liste qu'il montrait déjà, et « Tout »
+                        // aussi après une relecture, qui n'y laissait que le serveur (E7). Un appareil
                         // vide n'a rien à montrer d'avance : il se dirait vide à tort (non éprouvé).
                         if (!appareilMontre && !appareil.isLoading && !appareil.isEmpty) {
                             emit(
-                                ListesMelees(appareil, enAttendant = melees).preparer() to
+                                ListesMelees(appareil, enAttendant = melees, apresRelecture = relu).preparer() to
                                     if (melees == null) LectureDeLaCopie.EN_COURS else LectureDeLaCopie.PRETE,
                             )
                         }
@@ -156,9 +163,7 @@ class LibraryViewModel(
                                 if (illisible) LectureDeLaCopie.ILLISIBLE else LectureDeLaCopie.EN_COURS,
                         )
                     }
-                    // Une relecture suit un échec, sous lequel le serveur se montrait seul : il ne se
-                    // retire pas le temps de mêler l'appareil retrouvé (E7).
-                    appareilMontre = !appareil.isLoading || appareil.relecture
+                    appareilMontre = !appareil.isLoading
                 },
         )
     }.flowOn(calcul)

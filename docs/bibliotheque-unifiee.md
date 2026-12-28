@@ -1130,7 +1130,8 @@ reconnexion au même compte est une autre session. La raison : l'état suivant
 se calcule encore quand la session change, et l'ancien resterait le temps d'une
 image (U7). **L'appareil, lui, reste montré** : quand la session se ferme, la
 liste perd ses lignes du serveur, son filtre et son avis, et garde les morceaux
-déjà lus et sa position.
+déjà lus. Sa position se garde si la première ligne visible est de l'appareil ;
+sinon cette ligne n'existe plus, et la liste s'arrête à un autre endroit.
 
 **E4. L'effacement des données d'un compte efface aussi son filtre**
 (décision du 28/12). « Se déconnecter et effacer ses données » retire la clé
@@ -1173,7 +1174,8 @@ remplacée se montre à sa place, avec ses volumes. Écarter la confirmation, pa
 **E7. L'appareil en échec ne cache pas le serveur.** Sous « Tout », le message
 d'échec et son « Réessayer » se posent au-dessus des lignes du serveur. Elles
 restent pendant la relecture, sous « Lecture de la bibliothèque… », jusqu'à ce
-que l'appareil s'y mêle. Seule la première lecture de l'appareil retient la
+que l'appareil s'y mêle. Sous « Appareil », les morceaux relus se montrent sans
+attendre ce mélange. Seule la première lecture de l'appareil retient la
 liste (U13). Un appareil sans musique ne dit rien si le serveur a de quoi montrer, et attend
 que la copie soit lue avant de se dire vide.
 
