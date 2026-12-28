@@ -14,6 +14,7 @@ import app.waveflow.data.PreferencesStore
 import app.waveflow.data.RoomPlayHistoryRepository
 import app.waveflow.data.RoomPlaylistRepository
 import app.waveflow.data.TirageStore
+import app.waveflow.data.local.CatalogueDatabase
 import app.waveflow.data.local.EcritureEnAttenteEntity
 import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.data.lyrics.EmbeddedLyricsReader
@@ -21,6 +22,8 @@ import app.waveflow.data.lyrics.LyricsRepository
 import app.waveflow.data.lyrics.SidecarLyricsReader
 import app.waveflow.data.preferencesStoreOf
 import app.waveflow.data.remote.CatalogRepository
+import app.waveflow.data.remote.CatalogueDuServeur
+import app.waveflow.data.remote.ClientDuCatalogue
 import app.waveflow.data.remote.ConnexionParNavigateur
 import app.waveflow.data.remote.DataStoreSessionStore
 import app.waveflow.data.remote.DonneesPersonnelles
@@ -37,6 +40,7 @@ import app.waveflow.data.remote.PlaylistsDuServeur
 import app.waveflow.data.remote.PodcastsRepository
 import app.waveflow.data.remote.PositionsDesEpisodes
 import app.waveflow.data.remote.ReleveDesDonnees
+import app.waveflow.data.remote.ReleveDuCatalogue
 import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerImageAuthInterceptor
 import app.waveflow.data.remote.ServerSessionRepository
@@ -51,6 +55,7 @@ import app.waveflow.playback.RemoteMediaCache
 import app.waveflow.playback.SignetsDuLecteur
 import app.waveflow.playback.SleepTimer
 import app.waveflow.playback.SuiviDeLaFile
+import app.waveflow.playback.liaisonsSuccessives
 import app.waveflow.playback.suiviDuReseau
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -128,6 +133,9 @@ class AppContainer(app: Application) {
     // Room n'ouvre réellement le fichier qu'à la première requête, donc rien
     // de coûteux ne se passe ici.
     private val database = WaveFlowDatabase.build(app)
+
+    /** La copie du catalogue du serveur, à part : elle se recrée, l'autre non. */
+    private val catalogueDatabase = CatalogueDatabase.build(app)
 
     val playlistRepository: PlaylistRepository = RoomPlaylistRepository(database.playlistDao())
 
@@ -254,6 +262,29 @@ class AppContainer(app: Application) {
         dao = database.donneesPersoDao(),
         api = synchroApi,
         session = serverSessionRepository,
+        effacerLaCopie = catalogueDatabase.catalogueDao()::effacerLeCompte,
+    )
+
+    /**
+     * La relève de la copie du catalogue (`docs/bibliotheque-unifiee.md`, U13
+     * à U15) : portée par l'application, comme les autres. Les écrans lui
+     * demandent, et lisent [catalogueDuServeur].
+     */
+    val releveDuCatalogue = ReleveDuCatalogue(
+        dao = catalogueDatabase.catalogueDao(),
+        client = ClientDuCatalogue(serverHttp),
+        session = serverSessionRepository,
+        donnees = releveDesDonnees,
+        liaisons = appContext.liaisonsSuccessives(),
+        maintenant = SystemClock::elapsedRealtime,
+    )
+
+    /** La copie du catalogue du compte ouvert, et son état (U13). */
+    val catalogueDuServeur = CatalogueDuServeur(
+        dao = catalogueDatabase.catalogueDao(),
+        session = serverSessionRepository,
+        releve = releveDuCatalogue,
+        http = serverHttp,
     )
 
     /** Les écritures des données personnelles, en file puis remises (D14 à D22). */
@@ -370,9 +401,10 @@ class AppContainer(app: Application) {
         applicationScope.launch { envoiDesEcoutes.tourner() }
     }
 
-    /** Lance la relève et la file d'écritures, pour la vie du processus (D10, D19). */
+    /** Lance les deux relèves et la file d'écritures, pour la vie du processus (D10, D19, U14). */
     fun demarrerLaSynchro() {
         applicationScope.launch { releveDesDonnees.tourner() }
+        applicationScope.launch { releveDuCatalogue.tourner() }
         applicationScope.launch { fileDesEcritures.tourner() }
     }
 }

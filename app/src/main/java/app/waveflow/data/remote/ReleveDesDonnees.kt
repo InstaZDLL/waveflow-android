@@ -1,5 +1,6 @@
 package app.waveflow.data.remote
 
+import android.database.sqlite.SQLiteException
 import android.util.Log
 import app.waveflow.data.local.ChangementPerso
 import app.waveflow.data.local.DonneesPersoDao
@@ -28,11 +29,15 @@ import kotlinx.coroutines.sync.withLock
  * Elle écrit sous le compte du jeton qui a lu, pas sous celui qui est ouvert
  * quand la réponse arrive (D6) ; et une réponse arrivée après l'effacement de
  * ce compte ([effacerLeCompte]) est jetée.
+ *
+ * @param effacerLaCopie efface la copie du catalogue d'un compte, qui a sa
+ *   propre base (C1 de `docs/bibliotheque-unifiee.md`) ; aucune par défaut.
  */
 class ReleveDesDonnees(
     private val dao: DonneesPersoDao,
     private val api: SynchroApi,
     private val session: ServerSessionRepository,
+    private val effacerLaCopie: suspend (compte: String) -> Unit = {},
 ) {
 
     /** Ce qui relance une relève (D10). Un seul réveil en attente suffit. */
@@ -92,12 +97,31 @@ class ReleveDesDonnees(
      * Efface tout ce que [compte] garde sur le téléphone (D8 bis). Une relève
      * de ce compte en cours ne réécrit pas ce qu'elle a lu avant : elle le
      * jette (D6).
+     *
+     * Deux bases, donc deux transactions : la copie du catalogue d'abord, le
+     * reste ensuite, même si la copie refuse. Une panne de l'une repart alors
+     * vers l'appelant, et l'effacement entier reste à reprendre (D8 ter) :
+     * effacer deux fois ne coûte rien.
      */
     suspend fun effacerLeCompte(compte: String) {
         verrou.withLock {
             effacements[compte] = (effacements[compte] ?: 0) + 1
+            val panne = panneDeLaCopie(compte)
             dao.effacerLeCompte(compte)
+            panne?.let { throw it }
         }
+    }
+
+    /** Efface la copie de [compte]. @return la panne, en [SQLiteException], celle que la reprise attend. */
+    private suspend fun panneDeLaCopie(compte: String): SQLiteException? = try {
+        effacerLaCopie(compte)
+        null
+    } catch (annule: CancellationException) {
+        throw annule
+    } catch (panne: SQLiteException) {
+        panne
+    } catch (panne: Exception) {
+        SQLiteException("Copie du catalogue non effacée", panne)
     }
 
     /** Le nombre d'effacements de [compte], à lire avant une requête dont la réponse se range sous lui (D8 bis). */
@@ -147,7 +171,7 @@ class ReleveDesDonnees(
         // relève le ramène (D16).
         val remisesJusqua = dao.derniereRemise(compte)
         val premier = autorise()?.takeIf { it.compte == compte } ?: return Issue.SansSession
-        val cours = Cours(Jeton(premier), compte, effacement, remisesJusqua)
+        val cours = Cours(JetonDeReleve(session, premier), compte, effacement, remisesJusqua)
         val depart = dao.curseur(compte)
         // Une panne d'ailleurs que du serveur (une réponse illisible, la base)
         // repart vers l'appelant, mais après l'accusé.
@@ -192,7 +216,7 @@ class ReleveDesDonnees(
      * écritures jusqu'à [remisesJusqua] (D16).
      */
     private inner class Cours(
-        val jeton: Jeton,
+        val jeton: JetonDeReleve,
         val compte: String,
         val effacement: Int,
         val remisesJusqua: Long?,
@@ -300,12 +324,13 @@ class ReleveDesDonnees(
 
     /**
      * Écrit sous [verrou], si [compte] n'a pas été effacé depuis le début de la
-     * relève (D6). L'écriture elle-même est une transaction : la page et son
-     * curseur ensemble (D3).
+     * relève (D6) : celle-ci, ou celle du catalogue ([ReleveDuCatalogue]).
+     * L'écriture elle-même est une transaction : la page et son curseur
+     * ensemble (D3).
      *
      * @return faux si la réponse est jetée.
      */
-    private suspend fun ecrire(
+    internal suspend fun ecrire(
         compte: String,
         effacement: Int,
         ecriture: suspend () -> Unit,
@@ -335,23 +360,6 @@ class ReleveDesDonnees(
         }
     }
 
-    /**
-     * Le jeton d'une relève, et le second essai sur un jeton refusé (D12). Le
-     * second jeton doit être du même compte : sinon la relève s'arrête, et
-     * celle du nouveau compte part sur le réveil de sa session.
-     */
-    private inner class Jeton(var courant: AuthorizedCall) {
-
-        suspend fun <T> appeler(appel: suspend (AuthorizedCall) -> T): T = try {
-            appel(courant)
-        } catch (refuse: ServerException.Unauthorized) {
-            session.expireAccessToken(courant.accessToken)
-            val renouvele = autorise()?.takeIf { it.compte == courant.compte } ?: throw refuse
-            courant = renouvele
-            appel(renouvele)
-        }
-    }
-
     private suspend fun autorise(): AuthorizedCall? = session.authorize()
 
     /** Une relève dont l'échec ne tue pas la boucle (D11). */
@@ -377,5 +385,28 @@ class ReleveDesDonnees(
 
         /** Le `code` du `409` qui dit le curseur trop ancien (D5) ; `conflict` dit autre chose. */
         const val CURSOR_EXPIRED = "cursor_expired"
+    }
+}
+
+/**
+ * Le jeton d'une relève, et le second essai sur un jeton refusé (D12). Le
+ * second jeton doit être du même compte : sinon la relève s'arrête, et
+ * celle du nouveau compte part sur le réveil de sa session.
+ */
+internal class JetonDeReleve(
+    private val session: ServerSessionRepository,
+    courant: AuthorizedCall,
+) {
+
+    var courant: AuthorizedCall = courant
+        private set
+
+    suspend fun <T> appeler(appel: suspend (AuthorizedCall) -> T): T = try {
+        appel(courant)
+    } catch (refuse: ServerException.Unauthorized) {
+        session.expireAccessToken(courant.accessToken)
+        val renouvele = session.authorize()?.takeIf { it.compte == courant.compte } ?: throw refuse
+        courant = renouvele
+        appel(renouvele)
     }
 }

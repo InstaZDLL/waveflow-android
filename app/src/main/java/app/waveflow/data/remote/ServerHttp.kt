@@ -60,6 +60,14 @@ class ServerHttp(
         ServerHttp(client.newBuilder().callTimeout(delai.toJavaDuration()).build())
 
     /**
+     * Le même tuyau, dont [observateur] voit les réponses telles qu'elles
+     * passent sur le réseau, encore compressées. Les connexions restent
+     * partagées : en tirer un par requête ne coûte rien.
+     */
+    fun observePar(observateur: Interceptor): ServerHttp =
+        ServerHttp(client.newBuilder().addNetworkInterceptor(observateur).build())
+
+    /**
      * @param headers ajoutés à la requête tels quels : l'identifiant d'une
      *   opération qu'on pourra rejouer, par exemple.
      */

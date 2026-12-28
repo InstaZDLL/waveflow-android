@@ -227,16 +227,20 @@ avant le disque ne confirme rien.
   sauf si le compte s'est rouvert depuis la fermeture : la fermeture d'une
   session plus récente du même compte reste alors à reprendre. Un effacement
   que la base refuse (« Réessayer », D8 bis) laisse la fermeture : si
-  l'utilisateur ne réessaie pas, le démarrage suivant efface.
+  l'utilisateur ne réessaie pas, le démarrage suivant efface. La copie du
+  catalogue a sa propre base depuis le 27/12 (C1 de
+  `docs/bibliotheque-unifiee.md`) : elle s'efface d'abord, le reste ensuite,
+  même si elle refuse, et l'effacement ne se dit fait que les deux bases
+  vidées.
 - **Un fichier de session illisible** ne reprend rien : sans savoir quels
   comptes sont fermés, rien ne s'efface, et les fermetures attendent un
   démarrage qui sait les lire. La session, elle, se relit fermée, comme
   avant (l'utilisateur se reconnecte). Un fichier corrompu est dans ce cas :
   rien ne s'efface, et c'est voulu, parce qu'une lecture ratée ne dit pas
   qu'une fermeture a eu lieu.
-- **Une reprise qui échoue** ne bloque pas la session : la base qui refuse
-  arrête la reprise, et les comptes effacés jusque-là sortent des
-  fermetures. Toute autre panne (une base qui ne s'ouvre pas, par exemple)
+- **Une reprise qui échoue** ne bloque pas la session : le compte qu'une des
+  deux bases refuse d'effacer garde sa fermeture, et les autres s'effacent et
+  sortent des fermetures. Toute autre panne (une base qui ne s'ouvre pas, par exemple)
   laisse toutes les fermetures pour le démarrage suivant. Dans les deux cas,
   la session relue se publie, celle d'un autre compte comprise.
 - **Une sauvegarde d'Android** ne restaure pas les fermetures : le fichier
@@ -615,7 +619,9 @@ ne part pas (D21 bis).
   un faux magasin qui imite cet acquittement, pas sur DataStore.
 - **Le retour à un binaire d'avant D8 ter** ne connaît pas les fermetures
   pour effacer : il ne les reprend pas, une reconnexion ne les retire pas,
-  et sa déconnexion vide tout le fichier de session, elles comprises. Ce
+  et sa déconnexion vide tout le fichier de session, elles comprises. Un
+  binaire d'avant la copie du catalogue les reprend, mais laisse cette copie,
+  qu'il ne connaît pas. Ce
   n'est pas un chemin d'utilisateur : rien n'est distribué (`versionCode`
   vaut encore 1, et un même `versionCode` se réinstalle par-dessus), et une
   distribution le fera avancer. Android refusera alors d'installer un

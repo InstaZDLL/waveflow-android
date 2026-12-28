@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
+import app.waveflow.data.remote.EtatDeLiaison
+import app.waveflow.data.remote.Liaison
 import app.waveflow.data.remote.SuiviDuReseau
 import app.waveflow.model.StreamNetwork
 import kotlinx.coroutines.channels.awaitClose
@@ -77,6 +79,88 @@ internal fun Context.reseauxSuccessifs(): Flow<StreamNetwork> = callbackFlow {
 
     awaitClose { inscrite?.unregisterNetworkCallback(rappel) }
 }.conflate().distinctUntilChanged()
+
+/**
+ * Ce que coûte le réseau du moment, puis chacun de ses changements, pour la
+ * relève du catalogue (U14 et C7 de `docs/bibliotheque-unifiee.md`).
+ *
+ * À la différence de [reseauxSuccessifs], la perte du réseau en est un : un
+ * relevé s'y arrête sans se dire en panne. Un réseau qu'Android bloque pour
+ * l'application (économiseur de données) vaut un réseau absent.
+ *
+ * Sans service ou sans droit, on s'en tient à la première lecture.
+ */
+internal fun Context.liaisonsSuccessives(): Flow<EtatDeLiaison> = callbackFlow {
+    val connectivite: ConnectivityManager? = getSystemService(ConnectivityManager::class.java)
+    val rappel = LiaisonsAnnoncees { trySend(it) }
+    val inscrite = try {
+        connectivite?.also { it.registerDefaultNetworkCallback(rappel) }
+    } catch (_: SecurityException) {
+        null
+    }
+    // Après l'inscription : perdu entre les deux, le réseau ne s'annoncerait pas.
+    rappel.commencer { etatDeLiaison(connectivite) }
+    awaitClose { inscrite?.unregisterNetworkCallback(rappel) }
+}.conflate().distinctUntilChanged()
+
+private fun Context.etatDeLiaison(connectivite: ConnectivityManager?): EtatDeLiaison {
+    val reseau = try {
+        connectivite?.activeNetwork
+    } catch (_: SecurityException) {
+        null
+    } ?: return EtatDeLiaison(Liaison.ABSENTE)
+    val liaison = if (surLiaisonNonFacturee()) Liaison.LIBRE else Liaison.FACTUREE
+    return EtatDeLiaison(liaison, reseau.networkHandle)
+}
+
+/**
+ * Traduit les annonces du réseau par défaut. Android les fait sur un seul fil,
+ * l'une après l'autre ; le verrou les sépare de [commencer]. Course non éprouvée.
+ */
+private class LiaisonsAnnoncees(
+    private val annoncer: (EtatDeLiaison) -> Unit,
+) : ConnectivityManager.NetworkCallback() {
+
+    private var etat = EtatDeLiaison(Liaison.ABSENTE)
+    private var bloque = false
+    private var annoncee = false
+
+    /** Dit le réseau du moment, sauf si une annonce, plus récente, est déjà passée. */
+    @Synchronized
+    fun commencer(lire: () -> EtatDeLiaison) {
+        if (!annoncee) annoncer(lire())
+    }
+
+    @Synchronized
+    override fun onAvailable(network: Network) {
+        // Ses capacités suivent toujours : c'est là qu'on saura ce qu'il coûte.
+        bloque = false
+    }
+
+    @Synchronized
+    override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+        val liaison = if (networkCapabilities.nonFacturee()) Liaison.LIBRE else Liaison.FACTUREE
+        etat = EtatDeLiaison(liaison, network.networkHandle)
+        dire()
+    }
+
+    @Synchronized
+    override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+        bloque = blocked
+        dire()
+    }
+
+    @Synchronized
+    override fun onLost(network: Network) {
+        etat = EtatDeLiaison(Liaison.ABSENTE)
+        dire()
+    }
+
+    private fun dire() {
+        annoncee = true
+        annoncer(if (bloque) EtatDeLiaison(Liaison.ABSENTE) else etat)
+    }
+}
 
 /**
  * Le suivi du retour du réseau pour l'envoi des écoutes (N12 de

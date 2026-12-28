@@ -424,20 +424,20 @@ class DonneesPersonnelles(
      * relecture de la session, avant qu'elle la publie : aucune écriture,
      * aucune relève ne passe pendant ce temps.
      *
-     * @return les comptes effacés ; une panne de la base arrête là, et les
-     *   autres attendent le démarrage suivant.
+     * @return les comptes effacés ; celui qu'une base refuse d'effacer attend
+     *   le démarrage suivant, sans retenir les autres.
      */
     suspend fun reprendreLesEffacements(fermees: Set<String>): Set<String> = bascule.withLock {
         val effaces = mutableSetOf<String>()
-        try {
-            for (compte in fermees) {
-                epoques.merge(compte, 1, Int::plus)
+        for (compte in fermees) {
+            epoques.merge(compte, 1, Int::plus)
+            try {
                 releve.effacerLeCompte(compte)
                 effaces += compte
                 Log.i(TAG, "Effacement interrompu par la fin du processus : repris")
+            } catch (panne: SQLiteException) {
+                Log.w(TAG, "Effacement confirmé non repris", panne)
             }
-        } catch (panne: SQLiteException) {
-            Log.w(TAG, "Effacements confirmés non repris", panne)
         }
         effaces
     }

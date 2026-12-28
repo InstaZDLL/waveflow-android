@@ -1,0 +1,334 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "4e23173f355c6f668aa29868fc4bdb97",
+    "entities": [
+      {
+        "tableName": "bibliotheques_du_catalogue",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `id` TEXT NOT NULL, `nom` TEXT NOT NULL, `curseur` INTEGER, `copie` INTEGER, `perimee` INTEGER NOT NULL, `brouillon` INTEGER, `tete` INTEGER, `titres_lus` INTEGER NOT NULL, `titres_finie` INTEGER NOT NULL, `albums_lus` INTEGER NOT NULL, `albums_finie` INTEGER NOT NULL, `artistes_lus` INTEGER NOT NULL, `artistes_finie` INTEGER NOT NULL, PRIMARY KEY(`compte`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nom",
+            "columnName": "nom",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "curseur",
+            "columnName": "curseur",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "copie",
+            "columnName": "copie",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "perimee",
+            "columnName": "perimee",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "brouillon",
+            "columnName": "brouillon",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "tete",
+            "columnName": "tete",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "titres.lus",
+            "columnName": "titres_lus",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "titres.finie",
+            "columnName": "titres_finie",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "albums.lus",
+            "columnName": "albums_lus",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "albums.finie",
+            "columnName": "albums_finie",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artistes.lus",
+            "columnName": "artistes_lus",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artistes.finie",
+            "columnName": "artistes_finie",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte",
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "titres_du_catalogue",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `releve` INTEGER NOT NULL, `id` TEXT NOT NULL, `titre` TEXT NOT NULL, `album` TEXT, `album_id` TEXT, `artiste` TEXT, `artiste_id` TEXT, `artistes` TEXT NOT NULL, `autres_credits` TEXT NOT NULL, `numero` INTEGER, `duree_ms` INTEGER NOT NULL, `ajoute_le` INTEGER, `full_hash` TEXT, `pochette` TEXT, `gain_piste` REAL, `pic_piste` REAL, `gain_album` REAL, `pic_album` REAL, PRIMARY KEY(`compte`, `releve`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "releve",
+            "columnName": "releve",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "titre",
+            "columnName": "titre",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "album",
+            "columnName": "album",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "albumId",
+            "columnName": "album_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artiste",
+            "columnName": "artiste",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artisteId",
+            "columnName": "artiste_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artistes",
+            "columnName": "artistes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "autresCredits",
+            "columnName": "autres_credits",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "numero",
+            "columnName": "numero",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "dureeMs",
+            "columnName": "duree_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ajouteLeMs",
+            "columnName": "ajoute_le",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fullHash",
+            "columnName": "full_hash",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "pochette",
+            "columnName": "pochette",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "gainDePiste",
+            "columnName": "gain_piste",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "picDePiste",
+            "columnName": "pic_piste",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "gainDAlbum",
+            "columnName": "gain_album",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "picDAlbum",
+            "columnName": "pic_album",
+            "affinity": "REAL"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte",
+            "releve",
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "albums_du_catalogue",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `releve` INTEGER NOT NULL, `id` TEXT NOT NULL, `titre` TEXT NOT NULL, `artiste` TEXT, `artiste_id` TEXT, `artistes` TEXT NOT NULL, `annee` INTEGER, `ajoute_le` INTEGER, `pochette` TEXT, PRIMARY KEY(`compte`, `releve`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "releve",
+            "columnName": "releve",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "titre",
+            "columnName": "titre",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artiste",
+            "columnName": "artiste",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artisteId",
+            "columnName": "artiste_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artistes",
+            "columnName": "artistes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "annee",
+            "columnName": "annee",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "ajouteLeMs",
+            "columnName": "ajoute_le",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "pochette",
+            "columnName": "pochette",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte",
+            "releve",
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "artistes_du_catalogue",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `releve` INTEGER NOT NULL, `id` TEXT NOT NULL, `nom` TEXT NOT NULL, `pochette` TEXT, PRIMARY KEY(`compte`, `releve`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "releve",
+            "columnName": "releve",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nom",
+            "columnName": "nom",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pochette",
+            "columnName": "pochette",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte",
+            "releve",
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4e23173f355c6f668aa29868fc4bdb97')"
+    ]
+  }
+}

@@ -164,7 +164,7 @@ class ServerSessionRepository(
      * [restored].
      *
      * @param reprendre journalise une panne de la base, et rend les comptes
-     *   effacés jusque-là. S'il lève autre chose, toutes les fermetures
+     *   qu'il a effacés. S'il lève autre chose, toutes les fermetures
      *   restent pour le démarrage suivant, et la session se relit quand même.
      */
     suspend fun restore(reprendre: suspend (fermees: Set<String>) -> Set<String> = { emptySet() }) = mutex.withLock {
