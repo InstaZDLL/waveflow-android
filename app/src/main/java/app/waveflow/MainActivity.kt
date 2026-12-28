@@ -216,7 +216,7 @@ class MainActivity : ComponentActivity() {
      *
      * La demande part quand l'activité lie le service, à sa reprise
      * ([onResume]) si la permission audio est accordée. Sans elle, la demande
-     * attend, sauf si un titre du serveur a déjà lié le service : la recherche
+     * attend, sauf si une lecture du serveur a déjà lié le service : la recherche
      * ne lit que la bibliothèque de l'appareil (R1), et ne trouverait rien.
      */
     private fun relayVoiceSearch(intent: Intent?) {

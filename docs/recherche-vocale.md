@@ -116,7 +116,7 @@ L'activité lie elle-même le service à chaque reprise, **si la permission
 audio est accordée**, quel que soit l'écran affiché. Autrement, seuls les
 écrans gardés par la permission le lieraient ; Réglages et Serveur ne le sont
 pas, et une demande reçue là attendrait sans fin. Sans la permission, la
-demande attend, sauf si un titre du serveur a déjà lié le service (voir le
+demande attend, sauf si une lecture du serveur a déjà lié le service (voir le
 service démarré sans la permission, plus bas) : la recherche ne lit que la
 bibliothèque de l'appareil (R1), qu'elle ne pourrait pas lire, et lier le
 service ne ferait rien jouer.
@@ -284,13 +284,14 @@ entière retombe sur R8, et donc ici.
   s'efface à tort. Le seul rappel à l'arrivée, `onPlayerCommandRequest`, est
   déprécié.
 - Un service **démarré sans la permission** audio — lié par la voiture avant
-  qu'elle soit accordée, ou par un titre du serveur — garde une bibliothèque
-  vide jusqu'à ce que l'application passe au premier plan avec la permission :
-  elle se relit alors, une fois, quel que soit l'écran. La navigation dans la
-  voiture partage ce vide, indépendamment de la recherche. Une phrase dite
-  avant l'accord ne trouve rien (R9) si elle atteint ce service : depuis la
-  voiture, ou depuis le téléphone quand un titre du serveur a déjà lié
-  l'application. Elle n'est pas gardée pour après.
+  qu'elle soit accordée, ou par une lecture du serveur (titre, radio,
+  épisode) — garde une bibliothèque vide après l'accord, jusqu'à ce que
+  l'application passe au premier plan, qu'une phrase arrive ou que l'arbre
+  change : elle se relit alors, une fois. La navigation dans la voiture partage
+  ce vide, indépendamment de la recherche. Une phrase dite avant l'accord, la
+  première lecture finie, ne trouve rien (R9) si elle atteint ce service :
+  depuis la voiture, ou depuis le téléphone quand une lecture du serveur a déjà
+  lié l'application. Elle n'est pas gardée pour après.
 - **Non éprouvé** : la commande réservée aux contrôleurs de confiance (R10).
   Ceux des tests ont l'UID de l'application, et le sont tous. L'effet de R16 ne
   s'éprouve pas non plus : un test tient la ligne du manifeste, rien d'autre. De

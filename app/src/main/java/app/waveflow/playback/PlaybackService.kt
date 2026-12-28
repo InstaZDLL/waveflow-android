@@ -226,8 +226,8 @@ class PlaybackService : MediaLibraryService() {
      * éprouvé) ; sans eux, elle s'attend, comme celle que lance l'accord donné
      * après coup.
      */
-    private fun Library.seCherche() =
-        !isLoading || songs.isNotEmpty() || (sansAcces && !hasAudioPermission())
+    private fun Library.seCherche(acces: Boolean) =
+        !isLoading || songs.isNotEmpty() || (sansAcces && !acces)
 
     /**
      * Met [bibliothequeLisible] à jour, à chaque instantané et à chaque phrase.
@@ -237,8 +237,10 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun jugerLaBibliotheque() {
         val library = browseSnapshot.library
-        if (library.sansAcces && hasAudioPermission()) (application as WaveFlowApp).container.libraryStore.load()
-        bibliothequeLisible.value = Unit.takeIf { library.seCherche() }
+        // Lu une seule fois : accordé entre deux lectures, il ferait attendre sans rien relire (non éprouvé).
+        val acces = hasAudioPermission()
+        if (library.sansAcces && acces) (application as WaveFlowApp).container.libraryStore.load()
+        bibliothequeLisible.value = Unit.takeIf { library.seCherche(acces) }
     }
 
     /** Voir [bibliothequeLisible]. */
@@ -428,7 +430,7 @@ class PlaybackService : MediaLibraryService() {
      * l'application ait été ouverte — Android Auto s'y connecte directement. Si
      * la permission audio manque, la bibliothèque est vide et l'arbre l'est
      * aussi : c'est le seul comportement honnête, l'hôte n'ayant aucun moyen de
-     * la demander. L'application, une fois l'accès accordé, la fait relire.
+     * la demander. Une fois l'accès accordé, elle se relit ([jugerLaBibliotheque]).
      */
     private fun observeLibrary(container: app.waveflow.AppContainer) {
         container.libraryStore.load()
