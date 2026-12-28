@@ -75,7 +75,18 @@ class AvisDuCatalogueTest {
     fun `un releve du qui a deja son reseau se reessaie, au lieu d'attendre un Wi-Fi`() {
         val attendu = Avis("Catalogue du serveur incomplet", ActionDeLAvis.REESSAYER)
 
-        for (dues in listOf(neuve, rejointe, perimee)) assertEquals(attendu, avis(etat(dues, Liaison.LIBRE)))
+        for (dues in listOf(neuve, rejointe, perimee)) {
+            val enPause = dues.map { it.copy(enPause = it.releveDu) }
+            assertEquals(attendu, avis(etat(enPause, Liaison.LIBRE)))
+        }
+    }
+
+    @Test
+    fun `un releve qui part tout seul se dit en cours, des le flux qui le precede`() {
+        for (dues in listOf(neuve, rejointe, perimee)) {
+            assertEquals(lecture, avis(etat(dues, Liaison.LIBRE)))
+            assertEquals(lecture, avis(etat(dues, Liaison.LIBRE, ActiviteDuCatalogue.FLUX)))
+        }
     }
 
     @Test

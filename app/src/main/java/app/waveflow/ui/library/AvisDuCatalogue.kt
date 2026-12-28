@@ -74,7 +74,8 @@ private fun attenteDe(etat: EtatDuCatalogue): Avis? {
         etat.sousAccord && etat.liaison == Liaison.ABSENTE ->
             Avis("La lecture du catalogue reprendra au retour du réseau.")
         etat.sousAccord -> Avis(EN_LECTURE)
-        // Il a déjà son réseau : ses trois essais ont vu le catalogue changer (U15).
+        // Il a déjà son réseau : il part, ou ses trois essais ont vu le catalogue changer (U15).
+        etat.liaison == Liaison.LIBRE && dues.none { it.enPause } -> Avis(EN_LECTURE)
         etat.liaison == Liaison.LIBRE -> Avis(INCOMPLET, ActionDeLAvis.REESSAYER)
         else -> Avis(
             when {

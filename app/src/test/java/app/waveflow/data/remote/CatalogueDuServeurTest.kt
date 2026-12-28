@@ -162,6 +162,23 @@ class CatalogueDuServeurTest {
     }
 
     @Test
+    fun `l'etat dit le releve que trois essais n'ont pas suffi a finir`() = eprouver {
+        serveur.remplir(3)
+        serveur.avant = {
+            if ("artists" in it.path!!) serveur.annoncer("track", "b1-t00000")
+            null
+        }
+        ouvrir()
+        releve.tournee()
+        assertTrue(copie.etat.first { it.bibliotheques.singleOrNull()?.enPause == true }.bibliotheques[0].releveDu)
+
+        serveur.avant = { null }
+        releve.reessayer()
+        releve.tournee()
+        assertFalse(copie.etat.first { it.bibliotheques.singleOrNull()?.copiee == true }.bibliotheques[0].enPause)
+    }
+
+    @Test
     fun `une estimation en panne, reprise sur un reseau libre, se dit un releve`() = eprouver {
         serveur.remplir(3)
         liaisons.value = EtatDeLiaison(Liaison.FACTUREE, 2)

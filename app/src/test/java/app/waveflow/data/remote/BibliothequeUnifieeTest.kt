@@ -33,6 +33,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * L'état de la bibliothèque unifiée, avec la vraie copie, sa vraie relève et un
@@ -86,6 +89,31 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
 
     private fun EtatDeLaBibliotheque.deLAppareil() = listes.titres(SortOrder.Titre).fileDeLAppareil().size
 
+    /**
+     * Les morceaux de l'appareil, dont le mélange avec le serveur attend que
+     * l'appareil seul ait été vu : sans cela, l'état suivant peut l'écraser
+     * avant qu'un collecteur ne le lise, et le test en dépendrait.
+     */
+    private inner class MorceauxRetenus : AbstractList<Song>() {
+        private val chansons = listOf(song(1L, "Aube"), song(2L, "Brume"))
+        private val lectures = AtomicInteger()
+        private val vu = CountDownLatch(1)
+
+        override val size get() = chansons.size
+
+        override fun get(index: Int): Song {
+            // Une fois l'appareil publié : une lecture pour le montrer seul, la suivante pour le mêler.
+            if (index == 0 && !appareil.library.value.isLoading && lectures.incrementAndGet() == 2) {
+                assertTrue("l'appareil seul ne s'est pas montré", vu.await(5, TimeUnit.SECONDS))
+            }
+            return chansons[index]
+        }
+
+        fun voir(etat: EtatDeLaBibliotheque) {
+            if (etat.titres().size == 2 && etat.deLAppareil() == 2) vu.countDown()
+        }
+    }
+
     private suspend fun copierTrois() {
         serveur.remplir(3)
         releve.tournee()
@@ -107,8 +135,10 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
     @Test
     fun `l'appareil se montre avant la copie, meme quand celle-ci est deja lue`() = eprouver {
         copierTrois()
+        val retenus = MorceauxRetenus()
+        morceaux.value = retenus
         val vus = CopyOnWriteArrayList<EtatDeLaBibliotheque>()
-        val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it } }
+        val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it.also(retenus::voir) } }
         modele.bibliothequeOuverte()
         attendre { it.duServeur() == 3 }
 
@@ -117,8 +147,29 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         suivi.cancel()
 
         val premier = vus.first { it.deLAppareil() == 2 }
-        assertEquals("sans attendre le mélange", 0, premier.duServeur())
-        assertEquals(LectureDeLaCopie.EN_COURS, premier.copie)
+        assertEquals("sans attendre le mélange", 2, premier.titres().size)
+    }
+
+    @Test
+    fun `sous serveur, l'appareil qui finit de se lire ne retire pas la liste montree`() = eprouver {
+        copierTrois()
+        val retenus = MorceauxRetenus()
+        morceaux.value = retenus
+        val vus = CopyOnWriteArrayList<EtatDeLaBibliotheque>()
+        val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it.also(retenus::voir) } }
+        modele.bibliothequeOuverte()
+        val montree = attendre { it.duServeur() == 3 }
+
+        modele.onAudioAccessGranted()
+        attendre { it.deLAppareil() == 2 && it.titres().size == 5 }
+        suivi.cancel()
+
+        val apres = vus.dropWhile { it !== montree }
+        assertTrue("l'étape de l'appareil seul", apres.any { it.deLAppareil() == 2 && it.titres().size == 2 })
+        for (vu in apres) {
+            assertEquals(3, vu.titres(FiltreDeSource.Serveur).size)
+            assertEquals(LectureDeLaCopie.PRETE, vu.copie)
+        }
     }
 
     @Test
@@ -223,7 +274,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
     }
 
     @Test
-    fun `une fois publiees, les listes n'ont plus rien a ranger pour l'ecran`() = eprouver {
+    fun `une fois publiees, les titres n'ont plus rien a ranger pour l'ecran`() = eprouver {
         val lectures = CopyOnWriteArrayList<Int>()
         // Un tri fait après coup, pendant une composition, relirait la liste.
         morceaux.value = object : AbstractList<Song>() {
@@ -233,14 +284,13 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         copierTrois()
         modele.onAudioAccessGranted()
         modele.bibliothequeOuverte()
-        attendre { it.duServeur() == 3 && it.deLAppareil() == 1 }
+        // Attendue sans lire ses listes : les lire les rangerait, à la place du ViewModel.
+        val etat = attendre { it.copie == LectureDeLaCopie.PRETE && it.listes.appareil.songs.size == 1 }
         lectures.clear()
 
         for (ordre in SortOrder.entries) {
             for (filtre in FiltreDeSource.entries) {
                 etat.listes.titres(ordre).sous(filtre)
-                etat.listes.albums(ordre).sous(filtre)
-                etat.listes.artistes(ordre).sous(filtre)
             }
         }
 

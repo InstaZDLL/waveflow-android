@@ -144,6 +144,18 @@ class VueDeLaBibliothequeTest {
     }
 
     @Test
+    fun `un appareil sans musique attend la copie avant de se dire vide`() {
+        val vide = Library(isLoading = false)
+        val enLecture = etat(FiltreDeSource.Tout, vide, contenu = null, lecture = LectureDeLaCopie.EN_COURS)
+
+        assertEquals(FiltreDeSource.Serveur, vue(enLecture).attendue)
+        // Sans compte, rien d'autre ne viendra.
+        val sansCompte = vue(EtatDeLaBibliotheque(listes = ListesMelees(vide)))
+        assertNull(sansCompte.attendue)
+        assertEquals("Aucun morceau sur l'appareil.", sansCompte.message?.titre)
+    }
+
+    @Test
     fun `sans permission, la copie seule, sans filtre ni marque, quel que soit le filtre garde`() {
         val scan = Library(isLoading = true)
         for (filtre in FiltreDeSource.entries) {

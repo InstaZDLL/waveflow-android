@@ -125,15 +125,22 @@ class LibraryViewModel(
 
     private fun listesDe(session: SessionDesignee): Flow<Pair<ListesMelees, LectureDeLaCopie>> = flow {
         var appareilMontre = false
+        var melees: ListesMelees? = null
         emitAll(
             combine(library, contenuDe(session)) { appareil, contenu -> appareil to contenu }
                 .transformLatest { (appareil, contenu) ->
                     if (contenu is ContenuDuCatalogue.Pret) {
                         // L'appareil n'attend jamais le serveur (U13), pas même le temps de les mêler.
-                        if (!appareilMontre && !appareil.isLoading) {
-                            emit(ListesMelees(appareil).preparer() to LectureDeLaCopie.EN_COURS)
+                        // Le filtre « Serveur », lui, garde la liste qu'il montrait déjà.
+                        if (!appareilMontre && !appareil.isLoading && !appareil.isEmpty) {
+                            emit(
+                                ListesMelees(appareil, enAttendant = melees).preparer() to
+                                    if (melees == null) LectureDeLaCopie.EN_COURS else LectureDeLaCopie.PRETE,
+                            )
                         }
-                        emit(ListesMelees(appareil, contenu).preparer() to LectureDeLaCopie.PRETE)
+                        val pretes = ListesMelees(appareil, contenu).preparer()
+                        melees = pretes
+                        emit(pretes to LectureDeLaCopie.PRETE)
                     } else {
                         val illisible = contenu is ContenuDuCatalogue.Illisible
                         emit(

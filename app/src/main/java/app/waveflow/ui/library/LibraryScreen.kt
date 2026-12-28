@@ -97,8 +97,8 @@ fun LibraryScreen(
         // de défilement restaurée en haut, et la page repartait du début une
         // fois les titres arrivés. Composée seulement maintenant, son état
         // sauvé est relu quand ses éléments sont là.
-        if (vue.enLecture) {
-            BibliothequeEnLecture(vue.filtre, entete = { entete(0.dp) }, inviteDeLAppareil)
+        vue.attendue?.let { attendue ->
+            BibliothequeEnLecture(attendue, entete = { entete(0.dp) }, inviteDeLAppareil)
             return@BoxWithConstraints
         }
 
@@ -134,17 +134,17 @@ fun LibraryScreen(
     }
 }
 
-/** Ce que montre la bibliothèque tant que la source attendue se lit. */
+/** Ce que montre la bibliothèque tant que la source [attendue] se lit. */
 @Composable
 private fun BibliothequeEnLecture(
-    filtre: FiltreDeSource,
+    attendue: FiltreDeSource,
     entete: @Composable () -> Unit,
     inviteDeLAppareil: (@Composable () -> Unit)?,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         entete()
         inviteDeLAppareil?.invoke()
-        if (filtre == FiltreDeSource.Serveur) {
+        if (attendue == FiltreDeSource.Serveur) {
             EmptyState("Lecture de la bibliothèque…", "Un instant : la copie du serveur s'ouvre.")
         } else {
             EmptyState("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")

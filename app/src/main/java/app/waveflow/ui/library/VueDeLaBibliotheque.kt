@@ -17,6 +17,7 @@ internal data class MessageDeListe(val titre: String, val detail: String, val ac
  * @property session la session dont le filtre se propose ; `null` quand il ne se propose pas.
  * @property filtre la source que l'écran promet.
  * @property montre ce qui se montre de [liste] : [filtre], sans l'appareil s'il est en échec.
+ * @property attendue la source dont la lecture retient l'écran ; `null` quand rien ne le retient.
  * @property marques vrai si un élément du serveur porte son nuage (U16).
  * @property nombre le nombre d'éléments montrés.
  */
@@ -25,12 +26,14 @@ internal class VueDeLaBibliotheque(
     val session: SessionDesignee?,
     val filtre: FiltreDeSource,
     val montre: FiltreDeSource,
-    val enLecture: Boolean,
+    val attendue: FiltreDeSource?,
     val liste: LibraryView?,
     val avis: Avis?,
     val message: MessageDeListe?,
 ) {
     val marques: Boolean = session != null && filtre == FiltreDeSource.Tout
+
+    val enLecture: Boolean = attendue != null
 
     val nombre: Int = if (enLecture) 0 else liste?.liste?.sous(montre)?.size ?: 0
 }
@@ -53,8 +56,6 @@ internal fun vueDe(
         else -> etat.filtre
     }
     val appareil = etat.listes.appareil
-    val enLecture =
-        if (filtre == FiltreDeSource.Serveur) etat.copie == LectureDeLaCopie.EN_COURS else appareil.isLoading
     val enEchec = filtre != FiltreDeSource.Serveur && appareil.errorMessage != null
     val liste = libraryViewOf(etat.listes, tab, ordre)
         // L'appareil en échec, seul le serveur reste à montrer.
@@ -66,7 +67,7 @@ internal fun vueDe(
         session = etat.session.takeUnless { sansPermission },
         filtre = filtre,
         montre = montre,
-        enLecture = enLecture,
+        attendue = attendueDe(etat, filtre),
         liste = liste,
         avis = avis,
         message = when {
@@ -81,6 +82,19 @@ internal fun vueDe(
             else -> messageDeVide(etat, tab, filtre, sansPermission)
         },
     )
+}
+
+/** La source sans laquelle [filtre] n'a encore rien à montrer. */
+private fun attendueDe(etat: EtatDeLaBibliotheque, filtre: FiltreDeSource): FiltreDeSource? {
+    val appareil = etat.listes.appareil
+    // Sous « Tout », un appareil sans musique ne se dit vide qu'une fois la copie lue.
+    val attendLaCopie =
+        filtre == FiltreDeSource.Serveur || (filtre == FiltreDeSource.Tout && appareil.isEmpty)
+    return if (attendLaCopie) {
+        FiltreDeSource.Serveur.takeIf { etat.copie == LectureDeLaCopie.EN_COURS }
+    } else {
+        FiltreDeSource.Appareil.takeIf { appareil.isLoading }
+    }
 }
 
 private fun EtatDeLaBibliotheque.rienNEstCopie() =

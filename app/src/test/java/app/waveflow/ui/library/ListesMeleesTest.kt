@@ -181,6 +181,28 @@ class ListesMeleesTest {
     }
 
     @Test
+    fun `preparer range les trois listes d'avance`() {
+        // Un élément lu après coup dirait un tri fait pendant une composition.
+        var lectures = 0
+        fun <T> espionnee(elements: List<T>) = object : AbstractList<T>() {
+            override val size get() = elements.size
+            override fun get(index: Int) = elements[index].also { lectures++ }
+        }
+        val espion = ListesMelees(
+            appareil,
+            copieDe(espionnee(serveur.titres), espionnee(serveur.albums), espionnee(serveur.artistes)),
+        ).preparer()
+        lectures = 0
+
+        for (ordre in SortOrder.entries) {
+            albums(ordre, de = espion)
+            artistes(ordre, de = espion)
+            titres(ordre, de = espion)
+        }
+        assertEquals(0, lectures)
+    }
+
+    @Test
     fun `rien ne se fusionne, ni entre les sources ni entre deux bibliotheques`() {
         val doubles = ListesMelees(
             Library(isLoading = false, songs = listOf(song(1L, "Aube", artist = "Zoé", album = "Mer"))),

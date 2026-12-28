@@ -8,6 +8,8 @@ data class BibliothequeDuCompte(
     val copiee: Boolean,
     /** Vrai si un relevé complet l'attend : sans copie, ou d'une copie que le flux ne rattrape plus. */
     val releveDu: Boolean,
+    /** Vrai si trois essais n'ont pas suffi à la relever (U15) : elle attend « Réessayer » ou la relève suivante. */
+    val enPause: Boolean = false,
 )
 
 /** Ce que fait la relève en ce moment. */

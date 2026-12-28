@@ -108,6 +108,11 @@ class BibliothequeUnifieeScreenTest {
         }
     }
 
+    /** L'appareil et le serveur ont chacun un titre numéro 1. */
+    private val memeNumero = ListesMelees(appareil, copieDe(titres = listOf(titreCopie("1", "Brume"))))
+
+    private val enCours = hasStateDescription("Morceau courant")
+
     private val nuage = hasContentDescription("Sur le serveur", substring = true)
 
     @Test
@@ -244,11 +249,18 @@ class BibliothequeUnifieeScreenTest {
 
     @Test
     fun `le titre du serveur en cours se dit, pas celui de l'appareil au meme numero`() {
-        poser(LibraryTab.Songs, enCours = "remote:s1")
+        poser(LibraryTab.Songs, listes = memeNumero, enCours = "remote:1")
 
-        compose.onNode(
-            hasText("Brume") and hasStateDescription("Morceau courant"),
-        ).assertIsDisplayed()
+        compose.onNode(hasText("Brume") and enCours).assertIsDisplayed()
+        compose.onNode(hasText("Aube") and enCours).assertDoesNotExist()
+    }
+
+    @Test
+    fun `le titre de l'appareil en cours se dit, pas celui du serveur au meme numero`() {
+        poser(LibraryTab.Songs, listes = memeNumero, enCours = "local:1")
+
+        compose.onNode(hasText("Aube") and enCours).assertIsDisplayed()
+        compose.onNode(hasText("Brume") and enCours).assertDoesNotExist()
     }
 
     @Test

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,7 +66,7 @@ fun AlbumTile(
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
                         // Un fond à elle : la pochette dessous peut avoir n'importe quelle teinte.
-                        .background(WaveFlowTheme.colors.floating, CircleShape)
+                        .background(WaveFlowTheme.colors.floating, WaveFlowTheme.shapes.pill)
                         .padding(5.dp)
                         // Lue après le titre et l'artiste, dont elle ne dit que la source.
                         .semantics { traversalIndex = 1f },
