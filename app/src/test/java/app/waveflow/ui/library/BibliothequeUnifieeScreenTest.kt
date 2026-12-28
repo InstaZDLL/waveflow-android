@@ -267,8 +267,10 @@ class BibliothequeUnifieeScreenTest {
     @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2.0f)
     fun `sur un petit ecran a police doublee, le filtre et le tri se lisent entiers`() {
         poser(LibraryTab.Artists, FiltreDeSource.Appareil)
+        compose.onNode(hasText("Nom") and hasClickAction()).performClick()
+        compose.onNodeWithText("Nombre de titres").performClick()
 
-        for (texte in listOf("Appareil", "Nom")) {
+        for (texte in listOf("Appareil", "Nombre de titres")) {
             val noeud = compose.onNode(hasText(texte) and !hasClickAction(), useUnmergedTree = true)
             noeud.assertIsDisplayed()
             assertTrue("« $texte » coupé", noeud.texteEntier())

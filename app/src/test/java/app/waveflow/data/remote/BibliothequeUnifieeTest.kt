@@ -14,12 +14,14 @@ import app.waveflow.ui.library.LibraryViewModel
 import app.waveflow.ui.library.SortOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
@@ -71,7 +73,9 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
 
     @After
     fun fermer() {
-        modele.viewModelScope.cancel()
+        // Attendues, pas seulement annulées : une coroutine qui finit sur un autre
+        // fil lirait encore Dispatchers.Main pendant qu'il se retire.
+        runBlocking { modele.viewModelScope.coroutineContext.job.cancelAndJoin() }
         Dispatchers.resetMain()
     }
 
