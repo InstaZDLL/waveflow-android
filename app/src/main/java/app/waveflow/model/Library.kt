@@ -13,12 +13,16 @@ package app.waveflow.model
  *
  * @property relecture vrai pendant une lecture qui en suit une autre, aboutie
  *   ou en échec : l'écran a déjà montré quelque chose.
+ * @property sansAcces vrai après une lecture faite sans la permission audio.
+ *   Elle ne dit rien de l'appareil : pour l'écran, la lecture reste à faire
+ *   ([isLoading]), et l'accord la relance.
  */
 data class Library(
     val isLoading: Boolean = true,
     val songs: List<Song> = emptyList(),
     val errorMessage: String? = null,
     val relecture: Boolean = false,
+    val sansAcces: Boolean = false,
 ) {
     val albums: List<Album> by lazy { songs.toAlbums() }
 

@@ -619,6 +619,13 @@ U13 tient sa place, sous l'invite. Sans session et sans permission, la vue
 reste la porte entière, comme aujourd'hui. La raison : rien de ce que montre
 le serveur ne lit l'appareil (PL1, décision du 11/12).
 
+**Ce qui a été lu sans la permission ne compte pas.** Un titre du serveur
+démarre le service, qui lit l'appareil sans attendre l'accord : Android rend
+une liste vide, sans erreur, et ne dit rien quand l'accord arrive. L'appareil
+reste donc « à lire », jamais « vide », et l'accord, donné dans l'application
+ou dans les paramètres d'Android, le fait relire une fois. Pendant cette
+relecture, « Tout » garde les lignes du serveur, comme en E7.
+
 **U7. Un changement de compte change de filtre et de copie d'un même pas.**
 Le filtre gardé du nouveau compte et sa copie remplacent ceux de l'ancien ;
 aucune ligne de l'ancien compte ne se montre sous le nouveau, même une

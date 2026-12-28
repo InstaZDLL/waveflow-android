@@ -58,6 +58,7 @@ import app.waveflow.playback.SleepTimer
 import app.waveflow.playback.SuiviDeLaFile
 import app.waveflow.playback.liaisonsSuccessives
 import app.waveflow.playback.suiviDuReseau
+import app.waveflow.ui.permission.hasAudioPermission
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import kotlinx.coroutines.CoroutineScope
@@ -123,7 +124,7 @@ class AppContainer(app: Application) {
      */
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    val libraryStore = LibraryStore(musicRepository, applicationScope)
+    val libraryStore = LibraryStore(musicRepository, applicationScope, accesAccorde = app::hasAudioPermission)
 
     /**
      * Les choix de l'utilisateur, hors de la session serveur : ils n'ont

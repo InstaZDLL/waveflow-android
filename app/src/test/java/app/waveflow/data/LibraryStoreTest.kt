@@ -207,6 +207,69 @@ class LibraryStoreTest {
         )
     }
 
+    /** Un appareil qui tient un morceau, et ne le montre qu'avec l'accès, comme le MediaStore. */
+    private class AppareilGarde(portee: CoroutineScope, echoue: Boolean = false) {
+        var accorde = false
+        var lectures = 0
+        val suite = CompletableDeferred<Unit>()
+        val store = LibraryStore(
+            FakeMusicRepository(
+                flow {
+                    lectures++
+                    if (!accorde && echoue) throw SecurityException("refusé")
+                    if (accorde) suite.await()
+                    emit(if (accorde) listOf(song(id = 1L)) else emptyList())
+                    awaitCancellation()
+                },
+            ),
+            portee,
+            accesAccorde = { accorde },
+        )
+    }
+
+    @Test
+    fun `l'acces accorde refait la lecture commencee sans lui, une seule fois`() = runTest {
+        val appareil = AppareilGarde(testStoreScope())
+        val store = appareil.store
+        // Le service, démarré avant l'accord.
+        store.load()
+        store.load()
+        advanceUntilIdle()
+        assertEquals("sans accès, rien à refaire", 1, appareil.lectures)
+
+        appareil.accorde = true
+        store.load()
+        advanceUntilIdle()
+        assertTrue(store.library.value.isLoading)
+        assertEquals("celle-ci se fait avec l'accès", false, store.library.value.sansAcces)
+
+        appareil.suite.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, store.library.value.songs.size)
+        assertEquals(false, store.library.value.isLoading)
+
+        // Chaque écran gardé le redemande.
+        store.load()
+        advanceUntilIdle()
+        assertEquals(2, appareil.lectures)
+    }
+
+    @Test
+    fun `lue sans l'acces, la bibliotheque ne se dit ni vide ni en echec`() = runTest {
+        for (echoue in listOf(false, true)) {
+            val store = AppareilGarde(testStoreScope(), echoue).store
+            store.load()
+            advanceUntilIdle()
+
+            val library = store.library.value
+            assertTrue(library.sansAcces)
+            assertTrue("reste à lire", library.isLoading)
+            assertTrue("l'écran a déjà montré le serveur", library.relecture)
+            assertEquals(false, library.isEmpty)
+            assertEquals(null, library.errorMessage)
+        }
+    }
+
     @Test
     fun `load repart apres une observation terminee en erreur`() = runTest {
         var attempts = 0

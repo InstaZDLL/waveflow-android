@@ -191,8 +191,12 @@ class MainActivity : ComponentActivity() {
         // permission audio la lancent ; Réglages ou Serveur n'en sont pas. La
         // liaison suit donc la permission, quel que soit l'écran : au premier
         // plan, au retour des paramètres système, après une recréation.
-        // `connect` est idempotent.
-        if (hasAudioPermission()) playerViewModel.connect()
+        // Le service a pu lire la bibliothèque avant l'accord : elle se relit de
+        // même, que l'écran soit gardé ou non. `load` et `connect` sont idempotents.
+        if (hasAudioPermission()) {
+            (application as WaveFlowApp).container.libraryStore.load()
+            playerViewModel.connect()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

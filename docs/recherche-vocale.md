@@ -132,8 +132,8 @@ valeur inconnue, et la lire ferait tomber l'activité.
 démarrage à froid, la liaison qui porte la demande est aussi celle qui crée le
 service, et le MediaStore n'a pas encore répondu : chercher tout de suite ne
 trouverait rien. La résolution attend donc que l'arbre porte une bibliothèque
-lue. L'attente se termine toujours : sans la permission audio, la lecture
-échoue, et la bibliothèque se tient alors pour lue — vide. Pendant cette
+lue. L'attente se termine toujours : une lecture faite sans la permission
+audio, vide ou en échec, compte ici pour faite. Pendant cette
 attente, une piste ou une station touchée se joue sans l'attendre ; une autre
 phrase l'attend aussi. La dernière demande l'emporte : la phrase du téléphone,
 une fois résolue, ne remplace pas une file demandée après elle, piste, station
@@ -280,11 +280,12 @@ entière retombe sur R8, et donc ici.
   s'efface à tort. Le seul rappel à l'arrivée, `onPlayerCommandRequest`, est
   déprécié.
 - Un service **démarré sans la permission** audio — lié par la voiture avant
-  qu'elle soit accordée — garde une bibliothèque vide, tenue pour lue (R11),
-  jusqu'à ce qu'un écran gardé la recharge. Une demande reçue entre-temps sur
-  Réglages ou Serveur ne trouve rien (R9). Recharger à l'octroi ne suffirait
-  pas : R11 devrait aussi attendre une lecture faite avec la permission. La
-  navigation dans la voiture partage ce vide, indépendamment de la recherche.
+  qu'elle soit accordée, ou par un titre du serveur — garde une bibliothèque
+  vide jusqu'à ce que l'application passe au premier plan avec la permission :
+  elle se relit alors, une fois, quel que soit l'écran. Une demande reçue avant
+  la fin de cette relecture ne trouve rien (R9) : R11 n'attend que la première
+  lecture. La navigation dans la voiture partage ce vide, indépendamment de la
+  recherche.
 - **Non éprouvé** : la commande réservée aux contrôleurs de confiance (R10).
   Ceux des tests ont l'UID de l'application, et le sont tous. L'effet de R16 ne
   s'éprouve pas non plus : un test tient la ligne du manifeste, rien d'autre. De

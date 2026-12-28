@@ -1,6 +1,7 @@
 package app.waveflow.data
 
 import app.waveflow.model.Library
+import app.waveflow.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -26,10 +27,15 @@ import kotlinx.coroutines.launch
  *
  * [scope] vit aussi longtemps que le processus : l'observation du MediaStore
  * n'est pas censée s'arrêter tant que l'application tourne.
+ *
+ * [accesAccorde] dit si la permission audio est accordée. Sans elle, le
+ * MediaStore se lit vide sans échouer (il échoue avant Android 10), et rien
+ * n'annonce ensuite qu'elle l'est.
  */
 class LibraryStore(
     private val musicRepository: MusicRepository,
     private val scope: CoroutineScope,
+    private val accesAccorde: () -> Boolean = { true },
 ) {
 
     private val _library = MutableStateFlow(Library())
@@ -47,18 +53,22 @@ class LibraryStore(
 
     private var job: Job? = null
 
+    /** Vrai si [job] a commencé avec la permission audio. Sous [lock], comme lui. */
+    private var avecAcces = false
+
     /**
-     * Démarre l'observation de la bibliothèque si elle ne tourne pas déjà.
+     * Démarre l'observation de la bibliothèque si elle ne tourne pas déjà, ou
+     * si elle a commencé sans la permission audio, accordée depuis.
      *
-     * Appelé quand la permission audio est accordée : avant, le MediaStore
-     * n'est pas lisible.
+     * Le service l'appelle à sa création, avec ou sans la permission ; les
+     * écrans, chaque fois qu'ils la trouvent accordée.
      */
     fun load() {
         synchronized(lock) {
             // L'état du job fait foi, pas sa présence : entre sa complétion et
             // la prise du verrou par son gestionnaire de fin, il est non nul
             // mais n'observe plus rien.
-            if (job?.isActive == true) return
+            if (job?.isActive == true && (avecAcces || !accesAccorde())) return
             observe()
         }
     }
@@ -69,6 +79,9 @@ class LibraryStore(
     /** À n'appeler que sous [lock]. */
     private fun observe() {
         val previous = job
+        // Lu avant la lecture : accordé entre les deux, l'accès ne coûte qu'une relecture de trop.
+        val acces = accesAccorde()
+        avecAcces = acces
         val started = scope.launch {
             // Attendre la fin de la précédente : deux collectes concurrentes
             // pourraient écrire dans l'état l'une après l'autre et laisser la
@@ -79,11 +92,12 @@ class LibraryStore(
                     _library.update {
                         // Relancée avant d'avoir abouti, une première lecture en reste une.
                         val relecture = !it.isLoading || it.relecture
-                        it.copy(isLoading = true, errorMessage = null, relecture = relecture).preparer()
+                        Library(isLoading = true, songs = it.songs, relecture = relecture).preparer()
                     }
                 }
                 .catch { error ->
                     _library.update {
+                        if (!acces) return@update sansAcces(it.songs)
                         it.copy(
                             isLoading = false,
                             errorMessage = error.message ?: "Impossible de lire la bibliothèque.",
@@ -92,7 +106,8 @@ class LibraryStore(
                     }
                 }
                 .collect { songs ->
-                    _library.value = Library(isLoading = false, songs = songs).preparer()
+                    _library.value =
+                        if (acces) Library(isLoading = false, songs = songs).preparer() else sansAcces(songs)
                 }
         }
 
@@ -107,4 +122,8 @@ class LibraryStore(
             }
         }
     }
+
+    /** Ce que laisse une lecture faite sans la permission audio : une lecture à refaire. */
+    private fun sansAcces(songs: List<Song>) =
+        Library(isLoading = true, songs = songs, relecture = true, sansAcces = true).preparer()
 }

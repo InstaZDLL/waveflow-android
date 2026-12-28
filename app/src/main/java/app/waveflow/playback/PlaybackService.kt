@@ -117,8 +117,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * `Unit` dès que [browseSnapshot] porte une bibliothèque lue — ou en échec,
-     * faute de permission : la lecture se termine alors elle aussi. Une demande
+     * `Unit` dès que [browseSnapshot] porte une bibliothèque lue, en échec, ou
+     * lue sans la permission : la lecture se termine alors elle aussi. Une demande
      * vocale l'attend (R11 de `docs/recherche-vocale.md`).
      */
     private val premiereLecture = MutableStateFlow<Unit?>(null)
@@ -401,9 +401,9 @@ class PlaybackService : MediaLibraryService() {
      *
      * `load()` est demandé ici parce que le service peut démarrer sans que
      * l'application ait été ouverte — Android Auto s'y connecte directement. Si
-     * la permission audio manque, la bibliothèque restera vide et l'arbre le
-     * sera aussi : c'est le seul comportement honnête, l'hôte n'ayant aucun
-     * moyen de la demander.
+     * la permission audio manque, la bibliothèque est vide et l'arbre l'est
+     * aussi : c'est le seul comportement honnête, l'hôte n'ayant aucun moyen de
+     * la demander. L'application, une fois l'accès accordé, la fait relire.
      */
     private fun observeLibrary(container: app.waveflow.AppContainer) {
         container.libraryStore.load()
@@ -419,7 +419,8 @@ class PlaybackService : MediaLibraryService() {
                 BrowseSnapshot(library, playlists, entries, compte)
             }.collect { snapshot ->
                 browseSnapshot = snapshot
-                if (!snapshot.library.isLoading) premiereLecture.value = Unit
+                // Sans la permission, il n'y aura rien de plus à attendre : la lecture se tient pour faite.
+                if (!snapshot.library.isLoading || snapshot.library.sansAcces) premiereLecture.value = Unit
                 // L'instantané seul ne suffit pas : un navigateur déjà connecté
                 // ne redemande rien de lui-même, il attend qu'on lui dise que
                 // ce qu'il affiche a changé.

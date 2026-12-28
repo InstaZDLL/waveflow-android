@@ -54,6 +54,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
 
     private val morceaux = MutableStateFlow<List<Song>?>(listOf(song(1L, "Aube"), song(2L, "Brume")))
     private var lecture: Flow<List<Song>> = morceaux.filterNotNull()
+    private var accorde = true
     private val reglages = FakePreferencesStore()
     private lateinit var appareil: LibraryStore
     private lateinit var modele: LibraryViewModel
@@ -66,6 +67,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
                 override fun observeSongs(): Flow<List<Song>> = lecture
             },
             portee,
+            accesAccorde = { accorde },
         )
         modele = LibraryViewModel(
             appareil,
@@ -208,6 +210,40 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         for (vu in apres) {
             assertEquals(3, vu.titres(FiltreDeSource.Serveur).size)
             assertEquals(LectureDeLaCopie.PRETE, vu.copie)
+        }
+    }
+
+    @Test
+    fun `l'acces accorde apres une lecture sans lui ne dit jamais l'appareil vide`() = eprouver {
+        copierTrois()
+        // Le service, démarré par un titre du serveur, a lu l'appareil avant l'accord.
+        accorde = false
+        lecture = flow {
+            emit(emptyList())
+            awaitCancellation()
+        }
+        appareil.load()
+        modele.bibliothequeOuverte()
+        attendre { it.duServeur() == 3 && it.listes.appareil.sansAcces }
+        val vus = CopyOnWriteArrayList<EtatDeLaBibliotheque>()
+        val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it } }
+
+        accorde = true
+        lecture = morceaux.filterNotNull()
+        modele.onAudioAccessGranted()
+        attendre { it.titres().size == 5 }
+        suivi.cancel()
+
+        for (vu in vus) {
+            val tout = vueDe(vu, LibraryTab.Songs, SortOrder.Titre, sansPermission = false)
+            assertTrue("les lignes du serveur restent", tout.nombre >= 3)
+            val seul = vueDe(
+                EtatDeLaBibliotheque(vu.session, FiltreDeSource.Appareil, vu.listes, vu.copie, vu.catalogue),
+                LibraryTab.Songs,
+                SortOrder.Titre,
+                sansPermission = false,
+            )
+            assertTrue("vide à tort", seul.enLecture || seul.nombre == 2)
         }
     }
 

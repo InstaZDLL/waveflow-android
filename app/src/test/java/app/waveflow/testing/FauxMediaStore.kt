@@ -1,7 +1,9 @@
 package app.waveflow.testing
 
+import android.Manifest
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -40,6 +42,8 @@ class FauxMediaStore : ContentProvider() {
             expiree = message
             error(message)
         }
+        val refuse = garde && context!!.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) != PERMISSION_GRANTED
+        if (refuse) return@apply
         morceaux.forEach { song ->
             addRow(
                 arrayOf<Any?>(
@@ -87,6 +91,9 @@ class FauxMediaStore : ContentProvider() {
         private var morceaux: List<Song> = emptyList()
 
         @Volatile
+        private var garde = false
+
+        @Volatile
         private var retenue = CountDownLatch(0)
 
         @Volatile
@@ -106,6 +113,11 @@ class FauxMediaStore : ContentProvider() {
             retenue.countDown()
         }
 
+        /** Ne rend plus rien, sans échouer, tant que la permission audio manque : comme le vrai. */
+        fun exigerLAcces() {
+            garde = true
+        }
+
         /**
          * Installe le fournisseur avec [songs]. À appeler **avant** que
          * l'application ne lise la bibliothèque — avant de créer le service.
@@ -121,6 +133,7 @@ class FauxMediaStore : ContentProvider() {
          */
         fun vider() {
             morceaux = emptyList()
+            garde = false
             liberer()
             val message = expiree
             expiree = null
