@@ -1,5 +1,6 @@
 package app.waveflow.ui.components
 
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,7 +28,32 @@ import app.waveflow.ui.trackCountLabel
  * ([TRACK_ROW_HEIGHT]) : une liste d'artistes se parcourt au même pas.
  */
 @Composable
-fun ArtistRow(artist: Artist, onClick: () -> Unit, horizontalPadding: Dp, modifier: Modifier = Modifier) {
+fun ArtistRow(artist: Artist, onClick: () -> Unit, horizontalPadding: Dp, modifier: Modifier = Modifier) = ArtistRow(
+    name = artist.name,
+    artworkUri = artist.artworkUri,
+    albumCount = artist.albumCount,
+    trackCount = artist.trackCount,
+    onClick = onClick,
+    horizontalPadding = horizontalPadding,
+    modifier = modifier,
+)
+
+/**
+ * La même ligne, pour un artiste de l'une ou l'autre source.
+ *
+ * @param surLeServeur fait suivre ses comptes du nuage du serveur ([MarqueDuServeur]).
+ */
+@Composable
+fun ArtistRow(
+    name: String,
+    artworkUri: Uri?,
+    albumCount: Int,
+    trackCount: Int,
+    onClick: () -> Unit,
+    horizontalPadding: Dp,
+    modifier: Modifier = Modifier,
+    surLeServeur: Boolean = false,
+) {
     val colors = WaveFlowTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -37,20 +63,20 @@ fun ArtistRow(artist: Artist, onClick: () -> Unit, horizontalPadding: Dp, modifi
             .clickable(onClickLabel = "Ouvrir l'artiste", onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = 6.dp),
     ) {
-        ArtistPortrait(name = artist.name, artworkUri = artist.artworkUri, size = 44.dp)
+        ArtistPortrait(name = name, artworkUri = artworkUri, size = 44.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                artist.name,
+                name,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                "${albumCountLabel(artist.albumCount)} · ${trackCountLabel(artist.trackCount)}",
+            SousTitre(
+                "${albumCountLabel(albumCount)} · ${trackCountLabel(trackCount)}",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.ink2,
+                surLeServeur = surLeServeur,
             )
         }
     }

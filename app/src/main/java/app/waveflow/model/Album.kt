@@ -11,6 +11,8 @@ import android.net.Uri
  *   aucune piste n'a d'artiste. Voir `albumArtistOf`.
  * @property trackCount nombre de morceaux présents sur l'appareil, pas le
  *   nombre de pistes de l'album original.
+ * @property isUnknown aucun titre d'album n'est tagué : [title] n'est qu'un
+ *   libellé, et l'album se range après tous ceux qui en ont un.
  */
 data class Album(
     val id: Long,
@@ -29,6 +31,7 @@ data class Album(
      * attend d'une liste des derniers arrivés.
      */
     val addedAtMs: Long = 0L,
+    val isUnknown: Boolean = false,
 ) {
     val displayArtist: String
         get() = artist.orUnknownArtist()

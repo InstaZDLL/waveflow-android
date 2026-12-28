@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -52,6 +53,7 @@ import androidx.navigation.navArgument
 import app.waveflow.data.remote.EntiteDuServeur
 import app.waveflow.data.remote.SORTE_PISTE
 import app.waveflow.model.AppPreferences
+import app.waveflow.model.ServerSession
 import app.waveflow.model.Song
 import app.waveflow.model.ThemeChoice
 import app.waveflow.playback.voiceRequestOf
@@ -62,6 +64,7 @@ import app.waveflow.ui.formatDuration
 import app.waveflow.ui.home.HomeActions
 import app.waveflow.ui.home.HomeScreen
 import app.waveflow.ui.home.HomeViewModel
+import app.waveflow.ui.library.LibraryActions
 import app.waveflow.ui.library.LibraryScreen
 import app.waveflow.ui.library.LibraryViewModel
 import app.waveflow.ui.library.navigatingSongMenu
@@ -247,6 +250,72 @@ private fun AllerRetourAuNavigateur(
             }
         }
     }
+}
+
+/**
+ * Albums, Artistes ou Titres : l'appareil et la copie du compte ouvert
+ * (`docs/bibliotheque-unifiee.md`, U1 à U18).
+ *
+ * Sans la permission audio, un compte ouvert garde la copie du serveur, sous
+ * l'invite ; sans compte, la porte entière (U6).
+ */
+@Composable
+private fun BibliothequeUnifiee(
+    tab: LibraryTab,
+    libraryViewModel: LibraryViewModel,
+    playerViewModel: PlayerViewModel,
+    nowPlayingMediaId: String?,
+    navController: NavHostController,
+    persoDesEntites: PersoDe,
+    onAddToPlaylist: (Song) -> Unit,
+    garde: @Composable (
+        sansPermission: @Composable (invite: @Composable () -> Unit) -> Unit,
+        content: @Composable () -> Unit,
+    ) -> Unit,
+) {
+    // À l'ouverture de la vue, et au retour de l'application sur elle.
+    LifecycleStartEffect(libraryViewModel) {
+        libraryViewModel.bibliothequeOuverte()
+        onStopOrDispose { }
+    }
+    val publie by libraryViewModel.etat.collectAsStateWithLifecycle()
+    // Lue pour se recomposer dès qu'elle change, avant l'état suivant (U7).
+    val session by libraryViewModel.session.collectAsStateWithLifecycle()
+    val sessionFermee = session !is ServerSession.Connected
+    val etat = libraryViewModel.aMontrer(publie)
+    val notation = rememberNotationDePiste()
+
+    val ecran: @Composable (invite: (@Composable () -> Unit)?) -> Unit = { invite ->
+        LibraryScreen(
+            etat = etat,
+            tab = tab,
+            nowPlayingMediaId = nowPlayingMediaId,
+            inviteDeLAppareil = invite,
+            actions = LibraryActions(
+                onSelectTab = navController::selectLibraryTab,
+                onPlay = playerViewModel::playFrom,
+                onOpenAlbum = { navController.navigate(Routes.albumDetail(it.id)) },
+                onOpenArtist = { navController.navigate(Routes.artistDetail(it.id)) },
+                songMenu = navigatingSongMenu(navController, onAddToPlaylist),
+                onRetry = libraryViewModel::retry,
+                onPlayRemote = playerViewModel::playRemoteFrom,
+                onOpenRemoteAlbum = { navController.navigate(Routes.serverAlbumDetail(it.id)) },
+                onOpenRemoteArtist = { navController.navigate(Routes.serverArtistDetail(it.id)) },
+                menuDuServeur = { song ->
+                    menuDePiste(persoDesEntites(EntiteDuServeur(SORTE_PISTE, song.id))) { compte ->
+                        notation.ouvrir(compte, song.id, song.title)
+                    }
+                },
+                onFiltrer = libraryViewModel::filtrer,
+                onReleverMaintenant = libraryViewModel::releverMaintenant,
+                onReessayerLeCatalogue = libraryViewModel::reessayerLeCatalogue,
+                onAccepter = libraryViewModel::accepter,
+                onRefuser = libraryViewModel::refuser,
+            ),
+        )
+    }
+    garde({ invite -> if (sessionFermee) invite() else ecran(invite) }) { ecran(null) }
+    notation.Feuille(persoDesEntites, sessionFermee = sessionFermee)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -599,19 +668,16 @@ private fun WaveFlowRoot(
                     // (lot 6) et le serveur (lot 7) ont le leur.
                     for (tab in listOf(LibraryTab.Songs, LibraryTab.Albums, LibraryTab.Artists)) {
                         composable(tab.route) {
-                            gated {
-                                LibraryScreen(
-                                    library = library,
-                                    tab = tab,
-                                    nowPlayingId = nowPlayingId,
-                                    onSelectTab = navController::selectLibraryTab,
-                                    onPlay = playerViewModel::playFrom,
-                                    onOpenAlbum = { navController.navigate(Routes.albumDetail(it.id)) },
-                                    onOpenArtist = { navController.navigate(Routes.artistDetail(it.id)) },
-                                    songMenu = navigatingSongMenu(navController) { songToAdd = it },
-                                    onRetry = libraryViewModel::retry,
-                                )
-                            }
+                            BibliothequeUnifiee(
+                                tab = tab,
+                                libraryViewModel = libraryViewModel,
+                                playerViewModel = playerViewModel,
+                                nowPlayingMediaId = playerState.track?.mediaId,
+                                navController = navController,
+                                persoDesEntites = persoDesEntites,
+                                onAddToPlaylist = { songToAdd = it },
+                                garde = garde,
+                            )
                         }
                     }
 

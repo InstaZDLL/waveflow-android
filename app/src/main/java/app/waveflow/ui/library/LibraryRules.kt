@@ -1,8 +1,11 @@
 package app.waveflow.ui.library
 
+import app.waveflow.data.remote.AlbumDeLaCopie
+import app.waveflow.data.remote.ArtisteDeLaCopie
+import app.waveflow.data.remote.TitreDeLaCopie
 import app.waveflow.model.Album
 import app.waveflow.model.Artist
-import app.waveflow.model.Library
+import app.waveflow.model.FiltreDeSource
 import app.waveflow.model.Song
 import app.waveflow.ui.albumCountLabel
 import app.waveflow.ui.navigation.LibraryTab
@@ -35,9 +38,9 @@ val LIBRARY_SELECTOR: List<LibraryTab> = listOf(
 )
 
 /**
- * Un ordre de tri de la bibliothèque. Seuls ceux que les données de
- * l'appareil permettent : le titre, l'artiste, la date d'ajout, et le nombre
- * de titres d'un artiste.
+ * Un ordre de tri de la bibliothèque. Seuls ceux que l'appareil et le serveur
+ * savent donner tous deux (U11 de `docs/bibliotheque-unifiee.md`) : le titre,
+ * l'artiste, la date d'ajout, et le nombre de titres d'un artiste.
  */
 enum class SortOrder(val label: String) {
     Titre("Titre"),
@@ -68,71 +71,50 @@ fun sortOrderOf(tab: LibraryTab, chosen: SortOrder?): SortOrder? {
     return chosen?.takeIf { it in ordres } ?: ordres.firstOrNull()
 }
 
-/**
- * Les albums de [library] dans l'ordre [order]. À défaut, celui de la
- * bibliothèque, qui est l'ordre des titres. Par ajout, les plus récents
- * d'abord ; ceux d'une même date gardent l'ordre des titres.
- */
-private fun albumsOf(library: Library, order: SortOrder?): List<Album> = when (order) {
-    SortOrder.Artiste -> library.albumsByArtist
-    SortOrder.Ajout -> library.albums.sortedByDescending { it.addedAtMs }
-    else -> library.albums
-}
-
-/**
- * Les artistes de [library] dans l'ordre [order] ; à défaut, par nom, l'ordre
- * de la bibliothèque, qui départage aussi ceux qui ont autant de titres.
- * L'artiste inconnu reste en dernier, quel que soit son nombre de titres : ce
- * n'est pas un artiste, mais l'absence d'un nom.
- */
-private fun artistsOf(library: Library, order: SortOrder?): List<Artist> = when (order) {
-    SortOrder.Pistes -> library.artists.sortedWith(
-        compareBy<Artist> { it.isUnknown }.thenByDescending { it.trackCount },
-    )
-    else -> library.artists
-}
-
-/** Les titres de [library] dans l'ordre [order], par les mêmes règles que les albums. */
-private fun songsOf(library: Library, order: SortOrder?): List<Song> = when (order) {
-    SortOrder.Artiste -> library.songsByArtist
-    SortOrder.Ajout -> library.songs.sortedByDescending { it.addedAtMs }
-    else -> library.songs
-}
-
-/**
- * Ce qu'une vue de la bibliothèque montre : sa liste, dans son ordre. Seule
- * la liste de la vue est triée ; les autres ne sont pas calculées.
- */
+/** Ce qu'une vue de la bibliothèque montre : sa liste, dans son ordre. */
 sealed interface LibraryView {
-    data class Albums(val albums: List<Album>) : LibraryView
+    val liste: Rangee<*, *>
 
-    data class Artists(val artists: List<Artist>) : LibraryView
+    data class Albums(override val liste: Rangee<Album, AlbumDeLaCopie>) : LibraryView
+
+    data class Artists(override val liste: Rangee<Artist, ArtisteDeLaCopie>) : LibraryView
 
     /** Les titres, dans l'ordre affiché : c'est aussi la file qu'un appui lance. */
-    data class Songs(val songs: List<Song>) : LibraryView
+    data class Songs(override val liste: Rangee<Song, TitreDeLaCopie>) : LibraryView
 }
 
 /**
- * La vue de [tab] sur [library], dans l'ordre [order] ; `null` pour une vue
+ * La vue de [tab] sur [listes], dans l'ordre [order] ; `null` pour une vue
  * que cet écran ne montre pas (les playlists, le serveur).
  */
-fun libraryViewOf(library: Library, tab: LibraryTab, order: SortOrder?): LibraryView? = when (tab) {
-    LibraryTab.Albums -> LibraryView.Albums(albumsOf(library, order))
-    LibraryTab.Artists -> LibraryView.Artists(artistsOf(library, order))
-    LibraryTab.Songs -> LibraryView.Songs(songsOf(library, order))
+fun libraryViewOf(listes: ListesMelees, tab: LibraryTab, order: SortOrder?): LibraryView? = when (tab) {
+    LibraryTab.Albums -> LibraryView.Albums(listes.albums(order))
+    LibraryTab.Artists -> LibraryView.Artists(listes.artistes(order))
+    LibraryTab.Songs -> LibraryView.Songs(listes.titres(order))
     LibraryTab.Playlists, LibraryTab.Favorites, LibraryTab.Server -> null
 }
 
-/**
- * Le compte de la vue ouverte, pour la rangée du tri : rien tant que la
- * bibliothèque se lit, a échoué ou est vide — l'état vide le dit déjà.
- */
-fun countLabelOf(library: Library, tab: LibraryTab): String? = when {
-    library.isLoading || library.errorMessage != null || library.isEmpty -> null
-    tab == LibraryTab.Albums -> albumCountLabel(library.albums.size)
-    tab == LibraryTab.Artists -> artistCountLabel(library.artists.size)
-    tab == LibraryTab.Songs -> trackCountLabel(library.songs.size)
+/** Le compte de la vue ouverte, pour la rangée du tri ; rien d'une liste vide, que l'état vide dit déjà. */
+fun countLabelOf(tab: LibraryTab, nombre: Int): String? = when {
+    nombre == 0 -> null
+    tab == LibraryTab.Albums -> albumCountLabel(nombre)
+    tab == LibraryTab.Artists -> artistCountLabel(nombre)
+    tab == LibraryTab.Songs -> trackCountLabel(nombre)
     else -> null
+}
+
+/** « Aucun album sur le serveur. » : ce que dit une liste que [filtre] vide (U4). */
+internal fun listeVideDe(tab: LibraryTab, filtre: FiltreDeSource): String {
+    val aucun = when (tab) {
+        LibraryTab.Albums -> "Aucun album"
+        LibraryTab.Artists -> "Aucun artiste"
+        else -> "Aucun titre"
+    }
+    return when (filtre) {
+        FiltreDeSource.Tout -> "$aucun."
+        FiltreDeSource.Appareil -> "$aucun sur l'appareil."
+        FiltreDeSource.Serveur -> "$aucun sur le serveur."
+    }
 }
 
 /** « 1 artiste », « 3 artistes » : le pluriel français, à partir de deux. */

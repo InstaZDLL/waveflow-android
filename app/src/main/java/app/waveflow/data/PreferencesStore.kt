@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.waveflow.model.AppPreferences
+import app.waveflow.model.FiltreDeSource
 import app.waveflow.model.ModeDeGain
 import app.waveflow.model.PlaybackSpeed
 import app.waveflow.model.Prereglage
@@ -23,6 +24,7 @@ import app.waveflow.model.ThemeChoice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import java.io.IOException
@@ -87,6 +89,15 @@ interface PreferencesStore {
 
     /** Change les réglages de l'égaliseur, comme [updateReplayGain]. */
     suspend fun updateEqualizer(transform: (ReglagesEgaliseur) -> ReglagesEgaliseur)
+
+    /**
+     * Le filtre de source que garde [compte], une clé de compte ;
+     * [FiltreDeSource.Tout] s'il n'a jamais choisi (`docs/bibliotheque-unifiee.md`, U2).
+     */
+    fun filtreDeSource(compte: String): Flow<FiltreDeSource>
+
+    /** Garde [filtre] pour [compte], et pour lui seul. */
+    suspend fun setFiltreDeSource(compte: String, filtre: FiltreDeSource)
 }
 
 /**
@@ -121,7 +132,7 @@ class DataStorePreferencesStore(
      * [MAX_TENTATIVES], sans boucler indéfiniment sur une cause qui ne
      * disparaîtra pas.
      */
-    override val preferences: Flow<AppPreferences> = dataStore.data
+    private val lues: Flow<Preferences> = dataStore.data
         .retryWhen { error, tentative ->
             val reprendre = tentative < MAX_TENTATIVES
             // Un fichier illisible remonte en IOException ; le reste n'est pas
@@ -140,7 +151,15 @@ class DataStorePreferencesStore(
         // que de laisser remonter dans la portée du ViewModel, qui n'a pas de
         // gestionnaire et ferait tomber l'application.
         .catch { emit(emptyPreferences()) }
-        .map { it.toAppPreferences() }
+
+    override val preferences: Flow<AppPreferences> = lues.map { it.toAppPreferences() }
+
+    // Relu par la carte et par `as?`, comme les autres : voir [toAppPreferences].
+    override fun filtreDeSource(compte: String): Flow<FiltreDeSource> =
+        lues.map { FiltreDeSource.de(it.asMap()[cleDuFiltre(compte)] as? String) }.distinctUntilChanged()
+
+    override suspend fun setFiltreDeSource(compte: String, filtre: FiltreDeSource) =
+        ecrire("Filtre de source") { it[cleDuFiltre(compte)] = filtre.name }
 
     override suspend fun setTheme(choice: ThemeChoice) =
         ecrire("Thème") { it[THEME] = choice.name }
@@ -338,6 +357,8 @@ class DataStorePreferencesStore(
         /** Le point décimal de `Float.toString` ne se confond pas avec ce séparateur. */
         const val SEPARATEUR_BANDES = ","
         const val PERSONNALISE = "custom"
+
+        fun cleDuFiltre(compte: String) = stringPreferencesKey("source_filter:$compte")
 
         /** Trois reprises : de quoi passer un incident, pas une corruption. */
         const val MAX_TENTATIVES = 3L

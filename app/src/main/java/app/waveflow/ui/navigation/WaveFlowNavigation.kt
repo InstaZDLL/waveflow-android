@@ -150,11 +150,10 @@ enum class TopLevelDestination(
 /**
  * Les vues de la bibliothèque, et la source qui n'en est pas une.
  *
- * `Serveur` figure dans la même rangée faute de mieux : son catalogue se
- * demande au réseau, page par page, quand les quatre autres lisent une
- * bibliothèque déjà en mémoire. Les réunir sous un vrai filtre de source
- * suppose de réconcilier ces deux façons de charger — c'est un travail à part,
- * et le catalogue devait rester atteignable d'ici là.
+ * Titres, Albums et Artistes mêlent l'appareil et la copie du serveur sous un
+ * filtre de source (`docs/bibliotheque-unifiee.md`, U1). `Serveur` garde
+ * encore son propre catalogue, demandé au réseau page par page : ses vues
+ * d'albums et d'artistes partiront avec U23.
  */
 enum class LibraryTab(val route: String, val label: String) {
     Songs(Routes.SONGS, "Titres"),

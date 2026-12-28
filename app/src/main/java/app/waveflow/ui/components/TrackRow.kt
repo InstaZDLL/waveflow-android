@@ -58,6 +58,8 @@ private val TRACK_ROW_THUMB = 44.dp
  * @param menu les actions du menu de la ligne ; aucun bouton de menu sans elles.
  * @param coverSeed la graine de la pochette de secours (voir [Artwork]) ; le
  *   titre par défaut.
+ * @param surLeServeur fait suivre la seconde ligne du nuage du serveur
+ *   ([MarqueDuServeur]).
  */
 @Composable
 fun TrackRow(
@@ -73,6 +75,7 @@ fun TrackRow(
     horizontalPadding: Dp = 20.dp,
     showDuration: Boolean = true,
     coverSeed: String? = null,
+    surLeServeur: Boolean = false,
 ) {
     val colors = WaveFlowTheme.colors
     Row(
@@ -106,13 +109,7 @@ fun TrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
             subtitle?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                SousTitre(it, style = MaterialTheme.typography.bodyMedium, surLeServeur = surLeServeur)
             }
         }
         Spacer(Modifier.width(12.dp))
