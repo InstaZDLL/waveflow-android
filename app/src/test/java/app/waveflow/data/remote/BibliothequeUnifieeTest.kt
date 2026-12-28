@@ -42,7 +42,6 @@ import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * L'état de la bibliothèque unifiée, avec la vraie copie, sa vraie relève et un
@@ -118,17 +117,24 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
      * Les morceaux de l'appareil, dont le mélange avec le serveur attend que
      * l'appareil seul ait été vu : sans cela, l'état suivant peut l'écraser
      * avant qu'un collecteur ne le lise, et le test en dépendrait.
+     *
+     * Le mélange se reconnaît à la fonction qui lit, pas au nombre de lectures :
+     * une vue de plus à ranger d'avance ne le déplace pas. [retenu] dit s'il a
+     * bien eu lieu : une fonction renommée ferait tomber les tests, pas la garde.
      */
     private inner class MorceauxRetenus : AbstractList<Song>() {
         private val chansons = listOf(song(1L, "Aube"), song(2L, "Brume"))
-        private val lectures = AtomicInteger()
         private val vu = CountDownLatch(1)
+
+        @Volatile
+        var retenu = false
+            private set
 
         override val size get() = chansons.size
 
         override fun get(index: Int): Song {
-            // Une fois l'appareil publié : une lecture pour le montrer seul, la suivante pour le mêler.
-            if (index == 0 && !appareil.library.value.isLoading && lectures.incrementAndGet() == 2) {
+            if (index == 0 && Throwable().stackTrace.any { it.methodName == "meler" }) {
+                retenu = true
                 assertTrue("l'appareil seul ne s'est pas montré", vu.await(5, TimeUnit.SECONDS))
             }
             return chansons[index]
@@ -136,6 +142,14 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
 
         fun voir(etat: EtatDeLaBibliotheque) {
             if (etat.titres().size == 2 && etat.deLAppareil() == 2) vu.countDown()
+        }
+    }
+
+    /** Fait lire à l'appareil des [MorceauxRetenus]. Pas par [morceaux], qui garderait sa liste, égale. */
+    private fun retenirLesMorceaux() = MorceauxRetenus().also {
+        lecture = flow {
+            emit(it)
+            awaitCancellation()
         }
     }
 
@@ -160,8 +174,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
     @Test
     fun `l'appareil se montre avant la copie, meme quand celle-ci est deja lue`() = eprouver {
         copierTrois()
-        val retenus = MorceauxRetenus()
-        morceaux.value = retenus
+        val retenus = retenirLesMorceaux()
         val vus = CopyOnWriteArrayList<EtatDeLaBibliotheque>()
         val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it.also(retenus::voir) } }
         modele.bibliothequeOuverte()
@@ -171,6 +184,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         attendre { it.deLAppareil() == 2 && it.duServeur() == 3 }
         suivi.cancel()
 
+        assertTrue("le mélange n'a pas été retenu", retenus.retenu)
         val premier = vus.first { it.deLAppareil() == 2 }
         assertEquals("sans attendre le mélange", 2, premier.titres().size)
     }
@@ -178,8 +192,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
     @Test
     fun `sous serveur, l'appareil qui finit de se lire ne retire pas la liste montree`() = eprouver {
         copierTrois()
-        val retenus = MorceauxRetenus()
-        morceaux.value = retenus
+        val retenus = retenirLesMorceaux()
         val vus = CopyOnWriteArrayList<EtatDeLaBibliotheque>()
         val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it.also(retenus::voir) } }
         modele.bibliothequeOuverte()
@@ -189,6 +202,7 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         attendre { it.deLAppareil() == 2 && it.titres().size == 5 }
         suivi.cancel()
 
+        assertTrue("le mélange n'a pas été retenu", retenus.retenu)
         val apres = vus.dropWhile { it !== montree }
         assertTrue("l'étape de l'appareil seul", apres.any { it.deLAppareil() == 2 && it.titres().size == 2 })
         for (vu in apres) {
