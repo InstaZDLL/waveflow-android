@@ -116,7 +116,8 @@ class LibraryViewModel(
     private fun sousLaSession(session: SessionDesignee): Flow<EtatDeLaBibliotheque> = combine(
         listesDe(session),
         preferences.filtreDeSource(session.compte),
-        // L'avis ne retient pas les listes : son premier état se lit dans la base.
+        // Un état d'une autre session peut encore passer ; et l'avis ne retient
+        // pas les listes : son premier état se lit dans la base. Non éprouvés.
         catalogue.etat.filter { it.session == session }.map<EtatDuCatalogue, EtatDuCatalogue?> { it }
             .onStart { emit(null) },
     ) { (listes, copie), filtre, etatDuCatalogue ->
@@ -131,7 +132,8 @@ class LibraryViewModel(
                 .transformLatest { (appareil, contenu) ->
                     if (contenu is ContenuDuCatalogue.Pret) {
                         // L'appareil n'attend jamais le serveur (U13), pas même le temps de les mêler.
-                        // Le filtre « Serveur », lui, garde la liste qu'il montrait déjà.
+                        // Le filtre « Serveur », lui, garde la liste qu'il montrait déjà. Un appareil
+                        // vide n'a rien à montrer d'avance : il se dirait vide à tort (non éprouvé).
                         if (!appareilMontre && !appareil.isLoading && !appareil.isEmpty) {
                             emit(
                                 ListesMelees(appareil, enAttendant = melees).preparer() to
@@ -153,7 +155,10 @@ class LibraryViewModel(
         )
     }.flowOn(calcul)
 
-    /** La copie de [session] et d'aucune autre : le catalogue suit la session de son côté. */
+    /**
+     * La copie de [session] et d'aucune autre : le catalogue suit la session de
+     * son côté, et peut avoir un temps de retard. Course non éprouvée.
+     */
     private fun contenuDe(session: SessionDesignee): Flow<ContenuDuCatalogue> =
         ouverte.flatMapLatest { if (it) catalogue.contenu else flowOf(ContenuDuCatalogue.Chargement) }
             .map { contenu ->

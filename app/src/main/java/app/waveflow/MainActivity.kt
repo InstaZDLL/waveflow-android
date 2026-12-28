@@ -280,6 +280,7 @@ private fun BibliothequeUnifiee(
     }
     val publie by libraryViewModel.etat.collectAsStateWithLifecycle()
     // Lue pour se recomposer dès qu'elle change, avant l'état suivant (U7).
+    // Course non éprouvée ici ; aMontrer l'est.
     val session by libraryViewModel.session.collectAsStateWithLifecycle()
     val sessionFermee = session !is ServerSession.Connected
     val etat = libraryViewModel.aMontrer(publie)
