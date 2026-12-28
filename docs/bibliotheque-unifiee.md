@@ -1048,9 +1048,9 @@ toucher aux secondes.
 - Absente, illisible ou d'une autre version, elle **se recrée vide**, et un
   relevé complet se redemande selon U14. L'application ne tombe pas.
 - L'effacement d'un compte touche donc deux bases, et n'est plus une seule
-  transaction. **La copie s'efface d'abord**, le reste ensuite, et la
-  fermeture du compte reste à reprendre au démarrage (D8 ter) tant que les
-  deux ne sont pas faits. La copie ne se lit que par la session ouverte :
+  transaction. **La copie s'efface d'abord**, puis le filtre du compte dans les
+  réglages (E4), le reste ensuite, et la fermeture du compte reste à reprendre
+  au démarrage (D8 ter) tant que tout n'est pas fait. La copie ne se lit que par la session ouverte :
   celle d'un compte fermé ne se montre pas, même entre les deux.
 
 **C2. La copie suit `/api/v2/songs`** : un titre y a une ligne, celle de son
@@ -1127,8 +1127,20 @@ reconnexion au même compte est une autre session. La raison : l'état suivant
 se calcule encore quand la session change, et l'ancien resterait le temps d'une
 image (U7).
 
-**E4. L'effacement des données d'un compte garde son filtre.** C'est un réglage
-de l'application, pas une donnée reçue du serveur.
+**E4. L'effacement des données d'un compte efface aussi son filtre**
+(décision du 28/12). « Se déconnecter et effacer ses données » retire la clé
+de ce compte des réglages, et ne touche ni aux autres comptes ni aux autres
+réglages. La raison : la clé porte l'adresse du serveur et l'identité du
+compte, et les réglages entrent dans la sauvegarde d'Android. Une simple
+déconnexion garde le filtre (U5).
+
+- Il s'efface avec le reste (D8 bis et D8 ter de `docs/donnees-personnelles.md`),
+  avec les mêmes garanties que la copie : des réglages en panne n'empêchent pas
+  d'effacer le reste, l'effacement ne se dit alors pas fait, et il se reprend à
+  l'ouverture suivante.
+- Un filtre ne se garde que sous la session que l'écran montrait au toucher,
+  et sous le verrou de l'effacement : il s'écrit avant lui, qui le retire, ou
+  jamais. Un choix fait à l'instant même de la déconnexion peut donc se perdre.
 
 **E5. Les états de l'avis que U13 ne nommait pas** :
 

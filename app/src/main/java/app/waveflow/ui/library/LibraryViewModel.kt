@@ -7,11 +7,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.LibraryStore
-import app.waveflow.data.PreferencesStore
 import app.waveflow.data.remote.CatalogueDuServeur
 import app.waveflow.data.remote.ContenuDuCatalogue
 import app.waveflow.data.remote.DemandeDAccord
 import app.waveflow.data.remote.EtatDuCatalogue
+import app.waveflow.data.remote.FiltresDesComptes
 import app.waveflow.data.remote.ReleveDuCatalogue
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.SessionDesignee
@@ -79,7 +79,7 @@ class EtatDeLaBibliotheque(
 class LibraryViewModel(
     private val libraryStore: LibraryStore,
     private val serverSession: ServerSessionRepository,
-    private val preferences: PreferencesStore,
+    private val filtres: FiltresDesComptes,
     private val catalogue: CatalogueDuServeur,
     private val releve: ReleveDuCatalogue,
     private val calcul: CoroutineDispatcher = Dispatchers.Default,
@@ -115,7 +115,7 @@ class LibraryViewModel(
 
     private fun sousLaSession(session: SessionDesignee): Flow<EtatDeLaBibliotheque> = combine(
         listesDe(session),
-        preferences.filtreDeSource(session.compte),
+        filtres.de(session.compte),
         // Un état d'une autre session peut encore passer ; et l'avis ne retient
         // pas les listes : son premier état se lit dans la base. Non éprouvés.
         catalogue.etat.filter { it.session == session }.map<EtatDuCatalogue, EtatDuCatalogue?> { it }
@@ -182,9 +182,12 @@ class LibraryViewModel(
         releve.bibliothequeOuverte()
     }
 
-    /** Garde [filtre] pour le compte de [session], celle que l'écran montrait au toucher (U2). */
+    /**
+     * Garde [filtre] pour le compte de [session], celle que l'écran montrait au
+     * toucher ; rien si elle s'est fermée depuis (U2, E4).
+     */
     fun filtrer(session: SessionDesignee, filtre: FiltreDeSource) {
-        viewModelScope.launch { preferences.setFiltreDeSource(session.compte, filtre) }
+        viewModelScope.launch { val _ = filtres.garder(session, filtre) }
     }
 
     fun reessayerLeCatalogue() = releve.reessayer()
@@ -210,7 +213,7 @@ class LibraryViewModel(
                 LibraryViewModel(
                     libraryStore = container.libraryStore,
                     serverSession = container.serverSessionRepository,
-                    preferences = container.preferencesStore,
+                    filtres = container.filtresDesComptes,
                     catalogue = container.catalogueDuServeur,
                     releve = container.releveDuCatalogue,
                 )

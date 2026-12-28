@@ -165,7 +165,8 @@ curseur. **Effacer les données d'un compte** est une action à part, proposée
 en une transaction, le curseur, les favoris, les notes, l'historique, les
 signets, les fiches, les écritures en attente et la révision de la file de
 lecture (PL36 de `docs/playlists-du-serveur.md`) de ce compte, et de lui
-seul. Les écoutes en attente (N5) restent : ce sont des écoutes faites, pas
+seul. La copie du catalogue et le filtre de source du compte s'effacent avec,
+chacun dans sa propre écriture (D8 ter). Les écoutes en attente (N5) restent : ce sont des écoutes faites, pas
 une copie du serveur, et la décision du lot 13 les garde à la déconnexion.
 Une piste du compte effacé peut jouer encore : rien de ce qu'elle écrit
 ensuite (un signet à la pause, à la fin) n'entre en file. Chaque compte a
@@ -229,9 +230,10 @@ avant le disque ne confirme rien.
   que la base refuse (« Réessayer », D8 bis) laisse la fermeture : si
   l'utilisateur ne réessaie pas, le démarrage suivant efface. La copie du
   catalogue a sa propre base depuis le 27/12 (C1 de
-  `docs/bibliotheque-unifiee.md`) : elle s'efface d'abord, le reste ensuite,
-  même si elle refuse, et l'effacement ne se dit fait que les deux bases
-  vidées.
+  `docs/bibliotheque-unifiee.md`) : elle s'efface d'abord, puis le filtre de
+  source du compte dans les réglages (E4 de la même note), le reste ensuite,
+  même si l'un des deux refuse. L'effacement ne se dit fait que les deux bases
+  vidées et le filtre retiré.
 - **Un fichier de session illisible** ne reprend rien : sans savoir quels
   comptes sont fermés, rien ne s'efface, et les fermetures attendent un
   démarrage qui sait les lire. La session, elle, se relit fermée, comme
@@ -239,7 +241,7 @@ avant le disque ne confirme rien.
   rien ne s'efface, et c'est voulu, parce qu'une lecture ratée ne dit pas
   qu'une fermeture a eu lieu.
 - **Une reprise qui échoue** ne bloque pas la session : le compte qu'une des
-  deux bases refuse d'effacer garde sa fermeture, et les autres s'effacent et
+  deux bases ou les réglages refusent d'effacer garde sa fermeture, et les autres s'effacent et
   sortent des fermetures. Toute autre panne (une base qui ne s'ouvre pas, par exemple)
   laisse toutes les fermetures pour le démarrage suivant. Dans les deux cas,
   la session relue se publie, celle d'un autre compte comprise.

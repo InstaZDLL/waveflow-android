@@ -335,6 +335,10 @@ class FakePreferencesStore(initial: AppPreferences = AppPreferences()) : Prefere
         filtres.update { it + (compte to filtre) }
     }
 
+    override suspend fun oublierLeFiltre(compte: String) {
+        filtres.update { it - compte }
+    }
+
     val theme: ThemeChoice get() = flux.value.theme
     val playbackSpeed: Float get() = flux.value.playbackSpeed
     val streamQuality: StreamQuality get() = flux.value.streamQuality

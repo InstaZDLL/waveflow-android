@@ -98,6 +98,15 @@ interface PreferencesStore {
 
     /** Garde [filtre] pour [compte], et pour lui seul. */
     suspend fun setFiltreDeSource(compte: String, filtre: FiltreDeSource)
+
+    /**
+     * Retire le filtre de [compte], sa clé comprise : elle porte l'adresse du
+     * serveur et l'identité du compte.
+     *
+     * @throws IOException si le fichier refuse : contrairement à un réglage
+     *   perdu, un effacement manqué doit se savoir et se reprendre.
+     */
+    suspend fun oublierLeFiltre(compte: String)
 }
 
 /**
@@ -160,6 +169,11 @@ class DataStorePreferencesStore(
 
     override suspend fun setFiltreDeSource(compte: String, filtre: FiltreDeSource) =
         ecrire("Filtre de source") { it[cleDuFiltre(compte)] = filtre.name }
+
+    // Sans [ecrire], qui tairait la panne.
+    override suspend fun oublierLeFiltre(compte: String) {
+        dataStore.edit { it.remove(cleDuFiltre(compte)) }
+    }
 
     override suspend fun setTheme(choice: ThemeChoice) =
         ecrire("Thème") { it[THEME] = choice.name }

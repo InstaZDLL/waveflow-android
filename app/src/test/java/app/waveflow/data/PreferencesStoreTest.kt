@@ -379,6 +379,32 @@ class PreferencesStoreTest {
     }
 
     @Test
+    fun `oublier le filtre d'un compte retire sa cle, et rien d'autre`() = runTest {
+        avecUnMagasin {
+            it.setTheme(ThemeChoice.Dark)
+            it.setFiltreDeSource(ALICE, FiltreDeSource.Serveur)
+            it.setFiltreDeSource(BRUNO, FiltreDeSource.Appareil)
+            it.oublierLeFiltre(ALICE)
+        }
+
+        // Le fichier lui-même : une valeur remise à « Tout » y laisserait l'adresse et le compte.
+        val ecrit = fichier.readBytes().toString(Charsets.ISO_8859_1)
+        assertFalse(ALICE in ecrit)
+        assertTrue(BRUNO in ecrit)
+        avecUnMagasin {
+            assertEquals(FiltreDeSource.Appareil, it.filtreDeSource(BRUNO).first())
+            assertEquals(ThemeChoice.Dark, it.preferences.first().theme)
+        }
+    }
+
+    @Test
+    fun `un filtre qui ne s'oublie pas le dit a l'appelant`() = runTest {
+        val panne = runCatching { magasinIncapableDEcrire().oublierLeFiltre(ALICE) }.exceptionOrNull()
+
+        assertTrue("$panne", panne is IOException)
+    }
+
+    @Test
     fun `un filtre de source inconnu ou d'un autre type montre tout`() = runTest {
         // Une version plus récente ne doit pas cacher la moitié de la bibliothèque (U2).
         val inconnu = magasinFige(preferencesOf(stringPreferencesKey("source_filter:$ALICE") to "Voisins"))

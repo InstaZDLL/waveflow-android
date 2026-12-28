@@ -30,6 +30,7 @@ import app.waveflow.data.remote.DonneesPersonnelles
 import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.data.remote.FichesDuServeur
 import app.waveflow.data.remote.FileDesEcritures
+import app.waveflow.data.remote.FiltresDesComptes
 import app.waveflow.data.remote.HttpCatalogApi
 import app.waveflow.data.remote.HttpEcoutesApi
 import app.waveflow.data.remote.HttpPlaylistsApi
@@ -263,6 +264,7 @@ class AppContainer(app: Application) {
         api = synchroApi,
         session = serverSessionRepository,
         effacerLaCopie = catalogueDatabase.catalogueDao()::effacerLeCompte,
+        effacerLesReglages = preferencesStore::oublierLeFiltre,
     )
 
     /**
@@ -304,6 +306,9 @@ class AppContainer(app: Application) {
         releve = releveDesDonnees,
         session = serverSessionRepository,
     )
+
+    /** Le filtre de source de chaque compte, effacé avec ses données (E4). */
+    val filtresDesComptes = FiltresDesComptes(preferencesStore, donneesPersonnelles)
 
     /**
      * Les positions des épisodes de podcast, en mémoire : celles que rend le

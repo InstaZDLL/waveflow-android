@@ -65,11 +65,26 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         modele = LibraryViewModel(
             appareil,
             session,
-            reglages,
+            FiltresDesComptes(reglages, donneesPersonnelles()),
             CatalogueDuServeur(dao, session, releve, ServerHttp()),
             releve,
         )
     }
+
+    private fun donneesPersonnelles() = DonneesPersonnelles(
+        dao = principale.donneesPersoDao(),
+        file = FileDesEcritures(
+            file = principale.ecrituresEnAttenteDao(),
+            api = HttpSynchroApi(),
+            session = session,
+            reseau = object : SuiviDuReseau {
+                override fun ouvrir(retour: () -> Unit) = AutoCloseable {}
+            },
+            ouverte = principale::fileDEcrituresOuverte,
+        ),
+        releve = donnees,
+        session = session,
+    )
 
     @After
     fun fermer() {
