@@ -221,8 +221,8 @@ class PlaybackService : MediaLibraryService() {
 
     /**
      * Lue, en échec, ou lue sans la permission : rien de plus ne viendra. Une
-     * relecture se cherche dans les morceaux d'avant ; sans eux, elle s'attend,
-     * comme celle que lance l'accord donné après coup.
+     * relecture se cherche dans les morceaux d'avant (non éprouvé) ; sans eux,
+     * elle s'attend, comme celle que lance l'accord donné après coup.
      */
     private fun Library.seCherche() = !isLoading || sansAcces || songs.isNotEmpty()
 
