@@ -16,6 +16,7 @@ import app.waveflow.model.Library
 import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamRendering
 import app.waveflow.playback.audio.ChaineAudio
+import app.waveflow.ui.permission.hasAudioPermission
 import coil.imageLoader
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -220,14 +221,24 @@ class PlaybackService : MediaLibraryService() {
     private fun renduDemande(): ListenableFuture<StreamRendering> = rendu.firstValueAsFuture(artworkScope)
 
     /**
-     * Lue, en échec, ou lue sans la permission : rien de plus ne viendra. Une
-     * relecture se cherche dans les morceaux d'avant (non éprouvé) ; sans eux,
-     * elle s'attend, comme celle que lance l'accord donné après coup.
+     * Lue, en échec, ou lue sans la permission qui manque encore : rien de plus
+     * ne viendra. Une relecture se cherche dans les morceaux d'avant (non
+     * éprouvé) ; sans eux, elle s'attend, comme celle que lance l'accord donné
+     * après coup.
      */
-    private fun Library.seCherche() = !isLoading || sansAcces || songs.isNotEmpty()
+    private fun Library.seCherche() =
+        !isLoading || songs.isNotEmpty() || (sansAcces && !hasAudioPermission())
 
-    /** Voir [bibliothequeLisible]. */
-    private fun bibliothequeLue(): ListenableFuture<Unit> = bibliothequeLisible.firstValueAsFuture(artworkScope)
+    /**
+     * Voir [bibliothequeLisible]. L'accès a pu être donné depuis la dernière
+     * lecture, sans que rien l'annonce : c'est ici qu'il se relit, avant que la
+     * phrase ne se cherche dans une bibliothèque lue sans lui.
+     */
+    private fun bibliothequeLue(): ListenableFuture<Unit> {
+        if (hasAudioPermission()) (application as WaveFlowApp).container.libraryStore.load()
+        bibliothequeLisible.value = Unit.takeIf { browseSnapshot.library.seCherche() }
+        return bibliothequeLisible.firstValueAsFuture(artworkScope)
+    }
 
     /**
      * Met la lecture en pause quand la minuterie de veille arrive à échéance.

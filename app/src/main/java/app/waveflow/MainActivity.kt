@@ -192,8 +192,7 @@ class MainActivity : ComponentActivity() {
         // liaison suit donc la permission, quel que soit l'écran : au premier
         // plan, au retour des paramètres système, après une recréation.
         // Le service a pu lire la bibliothèque avant l'accord : elle se relit de
-        // même, que l'écran soit gardé ou non, et avant la liaison : la phrase en
-        // attente cherche dans cette relecture-là. `load` et `connect` sont idempotents.
+        // même, que l'écran soit gardé ou non. `load` et `connect` sont idempotents.
         if (hasAudioPermission()) {
             (application as WaveFlowApp).container.libraryStore.load()
             playerViewModel.connect()
@@ -217,8 +216,8 @@ class MainActivity : ComponentActivity() {
      *
      * La demande part quand l'activité lie le service, à sa reprise
      * ([onResume]) si la permission audio est accordée. Sans elle, la demande
-     * attend : la recherche ne lit que la bibliothèque de l'appareil (R1), et
-     * ne trouverait rien.
+     * attend, sauf si un titre du serveur a déjà lié le service : la recherche
+     * ne lit que la bibliothèque de l'appareil (R1), et ne trouverait rien.
      */
     private fun relayVoiceSearch(intent: Intent?) {
         voiceRequestOf(intent)?.let(playerViewModel::playFromSearch)

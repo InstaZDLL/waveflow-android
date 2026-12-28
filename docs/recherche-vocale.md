@@ -116,8 +116,10 @@ L'activité lie elle-même le service à chaque reprise, **si la permission
 audio est accordée**, quel que soit l'écran affiché. Autrement, seuls les
 écrans gardés par la permission le lieraient ; Réglages et Serveur ne le sont
 pas, et une demande reçue là attendrait sans fin. Sans la permission, la
-demande attend : la recherche ne lit que la bibliothèque de l'appareil (R1),
-qu'elle ne pourrait pas lire, et lier le service ne ferait rien jouer.
+demande attend, sauf si un titre du serveur a déjà lié le service (voir le
+service démarré sans la permission, plus bas) : la recherche ne lit que la
+bibliothèque de l'appareil (R1), qu'elle ne pourrait pas lire, et lier le
+service ne ferait rien jouer.
 L'accueil, gardé, invite à l'accorder ; accordée, dans la boîte de dialogue ou
 dans les paramètres système, le service est lié et la demande part.
 
@@ -133,8 +135,9 @@ démarrage à froid, la liaison qui porte la demande est aussi celle qui crée l
 service, et le MediaStore n'a pas encore répondu : chercher tout de suite ne
 trouverait rien. La résolution attend donc que l'arbre porte une bibliothèque
 lue. L'attente se termine toujours : une lecture faite sans la permission
-audio, vide ou en échec, compte ici pour faite. L'accord donné ensuite la
-fait refaire, et une phrase attend alors cette relecture. Pendant cette
+audio, vide ou en échec, compte ici pour faite, tant que la permission manque.
+Accordée depuis, la phrase fait relire la bibliothèque si rien ne l'a encore
+fait, et attend cette relecture. Pendant cette
 attente, une piste ou une station touchée se joue sans l'attendre ; une autre
 phrase l'attend aussi. La dernière demande l'emporte : la phrase du téléphone,
 une fois résolue, ne remplace pas une file demandée après elle, piste, station
@@ -283,10 +286,11 @@ entière retombe sur R8, et donc ici.
 - Un service **démarré sans la permission** audio — lié par la voiture avant
   qu'elle soit accordée, ou par un titre du serveur — garde une bibliothèque
   vide jusqu'à ce que l'application passe au premier plan avec la permission :
-  elle se relit alors, une fois, quel que soit l'écran. Une demande reçue avant
-  le début de cette relecture ne trouve rien (R9) ; qu'une phrase puisse encore
-  passer entre l'accord et ce début n'est pas éprouvé. La navigation dans la
-  voiture partage ce vide, indépendamment de la recherche.
+  elle se relit alors, une fois, quel que soit l'écran. La navigation dans la
+  voiture partage ce vide, indépendamment de la recherche. Une phrase dite
+  avant l'accord ne trouve rien (R9) si elle atteint ce service : depuis la
+  voiture, ou depuis le téléphone quand un titre du serveur a déjà lié
+  l'application. Elle n'est pas gardée pour après.
 - **Non éprouvé** : la commande réservée aux contrôleurs de confiance (R10).
   Ceux des tests ont l'UID de l'application, et le sont tous. L'effet de R16 ne
   s'éprouve pas non plus : un test tient la ligne du manifeste, rien d'autre. De

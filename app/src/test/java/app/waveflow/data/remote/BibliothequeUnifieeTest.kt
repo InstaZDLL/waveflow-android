@@ -348,9 +348,13 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it.also(retenus::voir) } }
 
         calcul.retenir()
-        relire()
-        assertFalse("la relecture a abouti", appareil.library.value.isLoading)
-        calcul.liberer()
+        try {
+            relire()
+            assertFalse("la relecture a abouti", appareil.library.value.isLoading)
+        } finally {
+            // Retenu, le modèle ne finirait jamais de s'annuler : l'échec figerait la suite.
+            calcul.liberer()
+        }
         attendre { it.titres().size == 5 }
         suivi.cancel()
 
