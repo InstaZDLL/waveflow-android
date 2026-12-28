@@ -285,10 +285,15 @@ class CatalogueDuServeurTest {
         copierAvecUnSignet()
         assertTrue(session.disconnect(session.designee(), pourEffacer = true))
         var refuse = true
-        val hesitante = ReleveDesDonnees(principale.donneesPersoDao(), HttpSynchroApi(), session) {
-            check(!refuse) { "disque plein" }
-            dao.effacerLeCompte(it)
-        }
+        val hesitante = ReleveDesDonnees(
+            principale.donneesPersoDao(),
+            HttpSynchroApi(),
+            session,
+            effacerLaCopie = {
+                check(!refuse) { "disque plein" }
+                dao.effacerLeCompte(it)
+            },
+        )
 
         val echec = runCatching { hesitante.effacerLeCompte(compte) }.exceptionOrNull()
 
