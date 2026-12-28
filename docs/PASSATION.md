@@ -28,14 +28,14 @@ phrase. Le lot 32 (#187) ajoute la connexion par le navigateur, pour un
 serveur relié à un fournisseur d'identité, et le lot 33 (#188) y vérifie
 l'émetteur de la réponse. Le lot 34 (#189) commence la bibliothèque unifiée
 (#176) par le tri commun, et le lot 35 (#190) copie le catalogue du serveur sur
-l'appareil. `main` = `26db8fd`. Voir « La validation sur
+l'appareil. `main` = `a3ff1ad`. Voir « La validation sur
 le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `26db8fd`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `a3ff1ad`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -44,7 +44,7 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189), puis le lot 35, la copie du catalogue (#190). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189), puis le lot 35, la copie du catalogue (#190, #191). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
 - **2243 tests verts** au dernier `checks.sh` complet du lot 35 (`e0b77cc1`,
@@ -649,9 +649,9 @@ du serveur. Règles U13 à U15 et C1 à C7 de `docs/bibliotheque-unifiee.md`.
 - **Refusé** (CodeRabbit) : une clé de compte qui garderait le « / » final d'une
   requête (la clé relue du disque ne serait plus la même) ; un effacement qui
   survivrait au retour à un binaire d'avant la copie.
-- **Reste une correction**, arrivée après la fusion, dans une PR à part : le
-  second essai après un jeton refusé ne vérifie pas que la session est la même.
-  Sans effet tant que BU3 n'offre pas l'accord.
+- **Corrigé juste après** (#191) : la session se vérifie avant chaque envoi, y
+  compris le second essai après un jeton refusé ; un accord ne sert donc pas à
+  une session rouverte entre-temps.
 
 **À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
 de piste, alors que celui du système revient au début (R13) ; une mise en page
