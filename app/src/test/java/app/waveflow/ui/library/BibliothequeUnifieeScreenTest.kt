@@ -151,11 +151,15 @@ class BibliothequeUnifieeScreenTest {
 
     private val beaucoup = List(80) { song(it + 1L, "Titre %02d".format(it)) }
 
-    private fun defiler() {
+    /** Défile loin. @return la place de « Titre 60 », à retrouver au pixel près : visible ne suffit pas. */
+    private fun defiler(): Float {
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
             .performScrollToIndex(60)
-        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+        return placeDuTitre()
     }
+
+    private fun placeDuTitre(): Float =
+        compose.onNodeWithText("Titre 60").assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
 
     @Test
     fun `la session qui se ferme ne fait pas perdre la position de l'appareil`() {
@@ -167,13 +171,13 @@ class BibliothequeUnifieeScreenTest {
             copiee,
         )
         val montrer = suivre(ouverte)
-        defiler()
+        val place = defiler()
 
         montrer(ouverte.sous(null))
-        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+        assertEquals(place, placeDuTitre(), 0f)
         // Puis l'état que le ViewModel calcule sans session.
         montrer(EtatDeLaBibliotheque(listes = ListesMelees(ouverte.listes.appareil)))
-        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+        assertEquals(place, placeDuTitre(), 0f)
     }
 
     @Test
@@ -187,10 +191,10 @@ class BibliothequeUnifieeScreenTest {
             copiee,
         )
         val montrer = suivre(ouverte)
-        defiler()
+        val place = defiler()
 
         montrer(ouverte.sous(null))
-        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+        assertEquals(place, placeDuTitre(), 0f)
     }
 
     @Test
@@ -204,12 +208,12 @@ class BibliothequeUnifieeScreenTest {
             copiee,
         )
         val montrer = suivre(etat(Library(isLoading = false, errorMessage = "Accès refusé")))
-        defiler()
+        val place = defiler()
 
         montrer(etat(Library(isLoading = true, relecture = true)))
-        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+        assertEquals(place, placeDuTitre(), 0f)
         montrer(etat(appareil))
-        compose.onNodeWithText("Titre 60").assertIsDisplayed()
+        assertEquals(place, placeDuTitre(), 0f)
     }
 
     @Test
