@@ -1116,8 +1116,9 @@ Titres**, pas au démarrage, puis se tient à jour : un retour sur la liste la
 retrouve telle quelle. L'appareil se montre toujours d'abord ; les lignes du
 serveur s'y ajoutent quand elles sont prêtes, même si la copie a été lue la
 première. **La limite** : après la mort du processus, une position restaurée
-au-delà des lignes de l'appareil retombe sur la dernière d'entre elles. La
-raison : U13, le serveur ne retarde jamais l'appareil.
+au-delà des lignes de l'appareil retombe sur la dernière d'entre elles. Sous
+« Serveur », la liste déjà montrée ne bouge pas quand l'appareil finit de se
+lire. La raison : U13, le serveur ne retarde jamais l'appareil, et l'inverse.
 
 **E3. Un état ne se montre que sous sa session.** Le filtre, les listes et
 l'avis se publient ensemble, avec la session dont ils viennent, et l'écran
@@ -1136,14 +1137,16 @@ de l'application, pas une donnée reçue du serveur.
   « Réessayer » ;
 - l'estimation en cours : « Volume du catalogue en cours d'estimation… ».
   Sans elle, l'appui sur « Relever maintenant » n'aurait aucun effet visible ;
-- un relevé dû qui a déjà un réseau non facturé, après trois essais sans
-  suite (U15) : « Catalogue du serveur incomplet », avec « Réessayer ». Lui
-  promettre un Wi-Fi qu'il a serait faux ;
+- un relevé dû qui a déjà un réseau non facturé : « Catalogue du serveur en
+  cours de lecture… », dès la relève par le flux qui le précède ; après trois
+  essais sans suite (U15), « Catalogue du serveur incomplet », avec
+  « Réessayer ». Lui promettre un Wi-Fi qu'il a serait faux ;
 - un relevé accepté qui a perdu son réseau : « La lecture du catalogue
   reprendra au retour du réseau. » Tout réseau lui convient ;
 - plusieurs bibliothèques rejointes se nomment dans une même phrase ;
-- une relève par le flux ne se dit pas, sauf la toute première, qui lit la
-  liste des bibliothèques : « Catalogue du serveur en cours de lecture… ».
+- une relève par le flux ne se dit pas pour une copie entière. La toute
+  première, qui lit la liste des bibliothèques, se dit : « Catalogue du serveur
+  en cours de lecture… ».
 
 **E6. Une demande remplacée ne s'annonce pas.** Un accord donné à une demande
 qui n'est plus la bonne ne lance rien et ne dit rien : la demande qui l'a
@@ -1152,7 +1155,8 @@ remplacée se montre à sa place, avec ses volumes. Écarter la confirmation, pa
 
 **E7. L'appareil en échec ne cache pas le serveur.** Sous « Tout », le message
 d'échec et son « Réessayer » se posent au-dessus des lignes du serveur. Un
-appareil sans musique ne dit rien si le serveur a de quoi montrer.
+appareil sans musique ne dit rien si le serveur a de quoi montrer, et attend
+que la copie soit lue avant de se dire vide.
 
 **E8. Un titre du serveur a le menu qu'il a dans la pastille Serveur** :
 favori, note, playlist du serveur, partage.
