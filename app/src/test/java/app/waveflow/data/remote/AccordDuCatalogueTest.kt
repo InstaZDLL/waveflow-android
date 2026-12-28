@@ -111,6 +111,27 @@ internal class AccordDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `un accord ne sert pas a la session rouverte pendant une page au jeton refuse`() = eprouver {
+        serveur.remplir(3)
+        assertTrue(releve.accepter(estimer()))
+        serveur.demandes()
+        serveur.avant = {
+            if ("songs" in it.path!!) {
+                serveur.avant = { null }
+                runBlocking { rouvrir() }
+                MockResponse().setResponseCode(401)
+            } else {
+                null
+            }
+        }
+
+        releve.tournee()
+
+        assertEquals(1, pages().size)
+        assertNull(releve.memoire.value.panne)
+    }
+
+    @Test
     fun `au plafond, le releve s'arrete entre deux pages et redemande sur ce qui reste`() = eprouver {
         // Les vingt lignes de l'échantillon sont légères ; les autres, trente fois plus lourdes.
         serveur.remplir(900) { if (it < 20) bruit(it, 300) else bruit(it, 12_000) }
