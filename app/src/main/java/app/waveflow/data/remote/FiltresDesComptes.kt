@@ -10,6 +10,10 @@ import kotlinx.coroutines.flow.Flow
  *
  * Il s'écrit par ici, jamais directement dans [preferences] : un choix fait
  * juste avant l'effacement de son compte recréerait sinon la clé après lui.
+ *
+ * Un écran détruit pendant l'écriture rend le verrou avant qu'elle finisse :
+ * c'est alors DataStore, qui traite ses écritures dans l'ordre reçu, qui fait
+ * passer le retrait après elle. Course non éprouvée.
  */
 class FiltresDesComptes(
     private val preferences: PreferencesStore,
