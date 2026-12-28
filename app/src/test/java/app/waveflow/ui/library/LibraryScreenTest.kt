@@ -69,18 +69,20 @@ class LibraryScreenTest {
     private fun Ecran(tab: LibraryTab, library: Library) {
         WaveFlowTheme(theme = ThemeChoice.Dark) {
             LibraryScreen(
-                library = library,
+                etat = EtatDeLaBibliotheque(listes = ListesMelees(library)),
                 tab = tab,
-                nowPlayingId = null,
-                onSelectTab = { ouverte = it },
-                onPlay = { queue, song ->
-                    file = queue
-                    lancee = song
-                },
-                onOpenAlbum = {},
-                onOpenArtist = {},
-                songMenu = SongMenu(onAddToPlaylist = {}, onOpenAlbum = {}, onOpenArtist = {}),
-                onRetry = { relances++ },
+                nowPlayingMediaId = null,
+                actions = LibraryActions(
+                    onSelectTab = { ouverte = it },
+                    onPlay = { queue, song ->
+                        file = queue
+                        lancee = song
+                    },
+                    onOpenAlbum = {},
+                    onOpenArtist = {},
+                    songMenu = SongMenu(onAddToPlaylist = {}, onOpenAlbum = {}, onOpenArtist = {}),
+                    onRetry = { relances++ },
+                ),
             )
         }
     }

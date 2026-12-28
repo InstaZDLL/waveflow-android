@@ -28,15 +28,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.data.remote.AlbumDeLaCopie
 import app.waveflow.data.remote.ArtisteDeLaCopie
-import app.waveflow.data.remote.DemandeDAccord
-import app.waveflow.data.remote.SessionDesignee
 import app.waveflow.data.remote.TitreDeLaCopie
 import app.waveflow.model.Album
 import app.waveflow.model.Artist
 import app.waveflow.model.FiltreDeSource
-import app.waveflow.model.RemoteAlbum
-import app.waveflow.model.RemoteArtist
-import app.waveflow.model.RemoteSong
 import app.waveflow.model.Song
 import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.mediaId
@@ -45,38 +40,10 @@ import app.waveflow.ui.components.ArtistRow
 import app.waveflow.ui.components.CAROUSEL_SPACING
 import app.waveflow.ui.components.CategorySelector
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.RowAction
 import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.theme.WaveFlowTheme
-
-/**
- * Les gestes de la bibliothèque. Chaque source a les siens : un élément ouvre
- * la page de la sienne, et une file n'en mêle jamais deux (U17 et U18 de
- * `docs/bibliotheque-unifiee.md`).
- *
- * @property onPlay lance la file [queue][onPlay] des titres de l'appareil, dans
- *   l'ordre affiché, à partir d'un titre ; [onPlayRemote] de même pour le serveur.
- * @property menuDuServeur les actions du menu d'un titre du serveur.
- */
-class LibraryActions(
-    val onSelectTab: (LibraryTab) -> Unit,
-    val onPlay: (queue: List<Song>, song: Song) -> Unit,
-    val onOpenAlbum: (Album) -> Unit,
-    val onOpenArtist: (Artist) -> Unit,
-    val songMenu: SongMenu,
-    val onRetry: () -> Unit,
-    val onPlayRemote: (queue: List<RemoteSong>, song: RemoteSong) -> Unit = { _, _ -> },
-    val onOpenRemoteAlbum: (RemoteAlbum) -> Unit = {},
-    val onOpenRemoteArtist: (RemoteArtist) -> Unit = {},
-    val menuDuServeur: (RemoteSong) -> List<RowAction> = { emptyList() },
-    val onFiltrer: (SessionDesignee, FiltreDeSource) -> Unit = { _, _ -> },
-    val onReleverMaintenant: () -> Unit = {},
-    val onReessayerLeCatalogue: () -> Unit = {},
-    val onAccepter: (DemandeDAccord) -> Unit = {},
-    val onRefuser: (DemandeDAccord) -> Unit = {},
-)
 
 /**
  * La bibliothèque de Sonic Editorial : un vrai navigateur de musique
@@ -131,15 +98,7 @@ fun LibraryScreen(
         // fois les titres arrivés. Composée seulement maintenant, son état
         // sauvé est relu quand ses éléments sont là.
         if (vue.enLecture) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                entete(0.dp)
-                inviteDeLAppareil?.invoke()
-                if (vue.filtre == FiltreDeSource.Serveur) {
-                    EmptyState("Lecture de la bibliothèque…", "Un instant : la copie du serveur s'ouvre.")
-                } else {
-                    EmptyState("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")
-                }
-            }
+            BibliothequeEnLecture(vue.filtre, entete = { entete(0.dp) }, inviteDeLAppareil)
             return@BoxWithConstraints
         }
 
@@ -156,28 +115,7 @@ fun LibraryScreen(
             item(key = "entete", span = { GridItemSpan(maxLineSpan) }) {
                 entete(marge)
             }
-            inviteDeLAppareil?.let { invite ->
-                item(key = "invite", span = { GridItemSpan(maxLineSpan) }) { invite() }
-            }
-            vue.avis?.let { avis ->
-                item(key = "avis", span = { GridItemSpan(maxLineSpan) }) {
-                    LigneDAvis(
-                        avis,
-                        onAction = {
-                            when (it) {
-                                ActionDeLAvis.RELEVER -> actions.onReleverMaintenant()
-                                ActionDeLAvis.REESSAYER -> actions.onReessayerLeCatalogue()
-                            }
-                        },
-                        horizontalPadding = gouttiere - marge,
-                    )
-                }
-            }
-            vue.message?.let { message ->
-                message(message, onRetry = actions.onRetry, onToutMontrer = {
-                    vue.session?.let { actions.onFiltrer(it, FiltreDeSource.Tout) }
-                })
-            }
+            annonces(vue, inviteDeLAppareil, gouttiere - marge, actions)
             when (val liste = vue.liste) {
                 is LibraryView.Albums -> albums(liste.liste.sous(vue.montre), vue.marques, actions)
                 is LibraryView.Artists -> artists(liste.liste.sous(vue.montre), vue.marques, gouttiere, actions)
@@ -193,6 +131,24 @@ fun LibraryScreen(
             onAccepter = { actions.onAccepter(demande) },
             onRefuser = { actions.onRefuser(demande) },
         )
+    }
+}
+
+/** Ce que montre la bibliothèque tant que la source attendue se lit. */
+@Composable
+private fun BibliothequeEnLecture(
+    filtre: FiltreDeSource,
+    entete: @Composable () -> Unit,
+    inviteDeLAppareil: (@Composable () -> Unit)?,
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        entete()
+        inviteDeLAppareil?.invoke()
+        if (filtre == FiltreDeSource.Serveur) {
+            EmptyState("Lecture de la bibliothèque…", "Un instant : la copie du serveur s'ouvre.")
+        } else {
+            EmptyState("Lecture de la bibliothèque…", "Un instant : l'appareil compte ses morceaux.")
+        }
     }
 }
 
@@ -242,6 +198,37 @@ private fun LibraryHeader(
             onFiltrer = { filtre -> vue.session?.let { actions.onFiltrer(it, filtre) } },
             modifier = Modifier.padding(horizontal = gouttiere - marge),
         )
+    }
+}
+
+/** Ce qui se pose entre l'en-tête et la liste : l'invite, l'avis du catalogue, le message. */
+private fun LazyGridScope.annonces(
+    vue: VueDeLaBibliotheque,
+    inviteDeLAppareil: (@Composable () -> Unit)?,
+    horizontalPadding: Dp,
+    actions: LibraryActions,
+) {
+    inviteDeLAppareil?.let { invite ->
+        item(key = "invite", span = { GridItemSpan(maxLineSpan) }) { invite() }
+    }
+    vue.avis?.let { avis ->
+        item(key = "avis", span = { GridItemSpan(maxLineSpan) }) {
+            LigneDAvis(
+                avis,
+                onAction = {
+                    when (it) {
+                        ActionDeLAvis.RELEVER -> actions.onReleverMaintenant()
+                        ActionDeLAvis.REESSAYER -> actions.onReessayerLeCatalogue()
+                    }
+                },
+                horizontalPadding = horizontalPadding,
+            )
+        }
+    }
+    vue.message?.let { message ->
+        message(message, onRetry = actions.onRetry, onToutMontrer = {
+            vue.session?.let { actions.onFiltrer(it, FiltreDeSource.Tout) }
+        })
     }
 }
 

@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -30,17 +31,18 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
 /**
- * La vue Playlists sans la permission audio, dans la vraie coquille de
- * [MainActivity] (`docs/playlists-du-serveur.md`, PL1) : sans compte, la porte
- * entière, comme les autres vues ; un compte ouvert garde sa section du
- * serveur, et l'invite ne prend que la place des playlists de l'appareil.
+ * La bibliothèque sans la permission audio, dans la vraie coquille de
+ * [MainActivity] (`docs/playlists-du-serveur.md`, PL1 ;
+ * `docs/bibliotheque-unifiee.md`, U6) : sans compte, la porte entière ; un
+ * compte ouvert garde ce qui vient du serveur, et l'invite ne prend que la
+ * place de l'appareil.
  *
  * La vue s'atteint comme sur un appareil sans la permission : par les
  * réglages, la vue Serveur, puis son sélecteur.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
-class PlaylistsSansPermissionShellTest {
+class SansPermissionShellTest {
 
     @get:Rule
     val compose = createEmptyComposeRule()
@@ -101,6 +103,32 @@ class PlaylistsSansPermissionShellTest {
         // La section, et l'invite à la place des seules playlists de l'appareil.
         assertEquals(true, present("Aucune playlist sur ce compte."))
         assertEquals(true, present("Autoriser l'accès"))
+    }
+
+    @Test
+    fun `sans permission, un compte ouvert garde les titres du serveur sous l'invite, sans scan`() {
+        activite = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithText("Se connecter à un serveur").performScrollTo().performClick()
+        val titres = hasText("Titres") and estUnOnglet
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(titres).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(titres).performClick()
+        compose.waitForIdle()
+
+        // Sans compte : la porte entière, sans le sélecteur.
+        assertEquals(true, present("Autoriser l'accès"))
+        compose.onNode(titres).assertDoesNotExist()
+
+        val container = (app as WaveFlowApp).container
+        runBlocking {
+            container.serverSessionRepository.connect(server.url("/").toString().trimEnd('/'), "alice", "secret")
+        }
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(titres).fetchSemanticsNodes().isNotEmpty() }
+
+        assertEquals(true, present("Autoriser l'accès"))
+        assertEquals("sans filtre", 0, compose.onAllNodes(hasContentDescription("Source")).fetchSemanticsNodes().size)
+        assertEquals("le scan ne part pas", true, container.libraryStore.library.value.isLoading)
     }
 
     private companion object {

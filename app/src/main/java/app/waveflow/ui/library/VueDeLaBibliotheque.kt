@@ -20,6 +20,7 @@ internal data class MessageDeListe(val titre: String, val detail: String, val ac
  * @property marques vrai si un élément du serveur porte son nuage (U16).
  * @property nombre le nombre d'éléments montrés.
  */
+@Suppress("LongParameterList") // Tout ce que l'écran montre, décidé en un seul endroit.
 internal class VueDeLaBibliotheque(
     val session: SessionDesignee?,
     val filtre: FiltreDeSource,
@@ -92,10 +93,11 @@ private fun messageDeVide(
     sansPermission: Boolean,
 ): MessageDeListe {
     val auFiltre = etat.session != null && !sansPermission && filtre != FiltreDeSource.Tout
+    val source = if (filtre == FiltreDeSource.Serveur) "le serveur" else "l'appareil"
     return when {
         auFiltre -> MessageDeListe(
             listeVideDe(tab, filtre),
-            "Le filtre de source ne montre que ${if (filtre == FiltreDeSource.Serveur) "le serveur" else "l'appareil"}.",
+            "Le filtre de source ne montre que $source.",
             ActionDuMessage.TOUT_MONTRER,
         )
         sansPermission -> MessageDeListe(listeVideDe(tab, filtre), "Ce compte n'a rien à montrer ici.")

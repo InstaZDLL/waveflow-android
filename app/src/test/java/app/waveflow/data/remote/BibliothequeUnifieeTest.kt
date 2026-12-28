@@ -1,0 +1,249 @@
+package app.waveflow.data.remote
+
+import androidx.lifecycle.viewModelScope
+import app.waveflow.data.LibraryStore
+import app.waveflow.data.MusicRepository
+import app.waveflow.model.FiltreDeSource
+import app.waveflow.model.Song
+import app.waveflow.testing.FakePreferencesStore
+import app.waveflow.testing.song
+import app.waveflow.ui.library.ElementDeListe
+import app.waveflow.ui.library.EtatDeLaBibliotheque
+import app.waveflow.ui.library.LectureDeLaCopie
+import app.waveflow.ui.library.LibraryViewModel
+import app.waveflow.ui.library.SortOrder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import okhttp3.mockwebserver.MockResponse
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * L'état de la bibliothèque unifiée, avec la vraie copie, sa vraie relève et un
+ * serveur de test : une seule session par état, l'appareil sans attendre, le
+ * filtre par compte (`docs/bibliotheque-unifiee.md`, U2, U3, U5, U7, U13, U14).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+internal class BibliothequeUnifieeTest : BancDuCatalogue() {
+
+    private val morceaux = MutableStateFlow<List<Song>?>(listOf(song(1L, "Aube"), song(2L, "Brume")))
+    private val reglages = FakePreferencesStore()
+    private lateinit var appareil: LibraryStore
+    private lateinit var modele: LibraryViewModel
+
+    @Before
+    fun ouvrirLaBibliotheque() {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        appareil = LibraryStore(
+            object : MusicRepository {
+                override fun observeSongs(): Flow<List<Song>> = morceaux.filterNotNull()
+            },
+            portee,
+        )
+        modele = LibraryViewModel(
+            appareil,
+            session,
+            reglages,
+            CatalogueDuServeur(dao, session, releve, ServerHttp()),
+            releve,
+        )
+    }
+
+    @After
+    fun fermer() {
+        modele.viewModelScope.cancel()
+        Dispatchers.resetMain()
+    }
+
+    private val etat: EtatDeLaBibliotheque get() = modele.etat.value
+
+    private suspend fun attendre(condition: (EtatDeLaBibliotheque) -> Boolean): EtatDeLaBibliotheque {
+        while (!condition(etat)) delay(5)
+        return etat
+    }
+
+    private fun EtatDeLaBibliotheque.titres(filtre: FiltreDeSource = FiltreDeSource.Tout) =
+        listes.titres(SortOrder.Titre).sous(filtre)
+
+    private fun EtatDeLaBibliotheque.duServeur() = listes.titres(SortOrder.Titre).fileDuServeur().size
+
+    private fun EtatDeLaBibliotheque.deLAppareil() = listes.titres(SortOrder.Titre).fileDeLAppareil().size
+
+    private suspend fun copierTrois() {
+        serveur.remplir(3)
+        releve.tournee()
+    }
+
+    @Test
+    fun `l'appareil et la copie se montrent ensemble, sous leur session`() = eprouver {
+        copierTrois()
+        modele.onAudioAccessGranted()
+        modele.bibliothequeOuverte()
+
+        val vu = attendre { it.copie == LectureDeLaCopie.PRETE && it.deLAppareil() == 2 }
+
+        assertEquals(session.designee(), vu.session)
+        assertEquals(5, vu.titres().size)
+        assertEquals(3, vu.duServeur())
+    }
+
+    @Test
+    fun `l'appareil se montre avant la copie, meme quand celle-ci est deja lue`() = eprouver {
+        copierTrois()
+        val vus = CopyOnWriteArrayList<EtatDeLaBibliotheque>()
+        val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it } }
+        modele.bibliothequeOuverte()
+        attendre { it.duServeur() == 3 }
+
+        modele.onAudioAccessGranted()
+        attendre { it.deLAppareil() == 2 && it.duServeur() == 3 }
+        suivi.cancel()
+
+        val premier = vus.first { it.deLAppareil() == 2 }
+        assertEquals("sans attendre le mélange", 0, premier.duServeur())
+        assertEquals(LectureDeLaCopie.EN_COURS, premier.copie)
+    }
+
+    @Test
+    fun `la copie ne se lit pas avant l'ouverture de la bibliotheque`() = eprouver {
+        copierTrois()
+        modele.onAudioAccessGranted()
+        attendre { it.deLAppareil() == 2 && it.session != null }
+        delay(200)
+
+        assertEquals(0, etat.duServeur())
+        modele.bibliothequeOuverte()
+        attendre { it.duServeur() == 3 }
+    }
+
+    @Test
+    fun `ouvrir la bibliotheque releve le catalogue s'il date`() = eprouver {
+        copierTrois()
+        serveur.demandes()
+        heure = 16 * 60_000L
+
+        modele.bibliothequeOuverte()
+        releve.tournee()
+
+        assertTrue(serveur.demandes().any { it.startsWith("/api/v2/libraries") })
+    }
+
+    @Test
+    fun `le filtre est celui de chaque compte, et revient a la reconnexion`() = eprouver {
+        val alice = attendre { it.session != null }.session!!
+        assertEquals(FiltreDeSource.Tout, etat.filtre)
+        modele.filtrer(alice, FiltreDeSource.Serveur)
+        attendre { it.filtre == FiltreDeSource.Serveur }
+
+        session.disconnect()
+        attendre { it.session == null }
+        session.connect(serveur.adresse, "bruno", "x")
+        assertEquals(FiltreDeSource.Tout, attendre { it.session != null }.filtre)
+
+        session.disconnect()
+        attendre { it.session == null }
+        session.connect(serveur.adresse, COMPTE, "x")
+        assertEquals(FiltreDeSource.Serveur, attendre { it.session != null }.filtre)
+    }
+
+    @Test
+    fun `un changement de compte ne montre jamais l'ancien, filtre et copie changent ensemble`() = eprouver {
+        copierTrois()
+        reglages.setFiltreDeSource(compte(), FiltreDeSource.Serveur)
+        modele.onAudioAccessGranted()
+        modele.bibliothequeOuverte()
+        val alice = session.designee()
+        val vus = CopyOnWriteArrayList<EtatDeLaBibliotheque>()
+        val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it } }
+        val avant = attendre { it.duServeur() == 3 }
+
+        session.disconnect()
+        // L'état publié peut avoir une session de retard : ce qui se montre, non.
+        assertEquals(0, modele.aMontrer(avant).duServeur())
+        session.connect(serveur.adresse, "bruno", "x")
+        val bruno = session.designee()
+        attendre { it.session == bruno && it.copie == LectureDeLaCopie.PRETE && it.deLAppareil() == 2 }
+        suivi.cancel()
+
+        for (vu in vus) {
+            val siens = vu.titres().filterIsInstance<ElementDeListe.DuServeur<*>>().size
+            if (vu.session != alice) assertEquals("${vu.session}", 0, siens)
+            assertEquals(vu.session == alice, vu.filtre == FiltreDeSource.Serveur && vu.session != null)
+            assertTrue(vu.catalogue == null || vu.catalogue.session == vu.session)
+        }
+    }
+
+    @Test
+    fun `une releve en echec garde la copie et le dit`() = eprouver {
+        copierTrois()
+        modele.bibliothequeOuverte()
+        attendre { it.duServeur() == 3 }
+        serveur.avant = { MockResponse().setResponseCode(503) }
+
+        modele.reessayerLeCatalogue()
+        releve.tournee()
+
+        val vu = attendre { it.catalogue?.panne == PanneDuCatalogue.SERVEUR }
+        assertEquals(3, vu.duServeur())
+    }
+
+    @Test
+    fun `accepter une demande remplacee ne donne rien, et la nouvelle reste a montrer`() = eprouver {
+        serveur.remplir(3)
+        val ancienne = estimer()
+        modele.refuser(ancienne)
+        attendre { it.catalogue != null && it.catalogue.demande == null }
+        modele.releverMaintenant()
+        releve.tournee()
+        val nouvelle = attendre { it.catalogue?.demande != null }.catalogue!!.demande!!
+
+        modele.accepter(ancienne)
+        assertFalse(etat.catalogue!!.sousAccord)
+        assertEquals(nouvelle, etat.catalogue!!.demande)
+
+        modele.accepter(nouvelle)
+        assertNull(attendre { it.catalogue!!.sousAccord }.catalogue!!.demande)
+    }
+
+    @Test
+    fun `une fois publiees, les listes n'ont plus rien a ranger pour l'ecran`() = eprouver {
+        val lectures = CopyOnWriteArrayList<Int>()
+        // Un tri fait après coup, pendant une composition, relirait la liste.
+        morceaux.value = object : AbstractList<Song>() {
+            override val size = 1
+            override fun get(index: Int): Song = song(1L, "Aube").also { lectures += index }
+        }
+        copierTrois()
+        modele.onAudioAccessGranted()
+        modele.bibliothequeOuverte()
+        attendre { it.duServeur() == 3 && it.deLAppareil() == 1 }
+        lectures.clear()
+
+        for (ordre in SortOrder.entries) {
+            for (filtre in FiltreDeSource.entries) {
+                etat.listes.titres(ordre).sous(filtre)
+                etat.listes.albums(ordre).sous(filtre)
+                etat.listes.artistes(ordre).sous(filtre)
+            }
+        }
+
+        assertEquals(emptyList<Int>(), lectures)
+    }
+}
