@@ -75,20 +75,21 @@ internal class LectureDuCatalogue(
         val avant = moyens.liaison.value
         derniereLiaison = avant
         return try {
-            jeton.appeler { appel ->
-                try {
-                    requete(appel)
-                } catch (panne: ServerException) {
-                    // Une réponse en erreur se coupe aussi, et garde alors son
-                    // statut : la coupure passe avant lui, et avant le second
-                    // essai sur un jeton refusé.
-                    throw arretDe(mesure.coupure) ?: panne
-                }
-            }
+            jeton.appeler { mesuree(mesure) { requete(it) } }
         } catch (panne: ServerException.Unreachable) {
             // Le réseau a changé : le serveur n'y est pour rien (C7).
             throw if (moyens.liaison.value != avant) ArretDuCatalogue(Arret.RESEAU) else panne
         }
+    }
+
+    /**
+     * Une réponse en erreur se coupe aussi, et garde alors son statut : la
+     * coupure passe avant lui, et avant le second essai sur un jeton refusé.
+     */
+    private suspend fun <T> mesuree(mesure: MesureDeRequete, requete: suspend () -> T): T = try {
+        requete()
+    } catch (panne: ServerException) {
+        throw arretDe(mesure.coupure) ?: panne
     }
 
     /** Coupée par sa propre mesure, une requête n'a pas échoué. */
