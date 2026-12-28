@@ -265,6 +265,24 @@ internal class AccordDuCatalogueTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `une reponse en erreur trop lourde ouvre la demande, comme une reponse ordinaire`() = eprouver {
+        serveur.remplir(3)
+        serveur.avant = {
+            if ("folders" in it.path!!) {
+                FauxServeurDuCatalogue.json("\"${bruit(1, 3_000_000)}\"").setResponseCode(500)
+            } else {
+                null
+            }
+        }
+
+        val demande = estimer()
+
+        assertNull(demande.titres)
+        assertEquals(5_000_000L, demande.plafond)
+        assertNull(releve.memoire.value.panne)
+    }
+
+    @Test
     fun `une estimation en panne ne s'ouvre pas, et Reessayer la relance`() = eprouver {
         serveur.remplir(3)
         liaisons.value = FACTUREE
