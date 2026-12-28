@@ -35,6 +35,7 @@ class FauxMediaStore : ContentProvider() {
     ): Cursor = MatrixCursor(COLONNES).apply {
         // Jugé à l'arrivée de la requête : un accord donné pendant qu'elle est retenue ne la concerne pas.
         val refuse = garde && context!!.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) != PERMISSION_GRANTED
+        demandee = true
         // Bornée : une lecture qu'on oublierait de libérer doit faire échouer
         // le test, pas le figer — ni rendre les morceaux comme si de rien
         // n'était. L'application attrape l'échec de la requête et tient la
@@ -94,6 +95,11 @@ class FauxMediaStore : ContentProvider() {
         @Volatile
         private var garde = false
 
+        /** Vrai dès qu'une requête est arrivée, et que son accès est jugé, depuis [installer]. */
+        @Volatile
+        var demandee = false
+            private set
+
         @Volatile
         private var retenue = CountDownLatch(0)
 
@@ -125,6 +131,7 @@ class FauxMediaStore : ContentProvider() {
          */
         fun installer(songs: List<Song>) {
             morceaux = songs
+            demandee = false
             Robolectric.setupContentProvider(FauxMediaStore::class.java, MediaStore.AUTHORITY)
         }
 

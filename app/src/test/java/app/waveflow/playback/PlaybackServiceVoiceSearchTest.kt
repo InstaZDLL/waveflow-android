@@ -392,12 +392,9 @@ class PlaybackServiceVoiceSearchTest {
         demarrerLeService(attendreLaBibliotheque = false)
         val controleur = controleurConnecte()
         val phrase = controleur.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
-        repeat(ECOULEMENTS) {
-            ecouler()
-            Thread.sleep(PAUSE_MS)
-        }
+        attendre("la requête partie sans l'accès") { FauxMediaStore.demandee }
 
-        // La requête en cours est partie sans l'accès : elle ne rendra rien.
+        // Elle est retenue, et ne rendra rien.
         shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
         FauxMediaStore.liberer()
 
