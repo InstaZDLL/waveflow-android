@@ -2,8 +2,9 @@
 
 Règles arrêtées **avant le code**, comme celles des données personnelles
 (`docs/donnees-personnelles.md`) et des playlists du serveur
-(`docs/playlists-du-serveur.md`). Du découpage en lots, **BU1, le tri commun, et
-BU2, la copie du catalogue, sont construits** ; « Ce qu'Android a aujourd'hui »
+(`docs/playlists-du-serveur.md`). Du découpage en lots, **BU1, le tri commun, BU2,
+la copie du catalogue, et BU3, le filtre et les listes mêlées, sont
+construits** ; « Ce qu'Android a aujourd'hui »
 décrit l'état d'avant.
 Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver par un test,
 et donne sa raison. Une règle qui change se change ici d'abord.
@@ -1062,7 +1063,14 @@ l'un d'eux ne s'y reconnaîtra pas.
 **C3. Un artiste crédité seulement comme compositeur, producteur ou autre
 reste dans la copie**, comme dans `/api/v2/artists`. Son nombre de titres ne
 compte que ses crédits d'artiste : il peut être nul. La raison : la liste du
-serveur les montre ; les écarter est un choix d'affichage, qui revient à BU3.
+serveur les montre ; les écarter est un choix d'affichage. **La vue Artistes ne
+montre pas ceux qui n'ont aucun titre à eux** (28/12, BU3). La raison : leur
+ligne dirait « 0 titre », et l'appareil, qui déduit ses artistes de ses
+titres, n'en a jamais. C'est un écart avec le bureau, lu au commit
+`903691e52` : sa moitié locale demande un titre (`track_artist`), sa moitié
+serveur liste tout `remote_artist`, sans raison écrite. Un artiste d'album
+sans titre crédité à son nom n'y est donc pas non plus ; ses albums restent
+dans la vue Albums.
 
 **C4. Rien dans la copie ne cite un absent.** Un album sans plus aucun titre
 sort de la copie à la fin de la relève, puisque le serveur n'annonce pas sa
@@ -1091,6 +1099,63 @@ réseau arrive. Une relève en panne se retente aussi d'elle-même sur un autre
 réseau, jamais sur celui où elle a échoué. L'estimation, elle, ne repart que
 sur « Réessayer » : sa confirmation ne doit pas s'ouvrir longtemps après
 l'appui.
+
+### Les écrans tels qu'ils sont construits
+
+Ajouté le 28/12 avec le lot BU3 (lot 36), là où le code a demandé une règle
+de plus.
+
+**E1. Le filtre est un menu**, à côté de celui du tri, replié sur la valeur
+choisie. La raison : trois pastilles de plus, sous les six du sélecteur, ne
+tiennent pas à côté d'un compte et d'un tri sur un téléphone. À grande police
+ou sur un écran étroit, la rangée passe à la ligne au lieu de couper ce qui
+est choisi.
+
+**E2. La copie se lit à la première ouverture d'Albums, d'Artistes ou de
+Titres**, pas au démarrage, puis se tient à jour : un retour sur la liste la
+retrouve telle quelle. L'appareil se montre toujours d'abord ; les lignes du
+serveur s'y ajoutent quand elles sont prêtes, même si la copie a été lue la
+première. **La limite** : après la mort du processus, une position restaurée
+au-delà des lignes de l'appareil retombe sur la dernière d'entre elles. La
+raison : U13, le serveur ne retarde jamais l'appareil.
+
+**E3. Un état ne se montre que sous sa session.** Le filtre, les listes et
+l'avis se publient ensemble, avec la session dont ils viennent, et l'écran
+compare cette session à celle du moment juste avant de dessiner. Une
+reconnexion au même compte est une autre session. La raison : l'état suivant
+se calcule encore quand la session change, et l'ancien resterait le temps d'une
+image (U7).
+
+**E4. L'effacement des données d'un compte garde son filtre.** C'est un réglage
+de l'application, pas une donnée reçue du serveur.
+
+**E5. Les états de l'avis que U13 ne nommait pas** :
+
+- la copie que le téléphone n'a pas pu lire ou écrire : « La copie du
+  catalogue ne se lit pas, ou ne s'écrit pas, sur ce téléphone. », avec
+  « Réessayer » ;
+- l'estimation en cours : « Volume du catalogue en cours d'estimation… ».
+  Sans elle, l'appui sur « Relever maintenant » n'aurait aucun effet visible ;
+- un relevé dû qui a déjà un réseau non facturé, après trois essais sans
+  suite (U15) : « Catalogue du serveur incomplet », avec « Réessayer ». Lui
+  promettre un Wi-Fi qu'il a serait faux ;
+- un relevé accepté qui a perdu son réseau : « La lecture du catalogue
+  reprendra au retour du réseau. » Tout réseau lui convient ;
+- plusieurs bibliothèques rejointes se nomment dans une même phrase ;
+- une relève par le flux ne se dit pas, sauf la toute première, qui lit la
+  liste des bibliothèques : « Catalogue du serveur en cours de lecture… ».
+
+**E6. Une demande remplacée ne s'annonce pas.** Un accord donné à une demande
+qui n'est plus la bonne ne lance rien et ne dit rien : la demande qui l'a
+remplacée se montre à sa place, avec ses volumes. Écarter la confirmation, par
+« Annuler » ou à côté d'elle, la refuse.
+
+**E7. L'appareil en échec ne cache pas le serveur.** Sous « Tout », le message
+d'échec et son « Réessayer » se posent au-dessus des lignes du serveur. Un
+appareil sans musique ne dit rien si le serveur a de quoi montrer.
+
+**E8. Un titre du serveur a le menu qu'il a dans la pastille Serveur** :
+favori, note, playlist du serveur, partage.
 
 ### La provenance et l'appui
 
@@ -1221,7 +1286,7 @@ les trois listes par la même règle. Éprouvé sur la JVM, sur les cas du
 bureau.
 
 **BU2. La copie du catalogue** (gros, données seulement). *Construit le
-27/12 (lot 35) ; les écrans attendent BU3.* Les tables sous la
+27/12 (lot 35).* Les tables sous la
 clé du compte, dans leur propre base (C1), le premier relevé par
 `/albums`, `/artists` et `/songs` sur un réseau non facturé, le relevé lancé à la main sur tout
 réseau, l'estimation de son volume, son plafond de transfert compté en
@@ -1231,7 +1296,8 @@ octets compressés et ses pages taillées sur ce qui reste, la reprise par
 par `MockWebServer` et un vrai Room, comme la relève du lot A de la
 vague 7 ; le plafond, par des réponses gzip de taille connue.
 
-**BU3. Le filtre et les listes mêlées** (moyen). Le filtre gardé par compte
+**BU3. Le filtre et les listes mêlées** (moyen). *Construit le 28/12
+(lot 36).* Le filtre gardé par compte
 (U1 à U7), les listes mêlées et triées (U10 à U12), l'avis et l'attente du
 premier relevé, avec « Relever maintenant », sa confirmation et la
 nouvelle demande au plafond (U13, U14), l'avis d'une bibliothèque rejointe
