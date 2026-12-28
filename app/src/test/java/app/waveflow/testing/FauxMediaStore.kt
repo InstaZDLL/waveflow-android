@@ -33,6 +33,8 @@ class FauxMediaStore : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?,
     ): Cursor = MatrixCursor(COLONNES).apply {
+        // Jugé à l'arrivée de la requête : un accord donné pendant qu'elle est retenue ne la concerne pas.
+        val refuse = garde && context!!.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) != PERMISSION_GRANTED
         // Bornée : une lecture qu'on oublierait de libérer doit faire échouer
         // le test, pas le figer — ni rendre les morceaux comme si de rien
         // n'était. L'application attrape l'échec de la requête et tient la
@@ -42,7 +44,6 @@ class FauxMediaStore : ContentProvider() {
             expiree = message
             error(message)
         }
-        val refuse = garde && context!!.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) != PERMISSION_GRANTED
         if (refuse) return@apply
         morceaux.forEach { song ->
             addRow(

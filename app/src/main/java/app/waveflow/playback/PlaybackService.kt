@@ -230,13 +230,20 @@ class PlaybackService : MediaLibraryService() {
         !isLoading || songs.isNotEmpty() || (sansAcces && !hasAudioPermission())
 
     /**
-     * Voir [bibliothequeLisible]. L'accès a pu être donné depuis la dernière
-     * lecture, sans que rien l'annonce : c'est ici qu'il se relit, avant que la
-     * phrase ne se cherche dans une bibliothèque lue sans lui.
+     * Met [bibliothequeLisible] à jour, à chaque instantané et à chaque phrase.
+     * L'accès a pu être donné pendant la dernière lecture, ou depuis, sans que
+     * rien l'annonce : ce qui a été lu sans lui se relit ici, sans quoi une
+     * phrase attendrait une relecture que personne ne lance.
      */
+    private fun jugerLaBibliotheque() {
+        val library = browseSnapshot.library
+        if (library.sansAcces && hasAudioPermission()) (application as WaveFlowApp).container.libraryStore.load()
+        bibliothequeLisible.value = Unit.takeIf { library.seCherche() }
+    }
+
+    /** Voir [bibliothequeLisible]. */
     private fun bibliothequeLue(): ListenableFuture<Unit> {
-        if (hasAudioPermission()) (application as WaveFlowApp).container.libraryStore.load()
-        bibliothequeLisible.value = Unit.takeIf { browseSnapshot.library.seCherche() }
+        jugerLaBibliotheque()
         return bibliothequeLisible.firstValueAsFuture(artworkScope)
     }
 
@@ -437,7 +444,7 @@ class PlaybackService : MediaLibraryService() {
                 BrowseSnapshot(library, playlists, entries, compte)
             }.collect { snapshot ->
                 browseSnapshot = snapshot
-                bibliothequeLisible.value = Unit.takeIf { snapshot.library.seCherche() }
+                jugerLaBibliotheque()
                 // L'instantané seul ne suffit pas : un navigateur déjà connecté
                 // ne redemande rien de lui-même, il attend qu'on lui dise que
                 // ce qu'il affiche a changé.

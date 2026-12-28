@@ -386,6 +386,26 @@ class PlaybackServiceVoiceSearchTest {
     }
 
     @Test
+    fun `l'acces accorde pendant la premiere lecture ne laisse pas une phrase attendre sans fin`() {
+        FauxMediaStore.exigerLAcces()
+        FauxMediaStore.retenir()
+        demarrerLeService(attendreLaBibliotheque = false)
+        val controleur = controleurConnecte()
+        val phrase = controleur.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
+
+        // La requête en cours est partie sans l'accès : elle ne rendra rien.
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        FauxMediaStore.liberer()
+
+        assertEquals(SessionResult.RESULT_SUCCESS, phrase.attendu("la phrase résolue").resultCode)
+        attendre("l'album dans la file") { idsDe(controleur) == ALBUM_NEVERMIND }
+    }
+
+    @Test
     fun `la permission accordee en ecran partage apres une recreation lance la liaison`() {
         // Recréée, l'activité ne rejoue pas l'intention : la demande attend
         // dans le contrôleur. En écran partagé, l'activité reste visible

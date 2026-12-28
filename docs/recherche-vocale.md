@@ -136,9 +136,9 @@ service, et le MediaStore n'a pas encore répondu : chercher tout de suite ne
 trouverait rien. La résolution attend donc que l'arbre porte une bibliothèque
 lue. L'attente se termine toujours : une lecture faite sans la permission
 audio, vide ou en échec, compte ici pour faite, tant que la permission manque.
-Accordée depuis, la phrase fait relire la bibliothèque si rien ne l'a encore
-fait, et attend cette relecture. Pendant cette
-attente, une piste ou une station touchée se joue sans l'attendre ; une autre
+Accordée depuis, même pendant cette lecture, le service fait relire la
+bibliothèque si rien ne l'a encore fait, et la phrase attend cette relecture.
+Pendant cette attente, une piste ou une station touchée se joue sans l'attendre ; une autre
 phrase l'attend aussi. La dernière demande l'emporte : la phrase du téléphone,
 une fois résolue, ne remplace pas une file demandée après elle, piste, station
 ou phrase.
