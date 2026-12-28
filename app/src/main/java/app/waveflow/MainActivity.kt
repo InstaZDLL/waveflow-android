@@ -192,7 +192,8 @@ class MainActivity : ComponentActivity() {
         // liaison suit donc la permission, quel que soit l'écran : au premier
         // plan, au retour des paramètres système, après une recréation.
         // Le service a pu lire la bibliothèque avant l'accord : elle se relit de
-        // même, que l'écran soit gardé ou non. `load` et `connect` sont idempotents.
+        // même, que l'écran soit gardé ou non, et avant la liaison : la phrase en
+        // attente cherche dans cette relecture-là. `load` et `connect` sont idempotents.
         if (hasAudioPermission()) {
             (application as WaveFlowApp).container.libraryStore.load()
             playerViewModel.connect()

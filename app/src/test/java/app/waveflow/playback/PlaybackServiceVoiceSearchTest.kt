@@ -345,6 +345,31 @@ class PlaybackServiceVoiceSearchTest {
     }
 
     @Test
+    fun `la phrase qui attendait l'acces se cherche dans la bibliotheque relue`() {
+        FauxMediaStore.exigerLAcces()
+        demarrerLeService(attendreLaBibliotheque = false)
+        val temoin = controleurConnecte()
+        // Le service a fini de lire, sans rien voir.
+        temoin.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
+            .attendu("la phrase résolue sans la permission")
+        val activite = Robolectric.buildActivity(MainActivity::class.java, intentionVocale())
+            .also { activites += it }
+            .setup()
+        compose.waitForIdle()
+
+        FauxMediaStore.retenir()
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        activite.pause().stop().restart().resume()
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
+        FauxMediaStore.liberer()
+
+        attendre("l'album dans la file") { idsDe(temoin) == ALBUM_NEVERMIND }
+    }
+
+    @Test
     fun `la permission accordee en ecran partage apres une recreation lance la liaison`() {
         // Recréée, l'activité ne rejoue pas l'intention : la demande attend
         // dans le contrôleur. En écran partagé, l'activité reste visible

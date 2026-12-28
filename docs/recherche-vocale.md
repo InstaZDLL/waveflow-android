@@ -133,7 +133,8 @@ démarrage à froid, la liaison qui porte la demande est aussi celle qui crée l
 service, et le MediaStore n'a pas encore répondu : chercher tout de suite ne
 trouverait rien. La résolution attend donc que l'arbre porte une bibliothèque
 lue. L'attente se termine toujours : une lecture faite sans la permission
-audio, vide ou en échec, compte ici pour faite. Pendant cette
+audio, vide ou en échec, compte ici pour faite. L'accord donné ensuite la
+fait refaire, et une phrase attend alors cette relecture. Pendant cette
 attente, une piste ou une station touchée se joue sans l'attendre ; une autre
 phrase l'attend aussi. La dernière demande l'emporte : la phrase du téléphone,
 une fois résolue, ne remplace pas une file demandée après elle, piste, station
@@ -283,9 +284,9 @@ entière retombe sur R8, et donc ici.
   qu'elle soit accordée, ou par un titre du serveur — garde une bibliothèque
   vide jusqu'à ce que l'application passe au premier plan avec la permission :
   elle se relit alors, une fois, quel que soit l'écran. Une demande reçue avant
-  la fin de cette relecture ne trouve rien (R9) : R11 n'attend que la première
-  lecture. La navigation dans la voiture partage ce vide, indépendamment de la
-  recherche.
+  le début de cette relecture ne trouve rien (R9) ; qu'une phrase puisse encore
+  passer entre l'accord et ce début n'est pas éprouvé. La navigation dans la
+  voiture partage ce vide, indépendamment de la recherche.
 - **Non éprouvé** : la commande réservée aux contrôleurs de confiance (R10).
   Ceux des tests ont l'UID de l'application, et le sont tous. L'effet de R16 ne
   s'éprouve pas non plus : un test tient la ligne du manifeste, rien d'autre. De

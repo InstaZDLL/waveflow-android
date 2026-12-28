@@ -12,6 +12,7 @@ import app.waveflow.data.PlayHistoryRepository
 import app.waveflow.data.PreferencesStore
 import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.data.remote.cleDuCompte
+import app.waveflow.model.Library
 import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamRendering
 import app.waveflow.playback.audio.ChaineAudio
@@ -117,11 +118,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * `Unit` dès que [browseSnapshot] porte une bibliothèque lue, en échec, ou
-     * lue sans la permission : la lecture se termine alors elle aussi. Une demande
-     * vocale l'attend (R11 de `docs/recherche-vocale.md`).
+     * `Unit` quand une phrase peut se chercher dans [browseSnapshot] : voir
+     * [seCherche]. Une demande vocale l'attend (R11 de `docs/recherche-vocale.md`).
      */
-    private val premiereLecture = MutableStateFlow<Unit?>(null)
+    private val bibliothequeLisible = MutableStateFlow<Unit?>(null)
 
     /**
      * Le rendu de la qualité choisie sur le réseau du moment, `null` tant que le
@@ -219,8 +219,15 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun renduDemande(): ListenableFuture<StreamRendering> = rendu.firstValueAsFuture(artworkScope)
 
-    /** Voir [premiereLecture]. */
-    private fun bibliothequeLue(): ListenableFuture<Unit> = premiereLecture.firstValueAsFuture(artworkScope)
+    /**
+     * Lue, en échec, ou lue sans la permission : rien de plus ne viendra. Une
+     * relecture se cherche dans les morceaux d'avant ; sans eux, elle s'attend,
+     * comme celle que lance l'accord donné après coup.
+     */
+    private fun Library.seCherche() = !isLoading || sansAcces || songs.isNotEmpty()
+
+    /** Voir [bibliothequeLisible]. */
+    private fun bibliothequeLue(): ListenableFuture<Unit> = bibliothequeLisible.firstValueAsFuture(artworkScope)
 
     /**
      * Met la lecture en pause quand la minuterie de veille arrive à échéance.
@@ -419,8 +426,7 @@ class PlaybackService : MediaLibraryService() {
                 BrowseSnapshot(library, playlists, entries, compte)
             }.collect { snapshot ->
                 browseSnapshot = snapshot
-                // Sans la permission, il n'y aura rien de plus à attendre : la lecture se tient pour faite.
-                if (!snapshot.library.isLoading || snapshot.library.sansAcces) premiereLecture.value = Unit
+                bibliothequeLisible.value = Unit.takeIf { snapshot.library.seCherche() }
                 // L'instantané seul ne suffit pas : un navigateur déjà connecté
                 // ne redemande rien de lui-même, il attend qu'on lui dise que
                 // ce qu'il affiche a changé.

@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -229,8 +230,11 @@ internal class BibliothequeUnifieeTest : BancDuCatalogue() {
         val suivi = launch(Dispatchers.Unconfined) { modele.etat.collect { vus += it } }
 
         accorde = true
-        lecture = morceaux.filterNotNull()
+        val suite = CompletableDeferred<Unit>()
+        lecture = morceaux.filterNotNull().onStart { suite.await() }
         modele.onAudioAccessGranted()
+        attendre { it.listes.appareil.isLoading && !it.listes.appareil.sansAcces }
+        suite.complete(Unit)
         attendre { it.titres().size == 5 }
         suivi.cancel()
 

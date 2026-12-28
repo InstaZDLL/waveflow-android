@@ -242,6 +242,7 @@ class LibraryStoreTest {
         advanceUntilIdle()
         assertTrue(store.library.value.isLoading)
         assertEquals("celle-ci se fait avec l'accès", false, store.library.value.sansAcces)
+        assertTrue("les lignes du serveur restent sous « Tout »", store.library.value.relecture)
 
         appareil.suite.complete(Unit)
         advanceUntilIdle()
