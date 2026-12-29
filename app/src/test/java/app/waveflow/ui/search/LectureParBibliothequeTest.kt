@@ -6,6 +6,7 @@ import app.waveflow.model.RemoteSearchResults
 import app.waveflow.testing.albumCopie
 import app.waveflow.testing.titreCopie
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -15,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** La recherche du serveur, une requête par bibliothèque sans copie (`docs/bibliotheque-unifiee.md`, U21). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class LectureParBibliothequeTest {
 
     private val demandes = mutableListOf<PageDeRecherche>()

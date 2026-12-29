@@ -66,7 +66,7 @@ internal class LectureParBibliotheque(
                 }
             }.awaitAll()
         }
-        aLire.zip(pages) { source, page ->
+        for ((source, page) in aLire.zip(pages)) {
             source.titres.ajouter(page.songs, limite)
             source.albums.ajouter(page.albums, limite)
             source.artistes.ajouter(page.artists, limite)
