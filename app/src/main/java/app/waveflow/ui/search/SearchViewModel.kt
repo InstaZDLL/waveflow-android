@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 
 /** Où l'on cherche : ce que [listes] montrent sous [source], pour [session]. */
 data class Fonds(val session: SessionDesignee?, val source: FiltreDeSource, val listes: ListesMelees)
@@ -67,7 +68,7 @@ data class ReponseDuServeur(
  *
  * @param etat les listes de la Bibliothèque : la recherche n'en range pas d'autres.
  * @param demander une page de recherche du serveur, sous la session dite et aucune autre.
- * @param calcul le fil des clés et des comparaisons, jamais le fil principal.
+ * @param calcul le fil des clés, des comparaisons et de la fonte des pages, jamais le fil principal.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchViewModel(
@@ -108,16 +109,23 @@ class SearchViewModel(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     /**
-     * La réponse du serveur, gardée tant que rien n'en change la demande :
-     * ouvrir un album trouvé puis revenir retrouve ses pages.
-     *
-     * Rien ne part tant que l'écran n'est pas ouvert : une requête restée dans
-     * le champ se relancerait sinon à chaque connexion.
+     * Ce qui est à demander maintenant, `null` tant que l'écran n'est pas
+     * ouvert : une requête restée dans le champ se relancerait sinon à chaque
+     * connexion.
      */
-    val reponse: StateFlow<ReponseDuServeur?> =
+    private val voulues: StateFlow<Voulue?> =
         combine(etat, _query, sansPermission, appuyee, ouverte) { bibliotheque, requete, sans, appui, vue ->
             if (vue) voulue(bibliotheque, requete, sans, appui) else null
         }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * La réponse du serveur, gardée tant que rien n'en change la demande :
+     * ouvrir un album trouvé puis revenir retrouve ses pages. L'écran quitté
+     * n'en change donc rien.
+     */
+    val reponse: StateFlow<ReponseDuServeur?> =
+        voulues
             .filterNotNull()
             .distinctUntilChanged()
             .flatMapLatest { (demande, parAppui) ->
@@ -144,6 +152,7 @@ class SearchViewModel(
     /**
      * Le délai de grâce est dans ce flux, et non avant : une frappe annule
      * aussitôt l'attente comme l'appel en cours. Un appui, lui, n'attend pas.
+     * Chaque page refond toutes celles d'avant : c'est le travail de [calcul].
      */
     private fun interroger(demande: DemandeAuServeur, attendre: Boolean): Flow<ReponseDuServeur?> = flow {
         val lecture = LectureParBibliotheque(demande.requete, demande.bibliotheques, CATALOG_PAGE_SIZE) {
@@ -153,12 +162,14 @@ class SearchViewModel(
         emit(reponse)
         if (attendre) {
             delay(DELAI_DE_FRAPPE_MS)
-            // L'écran a pu se quitter pendant l'attente : la demande part à son retour.
-            val _ = ouverte.first { it }
+            // L'écran a pu se quitter pendant l'attente : la demande part à son
+            // retour, si elle est encore voulue. Guetter le seul retour la ferait
+            // partir avant que celle qui la remplace ne l'annule.
+            val _ = voulues.first { it?.demande == demande }
         }
         while (true) {
             reponse = try {
-                reponse.copy(trouve = lecture.lireLaSuite(), enCours = false)
+                reponse.copy(trouve = withContext(calcul) { lecture.lireLaSuite() }, enCours = false)
             } catch (annulation: CancellationException) {
                 throw annulation
             } catch (panne: Exception) {

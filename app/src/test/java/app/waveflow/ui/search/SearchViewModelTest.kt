@@ -8,6 +8,7 @@ import app.waveflow.data.remote.SessionDesignee
 import app.waveflow.model.FiltreDeSource
 import app.waveflow.model.Library
 import app.waveflow.model.RemoteSearchResults
+import app.waveflow.model.RemoteSong
 import app.waveflow.testing.MainDispatcherRule
 import app.waveflow.testing.SESSION_DE_TEST
 import app.waveflow.testing.copieDe
@@ -18,10 +19,12 @@ import app.waveflow.ui.library.LectureDeLaCopie
 import app.waveflow.ui.library.ListesMelees
 import app.waveflow.ui.search.SearchViewModel.Companion.DELAI_DE_FRAPPE_MS
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -35,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.coroutines.CoroutineContext
 
 /** Ce que la recherche demande, à qui, et quand (`docs/bibliotheque-unifiee.md`, U19 à U21). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -68,17 +72,20 @@ class SearchViewModelTest {
     private fun page(nombre: Int, depuis: Int = 0) =
         RemoteSearchResults(songs = List(nombre) { titreCopie("t${depuis + it}", "T%04d".format(depuis + it)).titre })
 
-    private fun modele() = SearchViewModel(
+    private fun modele(calcul: CoroutineDispatcher = mainDispatcherRule.dispatcher) = SearchViewModel(
         etats,
         demander = { session, page ->
             demandes += session to page
             servir(page)
         },
-        calcul = mainDispatcherRule.dispatcher,
+        calcul = calcul,
     )
 
-    private fun eprouver(essai: suspend TestScope.(SearchViewModel) -> Unit) = runTest(mainDispatcherRule.dispatcher) {
-        val modele = modele()
+    private fun eprouver(
+        calcul: CoroutineDispatcher = mainDispatcherRule.dispatcher,
+        essai: suspend TestScope.(SearchViewModel) -> Unit,
+    ) = runTest(mainDispatcherRule.dispatcher) {
+        val modele = modele(calcul)
         val suivi = launch(UnconfinedTestDispatcher(testScheduler)) { modele.trouvaille.collect {} }
         modele.ecranOuvert(true)
         essai(modele)
@@ -335,5 +342,78 @@ class SearchViewModelTest {
         laisserFinir()
 
         assertEquals(1, demandes.size)
+    }
+
+    @Test
+    fun `une demande retenue ne part pas au retour si le filtre est passe a appareil`() =
+        rienNePartAuRetour(etat(FiltreDeSource.Appareil))
+
+    @Test
+    fun `une demande retenue ne part pas au retour si tout a ete copie`() =
+        rienNePartAuRetour(etat(FiltreDeSource.Serveur, b1))
+
+    /**
+     * L'ordre qui trahit une attente du seul retour : signalé depuis une
+     * coroutine, il réveille l'attente avant que la demande nouvelle ne soit
+     * calculée, et un fil de calcul libre envoie la requête aussitôt.
+     */
+    private fun rienNePartAuRetour(entreTemps: EtatDeLaBibliotheque) = eprouver(FilLibre) { modele ->
+        etats.value = etat(FiltreDeSource.Serveur)
+        modele.onQueryChange("nuit")
+        modele.ecranOuvert(false)
+        laisserFinir()
+
+        etats.value = entreTemps
+        launch(UnconfinedTestDispatcher(testScheduler)) { modele.ecranOuvert(true) }
+        laisserFinir()
+
+        assertTrue("$demandes", demandes.isEmpty())
+        assertNull(modele.reponse.value)
+    }
+
+    @Test
+    fun `chaque page se fond sur le fil de calcul`() = runTest(mainDispatcherRule.dispatcher) {
+        val calcul = FilDeCalcul(StandardTestDispatcher(testScheduler))
+        val lectures = mutableListOf<Boolean>()
+        servir = { demande ->
+            val titres = page(demande.limite, demande.titres).songs
+            RemoteSearchResults(
+                songs = object : AbstractList<RemoteSong>() {
+                    override val size = titres.size
+                    override fun get(index: Int) = titres[index].also { lectures += calcul.enTravail }
+                },
+            )
+        }
+        val modele = modele(calcul)
+        modele.ecranOuvert(true)
+        modele.onQueryChange("nuit")
+        modele.appuyer()
+        runCurrent()
+        modele.suiteDuServeur()
+        runCurrent()
+
+        assertEquals(2, demandes.size)
+        assertEquals(2 * demandes.first().second.limite, modele.trouves)
+        assertEquals("lu hors du fil de calcul", setOf(true), lectures.toSet())
+    }
+
+    /** Un autre fil, que rien n'occupe : ce qu'on lui confie s'exécute aussitôt. */
+    private object FilLibre : CoroutineDispatcher() {
+        override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+    }
+
+    /** Dit si ce qui s'exécute lui a été confié. */
+    private class FilDeCalcul(private val fil: CoroutineDispatcher) : CoroutineDispatcher() {
+        var enTravail = false
+            private set
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) = fil.dispatch(context) {
+            enTravail = true
+            try {
+                block.run()
+            } finally {
+                enTravail = false
+            }
+        }
     }
 }

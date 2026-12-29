@@ -1323,11 +1323,14 @@ dit pas combien il en reste : le compte d'une section s'écrit « 50+ », et
 suivante de toutes les bibliothèques non finies. Les lignes qu'une
 bibliothèque pas encore finie pourrait devancer attendent sa page suivante.
 Une bibliothèque en échec fait échouer la page entière : l'ordre commun serait
-faux sans elle. Les pages lues restent, avec « Réessayer ».
+faux sans elle. Les pages lues restent, avec « Réessayer ». Chaque page refond
+toutes celles d'avant, hors du fil principal, comme le reste (R2).
 
 **R9. La réponse se garde quand on quitte l'écran** : revenir d'un album
 retrouve les mêmes pages, sans nouvel appel. Rien de neuf ne part tant que
-l'écran n'est pas rouvert, pas même la demande qu'un délai de frappe retenait.
+l'écran n'est pas rouvert, pas même la demande qu'un délai de frappe retenait :
+au retour, elle ne part que si elle est encore voulue, sous le filtre et avec
+les copies du moment.
 
 **R10. La file d'un titre de la partie « Sur le serveur »** est celle des
 titres montrés dans cette partie ; celle d'un titre de la liste, les titres
