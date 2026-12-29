@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
+import app.waveflow.model.FiltreDeSource
 import app.waveflow.model.ModeDeGain
 import app.waveflow.model.PlaybackSpeed
 import app.waveflow.model.Prereglage
@@ -364,6 +365,61 @@ class PreferencesStoreTest {
     }
 
     @Test
+    fun `le filtre de source se garde par compte et survit a la relecture`() = runTest {
+        avecUnMagasin {
+            it.setFiltreDeSource(ALICE, FiltreDeSource.Serveur)
+            it.setFiltreDeSource(BRUNO, FiltreDeSource.Appareil)
+        }
+
+        avecUnMagasin {
+            assertEquals(FiltreDeSource.Serveur, it.filtreDeSource(ALICE).first())
+            assertEquals(FiltreDeSource.Appareil, it.filtreDeSource(BRUNO).first())
+            assertEquals("jamais choisi", FiltreDeSource.Tout, it.filtreDeSource("$ALICE-bis").first())
+        }
+    }
+
+    @Test
+    fun `oublier le filtre d'un compte retire sa cle, et rien d'autre`() = runTest {
+        avecUnMagasin {
+            it.setTheme(ThemeChoice.Dark)
+            it.setFiltreDeSource(ALICE, FiltreDeSource.Serveur)
+            it.setFiltreDeSource(BRUNO, FiltreDeSource.Appareil)
+            it.oublierLeFiltre(ALICE)
+        }
+
+        // Le fichier lui-même : une valeur remise à « Tout » y laisserait l'adresse et le compte.
+        val ecrit = fichier.readBytes().toString(Charsets.ISO_8859_1)
+        assertFalse(ALICE in ecrit)
+        assertTrue(BRUNO in ecrit)
+        avecUnMagasin {
+            assertEquals(FiltreDeSource.Appareil, it.filtreDeSource(BRUNO).first())
+            assertEquals(ThemeChoice.Dark, it.preferences.first().theme)
+        }
+    }
+
+    @Test
+    fun `un filtre qui ne s'oublie pas le dit a l'appelant`() = runTest {
+        val panne = runCatching { magasinIncapableDEcrire().oublierLeFiltre(ALICE) }.exceptionOrNull()
+
+        assertTrue("$panne", panne is IOException)
+    }
+
+    @Test
+    fun `un filtre de source inconnu ou d'un autre type montre tout`() = runTest {
+        // Une version plus récente ne doit pas cacher la moitié de la bibliothèque (U2).
+        val inconnu = magasinFige(preferencesOf(stringPreferencesKey("source_filter:$ALICE") to "Voisins"))
+        val illisible = magasinFige(preferencesOf(floatPreferencesKey("source_filter:$ALICE") to 1f))
+
+        assertEquals(FiltreDeSource.Tout, inconnu.filtreDeSource(ALICE).first())
+        assertEquals(FiltreDeSource.Tout, illisible.filtreDeSource(ALICE).first())
+    }
+
+    @Test
+    fun `un filtre de source qui ne s'ecrit pas ne fait pas tomber l'appelant`() = runTest {
+        magasinIncapableDEcrire().setFiltreDeSource(ALICE, FiltreDeSource.Serveur)
+    }
+
+    @Test
     fun `un profil par reseau inconnu du fichier retombe sur son defaut`() = runTest {
         val magasin = magasinFige(
             preferencesOf(
@@ -498,5 +554,10 @@ class PreferencesStoreTest {
     @Test
     fun `un egaliseur qui ne s'ecrit pas ne fait pas tomber l'appelant`() = runTest {
         magasinIncapableDEcrire().updateEqualizer { it.avecActif(true) }
+    }
+
+    private companion object {
+        const val ALICE = "https://musique.test#alice"
+        const val BRUNO = "https://musique.test#bruno"
     }
 }

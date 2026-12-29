@@ -1,7 +1,9 @@
 package app.waveflow.testing
 
+import android.Manifest
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -10,6 +12,7 @@ import app.waveflow.model.Song
 import org.robolectric.Robolectric
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Un MediaStore qui connaît quelques morceaux.
@@ -31,6 +34,9 @@ class FauxMediaStore : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?,
     ): Cursor = MatrixCursor(COLONNES).apply {
+        // Jugé à l'arrivée de la requête : un accord donné pendant qu'elle est retenue ne la concerne pas.
+        val refuse = garde && context!!.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) != PERMISSION_GRANTED
+        if (refuse) refusees.incrementAndGet() else servies.incrementAndGet()
         // Bornée : une lecture qu'on oublierait de libérer doit faire échouer
         // le test, pas le figer — ni rendre les morceaux comme si de rien
         // n'était. L'application attrape l'échec de la requête et tient la
@@ -40,6 +46,7 @@ class FauxMediaStore : ContentProvider() {
             expiree = message
             error(message)
         }
+        if (refuse) return@apply
         morceaux.forEach { song ->
             addRow(
                 arrayOf<Any?>(
@@ -87,6 +94,15 @@ class FauxMediaStore : ContentProvider() {
         private var morceaux: List<Song> = emptyList()
 
         @Volatile
+        private var garde = false
+
+        /** Les requêtes arrivées sans l'accès que [exigerLAcces] demande, comptées avant d'être retenues. */
+        val refusees = AtomicInteger()
+
+        /** Les autres, comptées de même. */
+        val servies = AtomicInteger()
+
+        @Volatile
         private var retenue = CountDownLatch(0)
 
         @Volatile
@@ -106,6 +122,11 @@ class FauxMediaStore : ContentProvider() {
             retenue.countDown()
         }
 
+        /** Ne rend plus rien, sans échouer, tant que la permission audio manque : comme le vrai. */
+        fun exigerLAcces() {
+            garde = true
+        }
+
         /**
          * Installe le fournisseur avec [songs]. À appeler **avant** que
          * l'application ne lise la bibliothèque — avant de créer le service.
@@ -121,6 +142,9 @@ class FauxMediaStore : ContentProvider() {
          */
         fun vider() {
             morceaux = emptyList()
+            garde = false
+            refusees.set(0)
+            servies.set(0)
             liberer()
             val message = expiree
             expiree = null

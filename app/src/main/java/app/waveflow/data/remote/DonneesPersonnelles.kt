@@ -335,6 +335,23 @@ class DonneesPersonnelles(
             file.mettreEnFile(compte, ecriture)
         }
 
+    /**
+     * Écrit par [regler] un réglage du compte de [demandee], la session que
+     * l'écran montrait au toucher. Sous le même verrou que l'effacement : le
+     * réglage s'écrit avant lui, qui le retire, ou jamais, sa session étant
+     * fermée (E4 de `docs/bibliotheque-unifiee.md`).
+     *
+     * @return faux si [demandee] n'est plus la session ouverte.
+     */
+    suspend fun reglerSous(demandee: SessionDesignee, regler: suspend () -> Unit): Boolean = bascule.withLock {
+        if (session.designee() != demandee) {
+            Log.i(TAG, "Réglage d'une session qui n'est plus ouverte")
+            return@withLock false
+        }
+        regler()
+        true
+    }
+
     /** Vrai si [compte] est encore le compte ouvert ; à lire sous [bascule]. */
     private fun estOuvert(compte: String, entite: EntiteDuServeur): Boolean =
         (compteDe(session.session.value) == compte).also {

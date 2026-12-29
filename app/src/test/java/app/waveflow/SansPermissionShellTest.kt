@@ -2,9 +2,13 @@ package app.waveflow
 
 import android.app.Application
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.provider.MediaStore
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,11 +17,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import app.waveflow.testing.FauxServeurDuCatalogue
 import kotlinx.coroutines.runBlocking
-import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -26,41 +28,40 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
 
 /**
- * La vue Playlists sans la permission audio, dans la vraie coquille de
- * [MainActivity] (`docs/playlists-du-serveur.md`, PL1) : sans compte, la porte
- * entière, comme les autres vues ; un compte ouvert garde sa section du
- * serveur, et l'invite ne prend que la place des playlists de l'appareil.
+ * La bibliothèque sans la permission audio, dans la vraie coquille de
+ * [MainActivity] (`docs/playlists-du-serveur.md`, PL1 ;
+ * `docs/bibliotheque-unifiee.md`, U6) : sans compte, la porte entière ; un
+ * compte ouvert garde ce qui vient du serveur, et l'invite ne prend que la
+ * place de l'appareil.
  *
  * La vue s'atteint comme sur un appareil sans la permission : par les
  * réglages, la vue Serveur, puis son sélecteur.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
-class PlaylistsSansPermissionShellTest {
+class SansPermissionShellTest {
 
     @get:Rule
     val compose = createEmptyComposeRule()
 
     private val app: Application = ApplicationProvider.getApplicationContext()
     private var activite: ActivityController<MainActivity>? = null
-    private lateinit var server: MockWebServer
+    private val catalogue = FauxServeurDuCatalogue()
+    private val server get() = catalogue.web
 
     @Before
     fun setUp() {
-        server = MockWebServer()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.requestUrl!!.encodedPath == "/api/v2/auth/login") {
-                    MockResponse().setBody(CONNEXION)
-                } else {
-                    MockResponse().setResponseCode(404)
-                }
+        catalogue.remplir(3)
+        catalogue.avant = { request ->
+            MockResponse().setBody(CONNEXION).takeIf { request.requestUrl!!.encodedPath == "/api/v2/auth/login" }
         }
-        server.start()
+        catalogue.demarrer()
     }
 
     @After
@@ -73,6 +74,16 @@ class PlaylistsSansPermissionShellTest {
     }
 
     private val estUnOnglet = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+    /** Un réseau non facturé : le premier relevé du catalogue part sans rien demander. */
+    private fun surUnReseauLibre() {
+        val connectivite = app.getSystemService(ConnectivityManager::class.java)
+        val reseau = connectivite.activeNetwork!!
+        val libre = ShadowNetworkCapabilities.newInstance()
+        shadowOf(libre).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        shadowOf(connectivite).setNetworkCapabilities(reseau, libre)
+        shadowOf(connectivite).networkCallbacks.forEach { it.onCapabilitiesChanged(reseau, libre) }
+    }
 
     private fun present(texte: String) = compose.onAllNodesWithText(texte).fetchSemanticsNodes().isNotEmpty()
 
@@ -101,6 +112,40 @@ class PlaylistsSansPermissionShellTest {
         // La section, et l'invite à la place des seules playlists de l'appareil.
         assertEquals(true, present("Aucune playlist sur ce compte."))
         assertEquals(true, present("Autoriser l'accès"))
+    }
+
+    @Test
+    fun `sans permission, un compte ouvert garde les titres du serveur sous l'invite, sans scan`() {
+        activite = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithText("Se connecter à un serveur").performScrollTo().performClick()
+        val titres = hasText("Titres") and estUnOnglet
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(titres).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(titres).performClick()
+        compose.waitForIdle()
+
+        // Sans compte : la porte entière, sans le sélecteur.
+        assertEquals(true, present("Autoriser l'accès"))
+        compose.onNode(titres).assertDoesNotExist()
+
+        surUnReseauLibre()
+        val container = (app as WaveFlowApp).container
+        runBlocking {
+            container.serverSessionRepository.connect(server.url("/").toString().trimEnd('/'), "alice", "secret")
+        }
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(titres).fetchSemanticsNodes().isNotEmpty() }
+
+        // La copie se relève puis se lit : c'est l'ouverture de la vue qui le demande.
+        compose.waitUntil(TIMEOUT_MS) { present("Titre b1-t00000") }
+        assertEquals(true, present("Autoriser l'accès"))
+        assertEquals("sans filtre", 0, compose.onAllNodes(hasContentDescription("Source")).fetchSemanticsNodes().size)
+        // Ni scan, qui commence par observer le MediaStore, ni liaison au lecteur.
+        val observateurs = shadowOf(
+            app.contentResolver,
+        ).getContentObservers(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+        assertEquals("le scan ne part pas", 0, observateurs.size)
+        assertEquals("le lecteur ne se lie pas", 0, shadowOf(app).boundServiceConnections.size)
     }
 
     private companion object {

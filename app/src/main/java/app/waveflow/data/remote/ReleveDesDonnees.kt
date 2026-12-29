@@ -32,12 +32,15 @@ import kotlinx.coroutines.sync.withLock
  *
  * @param effacerLaCopie efface la copie du catalogue d'un compte, qui a sa
  *   propre base (C1 de `docs/bibliotheque-unifiee.md`) ; aucune par défaut.
+ * @param effacerLesReglages retire ce que les réglages gardent d'un compte (E4
+ *   de la même note) ; rien par défaut.
  */
 class ReleveDesDonnees(
     private val dao: DonneesPersoDao,
     private val api: SynchroApi,
     private val session: ServerSessionRepository,
     private val effacerLaCopie: suspend (compte: String) -> Unit = {},
+    private val effacerLesReglages: suspend (compte: String) -> Unit = {},
 ) {
 
     /** Ce qui relance une relève (D10). Un seul réveil en attente suffit. */
@@ -98,30 +101,31 @@ class ReleveDesDonnees(
      * de ce compte en cours ne réécrit pas ce qu'elle a lu avant : elle le
      * jette (D6).
      *
-     * Deux bases, donc deux transactions : la copie du catalogue d'abord, le
-     * reste ensuite, même si la copie refuse. Une panne de l'une repart alors
-     * vers l'appelant, et l'effacement entier reste à reprendre (D8 ter) :
-     * effacer deux fois ne coûte rien.
+     * Deux bases et un fichier de réglages, donc trois écritures : la copie du
+     * catalogue, les réglages, puis le reste, même si l'un d'eux refuse. Une
+     * panne repart alors vers l'appelant, et l'effacement entier reste à
+     * reprendre (D8 ter) : effacer deux fois ne coûte rien.
      */
     suspend fun effacerLeCompte(compte: String) {
         verrou.withLock {
             effacements[compte] = (effacements[compte] ?: 0) + 1
-            val panne = panneDeLaCopie(compte)
+            val copie = panneDe("Copie du catalogue") { effacerLaCopie(compte) }
+            val reglages = panneDe("Réglages du compte") { effacerLesReglages(compte) }
             dao.effacerLeCompte(compte)
-            panne?.let { throw it }
+            (copie ?: reglages)?.let { throw it }
         }
     }
 
-    /** Efface la copie de [compte]. @return la panne, en [SQLiteException], celle que la reprise attend. */
-    private suspend fun panneDeLaCopie(compte: String): SQLiteException? = try {
-        effacerLaCopie(compte)
+    /** Lance [effacer]. @return sa panne, en [SQLiteException], celle que la reprise attend. */
+    private suspend fun panneDe(quoi: String, effacer: suspend () -> Unit): SQLiteException? = try {
+        effacer()
         null
     } catch (annule: CancellationException) {
         throw annule
     } catch (panne: SQLiteException) {
         panne
     } catch (panne: Exception) {
-        SQLiteException("Copie du catalogue non effacée", panne)
+        SQLiteException("$quoi : non effacé", panne)
     }
 
     /** Le nombre d'effacements de [compte], à lire avant une requête dont la réponse se range sous lui (D8 bis). */

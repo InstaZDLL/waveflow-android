@@ -324,6 +324,88 @@ class PlaybackServiceVoiceSearchTest {
     }
 
     @Test
+    fun `un service demarre sans la permission relit la bibliotheque une fois l'acces accorde`() {
+        FauxMediaStore.exigerLAcces()
+        demarrerLeService(attendreLaBibliotheque = false)
+        // R11 : sans la permission, la phrase se résout quand même, sur un arbre vide.
+        val phrase = controleurConnecte().sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
+        phrase.attendu("la phrase résolue sans la permission")
+        assertEquals(0, pistesDeLArbre())
+        val activite = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN))
+            .also { activites += it }
+            .setup()
+        compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.waitForIdle()
+
+        // Accordée dans les paramètres système, et retour sur un écran non gardé.
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        activite.pause().stop().restart().resume()
+
+        attendre("les morceaux de l'appareil dans l'arbre") { pistesDeLArbre() == BIBLIOTHEQUE.size }
+    }
+
+    @Test
+    fun `la phrase qui attendait l'acces se cherche dans la bibliotheque relue`() {
+        FauxMediaStore.exigerLAcces()
+        demarrerLeService(attendreLaBibliotheque = false)
+        val temoin = controleurConnecte()
+        // Le service a fini de lire, sans rien voir.
+        temoin.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
+            .attendu("la phrase résolue sans la permission")
+        val activite = Robolectric.buildActivity(MainActivity::class.java, intentionVocale())
+            .also { activites += it }
+            .setup()
+        compose.waitForIdle()
+
+        FauxMediaStore.retenir()
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        activite.pause().stop().restart().resume()
+        repeat(ECOULEMENTS) {
+            ecouler()
+            Thread.sleep(PAUSE_MS)
+        }
+        FauxMediaStore.liberer()
+
+        attendre("l'album dans la file") { idsDe(temoin) == ALBUM_NEVERMIND }
+    }
+
+    @Test
+    fun `une phrase dite apres l'accord fait relire la bibliotheque d'un service demarre sans lui`() {
+        FauxMediaStore.exigerLAcces()
+        demarrerLeService(attendreLaBibliotheque = false)
+        val controleur = controleurConnecte()
+        controleur.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
+            .attendu("la phrase résolue sans la permission")
+
+        // Aucun écran ne revient au premier plan : rien d'autre ne relit.
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        val phrase = controleur.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
+
+        assertEquals(SessionResult.RESULT_SUCCESS, phrase.attendu("la phrase résolue").resultCode)
+        attendre("l'album dans la file") { idsDe(controleur) == ALBUM_NEVERMIND }
+    }
+
+    @Test
+    fun `l'acces accorde pendant la premiere lecture ne laisse pas une phrase attendre sans fin`() {
+        FauxMediaStore.exigerLAcces()
+        FauxMediaStore.retenir()
+        demarrerLeService(attendreLaBibliotheque = false)
+        val controleur = controleurConnecte()
+        val phrase = controleur.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
+        attendre("la requête partie sans l'accès") { FauxMediaStore.refusees.get() == 1 }
+        assertEquals("aucune autre avant l'accord", 0, FauxMediaStore.servies.get())
+
+        // Elle est retenue, et ne rendra rien.
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        FauxMediaStore.liberer()
+
+        assertEquals(SessionResult.RESULT_SUCCESS, phrase.attendu("la phrase résolue").resultCode)
+        assertEquals("la première lecture, vide, a été refaite avec l'accès", 1, FauxMediaStore.servies.get())
+        assertEquals(1, FauxMediaStore.refusees.get())
+        attendre("l'album dans la file") { idsDe(controleur) == ALBUM_NEVERMIND }
+    }
+
+    @Test
     fun `la permission accordee en ecran partage apres une recreation lance la liaison`() {
         // Recréée, l'activité ne rejoue pas l'intention : la demande attend
         // dans le contrôleur. En écran partagé, l'activité reste visible
@@ -412,17 +494,18 @@ class PlaybackServiceVoiceSearchTest {
 
         if (!attendreLaBibliotheque) return
 
-        val navigateur = MediaBrowser.Builder(app, SessionToken(app, composant))
+        attendre("la bibliothèque lue par le service") { pistesDeLArbre() == BIBLIOTHEQUE.size }
+    }
+
+    private val navigateur by lazy {
+        MediaBrowser.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java)))
             .buildAsync()
             .attendu("la liaison du navigateur")
             .also { controleurs += it }
-        attendre("la bibliothèque lue par le service") {
-            navigateur.getChildren(TOUTES_LES_PISTES, 0, Int.MAX_VALUE, null)
-                .attendu("les pistes")
-                .value
-                ?.size == BIBLIOTHEQUE.size
-        }
     }
+
+    private fun pistesDeLArbre(): Int? =
+        navigateur.getChildren(TOUTES_LES_PISTES, 0, Int.MAX_VALUE, null).attendu("les pistes").value?.size
 
     private fun controleurConnecte(): MediaController {
         val composant = ComponentName(app, PlaybackService::class.java)

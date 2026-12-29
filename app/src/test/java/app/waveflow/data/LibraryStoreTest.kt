@@ -107,6 +107,65 @@ class LibraryStoreTest {
     }
 
     @Test
+    fun `seule une lecture qui en suit une autre est une relecture`() = runTest {
+        val suite = CompletableDeferred<Unit>()
+        var essais = 0
+        val store = LibraryStore(
+            FakeMusicRepository(
+                flow {
+                    when (essais++) {
+                        0 -> awaitCancellation()
+                        1 -> error("illisible")
+                        2 -> {
+                            suite.await()
+                            error("encore illisible")
+                        }
+                    }
+                    emit(listOf(song(id = 1L)))
+                },
+            ),
+            testStoreScope(),
+        )
+        store.load()
+        advanceUntilIdle()
+        assertEquals("la première", false, store.library.value.relecture)
+
+        store.retry()
+        advanceUntilIdle()
+        assertEquals("illisible", store.library.value.errorMessage)
+        assertEquals("en échec, rien ne se lit", false, store.library.value.relecture)
+
+        store.retry()
+        advanceUntilIdle()
+        assertTrue(store.library.value.isLoading)
+        assertTrue(store.library.value.relecture)
+
+        // Sinon l'écran dirait « Lecture… » à la place de ce second échec.
+        suite.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("encore illisible", store.library.value.errorMessage)
+        assertEquals("la relecture finit aussi en échec", false, store.library.value.relecture)
+
+        store.retry()
+        advanceUntilIdle()
+        assertEquals(1, store.library.value.songs.size)
+        assertEquals(false, store.library.value.relecture)
+    }
+
+    @Test
+    fun `une premiere lecture relancee avant d'aboutir reste une premiere lecture`() = runTest {
+        val store = LibraryStore(FakeMusicRepository(flow { awaitCancellation() }), testStoreScope())
+        store.load()
+        advanceUntilIdle()
+
+        store.retry()
+        advanceUntilIdle()
+
+        assertTrue(store.library.value.isLoading)
+        assertEquals(false, store.library.value.relecture)
+    }
+
+    @Test
     fun `une erreur de lecture arrete le chargement et remonte le message`() = runTest {
         val store = LibraryStore(
             FakeMusicRepository(flow { throw SecurityException("permission révoquée") }),
@@ -146,6 +205,70 @@ class LibraryStoreTest {
             1,
             subscriptions,
         )
+    }
+
+    /** Un appareil qui tient un morceau, et ne le montre qu'avec l'accès, comme le MediaStore. */
+    private class AppareilGarde(portee: CoroutineScope, echoue: Boolean = false) {
+        var accorde = false
+        var lectures = 0
+        val suite = CompletableDeferred<Unit>()
+        val store = LibraryStore(
+            FakeMusicRepository(
+                flow {
+                    lectures++
+                    if (!accorde && echoue) throw SecurityException("refusé")
+                    if (accorde) suite.await()
+                    emit(if (accorde) listOf(song(id = 1L)) else emptyList())
+                    awaitCancellation()
+                },
+            ),
+            portee,
+            accesAccorde = { accorde },
+        )
+    }
+
+    @Test
+    fun `l'acces accorde refait la lecture commencee sans lui, une seule fois`() = runTest {
+        val appareil = AppareilGarde(testStoreScope())
+        val store = appareil.store
+        // Le service, démarré avant l'accord.
+        store.load()
+        store.load()
+        advanceUntilIdle()
+        assertEquals("sans accès, rien à refaire", 1, appareil.lectures)
+
+        appareil.accorde = true
+        store.load()
+        advanceUntilIdle()
+        assertTrue(store.library.value.isLoading)
+        assertEquals("celle-ci se fait avec l'accès", false, store.library.value.sansAcces)
+        assertTrue("les lignes du serveur restent sous « Tout »", store.library.value.relecture)
+
+        appareil.suite.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, store.library.value.songs.size)
+        assertEquals(false, store.library.value.isLoading)
+
+        // Chaque écran gardé le redemande.
+        store.load()
+        advanceUntilIdle()
+        assertEquals(2, appareil.lectures)
+    }
+
+    @Test
+    fun `lue sans l'acces, la bibliotheque ne se dit ni vide ni en echec`() = runTest {
+        for (echoue in listOf(false, true)) {
+            val store = AppareilGarde(testStoreScope(), echoue).store
+            store.load()
+            advanceUntilIdle()
+
+            val library = store.library.value
+            assertTrue(library.sansAcces)
+            assertTrue("reste à lire", library.isLoading)
+            assertTrue("l'écran a déjà montré le serveur", library.relecture)
+            assertEquals(false, library.isEmpty)
+            assertEquals(null, library.errorMessage)
+        }
     }
 
     @Test

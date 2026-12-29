@@ -5,6 +5,7 @@ import app.waveflow.data.MusicRepository
 import app.waveflow.data.PlaylistRepository
 import app.waveflow.data.PreferencesStore
 import app.waveflow.model.AppPreferences
+import app.waveflow.model.FiltreDeSource
 import app.waveflow.model.PlaybackSpeed
 import app.waveflow.model.Playlist
 import app.waveflow.model.PlaylistEntry
@@ -26,7 +27,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /**
@@ -321,6 +324,19 @@ class FakePreferencesStore(initial: AppPreferences = AppPreferences()) : Prefere
 
     override suspend fun updateEqualizer(transform: (ReglagesEgaliseur) -> ReglagesEgaliseur) {
         flux.update { it.copy(equalizer = transform(it.equalizer)) }
+    }
+
+    private val filtres = MutableStateFlow(emptyMap<String, FiltreDeSource>())
+
+    override fun filtreDeSource(compte: String): Flow<FiltreDeSource> =
+        filtres.map { it[compte] ?: FiltreDeSource.Tout }.distinctUntilChanged()
+
+    override suspend fun setFiltreDeSource(compte: String, filtre: FiltreDeSource) {
+        filtres.update { it + (compte to filtre) }
+    }
+
+    override suspend fun oublierLeFiltre(compte: String) {
+        filtres.update { it - compte }
     }
 
     val theme: ThemeChoice get() = flux.value.theme

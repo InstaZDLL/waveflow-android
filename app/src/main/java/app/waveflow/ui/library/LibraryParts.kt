@@ -1,7 +1,9 @@
 package app.waveflow.ui.library
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -25,10 +28,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.model.FiltreDeSource
 import app.waveflow.model.Song
 import app.waveflow.ui.components.RowAction
 import app.waveflow.ui.components.SonicPill
@@ -48,9 +55,12 @@ internal fun gutterFor(width: Dp): Dp = if (width < NARROW_WIDTH) 20.dp else 24.
 private val NARROW_WIDTH = 400.dp
 
 /**
- * La rangée sous le sélecteur : le compte de la vue, et son tri — un menu
- * des ordres que les données permettent. Sans compte (la bibliothèque se lit,
- * ou est vide) ou sans ordre à choisir, le menu n'est pas proposé.
+ * La rangée sous le sélecteur : le compte de la vue, le filtre de source et le
+ * tri. Sans compte (la bibliothèque se lit, ou n'a rien à montrer) ou sans
+ * ordre à choisir, le tri n'est pas proposé ; le filtre, lui, reste : c'est
+ * peut-être lui qui vide la liste (U4 de `docs/bibliotheque-unifiee.md`).
+ *
+ * @param filtre le filtre en cours ; `null` quand il ne se propose pas (U5, U6).
  */
 @Composable
 internal fun SortRow(
@@ -59,11 +69,14 @@ internal fun SortRow(
     selected: SortOrder?,
     onSelect: (SortOrder) -> Unit,
     modifier: Modifier = Modifier,
+    filtre: FiltreDeSource? = null,
+    onFiltrer: (FiltreDeSource) -> Unit = {},
 ) {
-    val colors = WaveFlowTheme.colors
-    var ouvert by remember { mutableStateOf(false) }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    // Sur un écran étroit, ou à grande police, les menus passent à la ligne :
+    // coupés, ils ne diraient plus ce qui est choisi.
+    FlowRow(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp),
@@ -71,51 +84,88 @@ internal fun SortRow(
         Text(
             count.orEmpty(),
             style = MaterialTheme.typography.bodySmall,
-            color = colors.ink3,
-            modifier = Modifier.weight(1f),
+            color = WaveFlowTheme.colors.ink3,
         )
-        if (orders.size > 1 && count != null && selected != null) {
-            Box {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(WaveFlowTheme.shapes.pill)
-                        .clickable(role = Role.Button, onClickLabel = "Changer le tri") { ouvert = true }
-                        .padding(start = 10.dp, end = 4.dp),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.Sort,
-                        contentDescription = null,
-                        tint = colors.ink2,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(selected.label, style = MaterialTheme.typography.labelLarge, color = colors.ink2)
-                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = colors.ink3)
-                }
-                DropdownMenu(
-                    expanded = ouvert,
-                    onDismissRequest = { ouvert = false },
-                    shape = MaterialTheme.shapes.medium,
-                    containerColor = colors.floating,
-                ) {
-                    orders.forEach { ordre ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    ordre.label,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (ordre == selected) colors.accent else colors.ink,
-                                )
-                            },
-                            onClick = {
-                                ouvert = false
-                                onSelect(ordre)
-                            },
+        FlowRow(horizontalArrangement = Arrangement.End) {
+            filtre?.let {
+                MenuDeChoix(
+                    icone = Icons.Rounded.FilterList,
+                    description = "Source",
+                    geste = "Changer la source",
+                    choix = FiltreDeSource.entries,
+                    choisi = it,
+                    label = FiltreDeSource::label,
+                    onChoisir = onFiltrer,
+                )
+            }
+            if (orders.size > 1 && count != null && selected != null) {
+                MenuDeChoix(
+                    icone = Icons.AutoMirrored.Rounded.Sort,
+                    description = null,
+                    geste = "Changer le tri",
+                    choix = orders,
+                    choisi = selected,
+                    label = SortOrder::label,
+                    onChoisir = onSelect,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Un menu à choix unique, replié sur ce qui est choisi.
+ *
+ * @param description ce que dit le lecteur d'écran avant le choix, quand son
+ *   libellé seul ne suffit pas (« Tout »).
+ */
+@Composable
+private fun <T> MenuDeChoix(
+    icone: ImageVector,
+    description: String?,
+    geste: String,
+    choix: List<T>,
+    choisi: T,
+    label: (T) -> String,
+    onChoisir: (T) -> Unit,
+) {
+    val colors = WaveFlowTheme.colors
+    var ouvert by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(WaveFlowTheme.shapes.pill)
+                .clickable(role = Role.Button, onClickLabel = geste) { ouvert = true }
+                .padding(start = 10.dp, end = 4.dp),
+        ) {
+            Icon(icone, contentDescription = description, tint = colors.ink2, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label(choisi), style = MaterialTheme.typography.labelLarge, color = colors.ink2)
+            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = colors.ink3)
+        }
+        DropdownMenu(
+            expanded = ouvert,
+            onDismissRequest = { ouvert = false },
+            shape = MaterialTheme.shapes.medium,
+            containerColor = colors.floating,
+        ) {
+            choix.forEach { propose ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            label(propose),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (propose == choisi) colors.accent else colors.ink,
                         )
-                    }
-                }
+                    },
+                    onClick = {
+                        ouvert = false
+                        onChoisir(propose)
+                    },
+                    modifier = Modifier.semantics { selected = propose == choisi },
+                )
             }
         }
     }

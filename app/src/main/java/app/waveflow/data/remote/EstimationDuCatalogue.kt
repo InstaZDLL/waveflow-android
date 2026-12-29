@@ -4,8 +4,10 @@ import app.waveflow.data.local.ListeDuCatalogue
 
 /**
  * L'estimation du volume qui précède « Relever maintenant » (U14, Q14). Elle
- * n'écrit rien de la copie, et ne reçoit pas plus que son budget sur un réseau
- * facturé.
+ * n'écrit aucune ligne du catalogue, et ne reçoit pas plus que son budget sur
+ * un réseau facturé. Elle aligne en revanche la liste des bibliothèques du
+ * compte, comme toute relève : la copie d'une bibliothèque que le compte n'a
+ * plus est retirée.
  */
 internal class EstimationDuCatalogue(private val lecture: LectureDuCatalogue) {
 

@@ -35,10 +35,10 @@ fun List<Song>.toAlbums(): List<Album> =
                 trackCount = songs.size,
                 durationMs = songs.sumOf { it.durationMs },
                 addedAtMs = songs.maxOf { it.addedAtMs },
-            ) to first.album.knownAlbum()
+                isUnknown = first.album.knownAlbum() == null,
+            )
         }
-        .rangesPar { (_, titre) -> titre?.let(::CleNom) }
-        .map { (album, _) -> album }
+        .rangesPar { album -> album.title.takeUnless { album.isUnknown }?.let(::CleNom) }
 
 fun List<Song>.toArtists(): List<Artist> =
     groupBy { it.artistId }

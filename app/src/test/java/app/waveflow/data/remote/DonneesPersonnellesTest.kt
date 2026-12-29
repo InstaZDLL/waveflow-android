@@ -7,9 +7,12 @@ import androidx.test.core.app.ApplicationProvider
 import app.waveflow.data.local.DonneesPersoDao
 import app.waveflow.data.local.SignetEntity
 import app.waveflow.data.local.WaveFlowDatabase
+import app.waveflow.model.FiltreDeSource
 import app.waveflow.model.ServerSession
+import app.waveflow.testing.FakePreferencesStore
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,9 +26,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -34,6 +39,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -163,11 +169,132 @@ class DonneesPersonnellesTest {
             assertTrue(donnees(session).basculerFavori(compte, EntiteDuServeur(SORTE_PISTE, PISTE)))
             assertTrue(session.disconnect(session.designee(), pourEffacer = true))
         }
-        val reprise = donnees(session) { if (it == COMPTE) throw SQLiteException("copie illisible") }
+        val reprise = donnees(
+            session,
+            effacerLaCopie = { if (it == COMPTE) throw SQLiteException("copie illisible") },
+        )
 
         assertEquals(setOf(BRUNO), reprise.reprendreLesEffacements(linkedSetOf(COMPTE, BRUNO)))
 
         assertTrue(base.ecrituresEnAttenteDao().toutes().isEmpty())
+    }
+
+    @Test
+    fun `l'effacement d'un compte retire son filtre, et celui d'aucun autre`() = runTest {
+        val session = sessionOuverte()
+        val reglages = FakePreferencesStore()
+        reglages.setFiltreDeSource(BRUNO, FiltreDeSource.Appareil)
+        val donnees = donnees(session, effacerLesReglages = reglages::oublierLeFiltre)
+        assertTrue(FiltresDesComptes(reglages, donnees).garder(session.designee()!!, FiltreDeSource.Serveur))
+
+        // Une simple déconnexion le garde (U5).
+        session.disconnect()
+        assertEquals(FiltreDeSource.Serveur, reglages.filtreDeSource(COMPTE).first())
+
+        assertTrue(donnees.effacerLesDonnees(COMPTE, donnees.ouvertures(COMPTE)))
+        assertEquals(FiltreDeSource.Tout, reglages.filtreDeSource(COMPTE).first())
+        assertEquals(FiltreDeSource.Appareil, reglages.filtreDeSource(BRUNO).first())
+    }
+
+    @Test
+    fun `des reglages en panne n'empechent pas d'effacer le reste, et l'effacement se reprend`() = runTest {
+        val magasin = magasin()
+        val session = sessionSur(magasin).also { it.restore() }
+        for ((nom, compte) in listOf("admin" to COMPTE, "bruno" to BRUNO)) {
+            session.connect(URL_DU_SERVEUR, nom, "secret")
+            assertTrue(donnees(session).basculerFavori(compte, EntiteDuServeur(SORTE_PISTE, PISTE)))
+            assertTrue(session.disconnect(session.designee(), pourEffacer = true))
+        }
+        val enPanne = donnees(session, effacerLesReglages = { if (it == COMPTE) throw IOException("disque plein") })
+
+        // Sur le moment : l'échec se dit, le reste est effacé quand même.
+        val panne = runCatching { enPanne.effacerLesDonnees(COMPTE, enPanne.ouvertures(COMPTE)) }.exceptionOrNull()
+        assertTrue("$panne", panne is SQLiteException)
+        assertEquals(listOf(BRUNO), base.ecrituresEnAttenteDao().toutes().map { it.compte })
+        assertEquals(setOf(COMPTE, BRUNO), magasin.fermeesPourEffacer())
+
+        // Au démarrage suivant, toujours en panne : l'autre compte s'efface et sort des fermetures.
+        val relue = sessionSur(magasin)
+        relue.restore(reprendre = enPanne::reprendreLesEffacements)
+        assertTrue(base.ecrituresEnAttenteDao().toutes().isEmpty())
+        assertEquals(setOf(COMPTE), magasin.fermeesPourEffacer())
+
+        // Réglages réparés, le démarrage d'après finit.
+        val oublies = mutableListOf<String>()
+        val encore = sessionSur(magasin)
+        encore.restore(
+            reprendre = donnees(encore, effacerLesReglages = { oublies += it })::reprendreLesEffacements,
+        )
+        assertEquals(listOf(COMPTE), oublies)
+        assertEquals(emptySet<String>(), magasin.fermeesPourEffacer())
+    }
+
+    @Test
+    fun `une copie qui refuse de s'effacer ne retient pas le filtre`() = runTest {
+        val session = sessionOuverte().also { it.disconnect() }
+        val oublies = mutableListOf<String>()
+        val donnees = donnees(
+            session,
+            effacerLaCopie = { throw SQLiteException("copie illisible") },
+            effacerLesReglages = { oublies += it },
+        )
+
+        assertTrue(runCatching { donnees.effacerLesDonnees(COMPTE, donnees.ouvertures(COMPTE)) }.isFailure)
+
+        assertEquals(listOf(COMPTE), oublies)
+    }
+
+    @Test
+    fun `un filtre choisi avant l'effacement et ecrit apres ne revient pas`() = runTest {
+        val session = sessionOuverte()
+        val reglages = FakePreferencesStore()
+        val donnees = donnees(session, effacerLesReglages = reglages::oublierLeFiltre)
+        val filtres = FiltresDesComptes(reglages, donnees)
+        val auToucher = session.designee()!!
+        session.disconnect()
+        assertTrue(donnees.effacerLesDonnees(COMPTE, donnees.ouvertures(COMPTE)))
+
+        assertFalse(filtres.garder(auToucher, FiltreDeSource.Serveur))
+        // Pas même sous une session rouverte du même compte : ce n'est plus celle du toucher.
+        session.connect(URL_DU_SERVEUR, "admin", "secret")
+        assertFalse(filtres.garder(auToucher, FiltreDeSource.Serveur))
+
+        assertEquals(FiltreDeSource.Tout, reglages.filtreDeSource(COMPTE).first())
+    }
+
+    @Test
+    fun `un reglage en train de s'ecrire se finit avant l'effacement, qui le retire`() = runTest {
+        val session = sessionOuverte()
+        val reglages = FakePreferencesStore()
+        val efface = CompletableDeferred<Unit>()
+        val donnees = donnees(
+            session,
+            effacerLesReglages = {
+                reglages.oublierLeFiltre(it)
+                efface.complete(Unit)
+            },
+        )
+        val commence = CompletableDeferred<Unit>()
+        val disque = CompletableDeferred<Unit>()
+        val ecriture = launch {
+            val _ = donnees.reglerSous(session.designee()!!) {
+                commence.complete(Unit)
+                disque.await()
+                reglages.setFiltreDeSource(COMPTE, FiltreDeSource.Serveur)
+            }
+        }
+        commence.await()
+        session.disconnect()
+        val effacement = launch { val _ = donnees.effacerLesDonnees(COMPTE, donnees.ouvertures(COMPTE)) }
+
+        // En temps réel : sans le verrou, l'effacement passerait pendant ce temps.
+        val passe = withContext(Dispatchers.Default) { withTimeoutOrNull(500) { efface.await() } }
+        assertNull("l'effacement n'a pas attendu l'écriture", passe)
+        disque.complete(Unit)
+        ecriture.join()
+        effacement.join()
+
+        assertEquals(FiltreDeSource.Tout, reglages.filtreDeSource(COMPTE).first())
     }
 
     @Test
@@ -268,6 +395,7 @@ class DonneesPersonnellesTest {
         session: ServerSessionRepository,
         dao: DonneesPersoDao = base.donneesPersoDao(),
         effacerLaCopie: suspend (String) -> Unit = {},
+        effacerLesReglages: suspend (String) -> Unit = {},
     ) = DonneesPersonnelles(
         dao = dao,
         file = FileDesEcritures(
@@ -279,7 +407,13 @@ class DonneesPersonnellesTest {
             },
             ouverte = base::fileDEcrituresOuverte,
         ),
-        releve = ReleveDesDonnees(base.donneesPersoDao(), HttpSynchroApi(), session, effacerLaCopie),
+        releve = ReleveDesDonnees(
+            base.donneesPersoDao(),
+            HttpSynchroApi(),
+            session,
+            effacerLaCopie,
+            effacerLesReglages,
+        ),
         session = session,
     )
 

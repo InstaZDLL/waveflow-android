@@ -2,8 +2,9 @@
 
 Règles arrêtées **avant le code**, comme celles des données personnelles
 (`docs/donnees-personnelles.md`) et des playlists du serveur
-(`docs/playlists-du-serveur.md`). Du découpage en lots, **BU1, le tri commun, et
-BU2, la copie du catalogue, sont construits** ; « Ce qu'Android a aujourd'hui »
+(`docs/playlists-du-serveur.md`). Du découpage en lots, **BU1, le tri commun, BU2,
+la copie du catalogue, et BU3, le filtre et les listes mêlées, sont
+construits** ; « Ce qu'Android a aujourd'hui »
 décrit l'état d'avant.
 Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver par un test,
 et donne sa raison. Une règle qui change se change ici d'abord.
@@ -618,6 +619,13 @@ U13 tient sa place, sous l'invite. Sans session et sans permission, la vue
 reste la porte entière, comme aujourd'hui. La raison : rien de ce que montre
 le serveur ne lit l'appareil (PL1, décision du 11/12).
 
+**Ce qui a été lu sans la permission ne compte pas.** Un titre du serveur
+démarre le service, qui lit l'appareil sans attendre l'accord : Android rend
+une liste vide, sans erreur, et ne dit rien quand l'accord arrive. L'appareil
+reste donc « à lire », jamais « vide », et l'accord, donné dans l'application
+ou dans les paramètres d'Android, le fait relire une fois. Pendant cette
+relecture, « Tout » garde les lignes du serveur, comme en E7.
+
 **U7. Un changement de compte change de filtre et de copie d'un même pas.**
 Le filtre gardé du nouveau compte et sa copie remplacent ceux de l'ancien ;
 aucune ligne de l'ancien compte ne se montre sous le nouveau, même une
@@ -889,7 +897,9 @@ un réseau non facturé, et le bouton se propose de nouveau.
 les seules bibliothèques que le bouton va relever :
 
 0. **Les bibliothèques** : `GET /api/v2/libraries`, qui dit lesquelles sont
-   encore à relever. Quelques centaines d'octets, comptés dans le budget.
+   encore à relever. Quelques centaines d'octets, comptés dans le budget. La
+   copie s'aligne sur cette réponse, comme à toute relève : celle d'une
+   bibliothèque que le compte n'a plus est retirée.
 1. **Le nombre de titres** : pour chaque bibliothèque,
    `GET /api/v2/libraries/{id}/folders` ; la somme des `track_count` et de
    `unfiled_track_count` est le nombre exact de titres que le relevé lira
@@ -951,7 +961,8 @@ aussi : rien ne bornerait ce qu'elles reçoivent. Elles ont donc un budget.
   de titres, exact, passe avant le poids des lignes, qui n'est qu'une
   moyenne.
 - **Au budget**, la requête en cours s'annule, même au milieu d'une
-  réponse : l'estimation n'écrit rien et n'a pas de progression à garder.
+  réponse : l'estimation n'écrit aucune ligne du catalogue, seulement la liste
+  des bibliothèques, et n'a pas de progression à garder.
   Ce qu'elle a déjà reçu sert, ce qui est coupé s'oublie.
 - **Si les échantillons dépassent le budget**, la confirmation s'ouvre sans
   volume : elle garde le nombre de titres, exact, et le plafond tombe à son
@@ -1047,9 +1058,9 @@ toucher aux secondes.
 - Absente, illisible ou d'une autre version, elle **se recrée vide**, et un
   relevé complet se redemande selon U14. L'application ne tombe pas.
 - L'effacement d'un compte touche donc deux bases, et n'est plus une seule
-  transaction. **La copie s'efface d'abord**, le reste ensuite, et la
-  fermeture du compte reste à reprendre au démarrage (D8 ter) tant que les
-  deux ne sont pas faits. La copie ne se lit que par la session ouverte :
+  transaction. **La copie s'efface d'abord**, puis le filtre du compte dans les
+  réglages (E4), le reste ensuite, et la fermeture du compte reste à reprendre
+  au démarrage (D8 ter) tant que tout n'est pas fait. La copie ne se lit que par la session ouverte :
   celle d'un compte fermé ne se montre pas, même entre les deux.
 
 **C2. La copie suit `/api/v2/songs`** : un titre y a une ligne, celle de son
@@ -1062,7 +1073,14 @@ l'un d'eux ne s'y reconnaîtra pas.
 **C3. Un artiste crédité seulement comme compositeur, producteur ou autre
 reste dans la copie**, comme dans `/api/v2/artists`. Son nombre de titres ne
 compte que ses crédits d'artiste : il peut être nul. La raison : la liste du
-serveur les montre ; les écarter est un choix d'affichage, qui revient à BU3.
+serveur les montre ; les écarter est un choix d'affichage. **La vue Artistes ne
+montre pas ceux qui n'ont aucun titre à eux** (28/12, BU3). La raison : leur
+ligne dirait « 0 titre », et l'appareil, qui déduit ses artistes de ses
+titres, n'en a jamais. C'est un écart avec le bureau, lu au commit
+`903691e52` : sa moitié locale demande un titre (`track_artist`), sa moitié
+serveur liste tout `remote_artist`, sans raison écrite. Un artiste d'album
+sans titre crédité à son nom n'y est donc pas non plus ; ses albums restent
+dans la vue Albums.
 
 **C4. Rien dans la copie ne cite un absent.** Un album sans plus aucun titre
 sort de la copie à la fin de la relève, puisque le serveur n'annonce pas sa
@@ -1091,6 +1109,85 @@ réseau arrive. Une relève en panne se retente aussi d'elle-même sur un autre
 réseau, jamais sur celui où elle a échoué. L'estimation, elle, ne repart que
 sur « Réessayer » : sa confirmation ne doit pas s'ouvrir longtemps après
 l'appui.
+
+### Les écrans tels qu'ils sont construits
+
+Ajouté le 28/12 avec le lot BU3 (lot 36), là où le code a demandé une règle
+de plus.
+
+**E1. Le filtre est un menu**, à côté de celui du tri, replié sur la valeur
+choisie. La raison : trois pastilles de plus, sous les six du sélecteur, ne
+tiennent pas à côté d'un compte et d'un tri sur un téléphone. À grande police
+ou sur un écran étroit, la rangée passe à la ligne au lieu de couper ce qui
+est choisi.
+
+**E2. La copie se lit à la première ouverture d'Albums, d'Artistes ou de
+Titres**, pas au démarrage, puis se tient à jour : un retour sur la liste la
+retrouve telle quelle. L'appareil se montre toujours d'abord ; les lignes du
+serveur s'y ajoutent quand elles sont prêtes, même si la copie a été lue la
+première. **La limite** : après la mort du processus, une position restaurée
+au-delà des lignes de l'appareil retombe sur la dernière d'entre elles. Sous
+« Serveur », la liste déjà montrée ne bouge pas quand l'appareil finit de se
+lire. La raison : U13, le serveur ne retarde jamais l'appareil, et l'inverse.
+
+**E3. Un état ne se montre que sous sa session.** Le filtre, les listes et
+l'avis se publient ensemble, avec la session dont ils viennent, et l'écran
+compare cette session à celle du moment juste avant de dessiner. Une
+reconnexion au même compte est une autre session. La raison : l'état suivant
+se calcule encore quand la session change, et l'ancien resterait le temps d'une
+image (U7). **L'appareil, lui, reste montré** : quand la session se ferme, la
+liste perd ses lignes du serveur, son filtre et son avis, et garde les morceaux
+déjà lus. Sa position se garde si la première ligne visible est de l'appareil ;
+sinon cette ligne n'existe plus, et la liste s'arrête à un autre endroit.
+
+**E4. L'effacement des données d'un compte efface aussi son filtre**
+(décision du 28/12). « Se déconnecter et effacer ses données » retire la clé
+de ce compte des réglages, et ne touche ni aux autres comptes ni aux autres
+réglages. La raison : la clé porte l'adresse du serveur et l'identité du
+compte, et les réglages entrent dans la sauvegarde d'Android. Une simple
+déconnexion garde le filtre (U5).
+
+- Il s'efface avec le reste (D8 bis et D8 ter de `docs/donnees-personnelles.md`),
+  avec les mêmes garanties que la copie : des réglages en panne n'empêchent pas
+  d'effacer le reste, l'effacement ne se dit alors pas fait, et il se reprend à
+  l'ouverture suivante.
+- Un filtre ne se garde que sous la session que l'écran montrait au toucher,
+  et sous le verrou de l'effacement : il s'écrit avant lui, qui le retire, ou
+  jamais. Un choix fait à l'instant même de la déconnexion peut donc se perdre.
+
+**E5. Les états de l'avis que U13 ne nommait pas** :
+
+- la copie que le téléphone n'a pas pu lire ou écrire : « La copie du
+  catalogue ne se lit pas, ou ne s'écrit pas, sur ce téléphone. », avec
+  « Réessayer » ;
+- l'estimation en cours : « Volume du catalogue en cours d'estimation… ».
+  Sans elle, l'appui sur « Relever maintenant » n'aurait aucun effet visible ;
+- un relevé dû qui a déjà un réseau non facturé : « Catalogue du serveur en
+  cours de lecture… », dès la relève par le flux qui le précède ; après trois
+  essais sans suite (U15), « Catalogue du serveur incomplet », avec
+  « Réessayer ». Lui promettre un Wi-Fi qu'il a serait faux ;
+- un relevé accepté qui a perdu son réseau : « La lecture du catalogue
+  reprendra au retour du réseau. » Tout réseau lui convient ;
+- plusieurs bibliothèques rejointes se nomment dans une même phrase ;
+- une relève par le flux ne se dit pas pour une copie entière. La toute
+  première, qui lit la liste des bibliothèques, se dit : « Catalogue du serveur
+  en cours de lecture… ».
+
+**E6. Une demande remplacée ne s'annonce pas.** Un accord donné à une demande
+qui n'est plus la bonne ne lance rien et ne dit rien : la demande qui l'a
+remplacée se montre à sa place, avec ses volumes. Écarter la confirmation, par
+« Annuler » ou à côté d'elle, la refuse.
+
+**E7. L'appareil en échec ne cache pas le serveur.** Sous « Tout », le message
+d'échec et son « Réessayer » se posent au-dessus des lignes du serveur. Elles
+restent pendant la relecture, sous « Lecture de la bibliothèque… », jusqu'à ce
+que l'appareil s'y mêle. Sous « Appareil », les morceaux relus se montrent sans
+attendre ce mélange. Seule la première lecture de l'appareil retient la
+liste (U13). Un appareil sans musique ne dit rien si le serveur a de quoi montrer, et attend
+que la copie soit lue avant de se dire vide.
+
+**E8. Un titre du serveur a le menu qu'il a dans la pastille Serveur** :
+favori, note, playlist du serveur, partage.
 
 ### La provenance et l'appui
 
@@ -1221,7 +1318,7 @@ les trois listes par la même règle. Éprouvé sur la JVM, sur les cas du
 bureau.
 
 **BU2. La copie du catalogue** (gros, données seulement). *Construit le
-27/12 (lot 35) ; les écrans attendent BU3.* Les tables sous la
+27/12 (lot 35).* Les tables sous la
 clé du compte, dans leur propre base (C1), le premier relevé par
 `/albums`, `/artists` et `/songs` sur un réseau non facturé, le relevé lancé à la main sur tout
 réseau, l'estimation de son volume, son plafond de transfert compté en
@@ -1231,7 +1328,8 @@ octets compressés et ses pages taillées sur ce qui reste, la reprise par
 par `MockWebServer` et un vrai Room, comme la relève du lot A de la
 vague 7 ; le plafond, par des réponses gzip de taille connue.
 
-**BU3. Le filtre et les listes mêlées** (moyen). Le filtre gardé par compte
+**BU3. Le filtre et les listes mêlées** (moyen). *Construit le 28/12
+(lot 36).* Le filtre gardé par compte
 (U1 à U7), les listes mêlées et triées (U10 à U12), l'avis et l'attente du
 premier relevé, avec « Relever maintenant », sa confirmation et la
 nouvelle demande au plafond (U13, U14), l'avis d'une bibliothèque rejointe

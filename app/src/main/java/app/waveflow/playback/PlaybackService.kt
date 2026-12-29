@@ -12,9 +12,11 @@ import app.waveflow.data.PlayHistoryRepository
 import app.waveflow.data.PreferencesStore
 import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.data.remote.cleDuCompte
+import app.waveflow.model.Library
 import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamRendering
 import app.waveflow.playback.audio.ChaineAudio
+import app.waveflow.ui.permission.hasAudioPermission
 import coil.imageLoader
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -117,11 +119,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * `Unit` dès que [browseSnapshot] porte une bibliothèque lue — ou en échec,
-     * faute de permission : la lecture se termine alors elle aussi. Une demande
-     * vocale l'attend (R11 de `docs/recherche-vocale.md`).
+     * `Unit` quand une phrase peut se chercher dans [browseSnapshot] : voir
+     * [seCherche]. Une demande vocale l'attend (R11 de `docs/recherche-vocale.md`).
      */
-    private val premiereLecture = MutableStateFlow<Unit?>(null)
+    private val bibliothequeLisible = MutableStateFlow<Unit?>(null)
 
     /**
      * Le rendu de la qualité choisie sur le réseau du moment, `null` tant que le
@@ -219,8 +220,34 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun renduDemande(): ListenableFuture<StreamRendering> = rendu.firstValueAsFuture(artworkScope)
 
-    /** Voir [premiereLecture]. */
-    private fun bibliothequeLue(): ListenableFuture<Unit> = premiereLecture.firstValueAsFuture(artworkScope)
+    /**
+     * Lue, en échec, ou lue sans la permission qui manque encore : rien de plus
+     * ne viendra. Une relecture se cherche dans les morceaux d'avant (non
+     * éprouvé) ; sans eux, elle s'attend, comme celle que lance l'accord donné
+     * après coup.
+     */
+    private fun Library.seCherche(acces: Boolean) =
+        !isLoading || songs.isNotEmpty() || (sansAcces && !acces)
+
+    /**
+     * Met [bibliothequeLisible] à jour, à chaque instantané et à chaque phrase.
+     * L'accès a pu être donné pendant la dernière lecture, ou depuis, sans que
+     * rien l'annonce : ce qui a été lu sans lui se relit ici, sans quoi une
+     * phrase attendrait une relecture que personne ne lance.
+     */
+    private fun jugerLaBibliotheque() {
+        val library = browseSnapshot.library
+        // Lu une seule fois : accordé entre deux lectures, il ferait attendre sans rien relire (non éprouvé).
+        val acces = hasAudioPermission()
+        if (library.sansAcces && acces) (application as WaveFlowApp).container.libraryStore.load()
+        bibliothequeLisible.value = Unit.takeIf { library.seCherche(acces) }
+    }
+
+    /** Voir [bibliothequeLisible]. */
+    private fun bibliothequeLue(): ListenableFuture<Unit> {
+        jugerLaBibliotheque()
+        return bibliothequeLisible.firstValueAsFuture(artworkScope)
+    }
 
     /**
      * Met la lecture en pause quand la minuterie de veille arrive à échéance.
@@ -401,9 +428,9 @@ class PlaybackService : MediaLibraryService() {
      *
      * `load()` est demandé ici parce que le service peut démarrer sans que
      * l'application ait été ouverte — Android Auto s'y connecte directement. Si
-     * la permission audio manque, la bibliothèque restera vide et l'arbre le
-     * sera aussi : c'est le seul comportement honnête, l'hôte n'ayant aucun
-     * moyen de la demander.
+     * la permission audio manque, la bibliothèque est vide et l'arbre l'est
+     * aussi : c'est le seul comportement honnête, l'hôte n'ayant aucun moyen de
+     * la demander. Une fois l'accès accordé, elle se relit ([jugerLaBibliotheque]).
      */
     private fun observeLibrary(container: app.waveflow.AppContainer) {
         container.libraryStore.load()
@@ -419,7 +446,7 @@ class PlaybackService : MediaLibraryService() {
                 BrowseSnapshot(library, playlists, entries, compte)
             }.collect { snapshot ->
                 browseSnapshot = snapshot
-                if (!snapshot.library.isLoading) premiereLecture.value = Unit
+                jugerLaBibliotheque()
                 // L'instantané seul ne suffit pas : un navigateur déjà connecté
                 // ne redemande rien de lui-même, il attend qu'on lui dise que
                 // ce qu'il affiche a changé.

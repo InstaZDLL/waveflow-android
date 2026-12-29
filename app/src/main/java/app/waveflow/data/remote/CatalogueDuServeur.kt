@@ -182,7 +182,7 @@ class CatalogueDuServeur internal constructor(
         return EtatDuCatalogue(
             session = ouverte,
             bibliotheques = bibliotheques.orEmpty().map {
-                BibliothequeDuCompte(it.id, it.nom, it.copie != null, it.releveDu)
+                BibliothequeDuCompte(it.id, it.nom, it.copie != null, it.releveDu, it.id in sue.enPause)
             },
             liaison = liaison,
             // L'estimation commence à l'appui : le bouton ne s'offre pas deux fois.

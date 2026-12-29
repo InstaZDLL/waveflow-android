@@ -6,7 +6,6 @@ import app.waveflow.testing.song
 import app.waveflow.ui.navigation.LibraryTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,6 +34,12 @@ class LibraryRulesTest {
         song(id = 5L, title = "Écho", artist = "Zoé", artistId = 10L, album = "Mer", albumId = 100L, addedAtMs = 1L),
     )
     private val library = Library(isLoading = false, songs = songs.parTitre())
+
+    private fun titresDe(library: Library, ordre: SortOrder) = ListesMelees(library).titres(ordre).fileDeLAppareil()
+
+    private fun albumsDe(library: Library, ordre: SortOrder) = ListesMelees(library).albums(ordre).fileDeLAppareil()
+
+    private fun artistesDe(library: Library, ordre: SortOrder) = ListesMelees(library).artistes(ordre).fileDeLAppareil()
 
     // --- Le sélecteur ----------------------------------------------------------
 
@@ -84,38 +89,38 @@ class LibraryRulesTest {
 
     @Test
     fun `par artiste, les titres se rangent par artiste sans casse puis par titre`() {
-        val vue = libraryViewOf(library, LibraryTab.Songs, SortOrder.Artiste) as LibraryView.Songs
+        val vue = titresDe(library, SortOrder.Artiste)
 
         // « alba » avant « Zoé », malgré la capitale ; chez alba, Brume avant
         // Ciel, arrivés à rebours.
-        assertEquals(listOf(3L, 1L, 2L, 4L, 5L), vue.songs.map { it.id })
+        assertEquals(listOf(3L, 1L, 2L, 4L, 5L), vue.map { it.id })
     }
 
     @Test
     fun `par ajout, les plus recents d'abord`() {
-        val titres = libraryViewOf(library, LibraryTab.Songs, SortOrder.Ajout) as LibraryView.Songs
-        val albums = libraryViewOf(library, LibraryTab.Albums, SortOrder.Ajout) as LibraryView.Albums
+        val titres = titresDe(library, SortOrder.Ajout)
+        val albums = albumsDe(library, SortOrder.Ajout)
 
-        assertEquals(listOf(2L, 1L, 3L, 4L, 5L), titres.songs.map { it.id })
+        assertEquals(listOf(2L, 1L, 3L, 4L, 5L), titres.map { it.id })
         // Un album prend la date de sa piste la plus récente : Mer (30), Azur
         // (20), Été (10).
-        assertEquals(listOf(100L, 300L, 200L), albums.albums.map { it.id })
+        assertEquals(listOf(100L, 300L, 200L), albums.map { it.id })
     }
 
     @Test
     fun `par artiste, les albums se rangent par artiste sans casse`() {
-        val vue = libraryViewOf(library, LibraryTab.Albums, SortOrder.Artiste) as LibraryView.Albums
+        val vue = albumsDe(library, SortOrder.Artiste)
 
         // Par titre, Mer viendrait entre Azur et Été ; par artiste, après eux.
-        assertEquals(listOf("Azur", "Été", "Mer"), vue.albums.map { it.title })
+        assertEquals(listOf("Azur", "Été", "Mer"), vue.map { it.title })
     }
 
     @Test
     fun `par nombre de titres, l'artiste le plus fourni d'abord`() {
-        val vue = libraryViewOf(library, LibraryTab.Artists, SortOrder.Pistes) as LibraryView.Artists
+        val vue = artistesDe(library, SortOrder.Pistes)
 
         // Par nom, alba (20) viendrait d'abord ; Zoé a trois titres, alba deux.
-        assertEquals(listOf(10L, 20L), vue.artists.map { it.id })
+        assertEquals(listOf(10L, 20L), vue.map { it.id })
     }
 
     @Test
@@ -132,11 +137,11 @@ class LibraryRulesTest {
             ),
         )
         fun titres(ordre: SortOrder) =
-            (libraryViewOf(inconnue, LibraryTab.Songs, ordre) as LibraryView.Songs).songs.map { it.id }
+            titresDe(inconnue, ordre).map { it.id }
         fun albums(ordre: SortOrder) =
-            (libraryViewOf(inconnue, LibraryTab.Albums, ordre) as LibraryView.Albums).albums.map { it.id }
+            albumsDe(inconnue, ordre).map { it.id }
         fun artistes(ordre: SortOrder) =
-            (libraryViewOf(inconnue, LibraryTab.Artists, ordre) as LibraryView.Artists).artists.map { it.name }
+            artistesDe(inconnue, ordre).map { it.name }
 
         assertEquals(listOf(5L, 3L, 4L, 1L, 2L, 6L), titres(SortOrder.Artiste))
         assertEquals("« Album inconnu » après Zénith", listOf(10L, 40L, 30L, 20L), albums(SortOrder.Titre))
@@ -158,42 +163,41 @@ class LibraryRulesTest {
             ).parTitre(),
         )
 
-        val titres = libraryViewOf(egaux, LibraryTab.Songs, SortOrder.Ajout) as LibraryView.Songs
-        val albums = libraryViewOf(egaux, LibraryTab.Albums, SortOrder.Ajout) as LibraryView.Albums
-        val artistes = libraryViewOf(egaux, LibraryTab.Artists, SortOrder.Pistes) as LibraryView.Artists
-        assertEquals(listOf(3L, 2L, 1L), titres.songs.map { it.id })
-        assertEquals(listOf("Bal", "Les Années", "Zut"), albums.albums.map { it.title })
-        assertEquals(listOf("Abba", "The Beatles", "Zoé"), artistes.artists.map { it.name })
+        val titres = titresDe(egaux, SortOrder.Ajout)
+        val albums = albumsDe(egaux, SortOrder.Ajout)
+        val artistes = artistesDe(egaux, SortOrder.Pistes)
+        assertEquals(listOf(3L, 2L, 1L), titres.map { it.id })
+        assertEquals(listOf("Bal", "Les Années", "Zut"), albums.map { it.title })
+        assertEquals(listOf("Abba", "The Beatles", "Zoé"), artistes.map { it.name })
     }
 
     @Test
-    fun `l'ordre par defaut est celui de la bibliotheque, sans copie`() {
-        val vue = libraryViewOf(library, LibraryTab.Songs, SortOrder.Titre) as LibraryView.Songs
+    fun `l'ordre par defaut est celui de la bibliotheque`() {
+        val vue = titresDe(library, SortOrder.Titre)
 
-        assertSame(library.songs, vue.songs)
+        assertEquals(library.songs, vue)
     }
 
     @Test
     fun `les playlists et le serveur n'ont pas de vue dans cet ecran`() {
-        assertNull(libraryViewOf(library, LibraryTab.Playlists, null))
-        assertNull(libraryViewOf(library, LibraryTab.Server, null))
+        assertNull(libraryViewOf(ListesMelees(library), LibraryTab.Playlists, null))
+        assertNull(libraryViewOf(ListesMelees(library), LibraryTab.Server, null))
     }
 
     // --- Les comptes -----------------------------------------------------------
 
     @Test
     fun `le compte est celui de la vue ouverte`() {
-        assertEquals("3 albums", countLabelOf(library, LibraryTab.Albums))
-        assertEquals("2 artistes", countLabelOf(library, LibraryTab.Artists))
-        assertEquals("5 titres", countLabelOf(library, LibraryTab.Songs))
+        assertEquals("3 albums", countLabelOf(LibraryTab.Albums, 3))
+        assertEquals("2 artistes", countLabelOf(LibraryTab.Artists, 2))
+        assertEquals("5 titres", countLabelOf(LibraryTab.Songs, 5))
         assertEquals("1 artiste", artistCountLabel(1))
     }
 
     @Test
-    fun `aucun compte tant que la bibliotheque se lit, a echoue ou est vide`() {
-        assertNull(countLabelOf(Library(isLoading = true), LibraryTab.Albums))
-        assertNull(countLabelOf(Library(isLoading = false, errorMessage = "illisible"), LibraryTab.Albums))
-        assertNull(countLabelOf(Library(isLoading = false), LibraryTab.Songs))
+    fun `aucun compte pour une liste vide, que l'etat vide dit deja`() {
+        assertNull(countLabelOf(LibraryTab.Albums, 0))
+        assertNull(countLabelOf(LibraryTab.Playlists, 3))
     }
 
     @Test
