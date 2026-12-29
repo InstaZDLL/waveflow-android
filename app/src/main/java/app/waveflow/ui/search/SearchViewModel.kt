@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -150,7 +151,11 @@ class SearchViewModel(
         }
         var reponse = ReponseDuServeur(demande, enCours = true)
         emit(reponse)
-        if (attendre) delay(DELAI_DE_FRAPPE_MS)
+        if (attendre) {
+            delay(DELAI_DE_FRAPPE_MS)
+            // L'écran a pu se quitter pendant l'attente : la demande part à son retour.
+            val _ = ouverte.first { it }
+        }
         while (true) {
             reponse = try {
                 reponse.copy(trouve = lecture.lireLaSuite(), enCours = false)
@@ -168,7 +173,9 @@ class SearchViewModel(
         }
     }
 
+    /** Une requête modifiée oublie l'appui : y revenir en tapant ne la redemande pas. */
     fun onQueryChange(value: String) {
+        if (value.trim() != _query.value.trim()) appuyee.value = null
         _query.value = value
     }
 

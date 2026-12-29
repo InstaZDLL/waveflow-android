@@ -267,7 +267,8 @@ class SearchViewModelTest {
         val reprise = CompletableDeferred<Unit>()
         servir = {
             reprise.await()
-            page(3, it.titres)
+            // Pleine : une page courte finirait la lecture, et tairait à elle seule l'appui en trop.
+            page(it.limite, it.titres)
         }
 
         modele.suiteDuServeur()
@@ -278,7 +279,13 @@ class SearchViewModelTest {
         runCurrent()
 
         assertEquals(listOf(0, limite), demandes.map { it.second.titres })
-        assertEquals(limite + 3, modele.trouves)
+        assertEquals(2 * limite, modele.trouves)
+        assertTrue(modele.reponse.value!!.trouve.encoreDesTitres)
+
+        servir = { page(3, it.titres) }
+        modele.suiteDuServeur()
+
+        assertEquals(2 * limite + 3, modele.trouves)
         assertFalse(modele.reponse.value!!.trouve.encoreDesTitres)
     }
 
@@ -299,5 +306,34 @@ class SearchViewModelTest {
         assertNull(modele.reponse.value!!.erreur)
         assertEquals(limite + 1, modele.trouves)
         assertEquals(listOf(0, limite, limite), demandes.map { it.second.titres })
+    }
+
+    @Test
+    fun `revenir en tapant a une requete deja demandee ne la redemande pas`() = eprouver { modele ->
+        modele.onQueryChange("nuit")
+        modele.appuyer()
+        modele.onQueryChange("nuit ")
+        assertEquals("un espace ne change pas la requête", 1, modele.trouves)
+
+        modele.onQueryChange("nui")
+        modele.onQueryChange("nuit")
+        laisserFinir()
+
+        assertEquals(1, demandes.size)
+        assertNull(modele.reponse.value)
+    }
+
+    @Test
+    fun `l'ecran quitte pendant le delai de frappe, la demande attend son retour`() = eprouver { modele ->
+        etats.value = etat(FiltreDeSource.Serveur)
+        modele.onQueryChange("nuit")
+        modele.ecranOuvert(false)
+        laisserFinir()
+        assertTrue(demandes.isEmpty())
+
+        modele.ecranOuvert(true)
+        laisserFinir()
+
+        assertEquals(1, demandes.size)
     }
 }

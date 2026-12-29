@@ -127,7 +127,6 @@ class VueDeLaRechercheTest {
         val bonne = trouver("aube", etat)
         val autres = listOf(
             null,
-            trouver("brume", etat),
             Trouvaille("aube", bonne.fonds.copy(session = autreSession), bonne.resultats),
             Trouvaille("aube", bonne.fonds.copy(source = FiltreDeSource.Appareil), bonne.resultats),
         )
@@ -137,6 +136,23 @@ class VueDeLaRechercheTest {
             assertEquals(0, vue.titres)
             assertNull(vue.message)
         }
+    }
+
+    @Test
+    fun `d'une frappe a l'autre, les resultats d'avant restent, et rien ne se dit absent`() {
+        val etat = etat()
+        fun enAttente(requete: String, davant: String) =
+            vueDeLaRecherche(requete, etat, trouver(davant, etat), null, sansPermission = false)
+
+        val pleine = enAttente("aubes", davant = "aube")
+        assertEquals(2, pleine.titres)
+        assertNull(pleine.message)
+        assertNull("le vide d'avant n'est pas celui d'ici", enAttente("aube", davant = "zzz").message)
+
+        // Effacée, la requête ne laisse que l'invite.
+        val effacee = enAttente(" ", davant = "aube")
+        assertEquals(0, effacee.titres)
+        assertNotNull(effacee.message)
     }
 
     @Test
@@ -283,5 +299,36 @@ class VueDeLaRechercheTest {
         assertNull((avant.serveur as PartieDuServeur.Montree).message)
         val apres = vue("aube", etat, reponse).serveur as PartieDuServeur.Montree
         assertEquals("Rien d'autre sur le serveur.", apres.message?.titre)
+    }
+
+    @Test
+    fun `sous tout, la liste ne dit pas aucun resultat avant le serveur, ni malgre lui`() {
+        val etat = etat(contenu = null)
+        val demande = demandeAuServeur(etat, "zzz", false)!!
+        val muettes = listOf(
+            reponse(demande, "x"),
+            ReponseDuServeur(demande, enCours = true),
+            ReponseDuServeur(demande, erreur = "Panne"),
+        )
+
+        for (reponse in muettes) assertNull(vue("zzz", etat, reponse).message)
+        assertEquals("Aucun résultat pour « zzz ».", vue("zzz", etat, ReponseDuServeur(demande)).message?.titre)
+    }
+
+    @Test
+    fun `pendant que les sources se melent, rien ne se dit absent de tout`() {
+        val melees = ListesMelees(Library(isLoading = true), copie)
+        fun enMelange(filtre: FiltreDeSource) = EtatDeLaBibliotheque(
+            SESSION_DE_TEST,
+            filtre,
+            ListesMelees(lue, enAttendant = melees),
+            LectureDeLaCopie.PRETE,
+            catalogue("b1"),
+        )
+
+        // « Aube claire » n'est que dans la copie, que « Tout » ne tient pas encore.
+        assertNull(vue("claire", enMelange(FiltreDeSource.Tout)).message)
+        assertNotNull(vue("claire", enMelange(FiltreDeSource.Appareil)).message)
+        assertEquals(1, vue("claire", enMelange(FiltreDeSource.Serveur)).titres)
     }
 }

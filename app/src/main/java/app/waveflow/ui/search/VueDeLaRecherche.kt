@@ -5,6 +5,7 @@ import app.waveflow.model.FiltreDeSource
 import app.waveflow.ui.library.ActionDuMessage
 import app.waveflow.ui.library.EtatDeLaBibliotheque
 import app.waveflow.ui.library.LectureDeLaCopie
+import app.waveflow.ui.library.ListesMelees
 import app.waveflow.ui.library.MessageDeListe
 import app.waveflow.ui.library.filtreApplique
 import app.waveflow.ui.library.messageDeLAppareil
@@ -27,7 +28,8 @@ internal sealed interface PartieDuServeur {
  *
  * @property session la session dont le filtre se propose ; `null` quand il ne se propose pas.
  * @property marques vrai si un élément du serveur porte son nuage (U16).
- * @property resultats ce que l'appareil et la copie ont trouvé ; vide tant que la requête se cherche.
+ * @property resultats ce que l'appareil et la copie ont trouvé ; ceux de la requête d'avant tant que
+ * celle-ci se cherche.
  * @property message l'invite, ce qui se lit encore, ou l'absence de résultat ; `null` sinon.
  */
 internal class VueDeLaRecherche(
@@ -80,8 +82,9 @@ internal fun demandeAuServeur(
  * La vue de [requete] sous [etat], qui vaut pour la session du moment.
  *
  * [trouvaille] et [reponse] arrivent chacune à son heure : ce qui répond à une
- * autre requête, une autre session, un autre filtre ou d'autres bibliothèques
- * ne se montre pas.
+ * autre session, un autre filtre ou d'autres bibliothèques ne se montre pas.
+ * D'une frappe à l'autre, les résultats d'avant restent le temps du calcul :
+ * l'écran clignoterait sinon à chaque lettre.
  */
 internal fun vueDeLaRecherche(
     requete: String,
@@ -92,10 +95,9 @@ internal fun vueDeLaRecherche(
 ): VueDeLaRecherche {
     val filtre = filtreApplique(etat, sansPermission)
     val texte = requete.trim()
-    val actuelle = trouvaille?.takeIf { it.repondA(texte, etat, sansPermission) }
-    val resultats = actuelle?.resultats ?: ResultatsMeles()
-    // Les clés se préparent, ou d'autres listes viennent d'arriver : on ne sait pas encore s'il n'y a rien.
-    val rien = resultats.vide.takeIf { !it || actuelle?.fonds?.listes === etat.listes }
+    val montree = trouvaille?.takeIf { texte.isNotEmpty() && it.vautSous(etat, sansPermission) }
+    val resultats = montree?.resultats ?: ResultatsMeles()
+    val rien = montree?.takeIf { it.requete == texte }?.ditRien(etat.listes, filtre)
     val serveur =
         partieDuServeur(demandeAuServeur(etat, requete, sansPermission), reponse, rien, filtre, sansPermission)
     return VueDeLaRecherche(
@@ -105,21 +107,40 @@ internal fun vueDeLaRecherche(
         message = when {
             texte.isEmpty() -> invite(etat, filtre)
             filtre != FiltreDeSource.Serveur && etat.appareilNonLu() -> messageDeLAppareil(etat.listes.appareil)
-            rien == false -> null
+            !resultats.vide -> null
             filtre != FiltreDeSource.Appareil && etat.copieInconnue() -> COPIE_EN_LECTURE
             rien == null -> null
-            // Sous « Serveur », la partie du serveur le dira pour les deux.
-            filtre == FiltreDeSource.Serveur && serveur is PartieDuServeur.Montree -> null
+            serveur is PartieDuServeur.Montree && serveur.parlePour(filtre) -> null
             else -> aucunResultat(texte, etat, filtre, serveur, sansPermission)
         },
         serveur = serveur,
     )
 }
 
-/** Vrai si cette trouvaille répond à [texte], pour la session et la source que montre [etat]. */
-private fun Trouvaille.repondA(texte: String, etat: EtatDeLaBibliotheque, sansPermission: Boolean): Boolean {
+/**
+ * Vrai si cette partie suffit à dire où en est la recherche. Sous « Serveur »,
+ * toujours ; sous « Tout », tant qu'elle cherche, a trouvé ou a échoué : « Aucun
+ * résultat » ne vaut qu'une fois le serveur revenu les mains vides lui aussi.
+ */
+private fun PartieDuServeur.Montree.parlePour(filtre: FiltreDeSource): Boolean =
+    filtre == FiltreDeSource.Serveur ||
+        reponse.enCours ||
+        reponse.erreur != null ||
+        !reponse.trouve.resultats.isEmpty
+
+/**
+ * Vrai si rien n'a été trouvé, `null` si on ne le sait pas : d'autres listes
+ * viennent d'arriver, ou, sous « Tout », il manque encore une source à celles-ci.
+ */
+private fun Trouvaille.ditRien(listes: ListesMelees, filtre: FiltreDeSource): Boolean? {
+    val completes = filtre != FiltreDeSource.Tout || !listes.enMelange
+    return resultats.vide.takeIf { !it || (completes && fonds.listes === listes) }
+}
+
+/** Vrai si cette trouvaille vaut pour la session et la source que montre [etat]. */
+private fun Trouvaille.vautSous(etat: EtatDeLaBibliotheque, sansPermission: Boolean): Boolean {
     val source = sourceCherchee(etat, sansPermission)
-    val laMeme = requete == texte && fonds.session == etat.session && fonds.source == source
+    val laMeme = fonds.session == etat.session && fonds.source == source
     // Sous « Appareil », un appareil en échec ou qui se relit ne laisse rien à montrer.
     return laMeme && !(source == FiltreDeSource.Appareil && etat.appareilNonLu())
 }

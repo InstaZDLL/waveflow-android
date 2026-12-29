@@ -1284,15 +1284,21 @@ fois, à l'ouverture de l'écran et quand les listes ou la source changent (20 �
 34 ms, 41 à froid) ; une frappe ne fait plus que les comparer (0,8 à 12,3 ms
 selon la requête). Le tout hors du fil principal. L'écran quitté les rend.
 
-**R3. Seul se montre ce qui répond à l'instant.** Un résultat porte la
-session, la requête et la source auxquelles il répond ; l'écran les compare à
-celles du moment avant de dessiner. Pendant le calcul, rien ne se montre, et
-rien ne se dit absent. Quand les listes seules ont changé, les résultats déjà
-trouvés restent, mais une absence de résultat attend les nouvelles.
+**R3. Rien ne se montre d'une autre session ni d'une autre source.** Un
+résultat porte la session, la requête et la source auxquelles il répond ;
+l'écran les compare à celles du moment avant de dessiner. D'une frappe à
+l'autre, les résultats d'avant restent le temps du calcul : les retirer
+faisait clignoter l'écran, une image vide par lettre avec 5 000 titres copiés
+sur l'émulateur. Mais rien ne se dit absent avant que la requête du moment ait
+sa réponse, et une requête effacée ne laisse que l'invite. Quand les listes seules ont changé, les résultats déjà
+trouvés restent, mais une absence de résultat attend les nouvelles, et, sous
+« Tout », que les deux sources y soient mêlées.
 
 **R4. « Aucun résultat » ne se dit que de ce qui a été lu.** Un appareil en
 lecture ou en échec, une copie qui s'ouvre, le disent à sa place, comme dans
 la Bibliothèque (E7) : sous « Tout », au-dessus de ce que le serveur a trouvé.
+Quand la partie « Sur le serveur » est ouverte sous « Tout », la liste ne se
+dit sans résultat qu'une fois le serveur revenu sans rien, lui aussi.
 Sous un filtre, la phrase propose « Revenir à « Tout » ».
 
 **R5. Une bibliothèque est « sans copie » si la liste ne la montre pas.** Le
@@ -1302,7 +1308,7 @@ Une copie que le téléphone ne peut pas lire ne couvre rien, et tout se demande
 au serveur. Tant qu'on ne sait pas ce qui est copié, ni bouton, ni appel.
 
 **R6. L'appui sur le bouton vaut pour une requête et une session.** Une
-requête modifiée ramène le bouton. Une bibliothèque copiée entre-temps
+requête modifiée ramène le bouton, même si on la retape. Une bibliothèque copiée entre-temps
 restreint la recherche demandée, qui repart sans nouvel appui. Sous
 « Serveur », la demande part 300 ms après la dernière lettre ; un appui
 n'attend pas. Une frappe coupe la demande en vol.
@@ -1321,7 +1327,7 @@ faux sans elle. Les pages lues restent, avec « Réessayer ».
 
 **R9. La réponse se garde quand on quitte l'écran** : revenir d'un album
 retrouve les mêmes pages, sans nouvel appel. Rien de neuf ne part tant que
-l'écran n'est pas rouvert.
+l'écran n'est pas rouvert, pas même la demande qu'un délai de frappe retenait.
 
 **R10. La file d'un titre de la partie « Sur le serveur »** est celle des
 titres montrés dans cette partie ; celle d'un titre de la liste, les titres
