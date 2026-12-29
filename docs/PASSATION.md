@@ -27,15 +27,16 @@ Android Auto. Le lot 31 (#186) joue l'artiste et le titre dits dans la même
 phrase. Le lot 32 (#187) ajoute la connexion par le navigateur, pour un
 serveur relié à un fournisseur d'identité, et le lot 33 (#188) y vérifie
 l'émetteur de la réponse. Le lot 34 (#189) commence la bibliothèque unifiée
-(#176) par le tri commun, et le lot 35 (#190) copie le catalogue du serveur sur
-l'appareil. `main` = `a3ff1ad`. Voir « La validation sur
+(#176) par le tri commun, le lot 35 (#190) copie le catalogue du serveur sur
+l'appareil, et le lot 36 (#192) les montre dans une même liste, sous un filtre.
+`main` = `930d20f`. Voir « La validation sur
 le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `a3ff1ad`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `930d20f`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -44,10 +45,10 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189), puis le lot 35, la copie du catalogue (#190, #191). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189), puis le lot 35, la copie du catalogue (#190, #191), puis le lot 36, le filtre et les listes mêlées (#192). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **2243 tests verts** au dernier `checks.sh` complet du lot 35 (`e0b77cc1`,
+- **2330 tests verts** au dernier `checks.sh` complet du lot 36 (`f82bcf7`,
   la tête fusionnée, sur le VPS). La copie du catalogue a sa propre base,
   `catalogue.db`, en version 1. La base Room est en **version 6** (le lot 27
   ajoute `revisions_de_la_file`, migration 5→6). La CI
@@ -609,8 +610,8 @@ depuis waveflow-server#597. Règles D8 et D9 de `docs/connexion-navigateur.md`.
   sans doute refusée au retour.
 - **Pour un essai** : le bouton du navigateur ne paraît que si le serveur a un
   fournisseur d'identité déclaré, même factice.
-- **Reste** : la même vérification dans le Desktop, et la sortie d'une version
-  du serveur qui contient #597.
+- **Reste** : la sortie d'une version du serveur qui contient #597, et d'une
+  version du Desktop, où la même vérification est fusionnée.
 
 **Le lot 34 (BU1 de #176, fusionné le 27/12 par #189)** : le tri commun.
 Règles U8 à U10 de `docs/bibliotheque-unifiee.md`, code dans
@@ -653,13 +654,37 @@ du serveur. Règles U13 à U15 et C1 à C7 de `docs/bibliotheque-unifiee.md`.
   compris le second essai après un jeton refusé ; un accord ne sert donc pas à
   une session rouverte entre-temps.
 
+**Le lot 36 (BU3 de #176, fusionné le 29/12 par #192)** : le filtre de source et
+les listes mêlées. Règles U1 à U7, U9 à U14, U16 à U18, U22, C3 et E1 à E8 de
+`docs/bibliotheque-unifiee.md`.
+- Albums, Artistes et Titres montrent l'appareil et le serveur dans une même
+  liste, sous « Tout / Appareil / Serveur », gardé par compte. « Se déconnecter
+  et effacer ses données » retire aussi ce filtre ; une simple déconnexion le
+  garde. Un titre lancé ne met en file que les titres de sa source.
+- **L'accès à la musique accordé après coup** : le service lit le MediaStore dès
+  qu'il démarre, et sans la permission Android rend une liste vide, sans erreur.
+  `LibraryStore` retient si sa lecture a commencé avec l'accès, et la refait
+  sinon. Défaut trouvé sur le Z Flip, invisible à l'émulateur jusque-là.
+- **Vu sur le Z Flip 8 et un vrai serveur** (1 461 titres) : la copie en une
+  seconde environ et 0,54 Mo, le filtre, la file par source, le pliage, le relevé
+  accepté sur données mobiles, le filtre retrouvé à la reconnexion, la copie
+  visible à la réouverture sans réseau.
+- **Pas vérifié** : TalkBack, un très gros catalogue sur téléphone, « Annuler »
+  et les volumes affichés avant l'accord, une session fermée par le serveur.
+- **Observé, non traité** : lancer un titre depuis « Titres » met tout le
+  catalogue en file. Avec 1 461 titres, relire la file coûte 0,35 Mo, et chaque
+  changement 33 Ko par le flux de synchronisation, aussi sur données mobiles.
+- Un serveur qui regroupe des doublons en versions fait baisser le nombre de
+  titres : la copie n'en montre qu'un.
+
 **À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
 de piste, alors que celui du système revient au début (R13) ; une mise en page
 propre au mode Flex.
 
 Ensuite, dans l'ordre retenu par le mainteneur le 27/12 : la bibliothèque
 unifiée d'abord (#176), car l'écoute hors ligne s'appuiera sur sa copie du
-catalogue. BU1 et BU2 sont faits, restent BU3 à BU5.
+catalogue. BU1 à BU3 sont faits, restent BU4 (la
+recherche) et BU5 (la pastille Serveur).
 Viennent après l'écoute hors ligne (E2), la minuterie de veille (fin de piste,
 fondu), la sélection multiple et les listes M3U, les dossiers et genres, puis
 les traductions.
