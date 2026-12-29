@@ -55,7 +55,17 @@ class CatalogRepository(
 
     suspend fun search(query: String, limit: Int = CATALOG_PAGE_SIZE): RemoteSearchResults =
         authorized(fiches = ::fichesDeLaRecherche) { url, token ->
-            api.search(url, token, query, offset = 0, limit = limit)
+            api.search(url, token, PageDeRecherche(query, limit))
+        }
+
+    /**
+     * Une page de recherche, sous [session] et aucune autre : ce que l'écran
+     * d'une session a demandé ne part jamais sous la suivante, même rouverte
+     * au même compte.
+     */
+    suspend fun chercher(session: SessionDesignee, page: PageDeRecherche): RemoteSearchResults =
+        authorized(fiches = ::fichesDeLaRecherche, attendue = session) { url, token ->
+            api.search(url, token, page)
         }
 
     /**
@@ -114,18 +124,25 @@ class CatalogRepository(
      * L'adresse et le jeton viennent du même appel, donc de la même session :
      * les demander séparément permettrait d'adresser à un serveur le jeton d'un
      * autre, si l'utilisateur se reconnecte ailleurs entre les deux.
+     *
+     * @param attendue la seule session sous laquelle appeler ; `null` pour
+     *   celle du moment. Elle se vérifie avant chaque envoi, second essai
+     *   compris.
      */
     private suspend fun <T> authorized(
         fiches: ((T, String) -> List<FicheEntity>)? = null,
+        attendue: SessionDesignee? = null,
         call: suspend (String, String) -> T,
-    ): T = authorizedDuCompte(fiches, call).first
+    ): T = authorizedDuCompte(fiches, attendue, call).first
 
     /** [authorized], et le compte de la session qui a répondu. */
     private suspend fun <T> authorizedDuCompte(
         fiches: ((T, String) -> List<FicheEntity>)? = null,
+        attendue: SessionDesignee? = null,
         call: suspend (String, String) -> T,
     ): Pair<T, String> {
         val first = sessionRepository.authorize()
+            ?.takeIf { estOuverte(attendue) }
             ?: throw ServerException.Unauthorized(SESSION_CLOSED)
         // Avant la requête : sa réponse ne range rien sous un compte effacé
         // pendant qu'elle était en vol (D8 bis).
@@ -143,7 +160,7 @@ class CatalogRepository(
             // pour celui qui les a émis — rejouer ailleurs rendrait une erreur,
             // ou pire une ressource étrangère portant le même identifiant.
             val renewed = sessionRepository.authorize()
-                ?.takeIf { it.serverUrl == first.serverUrl }
+                ?.takeIf { it.serverUrl == first.serverUrl && estOuverte(attendue) }
                 ?: throw refused
             call(renewed.serverUrl, renewed.accessToken) to renewed
         }
@@ -154,6 +171,13 @@ class CatalogRepository(
         }
         return resultat to appel.compte
     }
+
+    /**
+     * Se lit après le jeton : une session encore ouverte l'était quand il a été
+     * pris, puisqu'une session fermée ne revient jamais.
+     */
+    private fun estOuverte(attendue: SessionDesignee?) =
+        attendue == null || sessionRepository.designee() == attendue
 
     /** Range [fiches] ; un disque qui refuse n'empêche pas d'afficher le catalogue. */
     private suspend fun garder(compte: String, effacementAuDepart: Int, fiches: List<FicheEntity>) {

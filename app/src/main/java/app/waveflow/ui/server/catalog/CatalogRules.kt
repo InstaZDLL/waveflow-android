@@ -1,7 +1,9 @@
 package app.waveflow.ui.server.catalog
 
+import android.util.Log
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.data.remote.ServerException
 import app.waveflow.model.RemoteSong
 import app.waveflow.ui.browse.CollectionKind
 import app.waveflow.ui.components.CAROUSEL_SPACING
@@ -21,6 +23,19 @@ enum class CatalogView(val label: String) {
     Artistes("Artistes"),
     Radios("Radios"),
     Podcasts("Podcasts"),
+}
+
+/** Ce que dit l'écran d'un appel au catalogue qui a échoué. */
+internal fun Exception.enMessage(): String = when (this) {
+    is ServerException.Unauthorized -> "Session expirée. Reconnectez-vous."
+    is ServerException.Unreachable -> "Serveur injoignable."
+    is ServerException -> "Le serveur n'a pas pu répondre."
+    else -> {
+        // Un échec qui n'est pas de nature réseau : le journaliser, sinon
+        // il ne resterait qu'un message générique sans trace.
+        Log.w("Catalogue", "Échec inattendu du catalogue", this)
+        "Une erreur inattendue est survenue."
+    }
 }
 
 /** Ce que montre la page d'un album ou d'un artiste du serveur. */

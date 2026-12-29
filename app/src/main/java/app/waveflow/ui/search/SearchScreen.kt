@@ -2,6 +2,7 @@ package app.waveflow.ui.search
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,57 +42,63 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.waveflow.model.Album
-import app.waveflow.model.Artist
-import app.waveflow.model.SearchResults
-import app.waveflow.model.Song
+import app.waveflow.model.FiltreDeSource
+import app.waveflow.model.orUnknownArtist
 import app.waveflow.ui.components.AlbumTile
 import app.waveflow.ui.components.ArtistRow
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.SectionTitle
 import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TileCarousel
-import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.components.carouselTileWidth
-import app.waveflow.ui.library.SongMenu
+import app.waveflow.ui.library.LibraryActions
+import app.waveflow.ui.library.LigneDArtiste
+import app.waveflow.ui.library.LigneDeTitre
+import app.waveflow.ui.library.LigneDuServeur
+import app.waveflow.ui.library.MessageDeListe
+import app.waveflow.ui.library.SortRow
+import app.waveflow.ui.library.TuileDAlbum
+import app.waveflow.ui.library.boutonDe
+import app.waveflow.ui.library.cleDAlbum
+import app.waveflow.ui.library.cleDArtiste
+import app.waveflow.ui.library.cleDeTitre
 import app.waveflow.ui.library.gutterFor
+import app.waveflow.ui.library.retryAction
 import app.waveflow.ui.theme.WaveFlowTheme
 
 /**
- * La recherche de Sonic Editorial : le titre d'écran, le champ, puis les
- * titres, les albums en carrousel et les artistes en lignes ; chaque partie
- * seulement si elle a des résultats. Un appui sur un titre lit les titres
- * trouvés, à partir de lui.
+ * La recherche de Sonic Editorial : le titre d'écran, le champ, le filtre de
+ * source, puis les titres, les albums en carrousel et les artistes en lignes ;
+ * chaque partie seulement si elle a des résultats. Un appui sur un titre lit
+ * les titres trouvés de sa source, à partir de lui.
  *
- * Elle cherche sur l'appareil. Quand rien n'y répond et qu'un serveur est
- * connecté, elle propose **« Chercher sur le serveur »** ([searchContentOf]) :
- * un bouton explicite plutôt que des résultats distants qui s'ajouteraient
- * d'eux-mêmes, pour que les deux sources restent séparées et que
- * l'utilisateur sache toujours où il cherche.
+ * L'appareil et la copie du serveur répondent dans une même liste, sous le
+ * filtre de la Bibliothèque. Les bibliothèques sans copie se cherchent sur le
+ * serveur, dans une partie à elles : sa règle et son ordre ne sont pas ceux de
+ * la liste (U19 à U21 de `docs/bibliotheque-unifiee.md`).
  *
- * @param onSearchOnServer mène au catalogue du serveur avec la requête ; nul
- *   sans serveur connecté, le bouton mènerait sinon à un écran de connexion
- *   que l'utilisateur n'a pas demandé.
+ * @param vue ce qui se montre, déjà décidé et rangé ([vueDeLaRecherche]).
+ * @param actions celles de la Bibliothèque : un résultat s'ouvre et se lit comme sa ligne.
+ * @param inviteDeLAppareil sans la permission audio, l'invite à l'accorder,
+ *   au-dessus de ce que le serveur a trouvé (U6).
  * @param bottomPadding dégage le mini-lecteur sous la dernière ligne.
  */
 @Composable
-fun SearchScreen(
+internal fun SearchScreen(
     query: String,
-    results: SearchResults,
-    nowPlayingId: Long?,
+    vue: VueDeLaRecherche,
+    nowPlayingMediaId: String?,
     onQueryChange: (String) -> Unit,
-    onPlay: (queue: List<Song>, song: Song) -> Unit,
-    onOpenAlbum: (Album) -> Unit,
-    onOpenArtist: (Artist) -> Unit,
-    songMenu: SongMenu,
+    actions: LibraryActions,
+    serveur: ActionsDuServeurCherche,
     modifier: Modifier = Modifier,
+    inviteDeLAppareil: (@Composable () -> Unit)? = null,
     bottomPadding: Dp = 0.dp,
-    onSearchOnServer: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val largeur = minOf(maxWidth, SEARCH_MAX_WIDTH)
         val gouttiere = gutterFor(largeur)
-        val tuile = carouselTileWidth(largeur, gouttiere)
+        val dessin = Dessin(gouttiere, carouselTileWidth(largeur, gouttiere), nowPlayingMediaId, vue.marques, actions)
         LazyColumn(
             contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
             modifier = Modifier
@@ -115,125 +122,210 @@ fun SearchScreen(
                     modifier = Modifier.padding(horizontal = gouttiere),
                 )
             }
-            when (val contenu = searchContentOf(query, results, onSearchOnServer != null)) {
-                SearchContent.Invite -> item(key = "invite") {
-                    EmptyState(
-                        title = "Cherchez un titre, un album ou un artiste.",
-                        detail = "Sur cet appareil : la recherche ne passe pas par le réseau.",
-                        horizontalPadding = gouttiere,
+            vue.session?.let { session ->
+                item(key = "filtre") {
+                    SortRow(
+                        count = null,
+                        orders = emptyList(),
+                        selected = null,
+                        onSelect = {},
+                        filtre = vue.filtre,
+                        onFiltrer = { actions.onFiltrer(session, it) },
+                        modifier = Modifier.padding(horizontal = gouttiere),
                     )
                 }
-                is SearchContent.NoResult -> item(key = "rien") {
-                    EmptyState(
-                        title = "Aucun résultat pour « ${query.trim()} ».",
-                        detail = if (contenu.offerServer) {
-                            "Rien de tel sur cet appareil. Le serveur l'a peut-être."
-                        } else {
-                            "Rien de tel sur cet appareil. Essayez un autre mot, ou une partie du nom."
-                        },
-                        horizontalPadding = gouttiere,
-                        action = onSearchOnServer?.takeIf { contenu.offerServer }?.let { chercher ->
-                            { SonicPill(text = "Chercher sur le serveur", onClick = chercher) }
-                        },
+            }
+            inviteDeLAppareil?.let { invite -> item(key = "invite") { invite() } }
+            val toutMontrer: () -> Unit = {
+                vue.session?.let { actions.onFiltrer(it, FiltreDeSource.Tout) }
+            }
+            vue.message?.let { message(it, "message", gouttiere, boutonDe(it, actions.onRetry, toutMontrer)) }
+            resultats(vue.resultats, dessin)
+            when (val partie = vue.serveur) {
+                PartieDuServeur.Absente -> Unit
+                is PartieDuServeur.Proposee -> item(key = "chercher") {
+                    SonicPill(
+                        text = "Chercher sur le serveur",
+                        onClick = { serveur.onChercher(partie.demande) },
+                        fullTouchTarget = true,
+                        modifier = Modifier.padding(horizontal = gouttiere, vertical = 8.dp),
                     )
                 }
-                SearchContent.Results -> results(
-                    results,
-                    nowPlayingId,
-                    gouttiere,
-                    tuile,
-                    ResultActions(onPlay, onOpenAlbum, onOpenArtist, songMenu),
-                )
+                is PartieDuServeur.Montree -> surLeServeur(partie, dessin, serveur.onSuite, toutMontrer)
             }
         }
     }
 }
 
-/** Ce que montre la recherche sous son champ. */
-sealed interface SearchContent {
-    /** Rien de tapé : l'invite. */
-    data object Invite : SearchContent
-
-    /**
-     * Rien trouvé sur l'appareil ; [offerServer] quand un serveur connecté
-     * peut prendre la suite.
-     */
-    data class NoResult(val offerServer: Boolean) : SearchContent
-
-    /** Les résultats de l'appareil. */
-    data object Results : SearchContent
-}
-
-/**
- * Ce que montre la recherche : l'appareil d'abord, et le serveur seulement
- * quand l'appareil n'a rien. Une requête faite d'espaces ne cherche rien.
- */
-fun searchContentOf(query: String, results: SearchResults, serverAvailable: Boolean): SearchContent = when {
-    query.isBlank() -> SearchContent.Invite
-    results.isEmpty -> SearchContent.NoResult(offerServer = serverAvailable)
-    else -> SearchContent.Results
-}
-
-/** Ce que font les lignes des résultats. */
-private class ResultActions(
-    val onPlay: (List<Song>, Song) -> Unit,
-    val onOpenAlbum: (Album) -> Unit,
-    val onOpenArtist: (Artist) -> Unit,
-    val songMenu: SongMenu,
+/** Ce que toutes les lignes ont en commun. */
+private class Dessin(
+    val gouttiere: Dp,
+    val tuile: Dp,
+    val nowPlayingMediaId: String?,
+    val marques: Boolean,
+    val actions: LibraryActions,
 )
 
-private fun LazyListScope.results(
-    resultats: SearchResults,
-    nowPlayingId: Long?,
+private fun LazyListScope.message(
+    message: MessageDeListe,
+    cle: String,
     gouttiere: Dp,
-    tuile: Dp,
-    actions: ResultActions,
-) {
-    // Les identifiants du MediaStore d'un titre, d'un album et d'un artiste
-    // peuvent coïncider : chaque clé porte le nom de sa section, deux clés
-    // identiques dans une même liste étant une erreur d'exécution.
-    if (resultats.songs.isNotEmpty()) {
-        item(key = "titres") { SearchSection("Titres", resultats.songs.size, gouttiere) }
-        items(resultats.songs, key = { "titre-${it.id}" }) { song ->
-            TrackRow(
-                title = song.title,
-                subtitle = song.displayArtist,
-                durationMs = song.durationMs,
-                current = song.id == nowPlayingId,
-                artworkUri = song.artworkUri,
-                coverSeed = song.album ?: song.title,
-                // La file est la liste trouvée : enchaîner sur les résultats
-                // suivants est le comportement attendu.
-                onClick = { actions.onPlay(resultats.songs, song) },
-                menu = actions.songMenu.actionsFor(song),
-                horizontalPadding = gouttiere,
+    bouton: (@Composable () -> Unit)?,
+) = item(key = cle) {
+    EmptyState(message.titre, message.detail, horizontalPadding = gouttiere, action = bouton)
+}
+
+/** Ce que l'appareil et la copie ont trouvé, ensemble. */
+private fun LazyListScope.resultats(trouves: ResultatsMeles, dessin: Dessin) {
+    val titres = trouves.titres.sous(FiltreDeSource.Tout)
+    val albums = trouves.albums.sous(FiltreDeSource.Tout)
+    val artistes = trouves.artistes.sous(FiltreDeSource.Tout)
+    if (titres.isNotEmpty()) {
+        item(key = "titres") { SearchSection("Titres", "${titres.size}", dessin.gouttiere) }
+        items(titres, key = ::cleDeTitre, contentType = { "titre" }) { titre ->
+            LigneDeTitre(
+                titre,
+                trouves.titres,
+                dessin.nowPlayingMediaId,
+                dessin.marques,
+                dessin.actions,
+                horizontalPadding = dessin.gouttiere,
             )
         }
     }
-    if (resultats.albums.isNotEmpty()) {
+    if (albums.isNotEmpty()) {
         item(key = "albums") {
-            SearchSection("Albums", resultats.albums.size, gouttiere)
-            TileCarousel(items = resultats.albums, key = { it.id }, gutter = gouttiere, tileWidth = tuile) { album, m ->
-                AlbumTile(
-                    title = album.title,
-                    subtitle = album.displayArtist,
-                    artworkUri = album.artworkUri,
-                    onClick = { actions.onOpenAlbum(album) },
-                    modifier = m,
-                )
+            SearchSection("Albums", "${albums.size}", dessin.gouttiere)
+            TileCarousel(albums, key = ::cleDAlbum, gutter = dessin.gouttiere, tileWidth = dessin.tuile) { album, m ->
+                TuileDAlbum(album, dessin.marques, dessin.actions, m)
             }
         }
     }
-    if (resultats.artists.isNotEmpty()) {
-        item(key = "artistes") { SearchSection("Artistes", resultats.artists.size, gouttiere) }
-        items(resultats.artists, key = { "artiste-${it.id}" }) { artiste ->
-            ArtistRow(artiste, onClick = { actions.onOpenArtist(artiste) }, horizontalPadding = gouttiere)
+    if (artistes.isNotEmpty()) {
+        item(key = "artistes") { SearchSection("Artistes", "${artistes.size}", dessin.gouttiere) }
+        items(artistes, key = ::cleDArtiste, contentType = { "artiste" }) {
+            LigneDArtiste(it, dessin.marques, dessin.actions, horizontalPadding = dessin.gouttiere)
+        }
+    }
+}
+
+/**
+ * Ce que le serveur a trouvé dans les bibliothèques sans copie, dans son ordre
+ * à lui. Ses clés sont les siennes : un même titre peut aussi être plus haut,
+ * venu de la copie, le temps que la demande se refasse.
+ */
+private fun LazyListScope.surLeServeur(
+    partie: PartieDuServeur.Montree,
+    dessin: Dessin,
+    onSuite: () -> Unit,
+    onToutMontrer: () -> Unit,
+) {
+    val reponse = partie.reponse
+    val trouve = reponse.trouve
+    item(key = "serveur") {
+        Text(
+            "Sur le serveur",
+            style = MaterialTheme.typography.headlineSmall,
+            color = WaveFlowTheme.colors.ink,
+            modifier = Modifier
+                .padding(start = dessin.gouttiere, end = dessin.gouttiere, top = 24.dp)
+                .semantics { heading() },
+        )
+    }
+    partie.message?.let {
+        val bouton = if (reponse.erreur != null) retryAction(onSuite) else boutonDe(it, onSuite, onToutMontrer)
+        message(it, "serveur-message", dessin.gouttiere, bouton)
+    }
+    if (trouve.resultats.songs.isNotEmpty()) titresDuServeur(reponse, dessin, onSuite)
+    if (trouve.resultats.albums.isNotEmpty()) albumsDuServeur(reponse, dessin, onSuite)
+    if (trouve.resultats.artists.isNotEmpty()) artistesDuServeur(reponse, dessin, onSuite)
+}
+
+private fun LazyListScope.titresDuServeur(reponse: ReponseDuServeur, dessin: Dessin, onSuite: () -> Unit) {
+    val trouve = reponse.trouve
+    val titres = trouve.resultats.songs
+    item(key = "serveur-titres") {
+        SearchSection("Titres", compte(titres, trouve.encoreDesTitres), dessin.gouttiere)
+    }
+    items(titres, key = { "serveur-titre-${it.id}" }, contentType = { "titre" }) { titre ->
+        LigneDuServeur(
+            titre,
+            file = { titres },
+            nowPlayingMediaId = dessin.nowPlayingMediaId,
+            actions = dessin.actions,
+            horizontalPadding = dessin.gouttiere,
+            marque = dessin.marques,
+        )
+    }
+    if (trouve.encoreDesTitres) suite("Plus de titres", "titres", reponse, dessin.gouttiere, onSuite)
+}
+
+private fun LazyListScope.albumsDuServeur(reponse: ReponseDuServeur, dessin: Dessin, onSuite: () -> Unit) {
+    val trouve = reponse.trouve
+    val albums = trouve.resultats.albums
+    item(key = "serveur-albums") {
+        SearchSection("Albums", compte(albums, trouve.encoreDesAlbums), dessin.gouttiere)
+        TileCarousel(albums, key = { it.id }, gutter = dessin.gouttiere, tileWidth = dessin.tuile) { album, m ->
+            AlbumTile(
+                title = album.title,
+                subtitle = album.artist.orUnknownArtist(),
+                artworkUri = album.artworkUri,
+                onClick = { dessin.actions.onOpenRemoteAlbum(album) },
+                modifier = m,
+                surLeServeur = dessin.marques,
+            )
+        }
+    }
+    if (trouve.encoreDesAlbums) suite("Plus d'albums", "albums", reponse, dessin.gouttiere, onSuite)
+}
+
+private fun LazyListScope.artistesDuServeur(reponse: ReponseDuServeur, dessin: Dessin, onSuite: () -> Unit) {
+    val trouve = reponse.trouve
+    val artistes = trouve.resultats.artists
+    item(key = "serveur-artistes") {
+        SearchSection("Artistes", compte(artistes, trouve.encoreDesArtistes), dessin.gouttiere)
+    }
+    items(artistes, key = { "serveur-artiste-${it.id}" }, contentType = { "artiste" }) { artiste ->
+        ArtistRow(
+            name = artiste.name.orUnknownArtist(),
+            artworkUri = artiste.artworkUri,
+            albumCount = artiste.albumCount,
+            // La recherche du serveur ne compte pas les titres d'un artiste.
+            trackCount = null,
+            onClick = { dessin.actions.onOpenRemoteArtist(artiste) },
+            horizontalPadding = dessin.gouttiere,
+            surLeServeur = dessin.marques,
+        )
+    }
+    if (trouve.encoreDesArtistes) suite("Plus d'artistes", "artistes", reponse, dessin.gouttiere, onSuite)
+}
+
+/** Le serveur ne dit pas combien il en reste : le compte dit seulement qu'il y en a d'autres. */
+private fun compte(lignes: List<*>, encore: Boolean) = if (encore) "${lignes.size}+" else "${lignes.size}"
+
+/** Sous une section qui a une suite : de quoi la demander, qu'elle arrive, ou qu'elle a échoué. */
+private fun LazyListScope.suite(
+    texte: String,
+    cle: String,
+    reponse: ReponseDuServeur,
+    gouttiere: Dp,
+    onSuite: () -> Unit,
+) = item(key = "serveur-suite-$cle") {
+    Column(Modifier.padding(horizontal = gouttiere, vertical = 8.dp)) {
+        val etat = if (reponse.enCours) "Lecture de la suite…" else reponse.erreur
+        etat?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = WaveFlowTheme.colors.ink2) }
+        if (!reponse.enCours) {
+            SonicPill(
+                text = if (reponse.erreur != null) "Réessayer" else texte,
+                onClick = onSuite,
+                fullTouchTarget = true,
+            )
         }
     }
 }
 
 @Composable
-private fun SearchSection(title: String, count: Int, gouttiere: Dp) {
+private fun SearchSection(title: String, count: String, gouttiere: Dp) {
     SectionTitle(
         text = "$title · $count",
         modifier = Modifier.padding(start = gouttiere, end = gouttiere, top = 16.dp),

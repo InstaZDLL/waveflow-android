@@ -79,7 +79,7 @@ internal fun vueDe(
 }
 
 /** Le filtre gardé, s'il s'applique : pas sans permission (U6), ni sans session (U5). */
-private fun filtreApplique(etat: EtatDeLaBibliotheque, sansPermission: Boolean): FiltreDeSource = when {
+internal fun filtreApplique(etat: EtatDeLaBibliotheque, sansPermission: Boolean): FiltreDeSource = when {
     sansPermission -> FiltreDeSource.Serveur
     etat.session == null -> FiltreDeSource.Appareil
     else -> etat.filtre
@@ -88,9 +88,9 @@ private fun filtreApplique(etat: EtatDeLaBibliotheque, sansPermission: Boolean):
 /** Vrai si l'appareil se relit pendant que [filtre] montre aussi le serveur. */
 private fun Library.seRelitSous(filtre: FiltreDeSource) = relecture && filtre == FiltreDeSource.Tout
 
-/** Ce que dit l'appareil au-dessus du serveur : son échec, puis la relecture que « Réessayer » a lancée. */
-private fun messageDeLAppareil(appareil: Library): MessageDeListe =
-    if (appareil.relecture) {
+/** Ce que dit un appareil qui n'est pas lu : son échec, ou la lecture en cours. */
+internal fun messageDeLAppareil(appareil: Library): MessageDeListe =
+    if (appareil.isLoading) {
         MessageDeListe("Lecture de la bibliothèque…", APPAREIL_EN_LECTURE)
     } else {
         MessageDeListe(

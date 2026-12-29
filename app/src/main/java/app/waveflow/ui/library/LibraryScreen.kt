@@ -33,15 +33,9 @@ import app.waveflow.model.Album
 import app.waveflow.model.Artist
 import app.waveflow.model.FiltreDeSource
 import app.waveflow.model.Song
-import app.waveflow.model.orUnknownArtist
-import app.waveflow.playback.mediaId
-import app.waveflow.ui.components.AlbumTile
-import app.waveflow.ui.components.ArtistRow
 import app.waveflow.ui.components.CAROUSEL_SPACING
 import app.waveflow.ui.components.CategorySelector
 import app.waveflow.ui.components.EmptyState
-import app.waveflow.ui.components.SonicPill
-import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.theme.WaveFlowTheme
 
@@ -237,13 +231,7 @@ private fun LazyGridScope.message(message: MessageDeListe, onRetry: () -> Unit, 
         EmptyState(
             message.titre,
             message.detail,
-            action = when (message.action) {
-                ActionDuMessage.RELIRE_L_APPAREIL -> retryAction(onRetry)
-                ActionDuMessage.TOUT_MONTRER -> {
-                    { SonicPill(text = "Revenir à « Tout »", onClick = onToutMontrer) }
-                }
-                null -> null
-            },
+            action = boutonDe(message, onRetry, onToutMontrer),
         )
     }
 }
@@ -256,25 +244,7 @@ private fun LazyGridScope.albums(
     // L'écart entre deux rangées vit dans la tuile : posé sur la grille, il
     // s'appliquait aussi au titre et au sélecteur.
     val ecart = Modifier.padding(bottom = 16.dp)
-    items(albums, key = { it.cle("album", { a -> a.id }, { s -> s.album.id }) }, contentType = { "album" }) {
-        when (it) {
-            is ElementDeListe.DeLAppareil -> AlbumTile(
-                title = it.element.title,
-                subtitle = it.element.displayArtist,
-                artworkUri = it.element.artworkUri,
-                onClick = { actions.onOpenAlbum(it.element) },
-                modifier = ecart,
-            )
-            is ElementDeListe.DuServeur -> AlbumTile(
-                title = it.element.album.title,
-                subtitle = it.element.album.artist.orUnknownArtist(),
-                artworkUri = it.element.album.artworkUri,
-                onClick = { actions.onOpenRemoteAlbum(it.element.album) },
-                modifier = ecart,
-                surLeServeur = marques,
-            )
-        }
-    }
+    items(albums, key = ::cleDAlbum, contentType = { "album" }) { TuileDAlbum(it, marques, actions, ecart) }
 }
 
 private fun LazyGridScope.artists(
@@ -283,23 +253,8 @@ private fun LazyGridScope.artists(
     gouttiere: Dp,
     actions: LibraryActions,
 ) {
-    items(artists, key = { it.cle("artiste", { a -> a.id }, { s -> s.artiste.id }) }, contentType = { "artiste" }) {
-        when (it) {
-            is ElementDeListe.DeLAppareil -> ArtistRow(
-                it.element,
-                onClick = { actions.onOpenArtist(it.element) },
-                horizontalPadding = gouttiere,
-            )
-            is ElementDeListe.DuServeur -> ArtistRow(
-                name = it.element.artiste.name.orUnknownArtist(),
-                artworkUri = it.element.artiste.artworkUri,
-                albumCount = it.element.artiste.albumCount ?: 0,
-                trackCount = it.element.titres,
-                onClick = { actions.onOpenRemoteArtist(it.element.artiste) },
-                horizontalPadding = gouttiere,
-                surLeServeur = marques,
-            )
-        }
+    items(artists, key = ::cleDArtiste, contentType = { "artiste" }) {
+        LigneDArtiste(it, marques, actions, horizontalPadding = gouttiere)
     }
 }
 
@@ -310,53 +265,10 @@ private fun LazyGridScope.songs(
     gouttiere: Dp,
     actions: LibraryActions,
 ) {
-    items(
-        songs.sous(vue.montre),
-        key = { it.cle("titre", { a -> a.id }, { s -> s.titre.id }) },
-        contentType = { "titre" },
-    ) {
-        when (it) {
-            is ElementDeListe.DeLAppareil -> it.element.let { song ->
-                TrackRow(
-                    title = song.title,
-                    subtitle = song.displayArtist,
-                    durationMs = song.durationMs,
-                    current = song.mediaId == nowPlayingMediaId,
-                    artworkUri = song.artworkUri,
-                    // La graine de l'album : sans pochette, la vignette d'un titre a
-                    // la teinte de la tuile de son album.
-                    coverSeed = song.album ?: song.title,
-                    // La file suit l'ordre affiché : on lance la liste qu'on
-                    // voit, sans les titres de l'autre source (U18).
-                    onClick = { actions.onPlay(songs.fileDeLAppareil(), song) },
-                    menu = actions.songMenu.actionsFor(song),
-                    horizontalPadding = gouttiere,
-                )
-            }
-            is ElementDeListe.DuServeur -> it.element.titre.let { song ->
-                TrackRow(
-                    title = song.title,
-                    subtitle = song.artist.orUnknownArtist(),
-                    durationMs = song.durationMs,
-                    current = song.mediaId == nowPlayingMediaId,
-                    artworkUri = song.artworkUri,
-                    coverSeed = song.album ?: song.title,
-                    onClick = { actions.onPlayRemote(songs.fileDuServeur().map { copie -> copie.titre }, song) },
-                    menu = actions.menuDuServeur(song),
-                    horizontalPadding = gouttiere,
-                    surLeServeur = vue.marques,
-                )
-            }
-        }
+    items(songs.sous(vue.montre), key = ::cleDeTitre, contentType = { "titre" }) {
+        LigneDeTitre(it, songs, nowPlayingMediaId, vue.marques, actions, horizontalPadding = gouttiere)
     }
 }
-
-/** La clé d'un élément dans la grille : deux sources peuvent porter le même identifiant. */
-private inline fun <A, S> ElementDeListe<A, S>.cle(vue: String, appareil: (A) -> Long, serveur: (S) -> String) =
-    when (this) {
-        is ElementDeListe.DeLAppareil -> "$vue-${appareil(element)}"
-        is ElementDeListe.DuServeur -> "$vue-serveur-${serveur(element)}"
-    }
 
 /** Sous cette largeur de tuile, la grille perd une colonne : deux sur un téléphone. */
 private val ALBUM_MIN_WIDTH = 150.dp

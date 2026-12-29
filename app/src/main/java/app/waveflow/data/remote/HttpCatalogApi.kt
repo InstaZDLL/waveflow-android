@@ -84,13 +84,18 @@ class HttpCatalogApi(
     override suspend fun search(
         serverUrl: String,
         accessToken: String,
-        query: String,
-        offset: Int,
-        limit: Int,
+        page: PageDeRecherche,
     ): RemoteSearchResults = http.get(
         serverUrl = serverUrl,
         path = SEARCH,
-        query = pageQuery(offset, limit) + ("q" to query),
+        query = buildMap {
+            put("q", page.requete)
+            put("limit", "${page.limite}")
+            put("song_offset", "${page.titres}")
+            put("album_offset", "${page.albums}")
+            put("artist_offset", "${page.artistes}")
+            page.bibliotheque?.let { put("library_id", it) }
+        },
         accessToken = accessToken,
     ).decode<SearchResponse>().let { response ->
         val artwork = artwork(serverUrl)

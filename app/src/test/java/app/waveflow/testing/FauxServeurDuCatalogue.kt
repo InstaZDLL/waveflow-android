@@ -121,6 +121,7 @@ class FauxServeurDuCatalogue {
             chemin == "songs" -> page(requete, titres.filter { it.versionDe == null }, { it.bibliotheque }, ::titre)
             chemin == "albums" -> page(requete, albums, { it.bibliotheque }, ::album)
             chemin == "artists" -> page(requete, artistes, { it.bibliotheque }, ::artiste)
+            chemin == "search" -> chercher(requete)
             chemin == "catalog/lookup" -> relire(JSONObject(requete.body.readUtf8()))
             morceaux.first() != "libraries" || morceaux[1] !in bibliotheques -> MockResponse().setResponseCode(404)
             morceaux.last() == "folders" -> dossiers(morceaux[1])
@@ -144,6 +145,28 @@ class FauxServeurDuCatalogue {
                     .drop(url.queryParameter("offset")!!.toInt()).take(limite),
                 enJson,
             ),
+        )
+    }
+
+    /** Comme `src/services/search.rs` : une page par sorte, rangée par nom puis identifiant. */
+    private fun chercher(requete: RecordedRequest): MockResponse {
+        val url = requete.requestUrl!!
+        val texte = url.queryParameter("q")!!
+        val filtre = url.queryParameter("library_id")
+        val limite = url.queryParameter("limit")!!.toInt()
+        fun <T> trouver(sorte: String, lignes: List<T>, id: (T) -> String, de: (T) -> String, json: (T) -> JSONObject) =
+            lignes.filter { (filtre == null || de(it) == filtre) && id(it).contains(texte) }
+                .sortedBy(id)
+                .drop(url.queryParameter("${sorte}_offset")!!.toInt())
+                .take(limite)
+                .let { JSONArray(tableau(it, json)) }
+        val simples = titres.filter { it.versionDe == null }
+        return json(
+            JSONObject()
+                .put("songs", trouver("song", simples, { it.id }, { it.bibliotheque }, ::titre))
+                .put("albums", trouver("album", albums, { it.id }, { it.bibliotheque }, ::album))
+                .put("artists", trouver("artist", artistes, { it.id }, { it.bibliotheque }, ::artiste))
+                .toString(),
         )
     }
 

@@ -157,7 +157,7 @@ private inline fun String.pourChaquePoint(action: (Int) -> Unit) {
  * compare des unités UTF-16, et rangerait un caractère hors du plan de base
  * avant les derniers de ce plan.
  */
-private fun comparerParPoints(a: String, b: String): Int {
+internal fun comparerParPoints(a: String, b: String): Int {
     val commun = minOf(a.length, b.length)
     for (i in 0 until commun) {
         val x = a[i]

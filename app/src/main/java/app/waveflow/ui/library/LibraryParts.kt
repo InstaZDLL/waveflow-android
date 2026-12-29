@@ -175,6 +175,19 @@ private fun <T> MenuDeChoix(
 internal fun retryAction(onRetry: (() -> Unit)?): (@Composable () -> Unit)? =
     onRetry?.let { relancer -> { SonicPill(text = "Réessayer", onClick = relancer) } }
 
+/** Le bouton de [message], s'il en propose un. */
+internal fun boutonDe(
+    message: MessageDeListe,
+    onRetry: () -> Unit,
+    onToutMontrer: () -> Unit,
+): (@Composable () -> Unit)? = when (message.action) {
+    ActionDuMessage.RELIRE_L_APPAREIL -> retryAction(onRetry)
+    ActionDuMessage.TOUT_MONTRER -> {
+        { SonicPill(text = "Revenir à « Tout »", onClick = onToutMontrer) }
+    }
+    null -> null
+}
+
 /**
  * Étend [amount] de part et d'autre au-delà de la place reçue : une rangée
  * qui défile dans une grille déjà bordée de sa gouttière va jusqu'au bord de

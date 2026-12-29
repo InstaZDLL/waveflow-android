@@ -85,6 +85,13 @@ class ListesMelees(
 ) {
 
     /**
+     * Les bibliothèques du serveur que couvrent ces listes. Pendant qu'elles
+     * attendent d'être mêlées, celles d'avant : le filtre « Serveur » les
+     * montre encore.
+     */
+    val copiees: Set<String> = serveur?.bibliotheques ?: enAttendant?.copiees.orEmpty()
+
+    /**
      * Les mêmes listes sans rien du serveur : ce qui en reste quand leur
      * session se ferme. L'appareil y garde l'ordre qu'il avait.
      */
