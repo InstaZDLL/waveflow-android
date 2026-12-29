@@ -392,13 +392,16 @@ class PlaybackServiceVoiceSearchTest {
         demarrerLeService(attendreLaBibliotheque = false)
         val controleur = controleurConnecte()
         val phrase = controleur.sendCustomCommand(PLAY_FROM_SEARCH, VoiceRequest("Nevermind").toExtras())
-        attendre("la requête partie sans l'accès") { FauxMediaStore.demandee }
+        attendre("la requête partie sans l'accès") { FauxMediaStore.refusees.get() == 1 }
+        assertEquals("aucune autre avant l'accord", 0, FauxMediaStore.servies.get())
 
         // Elle est retenue, et ne rendra rien.
         shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
         FauxMediaStore.liberer()
 
         assertEquals(SessionResult.RESULT_SUCCESS, phrase.attendu("la phrase résolue").resultCode)
+        assertEquals("la première lecture, vide, a été refaite avec l'accès", 1, FauxMediaStore.servies.get())
+        assertEquals(1, FauxMediaStore.refusees.get())
         attendre("l'album dans la file") { idsDe(controleur) == ALBUM_NEVERMIND }
     }
 
