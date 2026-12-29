@@ -23,7 +23,7 @@ class IndexDeRechercheTest {
 
     private val appareil = Library(
         isLoading = false,
-        // Rangés par titre, comme les rend `LibraryStore`.
+        // Rangés par titre, comme les rend le dépôt de l'appareil.
         songs = listOf(
             song(3L, "Aube", artist = null, artistId = 3L, album = null, albumId = 30L),
             song(2L, "Minuit", artist = "Alba", artistId = 2L, album = "Nuit", albumId = 20L),

@@ -3,8 +3,8 @@
 Règles arrêtées **avant le code**, comme celles des données personnelles
 (`docs/donnees-personnelles.md`) et des playlists du serveur
 (`docs/playlists-du-serveur.md`). Du découpage en lots, **BU1, le tri commun, BU2,
-la copie du catalogue, et BU3, le filtre et les listes mêlées, sont
-construits** ; « Ce qu'Android a aujourd'hui »
+la copie du catalogue, BU3, le filtre et les listes mêlées, et BU4, la
+recherche commune, sont construits** ; « Ce qu'Android a aujourd'hui »
 décrit l'état d'avant.
 Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver par un test,
 et donne sa raison. Une règle qui change se change ici d'abord.
@@ -1121,8 +1121,8 @@ tiennent pas à côté d'un compte et d'un tri sur un téléphone. À grande pol
 ou sur un écran étroit, la rangée passe à la ligne au lieu de couper ce qui
 est choisi.
 
-**E2. La copie se lit à la première ouverture d'Albums, d'Artistes ou de
-Titres**, pas au démarrage, puis se tient à jour : un retour sur la liste la
+**E2. La copie se lit à la première ouverture d'Albums, d'Artistes, de
+Titres ou de la Recherche** (R1), pas au démarrage, puis se tient à jour : un retour sur la liste la
 retrouve telle quelle. L'appareil se montre toujours d'abord ; les lignes du
 serveur s'y ajoutent quand elles sont prêtes, même si la copie a été lue la
 première. **La limite** : après la mort du processus, une position restaurée
@@ -1262,9 +1262,71 @@ mêlée à celle de l'appareil, elle ferait deux règles dans une même liste.
 Les résultats du serveur mènent à ses pages (U17) et se lisent par sa file
 (U18).
 
-Aujourd'hui, le bouton mène à la recherche de la pastille Serveur, que BU5
-retire (U23) : la partie « Sur le serveur » vient donc dans la Recherche
-avec BU4, avant que la pastille ne la perde.
+Avant BU4, le bouton menait à la recherche de la pastille Serveur, que BU5
+retire (U23) : la partie « Sur le serveur » est donc venue dans la Recherche
+avant que la pastille ne la perde.
+
+### La recherche telle qu'elle est construite
+
+Ajouté le 29/12 avec le lot BU4 (lot 37), là où le code a demandé une règle
+de plus.
+
+**R1. La Recherche lit les listes de la Bibliothèque**, et n'en range pas
+d'autres : même session, même filtre, mêmes éléments, même ordre. Ouvrir la
+Recherche lit donc la copie, comme ouvrir la Bibliothèque (E2), mais ne lance
+aucune relève : U14 ne la prévoit qu'à l'ouverture de la Bibliothèque. L'avis
+de U13 et « Relever maintenant » restent dans la Bibliothèque.
+
+**R2. Les formes comparables se préparent d'avance.** Replier les champs de
+20 000 titres, 2 000 albums et 1 500 artistes à chaque lettre prenait 35 à
+51 ms sur la JVM du PC de développement (82 à froid). Elles se calculent une
+fois, à l'ouverture de l'écran et quand les listes ou la source changent (20 à
+34 ms, 41 à froid) ; une frappe ne fait plus que les comparer (0,8 à 12,3 ms
+selon la requête). Le tout hors du fil principal. L'écran quitté les rend.
+
+**R3. Seul se montre ce qui répond à l'instant.** Un résultat porte la
+session, la requête et la source auxquelles il répond ; l'écran les compare à
+celles du moment avant de dessiner. Pendant le calcul, rien ne se montre, et
+rien ne se dit absent. Quand les listes seules ont changé, les résultats déjà
+trouvés restent, mais une absence de résultat attend les nouvelles.
+
+**R4. « Aucun résultat » ne se dit que de ce qui a été lu.** Un appareil en
+lecture ou en échec, une copie qui s'ouvre, le disent à sa place, comme dans
+la Bibliothèque (E7) : sous « Tout », au-dessus de ce que le serveur a trouvé.
+Sous un filtre, la phrase propose « Revenir à « Tout » ».
+
+**R5. Une bibliothèque est « sans copie » si la liste ne la montre pas.** Le
+compte de référence est ce que les listes contiennent, pas ce que la base
+annonce : entre les deux, un relevé qui finit la ferait disparaître de partout.
+Une copie que le téléphone ne peut pas lire ne couvre rien, et tout se demande
+au serveur. Tant qu'on ne sait pas ce qui est copié, ni bouton, ni appel.
+
+**R6. L'appui sur le bouton vaut pour une requête et une session.** Une
+requête modifiée ramène le bouton. Une bibliothèque copiée entre-temps
+restreint la recherche demandée, qui repart sans nouvel appui. Sous
+« Serveur », la demande part 300 ms après la dernière lettre ; un appui
+n'attend pas. Une frappe coupe la demande en vol.
+
+**R7. Une requête part sous la session qui l'a demandée, ou ne part pas.** Cela
+se vérifie avant chaque envoi, second essai après un jeton refusé compris. Une
+reconnexion au même compte est une autre session (E3).
+
+**R8. Les pages.** Une page demande 50 lignes de chaque sorte. Le serveur ne
+dit pas combien il en reste : le compte d'une section s'écrit « 50+ », et
+« Plus de titres », « Plus d'albums » ou « Plus d'artistes » demande la page
+suivante de toutes les bibliothèques non finies. Les lignes qu'une
+bibliothèque pas encore finie pourrait devancer attendent sa page suivante.
+Une bibliothèque en échec fait échouer la page entière : l'ordre commun serait
+faux sans elle. Les pages lues restent, avec « Réessayer ».
+
+**R9. La réponse se garde quand on quitte l'écran** : revenir d'un album
+retrouve les mêmes pages, sans nouvel appel. Rien de neuf ne part tant que
+l'écran n'est pas rouvert.
+
+**R10. La file d'un titre de la partie « Sur le serveur »** est celle des
+titres montrés dans cette partie ; celle d'un titre de la liste, les titres
+trouvés de sa source (U18). Les deux ne se mêlent pas. Le nuage s'y montre
+comme ailleurs, sous « Tout » seulement (U16).
 
 ### Ce qui ne change pas
 
@@ -1336,7 +1398,7 @@ nouvelle demande au plafond (U13, U14), l'avis d'une bibliothèque rejointe
 sans copie, la marque, l'appui et la file (U16 à U18), les états
 vides. Dépend de BU1 et BU2. Vérifié à l'émulateur sur le serveur réel.
 
-**BU4. La recherche** (petit). U19 à U21, dont la partie « Sur le serveur »
+**BU4. La recherche** (petit). *Construit le 29/12 (lot 37).* U19 à U21, dont la partie « Sur le serveur »
 des bibliothèques sans copie, que la Recherche prend à la pastille, avec une
 requête par bibliothèque et la fusion par la clé du serveur. Dépend de BU2
 et BU3.
