@@ -156,7 +156,8 @@ class FauxServeurDuCatalogue {
         val limite = url.queryParameter("limit")!!.toInt()
         fun <T> trouver(sorte: String, lignes: List<T>, id: (T) -> String, de: (T) -> String, json: (T) -> JSONObject) =
             lignes.filter { (filtre == null || de(it) == filtre) && id(it).contains(texte) }
-                .sortedBy(id)
+                // Les noms servis sont ceux des identifiants, tous en ASCII : même ordre `COLLATE NOCASE`.
+                .sortedWith(compareBy({ id(it).lowercase() }, id))
                 .drop(url.queryParameter("${sorte}_offset")!!.toInt())
                 .take(limite)
                 .let { JSONArray(tableau(it, json)) }

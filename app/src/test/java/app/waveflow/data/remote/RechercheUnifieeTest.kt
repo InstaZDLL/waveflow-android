@@ -146,8 +146,11 @@ internal class RechercheUnifieeTest : BancDuCatalogue() {
         liaisons.value = LIBRE
         releve.reessayer()
         releve.tournee()
-        val copiee = attendre { it.serveur == PartieDuServeur.Absente }
-        assertEquals("la copie prend la suite", 0, copiee.distants.orEmpty().size)
+        // La copie prend la suite : les mêmes titres, dans la liste cette fois.
+        val _ = attendre { vue ->
+            val copies = vue.resultats.titres.fileDuServeur().map { it.titre.id }
+            vue.serveur == PartieDuServeur.Absente && copies.containsAll(listOf("b2-t00000", "b2-t00001"))
+        }
     }
 
     @Test

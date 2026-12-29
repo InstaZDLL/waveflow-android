@@ -61,7 +61,7 @@ internal fun LigneDArtiste(
     is ElementDeListe.DuServeur -> ArtistRow(
         name = artiste.element.artiste.name.orUnknownArtist(),
         artworkUri = artiste.element.artiste.artworkUri,
-        albumCount = artiste.element.artiste.albumCount ?: 0,
+        albumCount = artiste.element.artiste.albumCount,
         trackCount = artiste.element.titres,
         onClick = { actions.onOpenRemoteArtist(artiste.element.artiste) },
         horizontalPadding = horizontalPadding,
