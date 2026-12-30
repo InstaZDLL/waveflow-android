@@ -1391,13 +1391,10 @@ ouverture de la pastille (`docs/radios.md`, D2). Elle ne demande plus
 elle-même aucune liste d'albums ni d'artistes ; seule la relève de la copie
 (U14) les lit.
 
-**S2. Un état sauvé par une version d'avant se relit.** La vue ouverte y est
-une constante sérialisée de l'ancienne énumération, `CatalogView`, et Android
-relit l'état d'un bloc : une constante ou une classe disparue ferait échouer
-la réouverture de l'application, mise à jour pendant qu'elle dormait en
-arrière-plan. `CatalogView` reste donc, sans emploi, sous son nom et avec ses
-quatre constantes. La vue d'aujourd'hui se garde par son nom, et un nom
-inconnu ramène aux Radios.
+**S2. La vue ouverte survit à la mort du processus, pas à une mise à jour.**
+Android oublie l'état sauvé d'une application qu'il met à jour, même quand
+elle dormait en arrière-plan (vu à l'émulateur, Android 17) : l'ancienne
+énumération des vues est donc partie sans rien laisser derrière elle.
 
 **S3. Une session refusée se découvre sans les listes de la pastille.** La
 relève du catalogue et celle des données du compte demandent un jeton à

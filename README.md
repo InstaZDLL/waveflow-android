@@ -157,7 +157,6 @@ in-memory SQLite for Room, so the DAO is exercised without a device.
 | `RemoteStreamResolverTest` | ticket swap, local passthrough, DataSpec preserved |
 | `RemoteMediaCacheTest` | second read costs no bytes and no ticket, local bypass |
 | `ServerCatalogScreenTest` | radios and podcasts only, retry of a failed read, position and open view kept after process death |
-| `VueDuServeurTest` | the open view is saved by name, and state saved by a version that still showed the catalogue can be read back |
 | `RemoteCollectionScreensTest` | server album and artist pages: Play and Shuffle, empty album, track tap, waiting for the session, retry |
 | `ArtworkUrlsTest` | URL only when a cover exists, proxy prefix, invalid address |
 | `ServerImageAuthInterceptorTest` | signing scope, third-party host, refresh on 401 |

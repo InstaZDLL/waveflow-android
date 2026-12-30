@@ -199,17 +199,17 @@ class SearchViewModelTest {
     @Test
     fun `sous serveur, vider le champ ou n'y laisser que des espaces ne demande rien`() = eprouver { modele ->
         etats.value = etat(FiltreDeSource.Serveur)
-        modele.onQueryChange("nuit")
-        laisserFinir()
-        assertEquals(1, modele.trouves)
+        listOf("", "   ").forEachIndexed { rang, blanche ->
+            modele.onQueryChange("nuit")
+            laisserFinir()
+            assertEquals(1, modele.trouves)
 
-        for (blanche in listOf("", "   ")) {
             modele.onQueryChange(blanche)
             laisserFinir()
-        }
 
-        assertEquals("une requête vide ne vaut pas un appel", 1, demandes.size)
-        assertNull("la réponse d'avant s'en va", modele.reponse.value)
+            assertEquals("une requête vide ne vaut pas un appel", rang + 1, demandes.size)
+            assertNull("la réponse d'avant s'en va", modele.reponse.value)
+        }
     }
 
     @Test

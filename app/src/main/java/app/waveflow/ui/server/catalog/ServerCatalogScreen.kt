@@ -67,7 +67,7 @@ fun ServerCatalogScreen(
     podcasts: VueDesPodcasts = VueDesPodcasts(),
     podcastActions: PodcastActions = PodcastActions(),
 ) {
-    var vue by rememberSaveable(stateSaver = VueDuServeurSaver) { mutableStateOf(VueDuServeur.Radios) }
+    var vue by rememberSaveable { mutableStateOf(VueDuServeur.Radios) }
     val grilleRadios = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val grillePodcasts = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     // Tant que la vue n'a rien, la grille ne prend pas l'état gardé : à la
