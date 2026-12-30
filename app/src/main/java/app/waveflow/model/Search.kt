@@ -5,9 +5,11 @@ import java.text.Normalizer
 /*
  * Recherche dans la bibliothèque déjà chargée.
  *
- * Tout se fait en mémoire, contre le [Library] du store partagé : aucune
- * requête MediaStore supplémentaire, et les résultats suivent d'eux-mêmes un
- * rechargement de la bibliothèque.
+ * Tout se fait en mémoire : aucune requête MediaStore supplémentaire, et les
+ * résultats suivent d'eux-mêmes un rechargement de la bibliothèque. La voix
+ * cherche dans le [Library] du store partagé ; l'écran de recherche applique la
+ * même règle ([trouver]) aux deux sources, sur des clés gardées d'une frappe à
+ * l'autre (`IndexDeRecherche`).
  */
 
 /** Résultats groupés par type, dans l'ordre où l'écran les présente. */
@@ -34,26 +36,33 @@ fun Library.search(query: String): SearchResults {
     if (key.isEmpty()) return SearchResults()
 
     return SearchResults(
-        songs = songs.rankedBy(key) { listOf(it.title, it.displayArtist, it.displayAlbum) },
-        albums = albums.rankedBy(key) { listOf(it.title, it.displayArtist) },
-        artists = artists.rankedBy(key) { listOf(it.name) },
+        songs = songs.cherchables { listOf(it.title, it.displayArtist, it.displayAlbum) }.trouver(key),
+        albums = albums.cherchables { listOf(it.title, it.displayArtist) }.trouver(key),
+        artists = artists.cherchables { listOf(it.name) }.trouver(key),
     )
 }
 
+private fun <T> List<T>.cherchables(champs: (T) -> List<String>): List<Cherchable<T>> =
+    map { element -> Cherchable(element, champs(element).map { it.searchKey() }) }
+
+/** Un élément, et les formes comparables ([searchKey]) des champs par où il se trouve. */
+internal class Cherchable<out T>(val element: T, val cles: List<String>)
+
 /**
- * Garde les éléments dont l'un des [fields] contient [key], les préfixes
- * d'abord.
+ * Garde les éléments dont un champ contient [cle], déjà une [searchKey], les
+ * préfixes d'abord : la seule règle de correspondance de l'application (U20 de
+ * `docs/bibliotheque-unifiee.md`).
  *
- * `sortedBy` est stable : à rang égal, l'ordre alphabétique de la liste
- * d'origine est conservé.
+ * `sortedBy` est stable : à rang égal, l'ordre de la liste d'origine est
+ * conservé.
  */
-private fun <T> List<T>.rankedBy(key: String, fields: (T) -> List<String>): List<T> =
-    mapNotNull { item ->
-        val rank = fields(item).minOfOrNull { it.searchKey().matchRank(key) } ?: NO_MATCH
-        if (rank == NO_MATCH) null else item to rank
+internal fun <T> List<Cherchable<T>>.trouver(cle: String): List<T> =
+    mapNotNull { cherchable ->
+        val rang = cherchable.cles.minOfOrNull { it.matchRank(cle) } ?: NO_MATCH
+        if (rang == NO_MATCH) null else cherchable.element to rang
     }
-        .sortedBy { (_, rank) -> rank }
-        .map { (item, _) -> item }
+        .sortedBy { (_, rang) -> rang }
+        .map { (element, _) -> element }
 
 /** Un préfixe est un meilleur résultat qu'une occurrence au milieu du texte. */
 private fun String.matchRank(key: String): Int = when {

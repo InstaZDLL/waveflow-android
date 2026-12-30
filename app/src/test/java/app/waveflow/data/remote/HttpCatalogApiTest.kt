@@ -51,6 +51,30 @@ class HttpCatalogApiTest {
             ?: throw AssertionError("aucune exception levée")
 
     @Test
+    fun `la recherche porte un decalage par sorte, et sa bibliotheque s'il y en a une`() = runTest {
+        repeat(2) { server.enqueue(MockResponse().setBody("""{"songs":[],"albums":[],"artists":[]}""")) }
+
+        api.search(url(), "wfa_1", PageDeRecherche("nuit d'été", 50, "b1", titres = 100, albums = 7, artistes = 3))
+        api.search(url(), "wfa_1", PageDeRecherche("nuit", 50))
+
+        val filtree = server.takeRequest().requestUrl!!
+        assertEquals("/api/v2/search", filtree.encodedPath)
+        val valeurs = filtree.queryParameterNames.associateWith(filtree::queryParameter)
+        assertEquals(
+            mapOf(
+                "q" to "nuit d'été",
+                "limit" to "50",
+                "song_offset" to "100",
+                "album_offset" to "7",
+                "artist_offset" to "3",
+                "library_id" to "b1",
+            ),
+            valeurs,
+        )
+        assertNull(server.takeRequest().requestUrl!!.queryParameter("library_id"))
+    }
+
+    @Test
     fun `la liste d'albums est paginee et authentifiee`() = runTest {
         server.enqueue(MockResponse().setBody(ALBUMS_BODY))
 

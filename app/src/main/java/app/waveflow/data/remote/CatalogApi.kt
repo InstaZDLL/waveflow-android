@@ -49,15 +49,10 @@ interface CatalogApi {
     /**
      * `GET /api/v2/search`, sur les trois types à la fois.
      *
-     * La pertinence est celle de l'index du serveur : rien n'est reclassé ici.
+     * Les correspondances sont celles de l'index du serveur : rien n'est
+     * reclassé ici.
      */
-    suspend fun search(
-        serverUrl: String,
-        accessToken: String,
-        query: String,
-        offset: Int,
-        limit: Int,
-    ): RemoteSearchResults
+    suspend fun search(serverUrl: String, accessToken: String, page: PageDeRecherche): RemoteSearchResults
 
     /**
      * `POST /api/v2/tracks/{id}/stream-ticket`.
@@ -128,3 +123,18 @@ interface CatalogApi {
  * arriver assez vite pour que le défilement ne marque pas d'arrêt.
  */
 const val CATALOG_PAGE_SIZE = 50
+
+/**
+ * Une page de recherche. Chaque sorte a son décalage ; au-delà de sa fin, elle
+ * revient vide.
+ *
+ * @property bibliotheque la seule où chercher ; `null` pour toutes celles du compte.
+ */
+data class PageDeRecherche(
+    val requete: String,
+    val limite: Int,
+    val bibliotheque: String? = null,
+    val titres: Int = 0,
+    val albums: Int = 0,
+    val artistes: Int = 0,
+)

@@ -5,6 +5,7 @@ import app.waveflow.data.remote.CatalogApi
 import app.waveflow.data.remote.ConnexionParNavigateur
 import app.waveflow.data.remote.DemandeDeConnexion
 import app.waveflow.data.remote.MethodesDuServeur
+import app.waveflow.data.remote.PageDeRecherche
 import app.waveflow.data.remote.ServerApi
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.ServerSessionRepository
@@ -204,11 +205,9 @@ class FakeCatalogApi(
     override suspend fun search(
         serverUrl: String,
         accessToken: String,
-        query: String,
-        offset: Int,
-        limit: Int,
+        page: PageDeRecherche,
     ): RemoteSearchResults {
-        record(serverUrl, accessToken, offset to limit)
+        record(serverUrl, accessToken, page.titres to page.limite)
         return RemoteSearchResults()
     }
 
@@ -425,17 +424,15 @@ class PagingCatalogApi(
     override suspend fun search(
         serverUrl: String,
         accessToken: String,
-        query: String,
-        offset: Int,
-        limit: Int,
+        page: PageDeRecherche,
     ): RemoteSearchResults {
-        searchQueries += query
+        searchQueries += page.requete
         searchGate?.await()
         searchFailure?.let { throw it }
         return RemoteSearchResults(
             songs = searchResults
-                .filter { it.title.contains(query, ignoreCase = true) }
-                .page(offset, limit),
+                .filter { it.title.contains(page.requete, ignoreCase = true) }
+                .page(page.titres, page.limite),
         )
     }
 

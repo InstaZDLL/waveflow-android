@@ -59,12 +59,17 @@ sealed interface ContenuDuCatalogue {
     /**
      * Les bibliothèques copiées de [session], sans ordre : le tri est celui
      * des listes (U8). Vide tant qu'aucun relevé n'a abouti (U13).
+     *
+     * @property bibliotheques celles que ces lignes couvrent, même si elles
+     *   n'en ont aucune : la recherche n'interroge le serveur que pour les
+     *   autres (U21).
      */
     data class Pret(
         val session: SessionDesignee,
         val titres: List<TitreDeLaCopie>,
         val albums: List<AlbumDeLaCopie>,
         val artistes: List<ArtisteDeLaCopie>,
+        val bibliotheques: Set<String>,
     ) : ContenuDuCatalogue
 }
 
@@ -168,6 +173,7 @@ class CatalogueDuServeur internal constructor(
                     titres = titresParArtiste[it.id] ?: 0,
                 )
             },
+            bibliotheques = copie.bibliotheques.filter { it.copie != null }.mapTo(mutableSetOf()) { it.id },
         )
     }
 

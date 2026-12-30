@@ -1,6 +1,5 @@
 package app.waveflow.ui.server.catalog
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -9,7 +8,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.waveflow.WaveFlowApp
 import app.waveflow.data.remote.CATALOG_PAGE_SIZE
 import app.waveflow.data.remote.CatalogRepository
-import app.waveflow.data.remote.ServerException
 import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteArtist
@@ -173,7 +171,7 @@ class CatalogViewModel(
                 it.copy(
                     results = RemoteSearchResults(),
                     isSearching = false,
-                    errorMessage = error.toMessage(),
+                    errorMessage = error.enMessage(),
                 )
             }
         }
@@ -218,7 +216,7 @@ class CatalogViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                state.value = current.copy(isLoading = false, errorMessage = error.toMessage())
+                state.value = current.copy(isLoading = false, errorMessage = error.enMessage())
             }
         }
     }
@@ -258,7 +256,7 @@ class CatalogViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _radios.value = current.copy(isLoading = false, errorMessage = error.toMessage())
+                _radios.value = current.copy(isLoading = false, errorMessage = error.enMessage())
             }
         }
     }
@@ -283,7 +281,7 @@ class CatalogViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _albumDetail.value = AlbumDetailState(id = albumId, errorMessage = error.toMessage())
+                _albumDetail.value = AlbumDetailState(id = albumId, errorMessage = error.enMessage())
             }
         }
     }
@@ -304,7 +302,7 @@ class CatalogViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _artistDetail.value = ArtistDetailState(id = artistId, errorMessage = error.toMessage())
+                _artistDetail.value = ArtistDetailState(id = artistId, errorMessage = error.enMessage())
             }
         }
     }
@@ -375,18 +373,6 @@ class CatalogViewModel(
         _radios.value = PagedList()
     }
 
-    private fun Exception.toMessage(): String = when (this) {
-        is ServerException.Unauthorized -> "Session expirée. Reconnectez-vous."
-        is ServerException.Unreachable -> "Serveur injoignable."
-        is ServerException -> "Le serveur n'a pas pu répondre."
-        else -> {
-            // Un échec qui n'est pas de nature réseau : le journaliser, sinon
-            // il ne resterait qu'un message générique sans trace.
-            Log.w(TAG, "Échec inattendu du catalogue", this)
-            "Une erreur inattendue est survenue."
-        }
-    }
-
     /**
      * Ce qui distingue un compte d'un autre : l'adresse du serveur et
      * l'utilisateur. Le jeton n'en est pas : renouvelé, il ne change pas de
@@ -395,8 +381,6 @@ class CatalogViewModel(
     private data class AccountKey(val serverUrl: String, val username: String)
 
     companion object {
-        private const val TAG = "CatalogViewModel"
-
         /** De quoi laisser finir un mot avant d'interroger le serveur. */
         private const val SEARCH_DEBOUNCE_MS = 300L
 

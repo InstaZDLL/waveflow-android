@@ -240,4 +240,14 @@ class ListesMeleesTest {
 
         assertEquals(listOf("☁Zoé"), artistes(SortOrder.Nom, de = ListesMelees(Library(isLoading = false), copie)))
     }
+
+    @Test
+    fun `les listes disent les bibliotheques qu'elles montrent, celles d'avant pendant le melange`() {
+        val vide = Library(isLoading = false)
+        val montrees = ListesMelees(vide, copieDe(bibliotheques = setOf("b1", "b2")))
+
+        assertEquals(setOf("b1", "b2"), montrees.copiees)
+        assertEquals(setOf("b1", "b2"), ListesMelees(vide, enAttendant = montrees).copiees)
+        assertEquals(emptySet<String>(), montrees.appareilSeul.copiees)
+    }
 }

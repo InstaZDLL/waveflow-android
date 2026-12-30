@@ -48,4 +48,5 @@ fun copieDe(
     albums: List<AlbumDeLaCopie> = emptyList(),
     artistes: List<ArtisteDeLaCopie> = emptyList(),
     session: SessionDesignee = SESSION_DE_TEST,
-) = ContenuDuCatalogue.Pret(session, titres, albums, artistes)
+    bibliotheques: Set<String> = setOf("b1"),
+) = ContenuDuCatalogue.Pret(session, titres, albums, artistes, bibliotheques)

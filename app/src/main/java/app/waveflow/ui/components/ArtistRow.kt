@@ -41,14 +41,16 @@ fun ArtistRow(artist: Artist, onClick: () -> Unit, horizontalPadding: Dp, modifi
 /**
  * La même ligne, pour un artiste de l'une ou l'autre source.
  *
+ * @param albumCount ses albums ; `null` quand sa source ne les compte pas, et
+ *   de même pour [trackCount].
  * @param surLeServeur fait suivre ses comptes du nuage du serveur ([MarqueDuServeur]).
  */
 @Composable
 fun ArtistRow(
     name: String,
     artworkUri: Uri?,
-    albumCount: Int,
-    trackCount: Int,
+    albumCount: Int?,
+    trackCount: Int?,
     onClick: () -> Unit,
     horizontalPadding: Dp,
     modifier: Modifier = Modifier,
@@ -74,7 +76,8 @@ fun ArtistRow(
                 overflow = TextOverflow.Ellipsis,
             )
             SousTitre(
-                "${albumCountLabel(albumCount)} · ${trackCountLabel(trackCount)}",
+                listOfNotNull(albumCount?.let(::albumCountLabel), trackCount?.let(::trackCountLabel))
+                    .joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 surLeServeur = surLeServeur,
             )

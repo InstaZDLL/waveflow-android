@@ -96,8 +96,8 @@ class LibraryViewModel(
     val session: StateFlow<ServerSession> = serverSession.session
 
     /**
-     * Vrai dès la première ouverture de la Bibliothèque : la copie ne se lit
-     * pas avant, et se tient ensuite à jour, pour qu'un retour sur la liste la
+     * Vrai dès la première ouverture de la Bibliothèque ou de la Recherche : la
+     * copie ne se lit pas avant, et se tient ensuite à jour, pour qu'un retour sur la liste la
      * retrouve telle quelle.
      */
     private val ouverte = MutableStateFlow(false)
@@ -197,6 +197,14 @@ class LibraryViewModel(
     fun bibliothequeOuverte() {
         ouverte.value = true
         releve.bibliothequeOuverte()
+    }
+
+    /**
+     * La Recherche s'ouvre : la copie se lit. Rien ne se relève pour autant,
+     * U14 ne le prévoit qu'à l'ouverture de la Bibliothèque.
+     */
+    fun rechercheOuverte() {
+        ouverte.value = true
     }
 
     /**

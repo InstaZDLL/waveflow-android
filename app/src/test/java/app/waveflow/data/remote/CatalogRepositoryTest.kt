@@ -178,4 +178,39 @@ class CatalogRepositoryTest {
         assertEquals("rien à renouveler", 0, serverApi.refreshCalls)
         assertEquals(1, catalog.calls)
     }
+
+    @Test
+    fun `une recherche ne part pas sous une autre session que la sienne`() = runTest {
+        // Rouverte au même compte, la session est une autre : l'écran a changé d'état entre-temps.
+        val catalog = FakeCatalogApi()
+        val sessions = connectedSessionRepository()
+        val repository = CatalogRepository(catalog, sessions)
+        val demandee = sessions.designee()!!
+        repository.chercher(demandee, PageDeRecherche("nuit", 50))
+        assertEquals(1, catalog.calls)
+
+        sessions.changerDeCompte("https://musique.test", "admin", "secret")
+        val error = runCatching { repository.chercher(demandee, PageDeRecherche("nuit", 50)) }.exceptionOrNull()
+
+        assertTrue(error is ServerException.Unauthorized)
+        assertEquals("rien n'est parti", 1, catalog.calls)
+    }
+
+    @Test
+    fun `une recherche refusee ne se rejoue pas sous la session suivante`() = runTest {
+        val catalog = FakeCatalogApi(failuresBeforeSuccess = 1)
+        val sessions = connectedSessionRepository()
+        val demandee = sessions.designee()!!
+        catalog.pendantLAppel = {
+            catalog.pendantLAppel = null
+            sessions.changerDeCompte("https://musique.test", "admin", "secret")
+        }
+
+        val error = runCatching {
+            CatalogRepository(catalog, sessions).chercher(demandee, PageDeRecherche("nuit", 50))
+        }.exceptionOrNull()
+
+        assertTrue(error is ServerException.Unauthorized)
+        assertEquals(1, catalog.calls)
+    }
 }

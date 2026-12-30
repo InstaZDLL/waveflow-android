@@ -85,6 +85,7 @@ import app.waveflow.ui.permission.hasAudioPermission
 import app.waveflow.ui.perso.DonneesPersoViewModel
 import app.waveflow.ui.perso.FavorisActions
 import app.waveflow.ui.perso.FavorisScreen
+import app.waveflow.ui.perso.NotationDePiste
 import app.waveflow.ui.perso.PersoDe
 import app.waveflow.ui.perso.menuDePiste
 import app.waveflow.ui.perso.persoDe
@@ -114,8 +115,10 @@ import app.waveflow.ui.podcasts.PodcastChannelScreen
 import app.waveflow.ui.podcasts.PodcastsViewModel
 import app.waveflow.ui.podcasts.podcastActions
 import app.waveflow.ui.quality.StreamQualityViewModel
+import app.waveflow.ui.search.ActionsDuServeurCherche
 import app.waveflow.ui.search.SearchScreen
 import app.waveflow.ui.search.SearchViewModel
+import app.waveflow.ui.search.vueDeLaRecherche
 import app.waveflow.ui.server.ActionsDeConnexion
 import app.waveflow.ui.server.ServerAccountScreen
 import app.waveflow.ui.server.ServerSignInScreen
@@ -289,6 +292,14 @@ private fun BibliothequeUnifiee(
     val sessionFermee = session !is ServerSession.Connected
     val etat = libraryViewModel.aMontrer(publie)
     val notation = rememberNotationDePiste()
+    val actions = actionsDeLaBibliotheque(
+        libraryViewModel,
+        playerViewModel,
+        navController,
+        persoDesEntites,
+        onAddToPlaylist,
+        notation,
+    )
 
     val ecran: @Composable (invite: (@Composable () -> Unit)?) -> Unit = { invite ->
         LibraryScreen(
@@ -296,27 +307,103 @@ private fun BibliothequeUnifiee(
             tab = tab,
             nowPlayingMediaId = nowPlayingMediaId,
             inviteDeLAppareil = invite,
-            actions = LibraryActions(
-                onSelectTab = navController::selectLibraryTab,
-                onPlay = playerViewModel::playFrom,
-                onOpenAlbum = { navController.navigate(Routes.albumDetail(it.id)) },
-                onOpenArtist = { navController.navigate(Routes.artistDetail(it.id)) },
-                songMenu = navigatingSongMenu(navController, onAddToPlaylist),
-                onRetry = libraryViewModel::retry,
-                onPlayRemote = playerViewModel::playRemoteFrom,
-                onOpenRemoteAlbum = { navController.navigate(Routes.serverAlbumDetail(it.id)) },
-                onOpenRemoteArtist = { navController.navigate(Routes.serverArtistDetail(it.id)) },
-                menuDuServeur = { song ->
-                    menuDePiste(persoDesEntites(EntiteDuServeur(SORTE_PISTE, song.id))) { compte ->
-                        notation.ouvrir(compte, song.id, song.title)
-                    }
-                },
-                onFiltrer = libraryViewModel::filtrer,
-                onReleverMaintenant = libraryViewModel::releverMaintenant,
-                onReessayerLeCatalogue = libraryViewModel::reessayerLeCatalogue,
-                onAccepter = libraryViewModel::accepter,
-                onRefuser = libraryViewModel::refuser,
+            actions = actions,
+        )
+    }
+    garde({ invite -> if (sessionFermee) invite() else ecran(invite) }) { ecran(null) }
+    notation.Feuille(persoDesEntites, sessionFermee = sessionFermee)
+}
+
+/** Ce que font les lignes de la Bibliothèque et de la Recherche : la page et la file de leur source (U17, U18). */
+@Suppress("LongParameterList") // Ce que touche une ligne, de l'une ou l'autre source.
+private fun actionsDeLaBibliotheque(
+    libraryViewModel: LibraryViewModel,
+    playerViewModel: PlayerViewModel,
+    navController: NavHostController,
+    persoDesEntites: PersoDe,
+    onAddToPlaylist: (Song) -> Unit,
+    notation: NotationDePiste,
+) = LibraryActions(
+    onSelectTab = navController::selectLibraryTab,
+    onPlay = playerViewModel::playFrom,
+    onOpenAlbum = { navController.navigate(Routes.albumDetail(it.id)) },
+    onOpenArtist = { navController.navigate(Routes.artistDetail(it.id)) },
+    songMenu = navigatingSongMenu(navController, onAddToPlaylist),
+    onRetry = libraryViewModel::retry,
+    onPlayRemote = playerViewModel::playRemoteFrom,
+    onOpenRemoteAlbum = { navController.navigate(Routes.serverAlbumDetail(it.id)) },
+    onOpenRemoteArtist = { navController.navigate(Routes.serverArtistDetail(it.id)) },
+    menuDuServeur = { song ->
+        menuDePiste(persoDesEntites(EntiteDuServeur(SORTE_PISTE, song.id))) { compte ->
+            notation.ouvrir(compte, song.id, song.title)
+        }
+    },
+    onFiltrer = libraryViewModel::filtrer,
+    onReleverMaintenant = libraryViewModel::releverMaintenant,
+    onReessayerLeCatalogue = libraryViewModel::reessayerLeCatalogue,
+    onAccepter = libraryViewModel::accepter,
+    onRefuser = libraryViewModel::refuser,
+)
+
+/**
+ * La Recherche, dans ce que montre la Bibliothèque et sous le même filtre
+ * (`docs/bibliotheque-unifiee.md`, U19 à U21). Sans la permission audio, un
+ * compte ouvert cherche sur le serveur, sous l'invite (U6).
+ */
+@Composable
+private fun RechercheUnifiee(
+    searchViewModel: SearchViewModel,
+    libraryViewModel: LibraryViewModel,
+    playerViewModel: PlayerViewModel,
+    nowPlayingMediaId: String?,
+    navController: NavHostController,
+    persoDesEntites: PersoDe,
+    onAddToPlaylist: (Song) -> Unit,
+    garde: @Composable (
+        sansPermission: @Composable (invite: @Composable () -> Unit) -> Unit,
+        content: @Composable () -> Unit,
+    ) -> Unit,
+) {
+    LifecycleStartEffect(libraryViewModel, searchViewModel) {
+        libraryViewModel.rechercheOuverte()
+        searchViewModel.ecranOuvert(true)
+        onStopOrDispose { searchViewModel.ecranOuvert(false) }
+    }
+    val requete by searchViewModel.query.collectAsStateWithLifecycle()
+    val trouvaille by searchViewModel.trouvaille.collectAsStateWithLifecycle()
+    val reponse by searchViewModel.reponse.collectAsStateWithLifecycle()
+    val publie by libraryViewModel.etat.collectAsStateWithLifecycle()
+    // Lue pour se recomposer dès qu'elle change, comme dans la Bibliothèque (U7).
+    // Course non éprouvée ici ; aMontrer l'est.
+    val session by libraryViewModel.session.collectAsStateWithLifecycle()
+    val sessionFermee = session !is ServerSession.Connected
+    val etat = libraryViewModel.aMontrer(publie)
+    val notation = rememberNotationDePiste()
+    val actions = actionsDeLaBibliotheque(
+        libraryViewModel,
+        playerViewModel,
+        navController,
+        persoDesEntites,
+        onAddToPlaylist,
+        notation,
+    )
+
+    val ecran: @Composable (invite: (@Composable () -> Unit)?) -> Unit = { invite ->
+        val sansPermission = invite != null
+        LaunchedEffect(sansPermission) { searchViewModel.accesALAppareil(accorde = !sansPermission) }
+        SearchScreen(
+            query = requete,
+            vue = remember(requete, etat, trouvaille, reponse, sansPermission) {
+                vueDeLaRecherche(requete, etat, trouvaille, reponse, sansPermission)
+            },
+            nowPlayingMediaId = nowPlayingMediaId,
+            onQueryChange = searchViewModel::onQueryChange,
+            actions = actions,
+            serveur = ActionsDuServeurCherche(
+                onChercher = searchViewModel::chercherSurLeServeur,
+                onSuite = searchViewModel::suiteDuServeur,
             ),
+            inviteDeLAppareil = invite,
         )
     }
     garde({ invite -> if (sessionFermee) invite() else ecran(invite) }) { ecran(null) }
@@ -332,7 +419,8 @@ private fun WaveFlowRoot(
     val libraryViewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory)
     val playerViewModel: PlayerViewModel = viewModel(factory = PlayerViewModel.Factory)
     val playlistsViewModel: PlaylistsViewModel = viewModel(factory = PlaylistsViewModel.Factory)
-    val searchViewModel: SearchViewModel = viewModel(factory = SearchViewModel.Factory)
+    val searchViewModel: SearchViewModel =
+        viewModel(factory = SearchViewModel.factory(libraryViewModel.etat))
     val serverViewModel: ServerViewModel = viewModel(factory = ServerViewModel.Factory)
     val catalogViewModel: CatalogViewModel = viewModel(factory = CatalogViewModel.Factory)
     val podcastsViewModel: PodcastsViewModel = viewModel(factory = PodcastsViewModel.Factory)
@@ -347,8 +435,6 @@ private fun WaveFlowRoot(
     val library by libraryViewModel.library.collectAsStateWithLifecycle()
     val playerState by playerViewModel.state.collectAsStateWithLifecycle()
     val playlistsState by playlistsViewModel.state.collectAsStateWithLifecycle()
-    val searchQuery by searchViewModel.query.collectAsStateWithLifecycle()
-    val searchResults by searchViewModel.results.collectAsStateWithLifecycle()
     val serverState by serverViewModel.state.collectAsStateWithLifecycle()
     val cacheState by cacheViewModel.state.collectAsStateWithLifecycle()
     // Le favori et la note de toute entité du serveur que montre un écran
@@ -645,27 +731,16 @@ private fun WaveFlowRoot(
                     }
 
                     composable(Routes.SEARCH) {
-                        gated {
-                            SearchScreen(
-                                query = searchQuery,
-                                results = searchResults,
-                                nowPlayingId = nowPlayingId,
-                                onQueryChange = searchViewModel::onQueryChange,
-                                onPlay = playerViewModel::playFrom,
-                                onOpenAlbum = { navController.navigate(Routes.albumDetail(it.id)) },
-                                onOpenArtist = { navController.navigate(Routes.artistDetail(it.id)) },
-                                songMenu = navigatingSongMenu(navController) { songToAdd = it },
-                                // Proposé seulement quand un serveur est
-                                // connecté : sinon le bouton mènerait à un écran
-                                // de connexion, que l'utilisateur n'a pas demandé.
-                                onSearchOnServer = serverState.connected?.let {
-                                    {
-                                        catalogViewModel.onSearchQueryChange(searchQuery)
-                                        navController.selectLibraryTab(LibraryTab.Server)
-                                    }
-                                },
-                            )
-                        }
+                        RechercheUnifiee(
+                            searchViewModel = searchViewModel,
+                            libraryViewModel = libraryViewModel,
+                            playerViewModel = playerViewModel,
+                            nowPlayingMediaId = playerState.track?.mediaId,
+                            navController = navController,
+                            persoDesEntites = persoDesEntites,
+                            onAddToPlaylist = { songToAdd = it },
+                            garde = garde,
+                        )
                     }
 
                     // Les trois vues de la bibliothèque qu'a remplacées Sonic :
