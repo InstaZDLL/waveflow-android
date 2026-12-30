@@ -1387,9 +1387,9 @@ de plus.
 
 **S1. Elle s'ouvre sur les Radios**, la première des deux vues, puis sur la
 dernière choisie, gardée avec la route. Les radios se relisent donc à chaque
-ouverture de la pastille (`docs/radios.md`, D2), et plus aucune liste
-d'albums ni d'artistes ne se demande au réseau quand l'application s'ouvre ou
-qu'un compte change.
+ouverture de la pastille (`docs/radios.md`, D2). Elle ne demande plus
+elle-même aucune liste d'albums ni d'artistes ; seule la relève de la copie
+(U14) les lit.
 
 **S2. Un état sauvé par une version d'avant se relit.** La vue ouverte y est
 une constante sérialisée de l'ancienne énumération, `CatalogView`, et Android

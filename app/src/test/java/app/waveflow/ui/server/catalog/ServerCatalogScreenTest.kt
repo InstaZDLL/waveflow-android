@@ -19,10 +19,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import app.waveflow.model.PodcastsDuServeur
 import app.waveflow.model.RadioStation
 import app.waveflow.model.ThemeChoice
+import app.waveflow.testing.podcastChannel
+import app.waveflow.testing.podcastEpisode
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.podcasts.PodcastActions
+import app.waveflow.ui.podcasts.VueDesPodcasts
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -63,12 +67,17 @@ class ServerCatalogScreenTest {
     private fun lues(nombre: Int) = RadiosState(stations = (1..nombre).map(::station), lues = true)
 
     @Composable
-    private fun Vue(radios: RadiosState, actions: CatalogActions = this.actions) {
+    private fun Vue(
+        radios: RadiosState,
+        actions: CatalogActions = this.actions,
+        podcasts: VueDesPodcasts = VueDesPodcasts(),
+    ) {
         WaveFlowTheme(theme = ThemeChoice.Dark) {
             ServerCatalogScreen(
                 radios = radios,
                 nowPlayingMediaId = null,
                 actions = actions,
+                podcasts = podcasts,
                 podcastActions = PodcastActions(onOuvrirLaVue = { lecturesDesPodcasts++ }),
             )
         }
@@ -179,6 +188,32 @@ class ServerCatalogScreenTest {
 
         compose.onNodeWithContentDescription("Podcasts du serveur").assertIsSelected()
         assertTrue(!present("Station 1"))
+    }
+
+    @Test
+    fun `apres la mort du processus, les podcasts retrouvent leur position une fois relus`() {
+        val lus = VueDesPodcasts(
+            apercu = PodcastsDuServeur(active = true, gestion = false, abonnements = listOf(podcastChannel())),
+            derniersParus = (1..40).map { podcastEpisode(id = "ep-$it", title = "Récit $it") },
+        )
+        val restauration = StateRestorationTester(compose)
+        var compositions = 0
+        var revenus by mutableStateOf(false)
+        restauration.setContent {
+            val recreee = remember { ++compositions } > 1
+            Vue(lues(4), podcasts = if (recreee && !revenus) VueDesPodcasts() else lus)
+        }
+        compose.onNodeWithContentDescription("Podcasts du serveur").performClick()
+        compose.onNode(grille).performScrollToIndex(22)
+        compose.onNodeWithText("Récit 20").assertIsDisplayed()
+
+        restauration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Chargement des podcasts…", substring = true).assertExists()
+        revenus = true
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Récit 20").assertIsDisplayed()
+        assertTrue("la grille est revenue en haut", !present("Bibliothèque"))
     }
 
     // --- Les radios (docs/radios.md, D1 à D3) ---
