@@ -33,13 +33,15 @@ tranchés par le mainteneur le 10/12.
 
 ### La liste
 
-**D1. Les radios se lisent dans l'écran Serveur de la Bibliothèque**, sous une
-troisième pastille « Radios », après « Albums » et « Artistes ». La barre du
-bas ne change pas, ni le sélecteur de la Bibliothèque.
+**D1. Les radios se lisent dans l'écran Serveur de la Bibliothèque**, sous la
+première de ses deux pastilles, « Radios », sur laquelle il s'ouvre ; elle
+était la troisième tant que l'écran portait les albums et les artistes du
+serveur (`docs/bibliotheque-unifiee.md`, U23). La barre du bas ne change pas,
+ni le sélecteur de la Bibliothèque.
 
 **D2. La liste vit en mémoire, sans table Room.** Elle se relit chaque fois que
 la vue « Radios » s'ouvre. Pendant cette relecture, l'ancienne liste reste
-affichée, et un échec ne l'efface pas. Comme le reste du catalogue, elle se
+affichée, et un échec ne l'efface pas. Elle se
 vide à la déconnexion et se relit quand un autre compte s'ouvre.
 
 **D3. Une station sans `artwork_hash` montre la pochette par défaut de

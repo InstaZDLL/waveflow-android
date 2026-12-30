@@ -420,8 +420,10 @@ s'ouvrent sur la page d'un album, dans la même grammaire.
 visage qui n'est pas une note de musique ; les listes sont plus denses (56 dp
 la ligne) ; un appui sur un titre lit la liste dans l'ordre affiché.
 
-**Le serveur** est la cinquième pastille (lot 7) : son catalogue se demande au
-réseau, page par page, quand les quatre autres lisent l'appareil.
+**Le serveur** est la dernière pastille (lot 7) : les radios et les podcasts du
+compte connecté, et l'accès au compte. Ses albums, ses artistes et ses titres
+sont dans les listes de la bibliothèque, sous le filtre de source
+(`docs/bibliotheque-unifiee.md`).
 
 ### Album
 

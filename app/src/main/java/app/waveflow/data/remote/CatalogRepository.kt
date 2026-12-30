@@ -28,7 +28,6 @@ import app.waveflow.model.StreamRendering
  *   été effacé depuis la lecture d'[effacement] (D8 bis). Un échec n'atteint
  *   pas l'appelant.
  */
-@Suppress("TooManyFunctions")
 class CatalogRepository(
     private val api: CatalogApi,
     private val sessionRepository: ServerSessionRepository,
@@ -37,26 +36,11 @@ class CatalogRepository(
         { _, _, _ -> },
 ) {
 
-    suspend fun albums(offset: Int, limit: Int = CATALOG_PAGE_SIZE): List<RemoteAlbum> =
-        authorized(fiches = { albums, compte -> fichesDe(compte, albums = albums) }) { url, token ->
-            api.albums(url, token, offset, limit)
-        }
-
-    suspend fun artists(offset: Int, limit: Int = CATALOG_PAGE_SIZE): List<RemoteArtist> =
-        authorized(fiches = { artistes, compte -> fichesDe(compte, artistes = artistes) }) { url, token ->
-            api.artists(url, token, offset, limit)
-        }
-
     suspend fun album(albumId: String): RemoteAlbumDetail =
         authorized(fiches = ::fichesDeLAlbum) { url, token -> api.album(url, token, albumId) }
 
     suspend fun artist(artistId: String): RemoteArtistDetail =
         authorized(fiches = ::fichesDeLArtiste) { url, token -> api.artist(url, token, artistId) }
-
-    suspend fun search(query: String, limit: Int = CATALOG_PAGE_SIZE): RemoteSearchResults =
-        authorized(fiches = ::fichesDeLaRecherche) { url, token ->
-            api.search(url, token, PageDeRecherche(query, limit))
-        }
 
     /**
      * Une page de recherche, sous [session] et aucune autre : ce que l'écran

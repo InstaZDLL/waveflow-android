@@ -83,7 +83,7 @@ app/src/main/java/app/waveflow/
    │  ├─ ServerViewModel.kt       Sign in / out, error mapping
    │  ├─ ServerUiState.kt         Session + progress + last failure
    │  ├─ ServerScreen.kt          Sign-in form and account screens
-   │  └─ catalog/                 Remote albums / artists, paginated
+   │  └─ catalog/                 Server tab (radios, podcasts), remote album / artist pages
    ├─ settings/                   Theme, sound, stream quality, cache, server
    ├─ permission/
    │  └─ AudioPermissionGate.kt   Grant / deny / permanently-denied flow
@@ -135,7 +135,7 @@ in-memory SQLite for Room, so the DAO is exercised without a device.
 | `DragStateTest` | drag arithmetic: target rank, visual offset, bounds, `moved` |
 | `PlaylistDetailScreenTest` | reorder accessibility actions, order restored after a failed write |
 | `SearchTest` | matching by title / album / artist, accent and case folding, prefix ranking |
-| `SearchViewModelTest` | query → results, clearing, following the library |
+| `SearchViewModelTest` | query → results, following the library and its filter, server requests: debounce pinned both ways, blank queries, failures, session changes |
 | `GroupingTest` | album / artist derivation, sorting, missing tags |
 | `DurationFormatTest` | `m:ss` / `h:mm:ss` formatting |
 | `AtmosphereTest` | the cover's light pool: readable second ink over the whole hue wheel, a new cover never starts from the previous one |
@@ -150,14 +150,14 @@ in-memory SQLite for Room, so the DAO is exercised without a device.
 | `ServerSessionRepositoryTest` | token refresh and rotation, session lifetime, sign-out |
 | `ServerViewModelTest` | validation, error wording, connection progress |
 | `ServerScreenTest` | sign-in form, connected account, no token on screen |
-| `HttpCatalogApiTest` | paging params, flattened details, track ordering |
+| `HttpCatalogApiTest` | search params, flattened details, track ordering |
 | `CatalogRepositoryTest` | token plumbing, retry after a refused token |
-| `CatalogViewModelTest` | paging, end of list, in-flight guard, clear on sign-out, reload on an account switch but not on a token refresh |
-| `CatalogSearchTest` | debounce pinned both ways, blank queries, failures, sign-out |
+| `CatalogViewModelTest` | album / artist details and radios: in-flight guard, clear on sign-out, reload on an account switch but not on a token refresh |
 | `MediaItemMapperTest` | local vs remote track identity, unreachable marker URI |
 | `RemoteStreamResolverTest` | ticket swap, local passthrough, DataSpec preserved |
 | `RemoteMediaCacheTest` | second read costs no bytes and no ticket, local bypass |
-| `ServerCatalogScreenTest` | catalogue grid paging, retry of a failed page, search results, position kept after process death |
+| `ServerCatalogScreenTest` | radios and podcasts only, retry of a failed read, position and open view kept after process death |
+| `VueDuServeurTest` | the open view is saved by name, and state saved by a version that still showed the catalogue can be read back |
 | `RemoteCollectionScreensTest` | server album and artist pages: Play and Shuffle, empty album, track tap, waiting for the session, retry |
 | `ArtworkUrlsTest` | URL only when a cover exists, proxy prefix, invalid address |
 | `ServerImageAuthInterceptorTest` | signing scope, third-party host, refresh on 401 |
@@ -177,10 +177,10 @@ included: `SillageTest` taps and drags the progress line with
 - [x] Album / artist browsing (Navigation Compose + bottom bar)
 - [x] Local playlists (Room): create, rename, delete, add / remove tracks
 - [x] Drag-to-reorder inside a playlist
-- [x] Search across songs, albums and artists (device and server, separately)
+- [x] Search across songs, albums and artists (device and server together)
 - [x] Compose UI tests (Robolectric, no device)
 - [x] Sign in to a WaveFlow server (session, refresh, sign-out)
-- [x] Browse the server catalogue (albums, artists, paginated)
+- [x] Browse the server catalogue (copied on the device, mixed with the local lists)
 - [x] Stream from the server (ticketed URLs, seeking)
 - [ ] Server user-data sync (playlists, favorites, ratings) — see below
 - [x] Playback cache for streamed tracks
@@ -189,10 +189,13 @@ included: `SillageTest` taps and drags the progress line with
 ## Server
 
 The **Server** tab signs in to a [WaveFlow
-Server](https://github.com/InstaZDLL/waveflow-server), keeps the session alive
-and browses its catalogue — albums, artists, and what each contains. A remote
-album plays like a local one: tap a track, or use Play / Shuffle. Nothing of the
-local library is sent anywhere.
+Server](https://github.com/InstaZDLL/waveflow-server), keeps the session alive,
+and holds the account's radios and podcasts. The server's tracks, albums and
+artists live in the library itself, next to the device's own, under a source
+filter (*Tout* / *Appareil* / *Serveur*): the client keeps a copy of the
+catalogue and follows its changes. A remote album plays like a local one: tap a
+track, or use Play / Shuffle. Nothing of the local library is sent anywhere. The
+rules are in [`docs/bibliotheque-unifiee.md`](docs/bibliotheque-unifiee.md).
 
 **It needs `waveflow-server` 2.2.2 or later.** Up to 2.2.1, an open range
 (`bytes=N-`) stopped 8 MiB after its start (`waveflow-server` #446), and a
@@ -202,16 +205,13 @@ reproduced, and the client does not check the server's version. What the client
 relies on is the server's [API
 guide](https://github.com/InstaZDLL/waveflow-server/blob/main/docs/guides/api-v2-guide.md).
 
-Search stays split in two. The magnifier in the top bar searches the device; the
-Server tab has its own field. RFC-003 forbids guessing that a local track and a
-server track are the same recording, so a single merged result list would show
-the same album twice with nothing to explain why — it would pose on screen the
-question the protocol has not answered. When a device search finds nothing and a
-server is connected, an explicit *Chercher sur le serveur* button hands the
-query over; results never drift in on their own.
-
-Unlike the local search, which filters in memory, each keystroke here would hit
-the network, so the query is debounced and the previous request is dropped.
+Search covers both sources in one list, under the same filter. RFC-003 forbids
+guessing that a local track and a server track are the same recording, so
+nothing is merged: an album present on both sides shows up twice, and a small
+cloud marks the server's. A server library that has not been copied yet is
+searched over the network, in its own section, on a tap of *Chercher sur le
+serveur* — or as you type under the *Serveur* filter, debounced, each keystroke
+dropping the previous request.
 
 Streamed tracks are cached on disk, 200 MB with least-recently-used eviction, in
 the app cache directory so the system can reclaim it. The cache **wraps** the
@@ -222,11 +222,10 @@ rendering — format and bitrate, not just the track — since the server serves
 same track in several versions, exactly as it keys its own cache entries. Device files bypass the cache entirely; they are already on
 disk.
 
-The two sources stay separate by design: the tab is its own section rather than
-a filter over the existing screens, and `RemoteAlbum` / `RemoteArtist` /
-`RemoteSong` are distinct types from their local counterparts. Their ids are
-UUIDs rather than `MediaStore` integers, and nothing can currently say that a
-remote track is the same file as a local one.
+The two sources keep distinct types: `RemoteAlbum` / `RemoteArtist` /
+`RemoteSong` are not their local counterparts. Their ids are UUIDs rather than
+`MediaStore` integers, and nothing can currently say that a remote track is the
+same file as a local one.
 
 Playback goes through a **stream ticket**: `POST /tracks/{id}/stream-ticket`
 returns a URL that needs no `Authorization` header, which is what lets ExoPlayer

@@ -1,6 +1,7 @@
 package app.waveflow.ui.server.catalog
 
 import android.util.Log
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.data.remote.ServerException
@@ -17,12 +18,41 @@ import app.waveflow.ui.trackCountLabel
  * composer d'écran.
  */
 
-/** Ce que regarde le catalogue sous le sélecteur : ses albums, ses artistes, ses radios ou ses podcasts. */
-enum class CatalogView(val label: String) {
-    Albums("Albums"),
-    Artistes("Artistes"),
+/** Ce que montre la vue Serveur sous le sélecteur : les radios du compte, ou les podcasts du serveur. */
+enum class VueDuServeur(val label: String) {
     Radios("Radios"),
     Podcasts("Podcasts"),
+}
+
+/**
+ * Garde la vue ouverte par son nom, et relit sur les radios tout nom inconnu.
+ *
+ * Un nom, et non la constante : gardée elle-même, la constante part dans l'état
+ * sauvé sous sa forme sérialisée, et retirer une vue ou renommer
+ * l'énumération rend cet état illisible (voir [CatalogView]).
+ */
+internal val VueDuServeurSaver = Saver<VueDuServeur, Any>(
+    save = { it.name },
+    restore = { gardee ->
+        VueDuServeur.entries.find { it.name == gardee.toString() } ?: VueDuServeur.Radios
+    },
+)
+
+/**
+ * Les vues d'avant que le catalogue quitte la vue Serveur pour la bibliothèque
+ * (`docs/bibliotheque-unifiee.md`, U23). Plus rien ne les montre.
+ *
+ * L'énumération reste, à cette place et sous ces noms, pour les états qu'une
+ * version précédente a écrits : la constante y est sérialisée, et Android relit
+ * tout l'état d'un bloc. Sans elle, une application mise à jour pendant qu'elle
+ * dort en arrière-plan échouerait à se rouvrir, où qu'on l'ait laissée.
+ */
+@Suppress("unused")
+enum class CatalogView {
+    Albums,
+    Artistes,
+    Radios,
+    Podcasts,
 }
 
 /** Ce que dit l'écran d'un appel au catalogue qui a échoué. */
@@ -112,4 +142,4 @@ internal const val SESSION_CLOSED = "Session fermée. Reconnectez-vous depuis la
  * Ce que dit une page de détail ouverte avant que la session passe à un autre
  * serveur : son identifiant ne vaut plus rien sur le nouveau.
  */
-internal const val OTHER_SERVER = "Cette page venait d'un autre serveur. Rouvrez-la depuis la vue Serveur."
+internal const val OTHER_SERVER = "Cette page venait d'un autre serveur. Rouvrez-la depuis la bibliothèque."

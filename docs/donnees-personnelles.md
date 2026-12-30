@@ -482,9 +482,8 @@ rafale à l'ouverture de la page :
   même fiche n'est jamais demandée deux fois à la fois ;
 - une fiche déjà connue ne se redemande pas : celles de la table, celles
   que portent les pistes des signets de l'instantané, et celles que le
-  catalogue vient de rendre (les albums et les artistes de ses listes, un
-  album et ses pistes, un artiste et ses albums, les résultats d'une
-  recherche), rangées sous le compte qui les a lues ;
+  catalogue vient de rendre (un album et ses pistes, un artiste et ses
+  albums, les résultats d'une recherche), rangées sous le compte qui les a lues ;
 - une entité qui répond `404` ne s'affiche pas, sans être retirée des
   favoris : le serveur la cache peut-être seulement. Une autre erreur, ou
   une base qui ne dit pas si la fiche est connue, fait dire à la ligne

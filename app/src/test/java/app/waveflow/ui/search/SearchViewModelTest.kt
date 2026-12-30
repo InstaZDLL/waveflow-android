@@ -177,6 +177,42 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `sous serveur, la demande attend la fin de la frappe, sans plus, et repart avec une autre requete`() =
+        eprouver { modele ->
+            // Le délai est épinglé à sa valeur, des deux côtés : un délai démesuré
+            // passerait sous une avance qui se règle sur lui.
+            etats.value = etat(FiltreDeSource.Serveur)
+            modele.onQueryChange("nuit")
+            advanceTimeBy(299)
+            runCurrent()
+            assertTrue("rien tant que la frappe peut continuer", demandes.isEmpty())
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(listOf("nuit"), demandes.map { it.second.requete })
+
+            modele.onQueryChange("aube")
+            laisserFinir()
+
+            assertEquals(listOf("nuit", "aube"), demandes.map { it.second.requete })
+        }
+
+    @Test
+    fun `sous serveur, vider le champ ou n'y laisser que des espaces ne demande rien`() = eprouver { modele ->
+        etats.value = etat(FiltreDeSource.Serveur)
+        modele.onQueryChange("nuit")
+        laisserFinir()
+        assertEquals(1, modele.trouves)
+
+        for (blanche in listOf("", "   ")) {
+            modele.onQueryChange(blanche)
+            laisserFinir()
+        }
+
+        assertEquals("une requête vide ne vaut pas un appel", 1, demandes.size)
+        assertNull("la réponse d'avant s'en va", modele.reponse.value)
+    }
+
+    @Test
     fun `une frappe coupe la demande en vol`() = eprouver { modele ->
         etats.value = etat(FiltreDeSource.Serveur)
         var coupee = false

@@ -75,33 +75,24 @@ class HttpCatalogApiTest {
     }
 
     @Test
-    fun `la liste d'albums est paginee et authentifiee`() = runTest {
-        server.enqueue(MockResponse().setBody(ALBUMS_BODY))
+    fun `la recherche rend les trois sortes, authentifiee`() = runTest {
+        server.enqueue(MockResponse().setBody(SEARCH_BODY))
 
-        val albums = api.albums(url(), "wfa_1", offset = 50, limit = 25)
+        val trouve = api.search(url(), "wfa_1", PageDeRecherche("aurore", 50))
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/api/v2/albums?offset=50&limit=25", request.path)
         assertEquals("Bearer wfa_1", request.getHeader("Authorization"))
 
-        assertEquals(2, albums.size)
-        assertEquals("Nuit Blanche", albums[0].title)
-        assertEquals("Aurore", albums[0].artist)
-        assertEquals("f7ba66f7-dfae-4e86-b1e1-f356f4c092b7", albums[0].artistId)
+        assertEquals(listOf("Première Lueur"), trouve.songs.map { it.title })
+        assertEquals(2, trouve.albums.size)
+        assertEquals("Nuit Blanche", trouve.albums[0].title)
+        assertEquals("Aurore", trouve.albums[0].artist)
+        assertEquals("f7ba66f7-dfae-4e86-b1e1-f356f4c092b7", trouve.albums[0].artistId)
         // `year` est nul sur ces fichiers : le champ doit rester facultatif.
-        assertNull(albums[0].year)
-    }
-
-    @Test
-    fun `la liste d'artistes reprend le compte d'albums`() = runTest {
-        server.enqueue(MockResponse().setBody(ARTISTS_BODY))
-
-        val artists = api.artists(url(), "wfa_1", offset = 0, limit = 50)
-
-        assertEquals("/api/v2/artists?offset=0&limit=50", server.takeRequest().path)
-        assertEquals("Aurore", artists[0].name)
-        assertEquals(2, artists[0].albumCount)
+        assertNull(trouve.albums[0].year)
+        assertEquals("Aurore", trouve.artists[0].name)
+        assertEquals(2, trouve.artists[0].albumCount)
     }
 
     @Test
@@ -240,20 +231,21 @@ class HttpCatalogApiTest {
 
     @Test
     fun `le hachage de pochette devient une adresse, sur toutes les entites`() = runTest {
-        // La liste d'albums, la liste d'artistes, le détail d'un album et ses
-        // pistes : chacun porte son propre `artwork_hash`, et chacun doit le
+        // Les albums et les artistes d'une recherche, le détail d'un album et
+        // ses pistes : chacun porte son propre `artwork_hash`, et chacun doit le
         // voir devenir une adresse.
-        server.enqueue(MockResponse().setBody(ALBUMS_WITH_ARTWORK))
-        server.enqueue(MockResponse().setBody(ARTISTS_WITH_ARTWORK))
+        server.enqueue(
+            MockResponse().setBody("""{"songs":[],"albums":$ALBUMS_WITH_ARTWORK,"artists":$ARTISTS_WITH_ARTWORK}"""),
+        )
         server.enqueue(MockResponse().setBody(ALBUM_DETAIL_WITH_ARTWORK))
 
-        val albums = api.albums(url(), "wfa_1", 0, 50)
+        val trouve = api.search(url(), "wfa_1", PageDeRecherche("aurore", 50))
+        val albums = trouve.albums
         assertEquals("${url()}/api/v2/artwork/hash-album", albums[0].artworkUri.toString())
         // Le second n'en a pas : aucune adresse, pas une adresse vers un 404.
         assertNull(albums[1].artworkUri)
 
-        val artists = api.artists(url(), "wfa_1", 0, 50)
-        assertEquals("${url()}/api/v2/artwork/hash-artiste", artists[0].artworkUri.toString())
+        assertEquals("${url()}/api/v2/artwork/hash-artiste", trouve.artists[0].artworkUri.toString())
 
         val detail = api.album(url(), "wfa_1", "1daf991a")
         assertEquals("${url()}/api/v2/artwork/hash-album", detail.album.artworkUri.toString())
@@ -397,25 +389,25 @@ class HttpCatalogApiTest {
                 .setBody("""{"code":"unauthorized","message":"Authentication failed"}"""),
         )
 
-        val error = echecDe { api.albums(url(), "wfa_perime", 0, 50) }
+        val error = echecDe { api.album(url(), "wfa_perime", "1daf991a") }
 
         assertTrue(error.toString(), error is ServerException.Unauthorized)
     }
 
     @Test
     fun `un catalogue illisible est signale comme inattendu`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"pas":"un tableau"}"""))
+        server.enqueue(MockResponse().setBody("""{"pas":"un album"}"""))
 
-        val error = echecDe { api.albums(url(), "wfa_1", 0, 50) }
+        val error = echecDe { api.album(url(), "wfa_1", "1daf991a") }
 
         assertTrue(error.toString(), error is ServerException.Unexpected)
     }
 
     @Test
     fun `les champs inconnus du catalogue ne cassent rien`() = runTest {
-        server.enqueue(MockResponse().setBody(ALBUMS_BODY_WITH_EXTRAS))
+        server.enqueue(MockResponse().setBody(SEARCH_BODY_WITH_EXTRAS))
 
-        assertEquals(2, api.albums(url(), "wfa_1", 0, 50).size)
+        assertEquals(2, api.search(url(), "wfa_1", PageDeRecherche("aurore", 50)).albums.size)
     }
 
     private companion object {
@@ -452,11 +444,6 @@ class HttpCatalogApiTest {
             ]
         """.trimIndent()
 
-        val ALBUMS_BODY_WITH_EXTRAS = ALBUMS_BODY.replace(
-            "\"play_count\": 0,",
-            "\"play_count\": 0, \"nouveaute\": {\"a\": 1},",
-        )
-
         val ARTISTS_BODY = """
             [
               {
@@ -470,6 +457,26 @@ class HttpCatalogApiTest {
               }
             ]
         """.trimIndent()
+
+        val SEARCH_BODY = """
+            {
+              "songs": [
+                {
+                  "id": "c1", "library_id": "l", "album_id": "a",
+                  "title": "Première Lueur", "album": "Nuit Blanche", "artist": "Aurore",
+                  "track": 1, "duration_ms": 3030, "suffix": "mp3", "size": 1,
+                  "created_at": 0
+                }
+              ],
+              "albums": $ALBUMS_BODY,
+              "artists": $ARTISTS_BODY
+            }
+        """.trimIndent()
+
+        val SEARCH_BODY_WITH_EXTRAS = SEARCH_BODY.replace(
+            "\"play_count\": 0,",
+            "\"play_count\": 0, \"nouveaute\": {\"a\": 1},",
+        )
 
         /** Les morceaux sont volontairement donnés dans le désordre. */
         val ALBUM_DETAIL_BODY = """

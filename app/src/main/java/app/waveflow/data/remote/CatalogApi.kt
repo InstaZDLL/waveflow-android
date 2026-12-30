@@ -17,28 +17,10 @@ import app.waveflow.model.StreamRendering
  * à [CatalogRepository] de décider quand le renouveler, et ce découpage rend
  * l'API testable sans session.
  *
- * Une fonction par point d'API du serveur : en écarter les radios dans une
- * interface à part dédoublerait la session et le renouvellement du jeton pour
- * un seul appel, d'où la règle `TooManyFunctions` tue ici.
+ * Les listes entières d'albums, d'artistes et de titres n'y sont pas : c'est la
+ * relève qui les copie ([ClientDuCatalogue]).
  */
-@Suppress("TooManyFunctions")
 interface CatalogApi {
-
-    /** `GET /api/v2/albums`, trié par le serveur. */
-    suspend fun albums(
-        serverUrl: String,
-        accessToken: String,
-        offset: Int,
-        limit: Int,
-    ): List<RemoteAlbum>
-
-    /** `GET /api/v2/artists`. */
-    suspend fun artists(
-        serverUrl: String,
-        accessToken: String,
-        offset: Int,
-        limit: Int,
-    ): List<RemoteArtist>
 
     /** `GET /api/v2/albums/{id}` : l'album et ses morceaux d'un seul coup. */
     suspend fun album(serverUrl: String, accessToken: String, albumId: String): RemoteAlbumDetail

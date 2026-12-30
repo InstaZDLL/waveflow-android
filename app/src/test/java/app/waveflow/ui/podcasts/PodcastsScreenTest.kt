@@ -28,8 +28,7 @@ import app.waveflow.testing.podcastEpisode
 import app.waveflow.ui.navigation.Routes
 import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.server.catalog.CatalogActions
-import app.waveflow.ui.server.catalog.PagedList
-import app.waveflow.ui.server.catalog.RemoteSearchState
+import app.waveflow.ui.server.catalog.RadiosState
 import app.waveflow.ui.server.catalog.ServerCatalogScreen
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
@@ -69,14 +68,6 @@ class PodcastsScreenTest {
     private val catalogue = CatalogActions(
         onSelectTab = {},
         onOpenAccount = {},
-        onSearchQueryChange = {},
-        onPlaySong = {},
-        onOpenAlbum = {},
-        onOpenArtist = {},
-        onLoadMoreAlbums = {},
-        onLoadMoreArtists = {},
-        onRetryAlbums = {},
-        onRetryArtists = {},
         onPlayRadio = {},
         onLoadRadios = {},
     )
@@ -103,10 +94,7 @@ class PodcastsScreenTest {
         compose.setContent {
             WaveFlowTheme(theme = ThemeChoice.Dark) {
                 ServerCatalogScreen(
-                    albums = PagedList(),
-                    artists = PagedList(),
-                    radios = PagedList(),
-                    search = RemoteSearchState(),
+                    radios = RadiosState(),
                     nowPlayingMediaId = null,
                     actions = catalogue,
                     podcasts = podcasts,

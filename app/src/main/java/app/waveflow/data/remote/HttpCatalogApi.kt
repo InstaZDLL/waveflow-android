@@ -16,34 +16,9 @@ import kotlinx.serialization.SerializationException
  *
  * Une fonction par point d'API, comme [CatalogApi].
  */
-@Suppress("TooManyFunctions")
 class HttpCatalogApi(
     private val http: ServerHttp = ServerHttp(),
 ) : CatalogApi {
-
-    override suspend fun albums(
-        serverUrl: String,
-        accessToken: String,
-        offset: Int,
-        limit: Int,
-    ): List<RemoteAlbum> = http.get(
-        serverUrl = serverUrl,
-        path = ALBUMS,
-        query = pageQuery(offset, limit),
-        accessToken = accessToken,
-    ).decode<List<AlbumResponse>>().map { it.toModel(artwork(serverUrl)) }
-
-    override suspend fun artists(
-        serverUrl: String,
-        accessToken: String,
-        offset: Int,
-        limit: Int,
-    ): List<RemoteArtist> = http.get(
-        serverUrl = serverUrl,
-        path = ARTISTS,
-        query = pageQuery(offset, limit),
-        accessToken = accessToken,
-    ).decode<List<ArtistResponse>>().map { it.toModel(artwork(serverUrl)) }
 
     override suspend fun album(
         serverUrl: String,
@@ -228,11 +203,6 @@ class HttpCatalogApi(
         }
 
     private fun artwork(serverUrl: String) = ArtworkUrls(serverUrl, http)
-
-    private fun pageQuery(offset: Int, limit: Int) = mapOf(
-        "offset" to offset.toString(),
-        "limit" to limit.toString(),
-    )
 
     private inline fun <reified T> String.decode(): T = try {
         http.json.decodeFromString<T>(this)

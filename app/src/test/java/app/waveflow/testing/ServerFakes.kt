@@ -137,8 +137,6 @@ class FakeServerApi(
 class FakeCatalogApi(
     private val failuresBeforeSuccess: Int = 0,
     private val failure: Throwable? = null,
-    private val albums: List<RemoteAlbum> = emptyList(),
-    private val artists: List<RemoteArtist> = emptyList(),
 ) : CatalogApi {
 
     var calls = 0
@@ -146,8 +144,6 @@ class FakeCatalogApi(
     var lastServerUrl: String? = null
         private set
     var lastAccessToken: String? = null
-        private set
-    var lastPage: Pair<Int, Int>? = null
         private set
 
     /**
@@ -158,32 +154,12 @@ class FakeCatalogApi(
      */
     var pendantLAppel: (suspend () -> Unit)? = null
 
-    override suspend fun albums(
-        serverUrl: String,
-        accessToken: String,
-        offset: Int,
-        limit: Int,
-    ): List<RemoteAlbum> {
-        record(serverUrl, accessToken, offset to limit)
-        return albums
-    }
-
-    override suspend fun artists(
-        serverUrl: String,
-        accessToken: String,
-        offset: Int,
-        limit: Int,
-    ): List<RemoteArtist> {
-        record(serverUrl, accessToken, offset to limit)
-        return artists
-    }
-
     override suspend fun album(
         serverUrl: String,
         accessToken: String,
         albumId: String,
     ): RemoteAlbumDetail {
-        record(serverUrl, accessToken, null)
+        record(serverUrl, accessToken)
         return RemoteAlbumDetail(
             album = RemoteAlbum(albumId, "Album", null, null, null, null),
             songs = emptyList(),
@@ -195,7 +171,7 @@ class FakeCatalogApi(
         accessToken: String,
         artistId: String,
     ): RemoteArtistDetail {
-        record(serverUrl, accessToken, null)
+        record(serverUrl, accessToken)
         return RemoteArtistDetail(
             artist = RemoteArtist(artistId, "Artiste", null, null),
             albums = emptyList(),
@@ -207,7 +183,7 @@ class FakeCatalogApi(
         accessToken: String,
         page: PageDeRecherche,
     ): RemoteSearchResults {
-        record(serverUrl, accessToken, page.titres to page.limite)
+        record(serverUrl, accessToken)
         return RemoteSearchResults()
     }
 
@@ -218,7 +194,7 @@ class FakeCatalogApi(
         rendering: StreamRendering,
         offsetMs: Long,
     ): String {
-        record(serverUrl, accessToken, null)
+        record(serverUrl, accessToken)
         lastRendering = rendering
         lastOffsetMs = offsetMs
         return "$serverUrl/api/v2/stream/ticket-$trackId"
@@ -232,7 +208,7 @@ class FakeCatalogApi(
         private set
 
     override suspend fun lyrics(serverUrl: String, accessToken: String, trackId: String): Lyrics? {
-        record(serverUrl, accessToken, null)
+        record(serverUrl, accessToken)
         lastLyricsTrackId = trackId
         return lyrics
     }
@@ -244,7 +220,7 @@ class FakeCatalogApi(
         limit: Int,
         utcOffsetMinutes: Int,
     ): List<RemoteSong> {
-        record(serverUrl, accessToken, null)
+        record(serverUrl, accessToken)
         return emptyList()
     }
 
@@ -254,17 +230,17 @@ class FakeCatalogApi(
         trackId: String,
         limit: Int,
     ): List<RemoteSong> {
-        record(serverUrl, accessToken, null)
+        record(serverUrl, accessToken)
         return emptyList()
     }
 
     override suspend fun track(serverUrl: String, accessToken: String, trackId: String): RemoteSong? {
-        record(serverUrl, accessToken, null)
+        record(serverUrl, accessToken)
         return null
     }
 
     override suspend fun radioStations(serverUrl: String, accessToken: String): List<RadioStation> {
-        record(serverUrl, accessToken, null)
+        record(serverUrl, accessToken)
         return emptyList()
     }
 
@@ -276,11 +252,10 @@ class FakeCatalogApi(
     var lastOffsetMs: Long? = null
         private set
 
-    private suspend fun record(serverUrl: String, accessToken: String, page: Pair<Int, Int>?) {
+    private suspend fun record(serverUrl: String, accessToken: String) {
         calls++
         lastServerUrl = serverUrl
         lastAccessToken = accessToken
-        page?.let { lastPage = it }
 
         pendantLAppel?.invoke()
         failure?.let { throw it }
@@ -291,31 +266,18 @@ class FakeCatalogApi(
 }
 
 /**
- * Catalogue simulé qui pagine pour de vrai.
- *
- * Découpe [albums] et [artists] selon l'offset et la limite reçus : une fixture
- * qui rendrait toujours la même page ne prouverait rien de la pagination.
+ * Catalogue simulé dont chaque compte a ses albums et ses radios.
  */
-class PagingCatalogApi(
+class CatalogueParCompte(
     private val albums: List<RemoteAlbum> = emptyList(),
-    private val artists: List<RemoteArtist> = emptyList(),
-    /** Numéro d'appel à partir duquel les listes échouent, 0 pour jamais. */
-    private var failFromCall: Int = 0,
     private val detailFailure: Throwable? = null,
     /**
-     * Si non nul, les listes attendent ce signal avant de rendre la main.
+     * Si non nul, les détails attendent ce signal avant de rendre la main.
      *
-     * Sans lui, un dispatcher non confiné termine chaque page avant que la
-     * suivante ne parte : aucune requête n'est jamais réellement en vol, et la
-     * garde contre le doublement ne peut pas être mise à l'épreuve.
+     * Sans lui, un dispatcher non confiné termine chaque appel avant que le
+     * suivant ne parte : aucun n'est jamais réellement en vol.
      */
-    private val gate: CompletableDeferred<Unit>? = null,
-    /** Même rôle que [gate], pour les détails. */
     private val detailGate: CompletableDeferred<Unit>? = null,
-    /** Même rôle, pour la recherche. */
-    private val searchGate: CompletableDeferred<Unit>? = null,
-    private val searchFailure: Throwable? = null,
-    private val searchResults: List<RemoteSong> = emptyList(),
     /**
      * Si non nul, les albums que sert le compte qui appelle, d'après
      * l'adresse et le jeton reçus, à la place de [albums].
@@ -330,7 +292,7 @@ class PagingCatalogApi(
      * reçus, comme [albumsOf] ; aucune par défaut.
      */
     private val radiosOf: (serverUrl: String, accessToken: String) -> List<RadioStation> = { _, _ -> emptyList() },
-    /** Même rôle que [gate], pour les radios. */
+    /** Même rôle que [detailGate], pour les radios. */
     private val radioGate: CompletableDeferred<Unit>? = null,
 ) : CatalogApi {
 
@@ -341,50 +303,15 @@ class PagingCatalogApi(
     /** Si non nul, la lecture des radios échoue avec cette exception. */
     var radioFailure: Throwable? = null
 
-    var albumCalls = 0
-        private set
-
     /**
-     * L'adresse et le jeton de chaque appel aux listes et aux détails, dans
-     * l'ordre : à qui le catalogue a été demandé.
+     * L'adresse et le jeton de chaque appel, dans l'ordre : à qui le catalogue
+     * a été demandé.
      */
     val requests = mutableListOf<Pair<String, String>>()
-    var artistCalls = 0
-        private set
 
     /** Détails d'album et d'artiste demandés : ce que coûte une relecture. */
     var detailCalls = 0
         private set
-
-    fun stopFailing() {
-        failFromCall = 0
-    }
-
-    override suspend fun albums(
-        serverUrl: String,
-        accessToken: String,
-        offset: Int,
-        limit: Int,
-    ): List<RemoteAlbum> {
-        albumCalls++
-        requests += serverUrl to accessToken
-        gate?.await()
-        failIfDue(albumCalls)
-        return albumsFor(serverUrl, accessToken).page(offset, limit)
-    }
-
-    override suspend fun artists(
-        serverUrl: String,
-        accessToken: String,
-        offset: Int,
-        limit: Int,
-    ): List<RemoteArtist> {
-        artistCalls++
-        requests += serverUrl to accessToken
-        gate?.await()
-        failIfDue(artistCalls)
-        return artists.page(offset, limit)
-    }
 
     override suspend fun album(
         serverUrl: String,
@@ -412,29 +339,16 @@ class PagingCatalogApi(
         detailGate?.await()
         detailFailure?.let { throw it }
         return RemoteArtistDetail(
-            artist = artists.firstOrNull { it.id == artistId }
-                ?: RemoteArtist(artistId, "Artiste", null, null),
+            artist = RemoteArtist(artistId, "Artiste", null, null),
             albums = emptyList(),
         )
     }
-
-    /** Requêtes reçues, dans l'ordre : c'est l'anti-rebond qu'on éprouve. */
-    val searchQueries = mutableListOf<String>()
 
     override suspend fun search(
         serverUrl: String,
         accessToken: String,
         page: PageDeRecherche,
-    ): RemoteSearchResults {
-        searchQueries += page.requete
-        searchGate?.await()
-        searchFailure?.let { throw it }
-        return RemoteSearchResults(
-            songs = searchResults
-                .filter { it.title.contains(page.requete, ignoreCase = true) }
-                .page(page.titres, page.limite),
-        )
-    }
+    ): RemoteSearchResults = RemoteSearchResults()
 
     override suspend fun streamTicket(
         serverUrl: String,
@@ -469,15 +383,6 @@ class PagingCatalogApi(
 
     private fun albumsFor(serverUrl: String, accessToken: String): List<RemoteAlbum> =
         albumsOf?.invoke(serverUrl, accessToken) ?: albums
-
-    private fun failIfDue(call: Int) {
-        if (failFromCall > 0 && call >= failFromCall) {
-            throw ServerException.Unreachable("coupure")
-        }
-    }
-
-    private fun <T> List<T>.page(offset: Int, limit: Int): List<T> =
-        drop(offset).take(limit)
 }
 
 /**

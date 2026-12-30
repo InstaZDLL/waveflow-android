@@ -6,52 +6,36 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.waveflow.WaveFlowApp
-import app.waveflow.data.remote.CATALOG_PAGE_SIZE
 import app.waveflow.data.remote.CatalogRepository
-import app.waveflow.model.RadioStation
-import app.waveflow.model.RemoteAlbum
-import app.waveflow.model.RemoteArtist
-import app.waveflow.model.RemoteSearchResults
 import app.waveflow.model.ServerSession
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Parcours du catalogue distant : albums et artistes, page par page, et les
- * radios du compte, d'un seul tenant.
+ * Ce que les pages du serveur demandent au réseau : le détail d'un album et
+ * celui d'un artiste, et les radios du compte. Le reste du catalogue se
+ * parcourt et se cherche dans la bibliothèque (`docs/bibliotheque-unifiee.md`,
+ * U23).
  *
- * Les pages ne sont pas conservées à la déconnexion : elles appartiennent à un
- * compte, et l'écran suivant pourrait être celui d'un autre. Pour la même
- * raison, une session qui en remplace une autre sans déconnexion
- * (`ServerSessionRepository.connect`) vide tout et recharge, dès que le compte
- * change ([AccountKey]) ; un jeton renouvelé, lui, ne recharge rien. Un détail
+ * Rien n'est conservé à la déconnexion : ce qui est lu appartient à un compte,
+ * et l'écran suivant pourrait être celui d'un autre. Pour la même raison, une
+ * session qui en remplace une autre sans que sa fermeture se voie (un
+ * `StateFlow` ne garde que sa dernière valeur) vide tout, dès que le compte
+ * change ([AccountKey]) ; un jeton renouvelé, lui, ne relit rien. Un détail
  * ouvert se relit s'il vient du serveur du nouveau compte, et se ferme sinon.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class CatalogViewModel(
     private val catalogRepository: CatalogRepository,
     session: StateFlow<ServerSession>,
 ) : ViewModel() {
-
-    private val _albums = MutableStateFlow(PagedList<RemoteAlbum>())
-    val albums: StateFlow<PagedList<RemoteAlbum>> = _albums.asStateFlow()
-
-    private val _artists = MutableStateFlow(PagedList<RemoteArtist>())
-    val artists: StateFlow<PagedList<RemoteArtist>> = _artists.asStateFlow()
 
     private val _albumDetail = MutableStateFlow(AlbumDetailState())
     val albumDetail: StateFlow<AlbumDetailState> = _albumDetail.asStateFlow()
@@ -59,21 +43,10 @@ class CatalogViewModel(
     private val _artistDetail = MutableStateFlow(ArtistDetailState())
     val artistDetail: StateFlow<ArtistDetailState> = _artistDetail.asStateFlow()
 
-    private val _search = MutableStateFlow(RemoteSearchState())
-    val search: StateFlow<RemoteSearchState> = _search.asStateFlow()
+    private val _radios = MutableStateFlow(RadiosState())
+    val radios: StateFlow<RadiosState> = _radios.asStateFlow()
 
-    /**
-     * Les radios du compte (`docs/radios.md`, D2). Le serveur les rend en un
-     * seul tableau : [PagedList.endReached] dit seulement qu'une lecture a
-     * abouti. Faux, la liste n'a jamais été lue, et son vide ne veut pas
-     * encore dire « aucune radio ».
-     */
-    private val _radios = MutableStateFlow(PagedList<RadioStation>())
-    val radios: StateFlow<PagedList<RadioStation>> = _radios.asStateFlow()
-
-    /** Une seule page en vol par liste : deux requêtes doubleraient le contenu. */
-    private var albumsJob: Job? = null
-    private var artistsJob: Job? = null
+    /** Une seule lecture des radios en vol. */
     private var radiosJob: Job? = null
 
     /**
@@ -93,7 +66,7 @@ class CatalogViewModel(
     private var albumDetailJob: Job? = null
     private var artistDetailJob: Job? = null
 
-    /** Le compte dont les listes et les détails sont tirés, nul sans session. */
+    /** Le compte dont les radios et les détails sont tirés, nul sans session. */
     private var account: AccountKey? = null
 
     /**
@@ -113,129 +86,11 @@ class CatalogViewModel(
                 account = next
                 when {
                     next == null -> clear()
-                    previous == null -> loadFirstPages()
+                    previous == null -> relireLesRadios()
                     else -> switchAccount(next)
                 }
             }
             .launchIn(viewModelScope)
-
-        // Contrairement à la recherche locale, qui filtre en mémoire à chaque
-        // frappe, celle-ci part sur le réseau : sans délai de grâce, taper
-        // « écho » lancerait quatre requêtes dont trois inutiles.
-        _search
-            .map { it.query.trim() }
-            .distinctUntilChanged()
-            .flatMapLatest { query -> searchFlow(query) }
-            .onEach { outcome -> _search.update { outcome(it) } }
-            .launchIn(viewModelScope)
-    }
-
-    fun onSearchQueryChange(query: String) {
-        _search.update { it.copy(query = query) }
-    }
-
-    fun clearSearch() {
-        _search.value = RemoteSearchState()
-    }
-
-    /**
-     * Une recherche, sous forme de mises à jour successives de l'état.
-     *
-     * Renvoyer des transformations plutôt que des états complets évite d'écraser
-     * la requête que l'utilisateur continue de taper pendant l'appel.
-     *
-     * Le délai de grâce est **dans** ce flux, et non avant `flatMapLatest` :
-     * placé avant, il retarderait aussi l'arrivée de la nouvelle requête, et la
-     * précédente continuerait de courir pendant ce temps — jusqu'à rendre des
-     * résultats périmés sous une requête déjà changée. Ici, une frappe annule
-     * immédiatement l'attente comme l'appel en cours.
-     *
-     * Une requête vide n'attend pas : effacer le champ doit vider l'écran tout
-     * de suite.
-     */
-    private fun searchFlow(query: String): Flow<(RemoteSearchState) -> RemoteSearchState> = flow {
-        if (query.isBlank()) {
-            emit { it.copy(results = RemoteSearchResults(), isSearching = false, errorMessage = null) }
-            return@flow
-        }
-
-        delay(SEARCH_DEBOUNCE_MS)
-        emit { it.copy(isSearching = true, errorMessage = null) }
-        try {
-            val results = catalogRepository.search(query)
-            emit { it.copy(results = results, isSearching = false) }
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (error: Exception) {
-            emit {
-                it.copy(
-                    results = RemoteSearchResults(),
-                    isSearching = false,
-                    errorMessage = error.enMessage(),
-                )
-            }
-        }
-    }
-
-    /** Charge la page suivante d'albums, si elle a lieu d'être. */
-    fun loadMoreAlbums() {
-        albumsJob = loadNextPage(_albums, albumsJob) { catalogRepository.albums(offset = it) }
-    }
-
-    fun loadMoreArtists() {
-        artistsJob = loadNextPage(_artists, artistsJob) { catalogRepository.artists(offset = it) }
-    }
-
-    /**
-     * Ajoute une page à [state], ou ne fait rien s'il n'y a pas lieu.
-     *
-     * @param inFlight la page en cours pour cette liste, le cas échéant. Le
-     *   défilement redemande sans attendre : sans cette garde, la même page
-     *   serait chargée deux fois et affichée en double.
-     * @return le job à retenir — celui qui vient de partir, ou [inFlight].
-     */
-    private fun <T> loadNextPage(
-        state: MutableStateFlow<PagedList<T>>,
-        inFlight: Job?,
-        fetch: suspend (offset: Int) -> List<T>,
-    ): Job? {
-        val current = state.value
-        if (inFlight?.isActive == true || current.endReached) return inFlight
-
-        return viewModelScope.launch {
-            state.value = current.copy(isLoading = true, errorMessage = null)
-            try {
-                val page = fetch(current.items.size)
-                state.value = PagedList(
-                    items = current.items + page,
-                    isLoading = false,
-                    // Le serveur ne dit pas combien il en reste : une page plus
-                    // courte que demandée est le seul signal de fin.
-                    endReached = page.size < CATALOG_PAGE_SIZE,
-                )
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                state.value = current.copy(isLoading = false, errorMessage = error.enMessage())
-            }
-        }
-    }
-
-    /**
-     * Repart de zéro : après l'échec de la première page, quand il n'y a rien
-     * à garder. L'échec d'une page suivante se reprend par [loadMoreAlbums],
-     * qui redemande la seule page manquante sans effacer celles déjà lues.
-     */
-    fun retryAlbums() {
-        albumsJob?.cancel()
-        _albums.value = PagedList()
-        loadMoreAlbums()
-    }
-
-    fun retryArtists() {
-        artistsJob?.cancel()
-        _artists.value = PagedList()
-        loadMoreArtists()
     }
 
     /**
@@ -250,13 +105,13 @@ class CatalogViewModel(
         if (account == null || radiosJob?.isActive == true) return
         val current = _radios.value
         radiosJob = viewModelScope.launch {
-            _radios.value = current.copy(isLoading = true, errorMessage = null)
+            _radios.value = current.copy(errorMessage = null)
             try {
-                _radios.value = PagedList(items = catalogRepository.radioStations(), endReached = true)
+                _radios.value = RadiosState(stations = catalogRepository.radioStations(), lues = true)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _radios.value = current.copy(isLoading = false, errorMessage = error.enMessage())
+                _radios.value = current.copy(errorMessage = error.enMessage())
             }
         }
     }
@@ -307,25 +162,23 @@ class CatalogViewModel(
         }
     }
 
-    private fun loadFirstPages() {
-        loadMoreAlbums()
-        loadMoreArtists()
+    /** Une session vient de s'ouvrir : les radios se relisent si leur vue les attend. */
+    private fun relireLesRadios() {
         if (radiosDemandees) loadRadios()
     }
 
     private fun clear() {
-        dropLists()
+        toutArreter()
         // Une page de détail encore ouverte garde son identifiant et dit que
         // la session est fermée : sans lui, elle attendrait un détail qui ne
         // viendra plus, sans rien pour réessayer.
         _albumDetail.value = AlbumDetailState(id = _albumDetail.value.id, errorMessage = SESSION_CLOSED)
         _artistDetail.value = ArtistDetailState(id = _artistDetail.value.id, errorMessage = SESSION_CLOSED)
-        _search.value = RemoteSearchState()
     }
 
     /**
      * Une session en a remplacé une autre, d'un autre compte : rien de ce qui
-     * venait de l'ancien ne reste. Les listes repartent de la première page.
+     * venait de l'ancien ne reste.
      *
      * Un détail tenu qui vient du serveur du nouveau compte se relit sous
      * celui-ci, sans quoi sa page, encore dans la pile, garderait l'album de
@@ -342,8 +195,7 @@ class CatalogViewModel(
     private fun switchAccount(next: AccountKey) {
         val album = _albumDetail.value.id
         val artist = _artistDetail.value.id
-        dropLists()
-        _search.value = RemoteSearchState()
+        toutArreter()
         if (album != null) {
             if (albumServer == next.serverUrl) {
                 loadAlbum(album)
@@ -358,19 +210,15 @@ class CatalogViewModel(
                 _artistDetail.value = ArtistDetailState(id = artist, errorMessage = OTHER_SERVER)
             }
         }
-        loadFirstPages()
+        relireLesRadios()
     }
 
-    /** Arrête tout chargement en vol et vide les listes. */
-    private fun dropLists() {
-        albumsJob?.cancel()
-        artistsJob?.cancel()
+    /** Arrête tout chargement en vol et oublie les radios. */
+    private fun toutArreter() {
         radiosJob?.cancel()
         albumDetailJob?.cancel()
         artistDetailJob?.cancel()
-        _albums.value = PagedList()
-        _artists.value = PagedList()
-        _radios.value = PagedList()
+        _radios.value = RadiosState()
     }
 
     /**
@@ -381,9 +229,6 @@ class CatalogViewModel(
     private data class AccountKey(val serverUrl: String, val username: String)
 
     companion object {
-        /** De quoi laisser finir un mot avant d'interroger le serveur. */
-        private const val SEARCH_DEBOUNCE_MS = 300L
-
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
