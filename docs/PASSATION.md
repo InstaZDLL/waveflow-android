@@ -28,15 +28,15 @@ phrase. Le lot 32 (#187) ajoute la connexion par le navigateur, pour un
 serveur relié à un fournisseur d'identité, et le lot 33 (#188) y vérifie
 l'émetteur de la réponse. Le lot 34 (#189) commence la bibliothèque unifiée
 (#176) par le tri commun, le lot 35 (#190) copie le catalogue du serveur sur
-l'appareil, et le lot 36 (#192) les montre dans une même liste, sous un filtre.
-`main` = `930d20f`. Voir « La validation sur
+l'appareil, le lot 36 (#192) les montre dans une même liste, sous un filtre, et
+le lot 37 (#193) cherche dans les deux à la fois. `main` = `9907d69`. Voir « La validation sur
 le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `930d20f`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `9907d69`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -45,10 +45,10 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189), puis le lot 35, la copie du catalogue (#190, #191), puis le lot 36, le filtre et les listes mêlées (#192). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189), puis le lot 35, la copie du catalogue (#190, #191), puis le lot 36, le filtre et les listes mêlées (#192), puis le lot 37, la recherche commune (#193). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **2330 tests verts** au dernier `checks.sh` complet du lot 36 (`f82bcf7`,
+- **2393 tests verts** au dernier `checks.sh` complet du lot 37 (`f7dcaa1`,
   la tête fusionnée, sur le VPS). La copie du catalogue a sa propre base,
   `catalogue.db`, en version 1. La base Room est en **version 6** (le lot 27
   ajoute `revisions_de_la_file`, migration 5→6). La CI
@@ -677,14 +677,33 @@ les listes mêlées. Règles U1 à U7, U9 à U14, U16 à U18, U22, C3 et E1 à E
 - Un serveur qui regroupe des doublons en versions fait baisser le nombre de
   titres : la copie n'en montre qu'un.
 
+**Le lot 37 (BU4 de #176, fusionné le 30/12 par #193)** : la recherche commune.
+Règles U6, U19 à U22 et R1 à R10 de `docs/bibliotheque-unifiee.md`.
+- La Recherche suit le filtre de la Bibliothèque et range l'appareil et la copie
+  dans une même liste, avec la seule règle de `model/Search.kt`.
+- Les bibliothèques sans copie passent par `/api/v2/search`, dans une partie
+  « Sur le serveur » : derrière un bouton sous « Tout », d'elle-même sous
+  « Serveur », absente quand tout est copié.
+- La pastille Serveur, la recherche vocale et Android Auto n'ont pas changé.
+- **Vu sur le Z Flip 8 et un vrai serveur**, tout copié : la liste unique, la
+  frappe rapide, le pliage, la file du serveur, le filtre partagé, le mode avion.
+- **Pas vérifié** : TalkBack, et une copie incomplète sur l'appareil (vue à
+  l'émulateur seulement).
+- **Connu, non traité** : quitter la Recherche dans les 300 ms qui suivent une
+  frappe, accorder l'accès à la musique, puis revenir peut envoyer une requête de
+  trop (lu dans le code, jamais reproduit). `searchKey` est quadratique sur une
+  longue suite d'accents combinants.
+- **À juger à l'usage** : sous « Serveur », avec une copie partielle, la partie
+  « Sur le serveur » vient après tous les résultats de la copie.
+
 **À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
 de piste, alors que celui du système revient au début (R13) ; une mise en page
 propre au mode Flex.
 
 Ensuite, dans l'ordre retenu par le mainteneur le 27/12 : la bibliothèque
 unifiée d'abord (#176), car l'écoute hors ligne s'appuiera sur sa copie du
-catalogue. BU1 à BU3 sont faits, restent BU4 (la
-recherche) et BU5 (la pastille Serveur).
+catalogue. BU1 à BU4 sont faits, reste BU5 (la
+pastille Serveur).
 Viennent après l'écoute hors ligne (E2), la minuterie de veille (fin de piste,
 fondu), la sélection multiple et les listes M3U, les dossiers et genres, puis
 les traductions.
