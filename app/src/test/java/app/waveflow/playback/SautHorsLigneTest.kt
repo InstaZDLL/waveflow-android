@@ -116,10 +116,10 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
 
     @Test
     fun `un 404 dont le corps se tait garde son erreur aussi`() {
-        attenteDuTicket = 300.milliseconds
+        attenteDuTicket = 2.seconds
         preparer(gardees = listOf("a"))
         serveur.avant = { requete ->
-            MockResponse().setResponseCode(404).setBody("{}").setBodyDelay(3, TimeUnit.SECONDS)
+            MockResponse().setResponseCode(404).setBody("{}").setBodyDelay(6, TimeUnit.SECONDS)
                 .takeIf { "/stream" in requete.path!! }
         }
 

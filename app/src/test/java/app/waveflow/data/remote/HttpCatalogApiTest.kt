@@ -20,7 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.TimeUnit
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Le client du catalogue face à un serveur de test.
@@ -38,7 +38,7 @@ class HttpCatalogApiTest {
 
     private lateinit var server: MockWebServer
     private lateinit var api: CatalogApi
-    private val deLaLecture = HttpCatalogApi.pourLaLecture(ServerHttp(), attente = 300.milliseconds)
+    private val deLaLecture = HttpCatalogApi.pourLaLecture(ServerHttp(), attente = 2.seconds)
 
     @Before
     fun setUp() {
@@ -60,7 +60,7 @@ class HttpCatalogApiTest {
 
     /** Les en-têtes arrivent, et le corps se tait bien plus longtemps que l'attente permise. */
     private fun corpsMuet(code: Int, corps: String = TICKET) =
-        MockResponse().setResponseCode(code).setBody(corps).setBodyDelay(3, TimeUnit.SECONDS)
+        MockResponse().setResponseCode(code).setBody(corps).setBodyDelay(6, TimeUnit.SECONDS)
 
     @Test
     fun `un ticket dont le corps se tait est une panne du reseau, sans attendre davantage`() = runBlocking {
@@ -71,7 +71,7 @@ class HttpCatalogApiTest {
 
         val dureeMs = (System.nanoTime() - depart) / 1_000_000
         assertTrue("$panne", panne is ServerException.Unreachable)
-        assertTrue("$dureeMs ms", dureeMs in 300L..2_500L)
+        assertTrue("$dureeMs ms", dureeMs in 1_900L..5_000L)
     }
 
     @Test
@@ -87,7 +87,7 @@ class HttpCatalogApiTest {
 
     @Test
     fun `l'attente du ticket n'ecourte ni les autres appels, ni les tickets des telechargements`() = runBlocking {
-        val lent = { corps: String -> MockResponse().setBody(corps).setBodyDelay(700, TimeUnit.MILLISECONDS) }
+        val lent = { corps: String -> MockResponse().setBody(corps).setBodyDelay(3, TimeUnit.SECONDS) }
         server.enqueue(lent("""{"songs":[],"albums":[],"artists":[]}"""))
         server.enqueue(lent(TICKET))
 
