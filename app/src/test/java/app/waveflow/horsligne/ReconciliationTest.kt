@@ -254,6 +254,9 @@ internal class ReconciliationTest : BancHorsLigne() {
         val octets = garderEtAttendre("t1")
 
         redemarrer { sur(baseDeMedia3) { execSQL("UPDATE ExoPlayerDownloads SET data = X'00'") } }
+        // Finie, et non arrêtée : Media3 n'a plus rien à suivre.
+        val etat = sur(baseDeMedia3) { lire("SELECT state FROM ExoPlayerDownloads") }
+        assertEquals("${Download.STATE_COMPLETED}", etat)
         redemarrer { supprimer(baseDesFiches) }
 
         verifierLaCopie("t1", octets.getValue("t1"))
