@@ -135,10 +135,15 @@ class BrowseCallbackTest {
     fun `une copie finie pendant l'attente du reglage est prise`() {
         val rendu = SettableFuture.create<StreamRendering>()
         var copies = CopiesGardees(COMPTE)
+        var attentes = 0
         val rappel = BrowseCallback(
             BrowseTree { BrowseSnapshot() },
             { rendu },
-            copies = { Futures.immediateFuture(copies) },
+            copies = {
+                attentes++
+                Futures.immediateFuture(copies)
+            },
+            copiesAPresent = { copies },
         )
 
         val file = rappel.addMediaItems(listOf(remoteSong(id = "a").toMediaItem()))
@@ -146,6 +151,7 @@ class BrowseCallbackTest {
         rendu.set(StreamRendering.ORIGINAL)
 
         assertEquals("copie-a", copieOfRemoteUri(file.get().single().localConfiguration!!.uri))
+        assertEquals("elles ne s'attendent qu'une fois", 1, attentes)
     }
 
     private companion object {

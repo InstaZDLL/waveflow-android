@@ -93,6 +93,7 @@ class PlaybackService : MediaLibraryService() {
         ),
         resoudreLaListe = ::resoudreLaListe,
         copies = { copiesDuLecteur.aLEntree() },
+        copiesAPresent = { copiesDuLecteur.aPresent() },
     )
 
     /** Les copies gardées du compte ouvert (HO25 de `docs/hors-ligne.md`). */

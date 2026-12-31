@@ -110,6 +110,17 @@ class LyricsRepositoryTest {
     }
 
     @Test
+    fun `les paroles gardees d'un compte ne se rendent pas sous un autre`() = runTest {
+        gardees = { ParolesGardees(duServeur) }
+        assertEquals(LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-7"))
+
+        // Un autre compte s'ouvre : il a gardé la même piste avec d'autres paroles.
+        gardees = { ParolesGardees(simples) }
+
+        assertEquals(LyricsResult.Found(simples), depot.lyricsFor("remote:uuid-7"))
+    }
+
+    @Test
     fun `savoir qu'il n'y a pas de paroles ne sert que si le serveur ne repond pas`() = runTest {
         gardees = { ParolesGardees(paroles = null) }
         assertEquals("elles ont pu arriver depuis", LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-7"))

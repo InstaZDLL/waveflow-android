@@ -132,7 +132,9 @@ internal class ComplementsTest : BancHorsLigne() {
         var coupe = true
         serveur.avant = { requete ->
             if (coupe && "/artwork/" in requete.path!!) {
-                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                // Au milieu de la réponse : OkHttp ne rejoue pas la demande de lui-même.
+                MockResponse().setHeader("Content-Type", "image/jpeg").setBody("x".repeat(10_000))
+                    .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
             } else {
                 null
             }
@@ -144,6 +146,7 @@ internal class ComplementsTest : BancHorsLigne() {
         garder("t2", cible = "a2")
         attendreGardees("t2")
         assertNull(complement("POCHETTE"))
+        assertEquals("rien avant le réveil", 1, serveur.complements.toList().count { it.startsWith("pochette") })
 
         coupe = false
         moteur.reveiller()

@@ -679,7 +679,7 @@ du cache de lecture (HO35). Ce que le code a tranché :
 - **« Précédent » vers un titre injouable** repart vers le prochain jouable, qui
   peut être celui qu'on quittait.
 - **En pause, rien ne se saute** : l'erreur reste, et la reprise réessaie.
-- L'annonce se dit quand la piste atteinte s'entend, une fois pour tous les
+- L'annonce se dit quand la piste atteinte est prête, une fois pour tous les
   titres passés. Écran fermé, elle se perd, comme celle du repli sur l'original.
 
 **Les pochettes et les paroles (HO27)**

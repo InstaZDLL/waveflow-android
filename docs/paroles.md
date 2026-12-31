@@ -109,7 +109,8 @@ Le décodage des paroles embarquées ne se fait jamais sur le fil de l'écran.
 **P7. Le dépôt garde ce qu'il a trouvé, et ce qu'il n'a pas trouvé.** Par
 `mediaId`, pour les 32 derniers morceaux. Une panne — serveur injoignable,
 réponse illisible, session fermée — n'est **pas** gardée : la prochaine demande
-réessaie.
+réessaie. Les paroles gardées avec une piste hors ligne ne le sont pas non plus :
+elles se relisent, sous le compte ouvert.
 
 **P8. Des paroles appartiennent à leur morceau.** L'état porte le `mediaId` du
 morceau pour lequel elles ont été cherchées. Une réponse qui arrive après un

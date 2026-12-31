@@ -108,6 +108,7 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
             BrowseTree { BrowseSnapshot() },
             { Futures.immediateFuture(rendu) },
             copies = { copies.aLEntree() },
+            copiesAPresent = { copies.aPresent() },
         )
         lecteur.addListener(
             object : Player.Listener {
@@ -216,9 +217,10 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
         )
     }
 
-    /** Attend que [id] s'entende : la position avance. */
+    /** Attend que [id] s'entende : la position avance, ou la piste a déjà fini. */
     protected fun entendre(id: String) = tourner("$id entendue") {
-        courante == id && lecteur.playbackState == Player.STATE_READY && lecteur.currentPosition > 0L
+        val enCours = lecteur.playbackState == Player.STATE_READY && lecteur.currentPosition > 0L
+        courante == id && (enCours || lecteur.playbackState == Player.STATE_ENDED)
     }
 
     private companion object {

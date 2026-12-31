@@ -50,6 +50,7 @@ class LyricsRepository(
     /**
      * Ce qui a été trouvé, et ce qui n'a pas été trouvé, pour les derniers
      * morceaux (P7). Les pannes n'y entrent pas : la prochaine demande réessaie.
+     * Les paroles gardées hors ligne non plus.
      */
     private val gardes = object : LinkedHashMap<String, LyricsResult>(CACHE_SIZE, LOAD_FACTOR, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LyricsResult>): Boolean =
@@ -71,7 +72,7 @@ class LyricsRepository(
         return resultat
     }
 
-    /** @property sur faux quand une panne en est la cause : une autre demande dira mieux. */
+    /** @property sur faux si ce résultat ne se retient pas : une panne, ou des paroles déjà gardées. */
     private data class Trouvaille(val resultat: LyricsResult, val sur: Boolean = true)
 
     private suspend fun chercher(mediaId: String): Trouvaille {
@@ -88,7 +89,9 @@ class LyricsRepository(
 
     private suspend fun duServeur(trackId: String): Trouvaille {
         val gardees = gardees(trackId)
-        gardees?.paroles?.let { return Trouvaille(LyricsResult.Found(it)) }
+        // Pas retenues ici : elles sont celles d'un compte, et ce cache ne le
+        // connaît pas. Les relire ne coûte qu'un accès à la base.
+        gardees?.paroles?.let { return Trouvaille(LyricsResult.Found(it), sur = false) }
         // « Aucune » a pu changer depuis : le serveur se redemande, et ce qui
         // est gardé ne sert que s'il ne répond pas.
         return try {

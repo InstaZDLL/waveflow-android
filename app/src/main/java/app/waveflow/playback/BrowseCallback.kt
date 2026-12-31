@@ -55,6 +55,8 @@ class BrowseCallback internal constructor(
     private val resoudreLaListe: (MediaItem) -> ListenableFuture<MediaItem> = { Futures.immediateFuture(it) },
     /** Le compte ouvert et ses copies gardées, dès qu'ils sont connus ([CopiesDuLecteur.aLEntree]). */
     private val copies: () -> ListenableFuture<CopiesGardees> = { Futures.immediateFuture(CopiesGardees(null)) },
+    /** Les mêmes, relues sans attendre une fois [copies] terminé ([CopiesDuLecteur.aPresent]). */
+    private val copiesAPresent: () -> CopiesGardees = { Futures.getDone(copies()) },
 ) : MediaLibrarySession.Callback {
 
     /**
@@ -540,21 +542,18 @@ class BrowseCallback internal constructor(
      * Les pistes du serveur de [items], sous le compte ouvert, dans le rendu
      * choisi ou depuis leur copie. Le rendu se lit une fois les copies connues :
      * le réseau a pu changer pendant qu'on les attendait (Q4). Elles se relisent
-     * après lui, qui s'attend aussi au démarrage à froid.
+     * après lui, qui s'attend aussi au démarrage à froid, mais sans attendre une
+     * seconde fois.
      */
     private fun pourLaFile(items: List<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
         val duServeur = items.any { it.estUnePisteDuServeur }
-        val gardees = { if (duServeur) copies() else Futures.immediateFuture(CopiesGardees(null)) }
+        val attendues: ListenableFuture<*> = if (duServeur) copies() else Futures.immediateVoidFuture()
         val direct = MoreExecutors.directExecutor()
-        val rendu = Futures.transformAsync(gardees(), { rendering() }, direct)
-        return Futures.transformAsync(
-            rendu,
+        return Futures.transform(
+            Futures.transformAsync(attendues, { rendering() }, direct),
             { choisi ->
-                Futures.transform(
-                    gardees(),
-                    { copies -> items.map { it.pourLaFile(choisi, copies) }.toMutableList() },
-                    direct,
-                )
+                val gardees = if (duServeur) copiesAPresent() else CopiesGardees(null)
+                items.map { it.pourLaFile(choisi, gardees) }.toMutableList()
             },
             direct,
         )
