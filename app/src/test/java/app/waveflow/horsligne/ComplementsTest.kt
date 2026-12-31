@@ -111,7 +111,7 @@ internal class ComplementsTest : BancHorsLigne() {
 
         for (essai in 1..RaisonDEchec.ESSAIS_AU_PLUS) {
             attendre("l'essai $essai noté") { complement("POCHETTE")?.essais == essai }
-            assertEquals(essai, serveur.complements.count { it.startsWith("pochette") })
+            assertEquals(essai, serveur.complements.toList().count { it.startsWith("pochette") })
             moteur.reveiller()
         }
         attendre("les paroles, que rien n'a retenues") { complement("PAROLES") != null }
@@ -121,7 +121,7 @@ internal class ComplementsTest : BancHorsLigne() {
         attendre("la suite") { complements().any { it.cible == "t2" } }
 
         assertEquals("ABANDONNE", complement("POCHETTE")!!.etat)
-        assertEquals(4, serveur.complements.count { it.startsWith("pochette") })
+        assertEquals(4, serveur.complements.toList().count { it.startsWith("pochette") })
         assertEquals(EtatDePiste.GARDEE, piste("t1").etatLu)
     }
 
@@ -282,7 +282,7 @@ internal class ComplementsTest : BancHorsLigne() {
 
         redemarrer { assertTrue(imagesSurLeDisque().single().delete()) }
         attendre("la pochette revenue") { moteur.pochette(compte, "image") != null }
-        assertEquals(2, serveur.complements.count { it.startsWith("pochette") })
+        assertEquals(2, serveur.complements.toList().count { it.startsWith("pochette") })
 
         redemarrer {
             sur(baseDesFiches) { execSQL("DELETE FROM complements WHERE sorte = 'POCHETTE'") }
@@ -290,7 +290,7 @@ internal class ComplementsTest : BancHorsLigne() {
         }
         assertEquals("GARDE", complement("POCHETTE")?.etat)
         assertEquals("le brouillon est parti", 1, imagesSurLeDisque().size)
-        assertEquals(2, serveur.complements.count { it.startsWith("pochette") })
+        assertEquals(2, serveur.complements.toList().count { it.startsWith("pochette") })
     }
 
     @Test

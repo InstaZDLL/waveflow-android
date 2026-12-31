@@ -218,7 +218,7 @@ class RemoteMediaCacheTest {
 
     @Test
     fun `la source rend le marqueur comme adresse, en cache comme a cote`() {
-        repeat(2) { server.enqueue(MockResponse().setBody("octets")) }
+        repeat(3) { server.enqueue(MockResponse().setBody("octets")) }
         val factory = mediaCache.dataSourceFactory(resolver)
 
         for (spec in listOf(specDe("piste-1"), specDe("piste-1", "opus", 96, offsetMs = 1_000L))) {
@@ -227,6 +227,14 @@ class RemoteMediaCacheTest {
             assertEquals(spec.uri, source.uri)
             source.close()
         }
+
+        val _ = lire(factory.createDataSource(), specDe("piste-2"))
+        val recues = server.requestCount
+        val relue = factory.createDataSource()
+        relue.open(specDe("piste-2"))
+        assertEquals(specDe("piste-2").uri, relue.uri)
+        relue.close()
+        assertEquals("servie par le cache", recues, server.requestCount)
     }
 
     @Test
