@@ -21,7 +21,7 @@ enum class SuiteDuGeste {
     /** Le compte du geste n'est plus celui de la session : rien n'est retenu. */
     AUTRE_COMPTE,
 
-    /** La musique gardée ne se lit ou ne s'écrit pas : rien n'est retenu. */
+    /** La musique gardée ne se lit ou ne s'écrit pas : le geste n'est pas fait. */
     INDISPONIBLE,
 }
 

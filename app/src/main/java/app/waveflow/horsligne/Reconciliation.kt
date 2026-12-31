@@ -24,8 +24,8 @@ internal class Reconciliation(
         if (!dao.marquee(MarqueEntity.RECONSTRUCTION_FINIE)) {
             dao.reconstruire(pistesDe(telechargements), System.currentTimeMillis())
         }
-        val pistes = dao.toutes()
-        pistes.forEach { reprendre(it) }
+        val pistes = dao.toutes().map { reprendre(it) }
+        reparerLIndex(telechargements, pistes)
         effacerLesOrphelins(telechargements, pistes.mapNotNullTo(mutableSetOf()) { it.cle })
     }
 
@@ -44,7 +44,7 @@ internal class Reconciliation(
         .map { copies -> (copies.lastOrNull { magasin.estEntiere(it.cle, it.taille) } ?: copies.last()).enPiste() }
 
     /** Remet chaque piste dans l'état que disent ses octets. */
-    private suspend fun reprendre(piste: PisteGardeeEntity) {
+    private suspend fun reprendre(piste: PisteGardeeEntity): PisteGardeeEntity {
         val cle = piste.cle
         val taille = piste.taille
         val entiere = cle != null && taille != null && magasin.estEntiere(cle, taille)
@@ -59,6 +59,7 @@ internal class Reconciliation(
         }
         if (relue != piste) dao.modifier(relue)
         if (!entiere && cle != null && taille != null) magasin.preparerLaReprise(cle, taille)
+        return relue
     }
 
     /**
@@ -68,17 +69,31 @@ internal class Reconciliation(
      * effacer.
      */
     private fun effacerLesOrphelins(telechargements: List<Download>, demandees: Set<String>) {
-        for (relu in telechargements) {
-            if (relu.request.id !in demandees) {
-                magasin.effacer(relu.request.id)
-            } else if (relu.state == Download.STATE_REMOVING || relu.state == Download.STATE_RESTARTING) {
-                // Retirée, puis demandée de nouveau avant que l'effacement
-                // n'aboutisse. Media3 le reprendrait à sa création, sous une
-                // piste peut-être déjà dite gardée.
-                magasin.index.removeDownload(relu.request.id)
+        telechargements.map { it.request.id }.filter { it !in demandees }.forEach(magasin::effacer)
+        magasin.cache.keys.filter { it !in demandees }.forEach(magasin.cache::removeResource)
+    }
+
+    /**
+     * Rend à Media3 une entrée juste pour chaque piste : sans elle, une copie
+     * gardée ne se reconstruirait pas.
+     *
+     * Une piste retirée puis gardée de nouveau a pu laisser un effacement en
+     * route, que Media3 reprendrait à sa création ; et une ligne illisible
+     * n'est vue de personne.
+     */
+    private fun reparerLIndex(telechargements: List<Download>, pistes: List<PisteGardeeEntity>) {
+        val justes = telechargements
+            .filter { it.state != Download.STATE_REMOVING && it.state != Download.STATE_RESTARTING }
+            .mapTo(mutableSetOf()) { it.request.id }
+        for (piste in pistes) {
+            val cle = piste.cle?.takeIf { it !in justes } ?: continue
+            val demande = piste.demande(piste.remise.orEmpty())
+            if (piste.etatLu == EtatDePiste.GARDEE && demande != null) {
+                magasin.consignerEntiere(demande)
+            } else {
+                magasin.index.removeDownload(cle)
             }
         }
-        magasin.cache.keys.filter { it !in demandees }.forEach(magasin.cache::removeResource)
     }
 
     private fun DemandeDeTelechargement.enPiste() = PisteGardeeEntity(

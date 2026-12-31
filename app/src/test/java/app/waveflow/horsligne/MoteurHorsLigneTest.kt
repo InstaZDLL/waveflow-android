@@ -3,6 +3,10 @@ package app.waveflow.horsligne
 import app.waveflow.data.local.EtatDePiste
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertArrayEquals
@@ -343,6 +347,23 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
     }
 
     @Test
+    fun `une piste interdite ne coute ni un jeton neuf ni les autres pistes`() {
+        serveur.poser("t1")
+        serveur.poser("t2")
+        serveur.avant = {
+            if (it.path!!.endsWith("t1/stream-ticket")) MockResponse().setResponseCode(403) else null
+        }
+        demarrer()
+
+        garder("t1", "t2")
+        attendreGardees("t2")
+        attendreEnPanne("t1", raisonDe(panneDuCode(403)), essais = 1)
+
+        assertTrue(serveur.appels.any { it == "ticket t1 wfa_1" })
+        assertTrue(serveur.appels.none { "wfa_2" in it })
+    }
+
+    @Test
     fun `un jeton refuse se renouvelle une fois, sous le meme compte`() {
         serveur.poser("t1")
         val refuse = serveurQuiRefuse("wfa_1")
@@ -354,6 +375,66 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
 
         assertEquals("lookup wfa_1", serveur.appels[0])
         assertEquals("lookup wfa_2", serveur.appels[1])
+    }
+
+    @Test
+    fun `cinq cents pistes introuvables n'arretent pas la suivante, et ne se redemandent pas sans fin`() {
+        val octets = serveur.poser("t600")
+        demarrer()
+
+        garder(*(1..600).map { "t$it" }.toTypedArray())
+        attendreGardees("t600")
+        laisserPasser()
+
+        verifierLaCopie("t600", octets)
+        // Deux lots de fiches, et celle qu'on relit avant le ticket.
+        assertEquals(3, serveur.appels.count { it.startsWith("lookup") })
+    }
+
+    @Test
+    fun `une panne d'avant le reveil n'arrete pas la file d'apres`() {
+        val octets = serveur.poser("t1")
+        val panne = CountDownLatch(1)
+        serveur.avant = {
+            serveur.avant = { null }
+            panne.await(10, TimeUnit.SECONDS)
+            MockResponse().setResponseCode(503)
+        }
+        demarrer()
+        garder("t1")
+        attendre("la première lecture partie") { serveur.appels.size == 1 }
+
+        moteur.reveiller()
+        laisserPasser()
+        panne.countDown()
+
+        attendreGardees("t1")
+        verifierLaCopie("t1", octets)
+    }
+
+    @Test
+    fun `une fin que la base n'a pas pu noter se rejoue au reveil`() {
+        val octets = serveur.poser("t1")
+        serveur.surLeFlux = { _, reponse ->
+            sur(baseDesFiches) {
+                execSQL(
+                    "CREATE TRIGGER pleine BEFORE UPDATE ON pistes_gardees WHEN NEW.etat = 'GARDEE' " +
+                        "BEGIN SELECT RAISE(ABORT, 'plein'); END",
+                )
+            }
+            reponse
+        }
+        demarrer()
+        garder("t1")
+        attendre("la fin refusée") { ShadowLog.getLogs().any { "à rejouer" in it.msg.orEmpty() } }
+        assertEquals(EtatDePiste.EN_COURS, piste("t1").etatLu)
+
+        sur(baseDesFiches) { execSQL("DROP TRIGGER pleine") }
+        moteur.reveiller()
+
+        attendreGardees("t1")
+        verifierLaCopie("t1", octets)
+        assertEquals(1, serveur.flux.size)
     }
 
     // Les gestes pendant qu'on télécharge
@@ -372,6 +453,28 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
         attendre("les octets effacés") { moteur.cache!!.keys.isEmpty() }
         laisserPasser()
         assertEquals(1, serveur.flux.size)
+        assertEquals(emptyList<File>(), fichiersDeMusique())
+    }
+
+    @Test
+    fun `un retrait dont l'ecran se ferme va jusqu'au bout`() {
+        serveur.poser("t1", taille = 400_000)
+        serveur.surLeFlux = { _, reponse -> reponse.throttleBody(100_000, 1, TimeUnit.SECONDS) }
+        demarrer()
+        garder("t1")
+        attendre("le flux ouvert") { serveur.flux.isNotEmpty() }
+
+        // Le fil principal ne tourne pas ici : la base est écrite, et l'arrêt
+        // du téléchargement attend ce fil quand l'écran se ferme.
+        val ecran = CoroutineScope(Dispatchers.Default)
+        ecran.launch { moteur.retirer(compte, SorteDeGeste.ALBUM, "a1") }
+        val limite = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (pistes().isNotEmpty() && System.nanoTime() < limite) Thread.sleep(10)
+        assertEquals(emptyList<Any>(), pistes())
+        Thread.sleep(200)
+        ecran.cancel()
+
+        attendre("les octets effacés") { moteur.cache!!.keys.isEmpty() }
         assertEquals(emptyList<File>(), fichiersDeMusique())
     }
 

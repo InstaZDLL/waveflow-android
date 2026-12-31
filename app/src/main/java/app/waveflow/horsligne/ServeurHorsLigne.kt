@@ -77,7 +77,9 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
         val premier = autoriser(compte)
         try {
             requete(premier)
-        } catch (_: ServerException.Unauthorized) {
+        } catch (refus: ServerException.Unauthorized) {
+            // Un `403` refuse la piste, pas le jeton : un neuf n'y changerait rien.
+            if (refus.httpCode == INTERDIT) throw refus
             session.expireAccessToken(premier.accessToken)
             requete(autoriser(compte))
         }

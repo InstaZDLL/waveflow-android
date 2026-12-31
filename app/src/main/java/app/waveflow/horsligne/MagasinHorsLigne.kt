@@ -63,6 +63,22 @@ internal class MagasinHorsLigne private constructor(
         buildList { while (curseur.moveToNext()) add(curseur.download) }
     }
 
+    /** Écrit dans l'index de Media3 que la copie de [demande] est entière. */
+    fun consignerEntiere(demande: DemandeDeTelechargement) {
+        val maintenant = System.currentTimeMillis()
+        index.putDownload(
+            Download(
+                demande.pourMedia3(),
+                Download.STATE_COMPLETED,
+                /* startTimeMs = */ maintenant,
+                /* updateTimeMs = */ maintenant,
+                /* contentLength = */ demande.taille,
+                Download.STOP_REASON_NONE,
+                Download.FAILURE_REASON_NONE,
+            ),
+        )
+    }
+
     /** Efface les octets et l'entrée de [cle]. Pas pendant que Media3 y écrit. */
     fun effacer(cle: String) {
         cache.removeResource(cle)

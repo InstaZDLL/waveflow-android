@@ -30,20 +30,22 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * La musique gardée sur le téléphone : retient les gestes, télécharge les
@@ -94,6 +96,12 @@ class MoteurHorsLigne(
     /** Une lecture de fiches est en route. */
     private var lectureEnRoute = false
 
+    /** Le nombre de réveils traités. */
+    private var reveils = 0
+
+    /** Les fins de téléchargement que la base n'a pas pu noter : Media3 ne les redira pas. */
+    private val finsARejouer = mutableListOf<Nouvelle.Fini>()
+
     private sealed interface Ouverture {
         /** Le démarrage n'a pas fini son contrôle. */
         data object EnCours : Ouverture
@@ -121,11 +129,15 @@ class MoteurHorsLigne(
         /** Un téléchargement a fini ; [echec] est nul s'il a réussi. */
         class Fini(val cle: String, val remise: String?, val reussi: Boolean, val echec: Exception?) : Nouvelle
 
-        /** Les fiches de [lignes] sont arrivées, ou [panne] dit pourquoi non. */
+        /**
+         * Les fiches de [lignes] sont arrivées, ou [panne] dit pourquoi non.
+         * [reveil] est celui où elles ont été demandées.
+         */
         class Fiches(
             val lignes: List<PisteGardeeEntity>,
             val versions: Map<String, VersionDuServeur>,
             val panne: RaisonDEchec?,
+            val reveil: Int,
         ) : Nouvelle
     }
 
@@ -199,8 +211,8 @@ class MoteurHorsLigne(
      * S'appelle quand sa session est fermée, sous le verrou de la session au
      * besoin.
      *
-     * @throws IOException si la musique gardée ne s'ouvre ou ne s'écrit pas :
-     *   rien n'est effacé, et l'effacement reste à reprendre.
+     * @throws IOException si la base ne s'ouvre ou ne s'écrit pas : rien n'est
+     *   effacé, et l'effacement reste à reprendre.
      */
     suspend fun effacerLeCompte(compte: String) {
         val fait = sousLeVerrou(siImpossible = false) {
@@ -235,10 +247,14 @@ class MoteurHorsLigne(
             ) { gestes, contenus, pistes ->
                 val parGeste = contenus.groupBy({ it.gesteId }, { it.pisteId })
                 EtatHorsLigne.Pret(gestes.map { GesteGarde(it, parGeste[it.id].orEmpty()) }, pistes)
-            }.catch<EtatHorsLigne> { panne ->
-                if (panne !is SQLiteException) throw panne
+            }.retryWhen<EtatHorsLigne> { panne, _ ->
+                // Une panne passagère ne fige pas l'écran sur sa réponse. Non
+                // éprouvé : aucun test ne sait faire échouer une seule lecture.
+                if (panne !is SQLiteException) return@retryWhen false
                 Log.w(TAG, "Musique gardée illisible", panne)
                 emit(EtatHorsLigne.Indisponible)
+                delay(RELECTURE)
+                true
             }
         }
     }
@@ -331,6 +347,10 @@ class MoteurHorsLigne(
                 attendentUnReveil.clear()
                 versionsChangees.clear()
                 fileArretee = false
+                reveils++
+                val aRejouer = finsARejouer.toList()
+                finsARejouer.clear()
+                aRejouer.forEach { finir(prete, it) }
             }
             is Nouvelle.Fini -> finir(prete, nouvelle)
             is Nouvelle.Fiches -> ranger(prete, nouvelle)
@@ -353,29 +373,39 @@ class MoteurHorsLigne(
         val compte = session.designee()?.compte
         val (gardent, perdent) = prete.dao.enCours().partition { it.compte == compte && droit.accorde(it) }
         perdent.forEach { suspendre(prete, it) }
-        if (compte == null || fileArretee) return
-        var places = ENSEMBLE - gardent.size
-        var rang = 0
-        while (places > 0) {
-            // Chaque remise ôte une ligne de la file : la page suivante
-            // commence plus tôt d'autant.
-            val page = prete.dao.enAttente(compte, PAGE, rang)
-            for (piste in page) {
-                rang++
-                if (places == 0 || piste.id in attendentUnReveil || !droit.accorde(piste)) continue
-                if (piste.cle == null) {
-                    // L'ordre des gestes tient : on attend sa fiche plutôt que
-                    // de laisser passer les suivantes.
-                    demanderLesFiches(prete, compte, portee)
-                    return
-                }
-                if (remettre(prete, piste)) {
-                    places--
-                    rang--
-                }
+        val places = ENSEMBLE - gardent.size
+        if (compte != null && !fileArretee && places > 0) remplir(prete, compte, places, portee)
+    }
+
+    private suspend fun remplir(prete: Ouverture.Prete, compte: String, places: Int, portee: CoroutineScope) {
+        var libres = places
+        val partantes = partantes(prete, compte)
+        for (piste in partantes) {
+            if (libres == 0) return
+            if (piste.cle == null) {
+                // L'ordre des gestes tient : on attend sa fiche plutôt que de
+                // laisser passer les suivantes.
+                demanderLesFiches(compte, partantes.filter { it.cle == null }, portee)
+                return
             }
-            if (page.size < PAGE) return
+            if (remettre(prete, piste)) libres--
         }
+    }
+
+    /**
+     * Les premières pistes de la file qui peuvent partir, dans l'ordre. Autant
+     * qu'une lecture de fiches en admet : celles qui en manquent se lisent
+     * ensemble.
+     */
+    private suspend fun partantes(prete: Ouverture.Prete, compte: String): List<PisteGardeeEntity> {
+        val partantes = mutableListOf<PisteGardeeEntity>()
+        var rang = 0
+        do {
+            val page = prete.dao.enAttente(compte, PAGE, rang)
+            partantes += page.filter { it.id !in attendentUnReveil && droit.accorde(it) }
+            rang += PAGE
+        } while (page.size == PAGE && partantes.size < FICHES_PAR_LECTURE)
+        return partantes.take(FICHES_PAR_LECTURE)
     }
 
     /** @return faux si la ligne ne dit pas de quoi la demander : elle n'est pas partie. */
@@ -401,29 +431,33 @@ class MoteurHorsLigne(
     }
 
     /**
-     * Lit les fiches des premières pistes qui n'en ont pas, hors du verrou :
-     * un geste ou un retrait n'attend pas le serveur. La réponse revient par
-     * [nouvelles].
+     * Lit les fiches de [lignes], hors du verrou : un geste ou un retrait
+     * n'attend pas le serveur. La réponse revient par [nouvelles].
      */
-    private suspend fun demanderLesFiches(prete: Ouverture.Prete, compte: String, portee: CoroutineScope) {
+    private fun demanderLesFiches(compte: String, lignes: List<PisteGardeeEntity>, portee: CoroutineScope) {
         if (lectureEnRoute) return
-        val lignes = prete.dao.enAttente(compte, FICHES_PAR_LECTURE, rang = 0)
-            .filter { it.cle == null && it.id !in attendentUnReveil }
         lectureEnRoute = true
+        val reveil = reveils
         portee.launch {
             val reponse = try {
-                Nouvelle.Fiches(lignes, serveur.versions(compte, lignes.map { it.pisteId }.distinct()), panne = null)
+                val versions = serveur.versions(compte, lignes.map { it.pisteId }.distinct())
+                Nouvelle.Fiches(lignes, versions, panne = null, reveil)
             } catch (annule: CancellationException) {
                 throw annule
             } catch (panne: Exception) {
-                Nouvelle.Fiches(lignes, emptyMap(), raisonDe(panne))
+                Nouvelle.Fiches(lignes, emptyMap(), raisonDe(panne), reveil)
             }
             nouvelles.send(reponse)
         }
     }
 
-    /** Une ligne relue ici a pu être retirée, ou servie, pendant la lecture. */
+    /**
+     * Une ligne relue ici a pu être retirée, ou servie, pendant la lecture. Et
+     * une panne d'avant le dernier réveil ne dit plus rien : le réseau est
+     * revenu depuis, ou un autre compte s'est ouvert. La file la redemande.
+     */
     private suspend fun ranger(prete: Ouverture.Prete, fiches: Nouvelle.Fiches) {
+        if (fiches.panne != null && fiches.reveil != reveils) return
         for (lue in fiches.lignes) {
             val ligne = prete.dao.piste(lue.id)?.takeIf { it.cle == null } ?: continue
             val version = fiches.versions[ligne.pisteId]
@@ -437,7 +471,15 @@ class MoteurHorsLigne(
 
     // Les fins de téléchargement
 
-    private suspend fun finir(prete: Ouverture.Prete, fin: Nouvelle.Fini) {
+    /** Note une fin, ou la garde pour le prochain réveil si la base refuse d'écrire. */
+    private suspend fun finir(prete: Ouverture.Prete, fin: Nouvelle.Fini) = try {
+        noterLaFin(prete, fin)
+    } catch (panne: SQLiteException) {
+        Log.w(TAG, "Fin de téléchargement non notée, à rejouer", panne)
+        finsARejouer += fin
+    }
+
+    private suspend fun noterLaFin(prete: Ouverture.Prete, fin: Nouvelle.Fini) {
         // Absente : retirée pendant le téléchargement ou son contrôle. D'une
         // autre remise : retirée puis gardée de nouveau, ou déjà relancée.
         val ligne = prete.dao.pisteParCle(fin.cle)?.takeIf { it.remise == fin.remise } ?: return
@@ -505,12 +547,20 @@ class MoteurHorsLigne(
 
     // Les octets
 
+    /**
+     * Les lignes sont déjà parties de la base : si leurs octets ne s'effacent
+     * pas, le geste est fait quand même, et le démarrage suivant les efface.
+     */
     private suspend fun oublier(prete: Ouverture.Prete, lignes: List<PisteGardeeEntity>) {
         lignes.forEach {
             attendentUnReveil -= it.id
             versionsChangees -= it.id
         }
-        effacerLesOctets(prete, lignes)
+        try {
+            effacerLesOctets(prete, lignes)
+        } catch (panne: IOException) {
+            Log.w(TAG, "Octets non effacés, laissés au prochain démarrage", panne)
+        }
     }
 
     /**
@@ -582,15 +632,20 @@ class MoteurHorsLigne(
      * Fait [bloc] sous [verrou]. Une panne, du disque d'abord, ne fait tomber ni
      * l'application ni la boucle : [bloc] rend [siImpossible], et le prochain
      * réveil reprend.
+     *
+     * Commencé, [bloc] ne s'annule plus : un écran quitté entre l'écriture d'un
+     * retrait et l'arrêt du téléchargement le laisserait aller au bout.
      */
     private suspend fun <T> sousLeVerrou(siImpossible: T, bloc: suspend () -> T): T = verrou.withLock {
-        try {
-            bloc()
-        } catch (annule: CancellationException) {
-            throw annule
-        } catch (panne: Exception) {
-            Log.w(TAG, "Musique gardée non lue ou non écrite", panne)
-            siImpossible
+        withContext(NonCancellable) {
+            try {
+                bloc()
+            } catch (annule: CancellationException) {
+                throw annule
+            } catch (panne: Exception) {
+                Log.w(TAG, "Musique gardée non lue ou non écrite", panne)
+                siImpossible
+            }
         }
     }
 
@@ -616,6 +671,9 @@ class MoteurHorsLigne(
         const val ENSEMBLE = 2
 
         const val PAGE = 100
+
+        /** L'attente avant de relire la base pour un écran. */
+        val RELECTURE = 5.seconds
 
         /** Le plus que `catalog/lookup` accepte d'un coup. */
         const val FICHES_PAR_LECTURE = 500

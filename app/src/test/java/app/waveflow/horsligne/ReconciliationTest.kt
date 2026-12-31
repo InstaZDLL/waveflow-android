@@ -1,11 +1,10 @@
 package app.waveflow.horsligne
 
 import android.database.sqlite.SQLiteDatabase
+import androidx.media3.exoplayer.offline.Download
 import app.waveflow.data.local.EtatDePiste
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,8 +12,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.io.File
 import java.io.RandomAccessFile
+import java.util.concurrent.TimeUnit
 
 /**
  * Le démarrage, quand les fiches et les fichiers ne disent plus la même chose
@@ -37,12 +36,11 @@ internal class ReconciliationTest : BancHorsLigne() {
 
     @Test
     fun `une piste interrompue par la mort du processus reprend a l'octet atteint`() {
-        val octets = interrompre("t1")
+        val octets = tuerEnPleinTransfert("t1")
         val dejaLa = fichiersDeMusique().sumOf { it.length() }
-        assertTrue(dejaLa > 0)
+        assertTrue(dejaLa in 1 until octets.size)
 
-        serveur.avant = { null }
-        redemarrer()
+        demarrer()
         attendreGardees("t1")
 
         verifierLaCopie("t1", octets)
@@ -51,19 +49,16 @@ internal class ReconciliationTest : BancHorsLigne() {
 
     @Test
     fun `ce que Media3 voulait reprendre seul attend le droit de partir`() {
-        interrompre("t1")
-        val avant = serveur.flux.size
-        serveur.avant = { null }
+        tuerEnPleinTransfert("t1")
         serveur.poser("t2")
         droit.regle = { it.pisteId == "t2" }
 
-        redemarrer()
+        demarrer()
         garder("t2", cible = "a2")
         attendreGardees("t2")
         laisserPasser()
 
-        assertEquals("le DownloadManager a bien tourné", "t2", serveur.flux.last().piste)
-        assertEquals(avant + 1, serveur.flux.size)
+        assertEquals(listOf("t1", "t2"), serveur.flux.map { it.piste })
         assertEquals(EtatDePiste.EN_ATTENTE, piste("t1").etatLu)
     }
 
@@ -247,7 +242,10 @@ internal class ReconciliationTest : BancHorsLigne() {
         garder("t2", cible = "a2")
         attendreGardees("t2")
         laisserPasser()
+        verifierLaCopie("t1", octets.getValue("t1"))
 
+        // Son entrée est juste de nouveau : la base peut se perdre.
+        redemarrer { supprimer(baseDesFiches) }
         verifierLaCopie("t1", octets.getValue("t1"))
     }
 
@@ -259,17 +257,24 @@ internal class ReconciliationTest : BancHorsLigne() {
         return octets
     }
 
-    /** Coupe le flux de [piste] à mi-chemin, puis tout le serveur : elle reste entamée. */
-    private fun interrompre(piste: String): ByteArray {
-        val octets = serveur.poser(piste, taille = 300_000)
+    /** Arrête le moteur pendant que [piste] arrive, comme la mort du processus. */
+    private fun tuerEnPleinTransfert(piste: String): ByteArray {
+        val octets = serveur.poser(piste, taille = 1_000_000)
         serveur.surLeFlux = { _, reponse ->
             serveur.surLeFlux = { _, suivante -> suivante }
-            serveur.avant = { MockResponse().setResponseCode(503) }
-            reponse.setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+            reponse.throttleBody(50_000, 200, TimeUnit.MILLISECONDS)
         }
         demarrer()
         garder(piste)
-        attendreEnPanne(piste, RaisonDEchec.SERVEUR_INJOIGNABLE)
+        attendre("les premiers octets") { fichiersDeMusique().sumOf { it.length() } > 0 }
+        arreter()
+        // Le fil du téléchargement ne voit l'arrêt qu'entre deux lectures.
+        Thread.sleep(1_000)
+
+        // Ce que le redémarrage doit trouver : une piste dite en cours, que
+        // Media3 reprendrait de lui-même.
+        assertEquals(EtatDePiste.EN_COURS.name, sur(baseDesFiches) { lire("SELECT etat FROM pistes_gardees") })
+        assertEquals("${Download.STATE_QUEUED}", sur(baseDeMedia3) { lire("SELECT state FROM ExoPlayerDownloads") })
         return octets
     }
 
@@ -277,13 +282,11 @@ internal class ReconciliationTest : BancHorsLigne() {
         (etat() as? EtatHorsLigne.Pret)?.pistes?.any { it.pisteId == id && it.etatLu == EtatDePiste.GARDEE } == true
     }
 
-    private fun compterDansMedia3(): Int = sur(baseDeMedia3) {
-        rawQuery("SELECT COUNT(*) FROM ExoPlayerDownloads", null).use {
-            it.moveToFirst()
-            it.getInt(0)
-        }
-    }
+    private fun compterDansMedia3(): Int =
+        sur(baseDeMedia3) { lire("SELECT COUNT(*) FROM ExoPlayerDownloads") }.toInt()
 
-    private fun <T> sur(base: File, geste: SQLiteDatabase.() -> T): T =
-        SQLiteDatabase.openDatabase(base.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.geste() }
+    private fun SQLiteDatabase.lire(requete: String): String = rawQuery(requete, null).use {
+        it.moveToFirst()
+        it.getString(0)
+    }
 }

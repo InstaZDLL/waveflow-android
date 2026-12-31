@@ -553,8 +553,8 @@ Ensuite, chacun dans son lot : favoris, artiste, podcasts, carte SD.
 
 ## Ce que HL1 a construit
 
-Le code est dans `app/waveflow/horsligne`, la base dans
-`data/local/HorsLigneDatabase.kt`. `MoteurHorsLigne` est la seule porte : garder,
+Le code est dans `app/src/main/java/app/waveflow/horsligne`, la base dans
+`HorsLigneDatabase.kt`, à côté des autres (`data/local`). `MoteurHorsLigne` est la seule porte : garder,
 retirer, réessayer, réveiller, observer, effacer un compte. **Dans
 l'application livrée, rien ne se télécharge** : aucun écran n'appelle le moteur,
 et son droit de partir (`RienNePart`) refuse tout. Tant que rien n'a été gardé,

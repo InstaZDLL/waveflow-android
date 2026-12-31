@@ -2,6 +2,7 @@ package app.waveflow.horsligne
 
 import android.app.Application
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Handler
@@ -118,8 +119,12 @@ internal abstract class BancHorsLigne {
     /** Fait [geste] sur un autre fil, en laissant vivre le fil principal. */
     protected fun <T> faire(geste: suspend () -> T): T {
         val resultat = CoroutineScope(Dispatchers.Default).async { geste() }
-        attendre("la fin du geste") { resultat.isCompleted }
-        return runBlocking { resultat.await() }
+        try {
+            attendre("la fin du geste") { resultat.isCompleted }
+            return runBlocking { resultat.await() }
+        } finally {
+            resultat.cancel()
+        }
     }
 
     protected fun attendre(quoi: String, condition: () -> Boolean) {
@@ -151,6 +156,12 @@ internal abstract class BancHorsLigne {
         faire { moteur.retirer(compte, sorte, cible) }
 
     protected fun changerDeCompte(utilisateur: String) = faire {
+        session.disconnect()
+        session.connect(serveur.adresse, utilisateur, "secret")
+    }
+
+    /** Le même changement, depuis un fil du faux serveur. */
+    protected fun changerDeCompteSurCeFil(utilisateur: String) = runBlocking {
         session.disconnect()
         session.connect(serveur.adresse, utilisateur, "secret")
     }
@@ -198,6 +209,9 @@ internal abstract class BancHorsLigne {
     protected fun supprimer(base: File) {
         listOf("", "-wal", "-shm", "-journal").forEach { File(base.path + it).delete() }
     }
+
+    protected fun <T> sur(base: File, geste: SQLiteDatabase.() -> T): T =
+        SQLiteDatabase.openDatabase(base.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.geste() }
 
     private companion object {
         const val PATIENCE_NS = 30_000_000_000L

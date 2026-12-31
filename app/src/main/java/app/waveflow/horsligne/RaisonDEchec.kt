@@ -109,7 +109,7 @@ internal fun panneDuCode(code: Int?): Exception = when (code) {
 
 private const val TROP_DE_REQUETES = 429
 private const val ABSENT = 404
-private const val INTERDIT = 403
+internal const val INTERDIT = 403
 
 /** Un relais répond, mais ne joint pas le serveur : c'est une absence, pas une erreur de sa part. */
 private val RELAIS_SANS_SERVEUR = setOf(502, 503, 504)
