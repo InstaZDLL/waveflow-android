@@ -96,7 +96,14 @@ internal fun ServerException.enPanneDeTelechargement(): Exception = when (this) 
     is ServerException.Unauthorized ->
         if (httpCode == INTERDIT) panneDuCode(httpCode) else RefusDeTelechargement(RaisonDEchec.COMPTE)
     is ServerException.Rejected -> panneDuCode(httpCode)
-    is ServerException.Unexpected -> panneDuCode(httpCode)
+    // Sans réponse du serveur, une `IOException` vient du magasin de la session,
+    // qui n'a pas pu enregistrer un jeton neuf. Non éprouvé.
+    is ServerException.Unexpected ->
+        if (httpCode == null && cause is IOException) {
+            PanneDeTelechargement(RaisonDEchec.STOCKAGE)
+        } else {
+            panneDuCode(httpCode)
+        }
 }
 
 /** La panne que dit un code HTTP ; `null` pour une réponse illisible. */

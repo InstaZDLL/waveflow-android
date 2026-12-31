@@ -55,6 +55,7 @@ internal abstract class BancHorsLigne {
     protected val context: Context = ApplicationProvider.getApplicationContext()
     protected val serveur = FauxServeurDeFichiers()
     protected val droit = DroitDuTest()
+    protected val magasinDeSession = FakeSessionStore()
     protected lateinit var session: ServerSessionRepository
     protected lateinit var moteur: MoteurHorsLigne
     private lateinit var portee: CoroutineScope
@@ -79,7 +80,7 @@ internal abstract class BancHorsLigne {
         val valide = ShadowNetworkCapabilities.newInstance()
         shadowOf(valide).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         shadowOf(connectivite).setNetworkCapabilities(connectivite.activeNetwork, valide)
-        session = ServerSessionRepository(FakeServerApi(), FakeSessionStore(), "Téléphone de test")
+        session = ServerSessionRepository(FakeServerApi(), magasinDeSession, "Téléphone de test")
         runBlocking { session.connect(serveur.adresse, "alice", "secret") }
     }
 
@@ -101,6 +102,9 @@ internal abstract class BancHorsLigne {
         portee = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         boucle = portee.launch { moteur.tourner() }
         attendre("le contrôle du démarrage") { etat() !is EtatHorsLigne.Verification }
+        if (droit === this.droit) {
+            attendre("l'écoute du droit") { this.droit.changements.subscriptionCount.value > 0 }
+        }
     }
 
     /** Ce que laisse la mort du processus : les fichiers, et rien d'autre. */
@@ -133,6 +137,14 @@ internal abstract class BancHorsLigne {
             shadowOf(Looper.getMainLooper()).idle()
             if (condition()) return
             if (System.nanoTime() > limite) fail("Toujours pas : $quoi. ${runCatching { pistes() }.getOrNull()}")
+            Thread.sleep(PAUSE_MS)
+        }
+    }
+
+    protected fun attendreSansLeFilPrincipal(condition: () -> Boolean) {
+        val limite = System.nanoTime() + PATIENCE_NS
+        while (!condition()) {
+            if (System.nanoTime() > limite) fail("Toujours pas. ${pistes()}")
             Thread.sleep(PAUSE_MS)
         }
     }

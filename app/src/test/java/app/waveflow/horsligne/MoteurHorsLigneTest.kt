@@ -1,5 +1,6 @@
 package app.waveflow.horsligne
 
+import androidx.media3.exoplayer.offline.Download
 import app.waveflow.data.local.EtatDePiste
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
@@ -347,6 +348,82 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
     }
 
     @Test
+    fun `un fichier vide sur le serveur ne coute que sa piste`() {
+        serveur.poser("t1", taille = 0)
+        serveur.poser("t2")
+        demarrer()
+
+        garder("t1", "t2")
+        attendreGardees("t2")
+
+        assertEquals(RaisonDEchec.INTROUVABLE.name, piste("t1").cause)
+    }
+
+    @Test
+    fun `un telechargement qui echoue apres le reveil, mais parti avant, repart sans en attendre un autre`() {
+        val octets = serveur.poser("t1")
+        val panne = CountDownLatch(1)
+        val refus = AtomicInteger()
+        serveur.avant = {
+            // Le premier essai, et la relance que Media3 fait de lui-même.
+            if (it.path!!.endsWith("stream-ticket") && refus.incrementAndGet() <= 2) {
+                panne.await(10, TimeUnit.SECONDS)
+                MockResponse().setResponseCode(503)
+            } else {
+                null
+            }
+        }
+        demarrer()
+        garder("t1")
+        attendre("le ticket demandé") { refus.get() == 1 }
+
+        moteur.reveiller()
+        laisserPasser()
+        panne.countDown()
+
+        attendreGardees("t1")
+        verifierLaCopie("t1", octets)
+        assertEquals(3, refus.get())
+    }
+
+    @Test
+    fun `l'echec d'une remise n'arrete pas celle qui l'a remplacee`() {
+        val octets = serveur.poser("t1")
+        val suite = CountDownLatch(1)
+        serveur.surLeFlux = { _, reponse ->
+            if (serveur.flux.size <= 2) {
+                MockResponse().setResponseCode(500)
+            } else {
+                suite.await(10, TimeUnit.SECONDS)
+                reponse
+            }
+        }
+        demarrer()
+        garder("t1")
+        attendre("le premier flux") { serveur.flux.isNotEmpty() }
+
+        // Le fil principal ne tourne pas : l'échec y attend pendant que le
+        // droit se perd et revient, et n'arrive donc qu'après la remise neuve.
+        attendreSansLeFilPrincipal { "${Download.STATE_FAILED}" == etatDansMedia3() }
+        Thread.sleep(200)
+        droit.regle = { false }
+        droit.changements.tryEmit(Unit)
+        attendreSansLeFilPrincipal { piste("t1").etatLu == EtatDePiste.EN_ATTENTE }
+        droit.regle = { true }
+        droit.changements.tryEmit(Unit)
+        Thread.sleep(200)
+
+        attendre("la remise neuve") { serveur.flux.size == 3 }
+        laisserPasser()
+        assertEquals(EtatDePiste.EN_COURS, piste("t1").etatLu)
+        assertNull(piste("t1").cause)
+
+        suite.countDown()
+        attendreGardees("t1")
+        verifierLaCopie("t1", octets)
+    }
+
+    @Test
     fun `une piste interdite ne coute ni un jeton neuf ni les autres pistes`() {
         serveur.poser("t1")
         serveur.poser("t2")
@@ -494,9 +571,7 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
         // du téléchargement attend ce fil quand l'écran se ferme.
         val ecran = CoroutineScope(Dispatchers.Default)
         ecran.launch { moteur.retirer(compte, SorteDeGeste.ALBUM, "a1") }
-        val limite = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (pistes().isNotEmpty() && System.nanoTime() < limite) Thread.sleep(10)
-        assertEquals(emptyList<Any>(), pistes())
+        attendreSansLeFilPrincipal { pistes().isEmpty() }
         Thread.sleep(200)
         ecran.cancel()
 
@@ -583,6 +658,13 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
             val origine = androidx.media3.datasource.cache.ContentMetadata
                 .getRedirectedUri(moteur.cache!!.getContentMetadata(cle))
             assertNull(origine)
+        }
+    }
+
+    private fun etatDansMedia3(): String = sur(baseDeMedia3) {
+        rawQuery("SELECT state FROM ExoPlayerDownloads", null).use {
+            it.moveToFirst()
+            it.getString(0)
         }
     }
 

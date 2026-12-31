@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.IOException
 
 /**
  * Le compte, vérifié à chaque demande (HO30 de `docs/hors-ligne.md`). Le moteur
@@ -43,6 +44,27 @@ internal class ServeurHorsLigneTest : BancHorsLigne() {
         assertEquals(RaisonDEchec.COMPTE, refus { source.versions(compte, listOf("t1")) })
 
         assertEquals(1, serveur.appels.size)
+    }
+
+    @Test
+    fun `un jeton neuf qui ne s'enregistre pas est une panne du stockage`() {
+        serveur.poser("t1")
+        val source = ServeurHorsLigne(ServerHttp(), session)
+        serveur.avant = {
+            magasinDeSession.writeFailure = IOException("plein")
+            MockResponse().setResponseCode(401)
+        }
+
+        val raison = faire {
+            try {
+                source.versions(compte, listOf("t1"))
+                null
+            } catch (panne: PanneDeTelechargement) {
+                panne.raison
+            }
+        }
+
+        assertEquals(RaisonDEchec.STOCKAGE, raison)
     }
 
     private fun refus(demande: suspend () -> Unit): RaisonDEchec? = faire {

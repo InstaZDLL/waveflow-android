@@ -66,7 +66,9 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
         // Rien ici ne se compte ni ne se coupe : quelques fiches pèsent peu à
         // côté du morceau, et le droit de partir se décide avant.
         val mesure = MesureDeRequete(Transfert(), liaison = { Liaison.LIBRE })
-        return client.fiches(appel, FichesDemandees(titres = pistes), mesure).titres.associate { it.id to it.version() }
+        return client.fiches(appel, FichesDemandees(titres = pistes), mesure).titres
+            .mapNotNull { titre -> titre.version()?.let { titre.id to it } }
+            .toMap()
     }
 
     /**
@@ -88,20 +90,22 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
     } catch (panne: PanneDeTelechargement) {
         throw panne
     } catch (_: IOException) {
-        // Le magasin de la session n'a pas pu écrire.
+        // Périmer le premier jeton n'a pas pu s'écrire.
         throw PanneDeTelechargement(RaisonDEchec.STOCKAGE)
     }
 
     private suspend fun autoriser(compte: String): AuthorizedCall =
         session.authorize()?.takeIf { it.compte == compte } ?: throw RefusDeTelechargement(RaisonDEchec.COMPTE)
 
-    /** Sans empreinte ni taille, une copie ne se nomme ni ne se contrôle. */
-    private fun TitreRecu.version(): VersionDuServeur {
+    /**
+     * `null` sans empreinte ou pour un fichier vide : la copie ne se nommerait
+     * ou ne se contrôlerait pas. La piste passe alors pour introuvable, sans
+     * coûter les autres du même lot.
+     */
+    private fun TitreRecu.version(): VersionDuServeur? {
         val empreinte = fullHash
         val taille = size
-        if (empreinte.isNullOrEmpty() || taille == null || taille <= 0L) {
-            throw PanneDeTelechargement(RaisonDEchec.ERREUR_DU_SERVEUR)
-        }
+        if (empreinte.isNullOrEmpty() || taille == null || taille <= 0L) return null
         return VersionDuServeur(empreinte, taille, fiche())
     }
 

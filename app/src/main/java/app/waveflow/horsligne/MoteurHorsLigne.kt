@@ -99,6 +99,9 @@ class MoteurHorsLigne(
     /** Le nombre de réveils traités. */
     private var reveils = 0
 
+    /** Ce qui a été remis à Media3 depuis le dernier réveil : l'échec des autres ne dit rien d'à présent. */
+    private val remisesDuReveil = mutableSetOf<String>()
+
     /** Les fins de téléchargement que la base n'a pas pu noter : Media3 ne les redira pas. */
     private val finsARejouer = mutableListOf<Nouvelle.Fini>()
 
@@ -354,6 +357,7 @@ class MoteurHorsLigne(
                 aRejouer.forEach { finir(prete, it) }
                 attendentUnReveil.clear()
                 versionsChangees.clear()
+                remisesDuReveil.clear()
                 fileArretee = false
                 reveils++
             }
@@ -424,6 +428,7 @@ class MoteurHorsLigne(
         // La base d'abord : tuée entre les deux, l'application retrouve une
         // piste en cours que Media3 ne connaît pas, et la remet en attente.
         prete.dao.modifier(piste.copy(etat = EtatDePiste.EN_COURS.name, cause = null, remise = remise))
+        remisesDuReveil += remise
         val gestionnaire = gestionnaire(prete)
         withContext(principal) { gestionnaire.addDownload(demande.pourMedia3()) }
         return true
@@ -537,7 +542,10 @@ class MoteurHorsLigne(
         if (!versionsChangees.add(ligne.id)) attendentUnReveil += ligne.id
     }
 
-    /** Garde la cause d'un échec, et décide s'il y aura un autre essai (HO22). */
+    /**
+     * Garde la cause d'un échec, et décide s'il y aura un autre essai (HO22).
+     * Il attend le prochain réveil, sauf si l'échec date d'avant le dernier.
+     */
     private suspend fun noter(prete: Ouverture.Prete, ligne: PisteGardeeEntity, raison: RaisonDEchec) {
         val essais = if (raison.comptee) ligne.essais + 1 else ligne.essais
         val etat = if (raison.comptee && essais >= RaisonDEchec.ESSAIS_AU_PLUS) {
@@ -546,6 +554,8 @@ class MoteurHorsLigne(
             EtatDePiste.EN_ATTENTE
         }
         prete.dao.modifier(ligne.copy(etat = etat.name, cause = raison.name, essais = essais))
+        // Sans remise, c'est une lecture de fiches, que [ranger] a déjà datée.
+        if (ligne.remise != null && ligne.remise !in remisesDuReveil) return
         attendentUnReveil += ligne.id
         if (raison.arreteLaFile) fileArretee = true
     }

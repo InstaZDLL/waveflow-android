@@ -84,6 +84,7 @@ internal class Reconciliation(
     private fun reparerLIndex(telechargements: List<Download>, pistes: List<PisteGardeeEntity>) {
         val justes = telechargements
             .filter { it.state != Download.STATE_REMOVING && it.state != Download.STATE_RESTARTING }
+            .filter { DemandeDeTelechargement.lire(it.request.data)?.cle == it.request.id }
             .mapTo(mutableSetOf()) { it.request.id }
         for (piste in pistes) {
             val cle = piste.cle?.takeIf { it !in justes } ?: continue

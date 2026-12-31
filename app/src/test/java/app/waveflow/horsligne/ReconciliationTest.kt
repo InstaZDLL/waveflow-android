@@ -250,6 +250,16 @@ internal class ReconciliationTest : BancHorsLigne() {
     }
 
     @Test
+    fun `une demande illisible dans l'index se recrit tant que la fiche la connait`() {
+        val octets = garderEtAttendre("t1")
+
+        redemarrer { sur(baseDeMedia3) { execSQL("UPDATE ExoPlayerDownloads SET data = X'00'") } }
+        redemarrer { supprimer(baseDesFiches) }
+
+        verifierLaCopie("t1", octets.getValue("t1"))
+    }
+
+    @Test
     fun `une piste entamee dont l'effacement s'est interrompu se retire avec ses octets`() {
         tuerEnPleinTransfert("t1")
         sur(baseDeMedia3) { execSQL("UPDATE ExoPlayerDownloads SET state = ${Download.STATE_RESTARTING}") }
