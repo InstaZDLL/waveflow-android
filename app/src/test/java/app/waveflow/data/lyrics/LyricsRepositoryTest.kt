@@ -110,14 +110,25 @@ class LyricsRepositoryTest {
     }
 
     @Test
+    fun `les paroles gardees depuis passent devant une absence retenue`() = runTest {
+        serveur = { null }
+        assertEquals(LyricsResult.None, depot.lyricsFor("remote:uuid-7"))
+
+        gardees = { ParolesGardees(simples) }
+
+        assertEquals(LyricsResult.Found(simples), depot.lyricsFor("remote:uuid-7"))
+    }
+
+    @Test
     fun `les paroles gardees d'un compte ne se rendent pas sous un autre`() = runTest {
         gardees = { ParolesGardees(duServeur) }
         assertEquals(LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-7"))
 
-        // Un autre compte s'ouvre : il a gardé la même piste avec d'autres paroles.
-        gardees = { ParolesGardees(simples) }
+        // Un autre compte s'ouvre : il n'a pas gardé cette piste, et rien ne répond.
+        gardees = { null }
+        serveur = { throw ServerException.Unreachable("Hors réseau.") }
 
-        assertEquals(LyricsResult.Found(simples), depot.lyricsFor("remote:uuid-7"))
+        assertEquals(LyricsResult.Unavailable, depot.lyricsFor("remote:uuid-7"))
     }
 
     @Test

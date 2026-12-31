@@ -65,43 +65,46 @@ class LyricsRepository(
      * dans le cache par une valeur égale.
      */
     suspend fun lyricsFor(mediaId: String): LyricsResult {
+        // D'abord, et sans les retenir : la piste a pu être gardée depuis la
+        // dernière demande, et elles sont celles d'un compte, que ce cache ne
+        // connaît pas.
+        val horsLigne = pisteDuServeur(mediaId)?.let { gardees(it) }
+        horsLigne?.paroles?.let { return LyricsResult.Found(it) }
         synchronized(gardes) { gardes[mediaId] }?.let { return it }
 
-        val (resultat, sur) = chercher(mediaId)
+        val (resultat, sur) = chercher(mediaId, horsLigne)
         if (sur) synchronized(gardes) { gardes[mediaId] = resultat }
         return resultat
     }
 
-    /** @property sur faux si ce résultat ne se retient pas : une panne, ou des paroles déjà gardées. */
+    /** @property sur faux quand une panne en est la cause : une autre demande dira mieux. */
     private data class Trouvaille(val resultat: LyricsResult, val sur: Boolean = true)
 
-    private suspend fun chercher(mediaId: String): Trouvaille {
+    private fun pisteDuServeur(mediaId: String): String? =
+        mediaId.takeIf { it.startsWith(REMOTE_PREFIX) }?.removePrefix(REMOTE_PREFIX)?.takeIf { it.isNotEmpty() }
+
+    private suspend fun chercher(mediaId: String, horsLigne: ParolesGardees?): Trouvaille {
         localSongIdOf(mediaId)?.let { songId ->
             val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
             return Trouvaille((embedded(uri) ?: sidecar(uri)).trouve())
         }
 
-        val trackId = mediaId.takeIf { it.startsWith(REMOTE_PREFIX) }?.removePrefix(REMOTE_PREFIX)
-            ?.takeIf { it.isNotEmpty() }
-            ?: return Trouvaille(LyricsResult.None)
-        return duServeur(trackId)
+        val trackId = pisteDuServeur(mediaId) ?: return Trouvaille(LyricsResult.None)
+        return duServeur(trackId, horsLigne)
     }
 
-    private suspend fun duServeur(trackId: String): Trouvaille {
-        val gardees = gardees(trackId)
-        // Pas retenues ici : elles sont celles d'un compte, et ce cache ne le
-        // connaît pas. Les relire ne coûte qu'un accès à la base.
-        gardees?.paroles?.let { return Trouvaille(LyricsResult.Found(it), sur = false) }
-        // « Aucune » a pu changer depuis : le serveur se redemande, et ce qui
-        // est gardé ne sert que s'il ne répond pas.
-        return try {
-            Trouvaille(server(trackId).trouve())
-        } catch (_: ServerException.Unreachable) {
-            Trouvaille(if (gardees != null) LyricsResult.None else LyricsResult.Unavailable, sur = false)
-        } catch (_: ServerException) {
-            // Un refus est une réponse, et dit « pas maintenant » (P4).
-            Trouvaille(LyricsResult.Unavailable, sur = false)
-        }
+    /**
+     * @param horsLigne non nul si la piste est gardée sans paroles. « Aucune » a
+     *   pu changer depuis : le serveur se redemande, et cela ne sert que s'il ne
+     *   répond pas.
+     */
+    private suspend fun duServeur(trackId: String, horsLigne: ParolesGardees?): Trouvaille = try {
+        Trouvaille(server(trackId).trouve())
+    } catch (_: ServerException.Unreachable) {
+        Trouvaille(if (horsLigne != null) LyricsResult.None else LyricsResult.Unavailable, sur = false)
+    } catch (_: ServerException) {
+        // Un refus est une réponse, et dit « pas maintenant » (P4).
+        Trouvaille(LyricsResult.Unavailable, sur = false)
     }
 
     private fun Lyrics?.trouve(): LyricsResult = this?.let(LyricsResult::Found) ?: LyricsResult.None

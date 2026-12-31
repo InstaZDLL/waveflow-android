@@ -302,7 +302,7 @@ internal class ComplementsTest : BancHorsLigne() {
         serveur.pochettes["image"] = png()
         demarrer()
         garder("t1")
-        attendre("la pochette") { complement("POCHETTE") != null }
+        attendre("la pochette et les paroles") { complement("POCHETTE") != null && complement("PAROLES") != null }
         val urls = ArtworkUrls(serveur.adresse, ServerHttp())
         val portee = CoroutineScope(Dispatchers.Default)
         val chargeur = CoilBitmapLoader(
