@@ -63,17 +63,17 @@ internal class MagasinHorsLigne private constructor(
         buildList { while (curseur.moveToNext()) add(curseur.download) }
     }
 
-    /** Écrit dans l'index de Media3 que la copie de [demande] est entière. */
-    fun consignerEntiere(demande: DemandeDeTelechargement) {
+    /** Écrit dans l'index de Media3 la copie de [demande], entière ou arrêtée en route. */
+    fun consigner(demande: DemandeDeTelechargement, entiere: Boolean) {
         val maintenant = System.currentTimeMillis()
         index.putDownload(
             Download(
                 demande.pourMedia3(),
-                Download.STATE_COMPLETED,
+                if (entiere) Download.STATE_COMPLETED else Download.STATE_STOPPED,
                 /* startTimeMs = */ maintenant,
                 /* updateTimeMs = */ maintenant,
                 /* contentLength = */ demande.taille,
-                Download.STOP_REASON_NONE,
+                if (entiere) Download.STOP_REASON_NONE else ARRETEE,
                 Download.FAILURE_REASON_NONE,
             ),
         )
@@ -96,6 +96,9 @@ internal class MagasinHorsLigne private constructor(
     companion object {
         /** Le nom de l'index, que les règles de sauvegarde nomment aussi (HO8). */
         const val INDEX = "hors_ligne_media3.db"
+
+        /** La raison d'arrêt donnée à Media3. Il n'en retient qu'une : les vraies sont chez nous (HO23). */
+        const val ARRETEE = 1
 
         fun dossier(context: Context): File = File(context.noBackupFilesDir, "hors-ligne")
 

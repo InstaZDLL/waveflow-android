@@ -75,7 +75,7 @@ internal class Reconciliation(
 
     /**
      * Rend à Media3 une entrée juste pour chaque piste : sans elle, une copie
-     * gardée ne se reconstruirait pas.
+     * gardée ne se reconstruirait pas, et Media3 ne saurait pas l'effacer.
      *
      * Une piste retirée puis gardée de nouveau a pu laisser un effacement en
      * route, que Media3 reprendrait à sa création ; et une ligne illisible
@@ -88,8 +88,8 @@ internal class Reconciliation(
         for (piste in pistes) {
             val cle = piste.cle?.takeIf { it !in justes } ?: continue
             val demande = piste.demande(piste.remise.orEmpty())
-            if (piste.etatLu == EtatDePiste.GARDEE && demande != null) {
-                magasin.consignerEntiere(demande)
+            if (demande != null) {
+                magasin.consigner(demande, entiere = piste.etatLu == EtatDePiste.GARDEE)
             } else {
                 magasin.index.removeDownload(cle)
             }

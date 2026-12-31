@@ -211,6 +211,9 @@ class MoteurHorsLigne(
      * S'appelle quand sa session est fermée, sous le verrou de la session au
      * besoin.
      *
+     * Revenue sans erreur, les fiches sont parties ; des octets que le disque
+     * n'aurait pas voulu effacer partent au démarrage suivant.
+     *
      * @throws IOException si la base ne s'ouvre ou ne s'écrit pas : rien n'est
      *   effacé, et l'effacement reste à reprendre.
      */
@@ -344,13 +347,15 @@ class MoteurHorsLigne(
         when (nouvelle) {
             Nouvelle.DroitChange -> Unit
             Nouvelle.Reveil -> {
+                // Avant de rouvrir la file : un échec d'avant ce réveil ne doit
+                // pas l'arrêter de nouveau.
+                val aRejouer = finsARejouer.toList()
+                finsARejouer.clear()
+                aRejouer.forEach { finir(prete, it) }
                 attendentUnReveil.clear()
                 versionsChangees.clear()
                 fileArretee = false
                 reveils++
-                val aRejouer = finsARejouer.toList()
-                finsARejouer.clear()
-                aRejouer.forEach { finir(prete, it) }
             }
             is Nouvelle.Fini -> finir(prete, nouvelle)
             is Nouvelle.Fiches -> ranger(prete, nouvelle)
@@ -427,7 +432,7 @@ class MoteurHorsLigne(
     private suspend fun suspendre(prete: Ouverture.Prete, piste: PisteGardeeEntity) {
         prete.dao.modifier(piste.copy(etat = EtatDePiste.EN_ATTENTE.name))
         val cle = piste.cle ?: return
-        prete.gestionnaire?.let { withContext(principal) { it.setStopReason(cle, ARRETEE) } }
+        prete.gestionnaire?.let { withContext(principal) { it.setStopReason(cle, MagasinHorsLigne.ARRETEE) } }
     }
 
     /**
@@ -594,7 +599,7 @@ class MoteurHorsLigne(
                 maxParallelDownloads = ENSEMBLE
                 minRetryCount = relances
                 addListener(Ecouteur())
-                setStopReason(/* id = */ null, ARRETEE)
+                setStopReason(/* id = */ null, MagasinHorsLigne.ARRETEE)
                 resumeDownloads()
                 prete.gestionnaire = this
             }
@@ -677,8 +682,5 @@ class MoteurHorsLigne(
 
         /** Le plus que `catalog/lookup` accepte d'un coup. */
         const val FICHES_PAR_LECTURE = 500
-
-        /** La raison d'arrêt donnée à Media3. Il n'en retient qu'une : les vraies sont chez nous (HO23). */
-        const val ARRETEE = 1
     }
 }

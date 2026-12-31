@@ -249,6 +249,23 @@ internal class ReconciliationTest : BancHorsLigne() {
         verifierLaCopie("t1", octets.getValue("t1"))
     }
 
+    @Test
+    fun `une piste entamee dont l'effacement s'est interrompu se retire avec ses octets`() {
+        tuerEnPleinTransfert("t1")
+        sur(baseDeMedia3) { execSQL("UPDATE ExoPlayerDownloads SET state = ${Download.STATE_RESTARTING}") }
+        serveur.poser("t2")
+        droit.regle = { it.pisteId == "t2" }
+        demarrer()
+        // Pour que ce soit Media3 qui efface, et non le magasin.
+        garder("t2", cible = "a2")
+        attendreGardees("t2")
+        assertEquals(2, moteur.cache!!.keys.size)
+
+        retirer()
+
+        attendre("ses octets effacés") { moteur.cache!!.keys == setOf(piste("t2").cle) }
+    }
+
     private fun garderEtAttendre(vararg pistes: String): Map<String, ByteArray> {
         val octets = pistes.associateWith { serveur.poser(it) }
         demarrer()

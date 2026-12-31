@@ -437,6 +437,32 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
         assertEquals(1, serveur.flux.size)
     }
 
+    @Test
+    fun `un echec rejoue au reveil n'arrete pas la file que ce reveil rouvre`() {
+        val octets = serveur.poser("t1")
+        serveur.surLeFlux = { _, reponse ->
+            serveur.surLeFlux = { _, suivante -> suivante }
+            serveur.avant = { MockResponse().setResponseCode(503) }
+            sur(baseDesFiches) {
+                execSQL(
+                    "CREATE TRIGGER pleine BEFORE UPDATE ON pistes_gardees WHEN NEW.cause IS NOT NULL " +
+                        "BEGIN SELECT RAISE(ABORT, 'plein'); END",
+                )
+            }
+            reponse.setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        }
+        demarrer()
+        garder("t1")
+        attendre("la fin refusée") { ShadowLog.getLogs().any { "à rejouer" in it.msg.orEmpty() } }
+
+        sur(baseDesFiches) { execSQL("DROP TRIGGER pleine") }
+        serveur.avant = { null }
+        moteur.reveiller()
+
+        attendreGardees("t1")
+        verifierLaCopie("t1", octets)
+    }
+
     // Les gestes pendant qu'on télécharge
 
     @Test
