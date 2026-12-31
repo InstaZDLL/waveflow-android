@@ -678,14 +678,19 @@ du cache de lecture (HO35). Ce que le code a tranché :
   connexion ouvert.
 - **Un réseau présent mais muet** : un ticket s'attend 7 s au plus, et passé 10 s
   sans rien recevoir, l'échec suivant suffit au lieu du quatrième. Cela fait deux
-  essais, environ 14 s ; c'est un calcul, non une mesure sur l'appareil. Deux
-  attentes n'y sont pas bornées : le renouvellement du jeton, qui garde les délais
-  des autres appels parce qu'une coupure en vol fermerait la session, et un flux
-  coupé pendant qu'il arrivait, dont le premier échec ne compte pas.
+  essais, environ 14 s ; c'est un calcul, non une mesure sur l'appareil. Trois
+  cas durent plus : un jeton à renouveler garde les délais des autres appels,
+  parce qu'une coupure en vol fermerait la session ; un serveur qui donne le
+  ticket puis se tait garde les 8 s de Media3 par essai, soit 16 s ; un flux coupé
+  pendant qu'il arrivait demande un essai de plus. Des octets reçus sont une
+  réponse, et l'attente repart de là : un essai qui en rend quelques-uns puis se
+  tait attend ses 8 s de lecture, puis deux tickets de 7 s, soit 25 s environ,
+  moins ce que le tampon joue pendant ce temps. Un serveur qui en rendrait un peu
+  à chaque essai n'est pas borné, comme chez Media3.
 - **Une panne n'est jamais définitive** : Media3 redemande sans fin une piste
   préparée d'avance, toutes les 5 s au plus. Le réseau revenu avant son tour, elle
-  se joue. Seul un retour dans les 5 dernières secondes peut encore la faire
-  sauter.
+  se joue. Seul un retour juste avant peut encore la faire sauter : dans les 5
+  dernières secondes, ou les 12 si le réseau était muet et qu'un essai attendait.
 - **Panne de réseau** : pas de connexion, ou aucune réponse. Tout code HTTP est
   une réponse et garde son erreur, `503` compris. Un serveur éteint alors que le
   réseau va bien fait donc sauter aussi : le téléphone ne voit pas la différence.

@@ -1,6 +1,7 @@
 package app.waveflow.playback
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
@@ -45,6 +46,8 @@ internal class LectureAssemblee(
     val lecteur: TranscodeSeekingPlayer,
     val pistesAVenir: PistesAVenir,
     val chaineAudio: ChaineAudio,
+    /** Le moteur sous l'enveloppe, pour observer l'ordre réel de ses événements. */
+    @get:VisibleForTesting internal val exoPlayer: ExoPlayer,
 )
 
 /** [assemblerLeLecteur], avec la réécriture des pistes à venir branchée sur le même ExoPlayer. */
@@ -119,5 +122,5 @@ internal fun assemblerLaLecture(
     // L'écoute d'un disque en entier, pour le mode Automatique (G7).
     chaineAudio.suivreLEcoute(exoPlayer)
 
-    return LectureAssemblee(enveloppe, PistesAVenir(exoPlayer, enveloppe), chaineAudio)
+    return LectureAssemblee(enveloppe, PistesAVenir(exoPlayer, enveloppe), chaineAudio, exoPlayer)
 }

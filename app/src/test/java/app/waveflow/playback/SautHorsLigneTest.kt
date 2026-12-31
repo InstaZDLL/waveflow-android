@@ -5,12 +5,19 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import app.waveflow.model.StreamRendering
+import app.waveflow.testing.FREQUENCE
+import app.waveflow.testing.OCTETS_PAR_ECHANTILLON
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 /** Sans réseau, passer les titres que le téléphone n'a pas (HO28 de `docs/hors-ligne.md`). */
@@ -28,6 +35,29 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
         assertEquals(listOf("a", "b", "d", "local:1"), passages)
         assertEquals(listOf(2), annonces)
         assertTrue("la session n'en voit rien", erreurs.isEmpty())
+    }
+
+    @Test
+    fun `une piste arrivee a son tour deja en erreur est passee, et non ignoree`() {
+        son("a", secondes = 40)
+        listOf("b", "c", "d").forEach { son(it) }
+        assembler()
+        garderEtConnaitre("a", "d")
+        couper()
+        val avant = requetes
+
+        jouer(distante("a"), distante("b"), distante("c"), distante("d"), locale(1), aMs = 30_000L, enPause = true)
+        tourner("« b » demandée d'avance") { requetes > avant }
+        val panne = SystemClock.uptimeMillis()
+        tourner("ses relances dépassées") { SystemClock.uptimeMillis() > panne + 15_000L }
+        // Une panne passée ne fait rien quitter tant que « a » n'est pas finie.
+        assertEquals(listOf("a"), passages)
+        lecteur.play()
+        tourner("la fin") { lecteur.playbackState == Player.STATE_ENDED }
+
+        assertEquals(listOf("a", "b", "d", "local:1"), passages)
+        assertEquals("depuis « b », et non depuis « a »", listOf(2), annonces)
+        assertTrue(erreurs.isEmpty())
     }
 
     @Test
@@ -221,14 +251,14 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
         sansReseau = true
         val avant = requetes
 
-        val debut = SystemClock.uptimeMillis()
         jouer(distante("b"), distante("a"))
         entendre("a")
 
-        val delai = SystemClock.uptimeMillis() - debut
-        assertTrue("$delai ms", delai in 2_500L..6_000L)
+        // Pas de borne sur le délai : l'horloge avance aussi pendant qu'un fil
+        // réel attend son tour. Quatre échecs immédiats en font moins de quatre
+        // secondes, mesurées au test des relances.
         assertEquals("aucune connexion", avant, requetes)
-        assertEquals("les relances de Media3", 4, essaisSansReseau.get())
+        assertTrue("${essaisSansReseau.get()} essais", essaisSansReseau.get() in 2..4)
         assertEquals(listOf(1), annonces)
         assertTrue(erreurs.isEmpty())
     }
@@ -276,6 +306,51 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
         entendre("b")
 
         assertTrue(annonces.isEmpty())
+    }
+
+    @Test
+    fun `deux coupures eloignees dans un meme titre se reprennent, sans saut`() {
+        listOf("a" to 3, "b" to 40).forEach { (piste, secondes) -> son(piste, secondes) }
+        assembler()
+        garderEtConnaitre("a")
+        val demandes = AtomicInteger()
+        val seconde = CountDownLatch(1)
+        serveur.surLeFlux = { _, reponse ->
+            when (demandes.incrementAndGet()) {
+                1 -> reponse.coupeeApres(secondes = 5.0)
+                2 -> {
+                    val _ = seconde.await(10, TimeUnit.SECONDS)
+                    // De quoi avancer, pas de quoi remplir le tampon.
+                    reponse.coupeeApres(secondes = 0.3)
+                }
+                else -> reponse
+            }
+        }
+
+        jouer(distante("b"), distante("a"))
+        tourner("la premiere reprise") { demandes.get() == 2 }
+        // Bien plus que la patience, a l'horloge du chargement.
+        val reprise = SystemClock.uptimeMillis()
+        tourner("la seconde coupure") { SystemClock.uptimeMillis() > reprise + 15_000L }
+        seconde.countDown()
+        tourner("la fin") { lecteur.playbackState == Player.STATE_ENDED }
+
+        assertEquals(listOf("b", "a"), passages)
+        assertEquals("trois demandes pour « b »", 3, demandes.get())
+        assertTrue(annonces.isEmpty())
+        assertTrue(erreurs.isEmpty())
+    }
+
+    /**
+     * Rend [secondes] d'un WAV, puis coupe : le serveur factice s'arrête à la
+     * moitié du corps. Par blocs, parce que la JVM prend pour une fin ordinaire
+     * la coupure d'un corps de longueur annoncée ; Android la dit dans les deux cas.
+     */
+    private fun MockResponse.coupeeApres(secondes: Double): MockResponse {
+        val entier = getBody()!!
+        val rendus = (secondes * FREQUENCE).toLong() * OCTETS_PAR_ECHANTILLON
+        return setChunkedBody(Buffer().apply { write(entier, rendus * 2) }, maxChunkSize = 512)
+            .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
     }
 
     @Test

@@ -25,19 +25,26 @@ internal class PatienceDUnePiste(
     private val commune: LoadErrorHandlingPolicy,
 ) : LoadErrorHandlingPolicy by commune {
 
-    /** Quand l'attente a commencé, à l'horloge du chargement. */
+    /** Quand l'attente a commencé, dans la durée du chargement, et ce qu'il avait reçu alors. */
     private var debutMs = 0L
+    private var recus = 0L
     private var attenduMs = 0L
 
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long {
         val chargement = loadErrorInfo.loadEventInfo
-        // La durée court depuis le début du chargement, essais compris. S'il a
-        // déjà rendu des octets, elle compte aussi le temps de les recevoir.
         if (loadErrorInfo.errorCount == 1) {
-            debutMs = if (chargement.bytesLoaded == 0L) 0L else chargement.loadDurationMs
+            debutMs = 0L
+            recus = 0L
         }
-        // Un refus du serveur est une réponse : lui a ses propres délais.
-        attenduMs = if (loadErrorInfo.exception.estUnePanneDeReseau()) chargement.loadDurationMs - debutMs else 0L
+        // La durée court depuis le début du chargement, essais compris : elle
+        // compte aussi le temps de recevoir. Des octets nouveaux, ou un refus,
+        // sont une réponse, et l'attente repart de là. Media3 ne le dit pas par
+        // son compte : après un progrès, l'échec suivant est le deuxième.
+        if (chargement.bytesLoaded != recus || !loadErrorInfo.exception.estUnePanneDeReseau()) {
+            debutMs = chargement.loadDurationMs
+            recus = chargement.bytesLoaded
+        }
+        attenduMs = chargement.loadDurationMs - debutMs
         return commune.getRetryDelayMsFor(loadErrorInfo)
     }
 

@@ -74,8 +74,17 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
     /** Les annonces de titres sautés, dans l'ordre. */
     protected val annonces: MutableList<Int> = CopyOnWriteArrayList()
 
-    /** L'identifiant de chaque piste devenue la courante, dans l'ordre. */
+    /**
+     * L'identifiant de chaque piste devenue la courante, dans l'ordre où
+     * l'ExoPlayer l'a dit. Pris dans l'événement, et non relu ensuite : quand une
+     * piste arrive à son tour déjà en erreur, le passage et l'erreur viennent
+     * ensemble, et le saut a changé la courante avant qu'on la relise.
+     * L'enveloppe, elle, ne montre que la dernière.
+     */
     protected val passages: MutableList<String> = CopyOnWriteArrayList()
+
+    /** Les pistes jouées jusqu'à leur fin depuis [jouer], et pas encore demandées à [entendre]. */
+    private val finies: MutableList<String> = CopyOnWriteArrayList()
 
     /** Les erreurs que la session de Media3 aurait vues. */
     protected val erreurs: MutableList<Int> = CopyOnWriteArrayList()
@@ -128,11 +137,26 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
             copies = { copies.aLEntree() },
             copiesAPresent = { copies.aPresent() },
         )
+        lecture.exoPlayer.addListener(
+            object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    val courante = mediaItem?.mediaId?.removePrefix(REMOTE_PREFIX) ?: return
+                    if (passages.lastOrNull() != courante) passages += courante
+                }
+
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int,
+                ) {
+                    if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) return
+                    oldPosition.mediaItem?.mediaId?.removePrefix(REMOTE_PREFIX)?.let(finies::add)
+                }
+            },
+        )
         lecteur.addListener(
             object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) {
-                    val courante = player.currentMediaItem?.mediaId?.removePrefix(REMOTE_PREFIX) ?: return
-                    if (passages.lastOrNull() != courante) passages += courante
                     if (events.contains(Player.EVENT_PLAYER_ERROR)) player.playerError?.let { erreurs += it.errorCode }
                 }
             },
@@ -186,6 +210,7 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
     protected fun jouer(vararg items: MediaItem, depuis: Int = 0, aMs: Long = 0L, enPause: Boolean = false) {
         val file = entree.addMediaItems(items.toList())
         tourner("la file résolue") { file.isDone }
+        finies.clear()
         lecteur.setMediaItems(file.get(), depuis, aMs)
         lecteur.prepare()
         if (!enPause) lecteur.play()
@@ -240,10 +265,14 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
         )
     }
 
-    /** Attend que [id] s'entende : la position avance, ou la piste a déjà fini. */
+    /**
+     * Attend que [id] s'entende : la position avance, ou la piste a déjà fini,
+     * peut-être en laissant la place à la suivante. Qui relit ensuite la piste
+     * courante la joue en pause, voir [jouer].
+     */
     protected fun entendre(id: String) = tourner("$id entendue") {
         val enCours = lecteur.playbackState == Player.STATE_READY && lecteur.currentPosition > 0L
-        courante == id && (enCours || lecteur.playbackState == Player.STATE_ENDED)
+        (courante == id && (enCours || lecteur.playbackState == Player.STATE_ENDED)) || finies.remove(id)
     }
 
     private companion object {

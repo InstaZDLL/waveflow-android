@@ -93,12 +93,13 @@ internal class LectureDesCopiesTest : BancDeLectureHorsLigne() {
         changerDeCompte("bob")
         son("a", secondes = 7, empreinte = "autre-a")
         son("b", secondes = 7, empreinte = "autre-b")
-        jouer(distante("b"), distante("a"))
+        jouer(distante("b"), distante("a"), enPause = true)
 
-        entendre("b")
-        assertEquals(7_000L, lecteur.duration)
-        entendre("a")
-        assertEquals(7_000L, lecteur.duration)
+        listOf("b", "a").forEach { piste ->
+            tourner("« $piste » prête") { courante == piste && lecteur.playbackState == Player.STATE_READY }
+            assertEquals(piste, 7_000L, lecteur.duration)
+            lecteur.seekToNextMediaItem()
+        }
         assertFalse(joueSaCopie)
         assertTrue(erreurs.isEmpty())
     }

@@ -71,10 +71,48 @@ class PatienceDUnePisteTest {
     }
 
     @Test
-    fun `un refus du serveur garde ses propres delais`() {
-        val _ = echec(1, 20_000L, IOException("refus", ServerException.Rejected("Trop de demandes.", 429)))
+    fun `une coupure apres un progres repart de zero, quel que soit le compte de Media3`() {
+        val _ = echec(1, 60_000L, octets = 1_000_000L)
 
+        // Reprise, puis deux minutes d'écoute : le compte est remis à un, pas à zéro.
+        val _ = echec(2, 180_000L, octets = 5_000_000L)
         assertEquals(3, tolerance)
+
+        val _ = echec(3, 191_000L, octets = 5_000_000L)
+        assertEquals(0, tolerance)
+    }
+
+    @Test
+    fun `un premier ticket rate ne pese pas sur la suite`() {
+        val _ = echec(1, 7_000L)
+
+        val _ = echec(2, 180_000L, octets = 5_000_000L)
+        assertEquals(3, tolerance)
+    }
+
+    @Test
+    fun `un refus du serveur garde ses propres delais`() {
+        val refus = IOException("refus", ServerException.Rejected("Trop de demandes.", 429))
+        val _ = echec(1, 20_000L, refus)
+        assertEquals(3, tolerance)
+
+        // Le délai qu'il a demandé n'est pas du silence.
+        val _ = echec(2, 27_000L)
+        assertEquals(3, tolerance)
+    }
+
+    @Test
+    fun `ce qu'un chargement a recu ne compte pas pour le suivant`() {
+        // Autant d'octets que le précédent : un progrès, pour celui-ci.
+        val _ = echec(1, 60_000L, octets = 1_000_000L)
+        val _ = echec(1, 20_000L, octets = 1_000_000L)
+        assertEquals(3, tolerance)
+        val _ = echec(2, 31_000L, octets = 1_000_000L)
+        assertEquals(0, tolerance)
+
+        // Et aucun octet n'en est pas un.
+        val _ = echec(1, 14_000L)
+        assertEquals(0, tolerance)
     }
 
     @Test
