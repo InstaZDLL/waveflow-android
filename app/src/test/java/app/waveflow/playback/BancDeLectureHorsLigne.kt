@@ -213,7 +213,8 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
         finies.clear()
         lecteur.setMediaItems(file.get(), depuis, aMs)
         lecteur.prepare()
-        if (!enPause) lecteur.play()
+        // Le lecteur garde son envie de jouer d'une file à l'autre.
+        lecteur.playWhenReady = !enPause
     }
 
     /**

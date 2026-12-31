@@ -71,7 +71,7 @@ internal fun assemblerLaLecture(
             // des pistes du serveur (`docs/radios.md`, D6 et D24).
             SourcesParElement(
                 radios = DefaultMediaSourceFactory(fluxDesRadios()),
-                autres = DefaultMediaSourceFactory(dataSourceFactory),
+                donnees = dataSourceFactory,
             )
                 // Un transcodage refusé se retente quand le serveur le dit, et
                 // pas avant. Voir `docs/deplacement-dans-un-transcodage.md`, R17.

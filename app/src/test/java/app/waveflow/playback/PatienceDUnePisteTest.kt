@@ -2,7 +2,9 @@ package app.waveflow.playback
 
 import android.net.Uri
 import androidx.media3.common.C
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -24,15 +26,59 @@ class PatienceDUnePisteTest {
 
     private val panne = IOException("ticket", ServerException.Unreachable("muet"))
 
-    private fun echec(numero: Int, depuisMs: Long, erreur: IOException = panne, octets: Long = 0L) = LoadErrorInfo(
-        LoadEventInfo.Builder(0L, DataSpec(Uri.parse("waveflow://track/t")), 0L)
-            .setLoadDurationMs(depuisMs)
-            .setBytesLoaded(octets)
-            .build(),
-        MediaLoadData(C.DATA_TYPE_MEDIA),
-        erreur,
-        numero,
-    ).also(patience::getRetryDelayMsFor)
+    private val source = SourceEcoutee()
+    private var dejaRendus = 0L
+
+    /**
+     * Un échec du chargement. [octets] est ce que le réseau lui a rendu en tout,
+     * [duCache] ce qu'il a lu sur le disque : Media3 compte les deux ensemble.
+     */
+    private fun echec(
+        numero: Int,
+        depuisMs: Long,
+        erreur: IOException = panne,
+        octets: Long = 0L,
+        duCache: Long = 0L,
+        patience: PatienceDUnePiste = this.patience,
+    ): LoadErrorInfo {
+        if (source.ecouteur == null) {
+            val _ = patience.ecouter { source }.createDataSource()
+        }
+        if (numero == 1) dejaRendus = 0L
+        source.rendre(octets - dejaRendus, duReseau = true)
+        source.rendre(duCache, duReseau = false)
+        dejaRendus = octets
+        return LoadErrorInfo(
+            LoadEventInfo.Builder(0L, SPEC, 0L)
+                .setLoadDurationMs(depuisMs)
+                .setBytesLoaded(octets + duCache)
+                .build(),
+            MediaLoadData(C.DATA_TYPE_MEDIA),
+            erreur,
+            numero,
+        ).also(patience::getRetryDelayMsFor)
+    }
+
+    private class SourceEcoutee : DataSource {
+        var ecouteur: TransferListener? = null
+
+        fun rendre(octets: Long, duReseau: Boolean) {
+            if (octets > 0L) ecouteur!!.onBytesTransferred(this, SPEC, duReseau, octets.toInt())
+        }
+
+        override fun addTransferListener(transferListener: TransferListener) {
+            ecouteur = transferListener
+        }
+
+        override fun open(dataSpec: DataSpec) = 0L
+        override fun read(buffer: ByteArray, offset: Int, length: Int) = C.RESULT_END_OF_INPUT
+        override fun getUri(): Uri? = null
+        override fun close() = Unit
+    }
+
+    private companion object {
+        val SPEC = DataSpec(Uri.parse("waveflow://track/t"))
+    }
 
     @Test
     fun `des echecs immediats gardent les relances de Media3`() {
@@ -80,6 +126,33 @@ class PatienceDUnePisteTest {
 
         val _ = echec(3, 191_000L, octets = 5_000_000L)
         assertEquals(0, tolerance)
+    }
+
+    @Test
+    fun `ce que chaque essai relit du cache n'est pas une reponse`() {
+        val _ = echec(1, 7_000L, duCache = 1_000L)
+        assertEquals(3, tolerance)
+
+        val _ = echec(2, 14_000L, duCache = 2_000L)
+        assertEquals(3, tolerance)
+
+        val _ = echec(3, 22_000L, duCache = 3_000L)
+        assertEquals(0, tolerance)
+    }
+
+    @Test
+    fun `le long delai demande par un refus n'est pas de l'attente`() {
+        val longue = PatienceDUnePiste(
+            object : DefaultLoadErrorHandlingPolicy() {
+                override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo) = 12_000L
+            },
+        )
+        val refus = IOException("refus", ServerException.Rejected("Trop de demandes.", 429))
+
+        val _ = echec(1, 1_000L, refus, patience = longue)
+        val _ = echec(2, 14_000L, patience = longue)
+
+        assertEquals(3, longue.getMinimumLoadableRetryCount(C.DATA_TYPE_MEDIA))
     }
 
     @Test

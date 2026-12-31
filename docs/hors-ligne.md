@@ -682,11 +682,12 @@ du cache de lecture (HO35). Ce que le code a tranché :
   cas durent plus : un jeton à renouveler garde les délais des autres appels,
   parce qu'une coupure en vol fermerait la session ; un serveur qui donne le
   ticket puis se tait garde les 8 s de Media3 par essai, soit 16 s ; un flux coupé
-  pendant qu'il arrivait demande un essai de plus. Des octets reçus sont une
-  réponse, et l'attente repart de là : un essai qui en rend quelques-uns puis se
-  tait attend ses 8 s de lecture, puis deux tickets de 7 s, soit 25 s environ,
-  moins ce que le tampon joue pendant ce temps. Un serveur qui en rendrait un peu
-  à chaque essai n'est pas borné, comme chez Media3.
+  pendant qu'il arrivait, ou lu d'abord du cache, demande un essai de plus, soit
+  22 s environ. Des octets reçus du réseau sont une réponse, et l'attente repart
+  de là : un essai qui en rend quelques-uns puis se tait attend ses 8 s de
+  lecture, puis deux tickets de 7 s, soit 25 s environ, moins ce que le tampon
+  joue pendant ce temps. Un serveur qui en rendrait un peu à chaque essai garde
+  les relances de Media3, sans borne de temps.
 - **Une panne n'est jamais définitive** : Media3 redemande sans fin une piste
   préparée d'avance, toutes les 5 s au plus. Le réseau revenu avant son tour, elle
   se joue. Seul un retour juste avant peut encore la faire sauter : dans les 5

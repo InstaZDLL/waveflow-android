@@ -1,7 +1,11 @@
 package app.waveflow.playback
 
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * La politique d'erreur d'**une** piste du serveur : celle de tous, sauf qu'un
@@ -19,33 +23,67 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
  *
  * Une par source, parce que Media3 demande ce nombre sans dire pour laquelle :
  * partagée, l'attente d'une piste à venir écourterait celle qui joue. Appelée
- * depuis le seul fil du lecteur.
+ * depuis le seul fil du lecteur ; [ecouter] compte depuis celui du chargement.
  */
 internal class PatienceDUnePiste(
     private val commune: LoadErrorHandlingPolicy,
 ) : LoadErrorHandlingPolicy by commune {
 
-    /** Quand l'attente a commencé, dans la durée du chargement, et ce qu'il avait reçu alors. */
+    /**
+     * Ce que le réseau a rendu. Le compte de Media3 ne convient pas : pris
+     * au-dessus du cache, il monte à chaque essai de ce que l'essai relit sur
+     * le disque.
+     */
+    private val duReseau = AtomicLong()
+
+    /** Quand l'attente a commencé, dans la durée du chargement, et ce que le réseau avait rendu alors. */
     private var debutMs = 0L
     private var recus = 0L
     private var attenduMs = 0L
 
+    private val compteur = object : TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+        override fun onBytesTransferred(
+            source: DataSource,
+            dataSpec: DataSpec,
+            isNetwork: Boolean,
+            bytesTransferred: Int,
+        ) {
+            if (isNetwork) duReseau.addAndGet(bytesTransferred.toLong())
+        }
+
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+    }
+
+    /** [fabrique], dont les octets venus du réseau se comptent ici. */
+    fun ecouter(fabrique: DataSource.Factory) = DataSource.Factory {
+        fabrique.createDataSource().apply { addTransferListener(compteur) }
+    }
+
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long {
+        val delaiMs = commune.getRetryDelayMsFor(loadErrorInfo)
         val chargement = loadErrorInfo.loadEventInfo
+        val rendus = duReseau.get()
         if (loadErrorInfo.errorCount == 1) {
-            debutMs = 0L
-            recus = 0L
+            // Ce qui a été lu, même du cache, a pris un temps qui n'est pas de
+            // l'attente : le lecteur ne lit d'avance que ce qu'il lui faut.
+            debutMs = if (chargement.bytesLoaded == 0L) 0L else chargement.loadDurationMs
+            recus = rendus
         }
         // La durée court depuis le début du chargement, essais compris : elle
         // compte aussi le temps de recevoir. Des octets nouveaux, ou un refus,
-        // sont une réponse, et l'attente repart de là. Media3 ne le dit pas par
-        // son compte : après un progrès, l'échec suivant est le deuxième.
-        if (chargement.bytesLoaded != recus || !loadErrorInfo.exception.estUnePanneDeReseau()) {
-            debutMs = chargement.loadDurationMs
-            recus = chargement.bytesLoaded
+        // sont une réponse, et l'attente repart de là, une fois passé le délai
+        // que le serveur a pu demander. Media3 ne le dit pas par son compte :
+        // après un progrès, l'échec suivant est le deuxième.
+        if (rendus != recus || !loadErrorInfo.exception.estUnePanneDeReseau()) {
+            debutMs = chargement.loadDurationMs + delaiMs.coerceAtLeast(0L)
+            recus = rendus
         }
         attenduMs = chargement.loadDurationMs - debutMs
-        return commune.getRetryDelayMsFor(loadErrorInfo)
+        return delaiMs
     }
 
     override fun getMinimumLoadableRetryCount(dataType: Int): Int =

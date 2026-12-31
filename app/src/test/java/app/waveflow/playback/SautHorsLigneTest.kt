@@ -15,6 +15,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -285,12 +287,38 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
         val avant = requetes
 
         jouer(distante("b"), distante("a"))
+        attendreEnSilence(depuis = avant, demandes = 2)
         entendre("a")
 
-        // Le délai se compte en vrai, la patience à l'horloge du lecteur, qui
-        // court plus vite : seul le nombre d'essais se vérifie ici.
-        assertTrue("${requetes - avant} demandes", requetes - avant in 1..3)
+        assertTrue("${requetes - avant} demandes", requetes - avant in 1..2)
         assertEquals(listOf(1), annonces)
+    }
+
+    @Test
+    fun `un debut relu du cache a chaque essai ne prolonge pas l'attente`() {
+        attenteDuTicket = 2.seconds
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        // Trop court pour l'en-tête : chaque essai le reprend au début, depuis le cache.
+        serveur.surLeFlux = { _, reponse -> reponse.also { taire() }.coupeeApres(octets = 20) }
+        val avant = requetes
+
+        jouer(distante("b"), distante("a"))
+        tourner("la coupure") { requetes >= avant + 2 }
+        attendreEnSilence(depuis = avant + 2, demandes = 2)
+        entendre("a")
+
+        assertTrue("${requetes - avant - 2} demandes sans réponse", requetes - avant - 2 in 1..2)
+        assertEquals(listOf(1), annonces)
+    }
+
+    /**
+     * Laisse passer sept secondes du lecteur par demande sans réponse. Le ticket,
+     * lui, expire en temps réel : sans cela, le nombre d'essais dépendrait de la
+     * vitesse de la machine.
+     */
+    private fun attendreEnSilence(depuis: Int, demandes: Int) = repeat(demandes) { rang ->
+        tourner("la demande ${rang + 1}") { requetes > depuis + rang || courante == "a" }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(7))
     }
 
     @Test
@@ -317,11 +345,11 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
         val seconde = CountDownLatch(1)
         serveur.surLeFlux = { _, reponse ->
             when (demandes.incrementAndGet()) {
-                1 -> reponse.coupeeApres(secondes = 5.0)
+                1 -> reponse.coupeeApres(octets = 5 * SECONDE)
                 2 -> {
                     val _ = seconde.await(10, TimeUnit.SECONDS)
                     // De quoi avancer, pas de quoi remplir le tampon.
-                    reponse.coupeeApres(secondes = 0.3)
+                    reponse.coupeeApres(octets = SECONDE / 3)
                 }
                 else -> reponse
             }
@@ -329,9 +357,9 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
 
         jouer(distante("b"), distante("a"))
         tourner("la premiere reprise") { demandes.get() == 2 }
-        // Bien plus que la patience, a l'horloge du chargement.
-        val reprise = SystemClock.uptimeMillis()
-        tourner("la seconde coupure") { SystemClock.uptimeMillis() > reprise + 15_000L }
+        // Bien plus que la patience, d'un bloc : la réponse retenue expire en temps réel.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(15))
+        tourner("le tampon vide") { lecteur.playbackState == Player.STATE_BUFFERING }
         seconde.countDown()
         tourner("la fin") { lecteur.playbackState == Player.STATE_ENDED }
 
@@ -342,14 +370,13 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
     }
 
     /**
-     * Rend [secondes] d'un WAV, puis coupe : le serveur factice s'arrête à la
+     * Rend [octets] du fichier, puis coupe : le serveur factice s'arrête à la
      * moitié du corps. Par blocs, parce que la JVM prend pour une fin ordinaire
      * la coupure d'un corps de longueur annoncée ; Android la dit dans les deux cas.
      */
-    private fun MockResponse.coupeeApres(secondes: Double): MockResponse {
+    private fun MockResponse.coupeeApres(octets: Int): MockResponse {
         val entier = getBody()!!
-        val rendus = (secondes * FREQUENCE).toLong() * OCTETS_PAR_ECHANTILLON
-        return setChunkedBody(Buffer().apply { write(entier, rendus * 2) }, maxChunkSize = 512)
+        return setChunkedBody(Buffer().apply { write(entier, octets * 2L) }, maxChunkSize = 512)
             .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
     }
 
@@ -389,5 +416,10 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
         return generateSequence(timeline.getFirstWindowIndex(true)) { index ->
             timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, true).takeIf { it >= 0 }
         }.map { lecteur.getMediaItemAt(it).mediaId.removePrefix(REMOTE_PREFIX) }.toList()
+    }
+
+    private companion object {
+        /** Une seconde de WAV, en octets. */
+        const val SECONDE = FREQUENCE * OCTETS_PAR_ECHANTILLON
     }
 }
