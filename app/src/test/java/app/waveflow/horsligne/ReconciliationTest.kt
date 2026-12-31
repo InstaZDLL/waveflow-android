@@ -89,6 +89,25 @@ internal class ReconciliationTest : BancHorsLigne() {
     }
 
     @Test
+    fun `une copie completee entre les deux signalements d'une meme panne n'est pas effacee`() {
+        val octets = serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        val cle = piste("t1").cle!!
+        assertTrue(fichiersDeMusique().single().delete())
+        faire { moteur.signalerIllisible(cle, contenu = false) }
+        attendre("la copie redemandée") { serveur.flux.size == 2 }
+        attendreGardees("t1")
+
+        // Le serveur se lit enfin : l'accusation vise la copie d'avant.
+        faire { moteur.signalerIllisible(cle, contenu = true) }
+
+        assertEquals(EtatDePiste.GARDEE, piste("t1").etatLu)
+        verifierLaCopie("t1", octets)
+    }
+
+    @Test
     fun `une base perdue se reconstruit depuis Media3, piste par piste`() {
         val octets = garderEtAttendre("t1", "t2")
         val fiches = pistes().associate { it.pisteId to it.fiche }

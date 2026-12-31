@@ -517,10 +517,12 @@ internal class TranscodeSeekingPlayer(
     /**
      * Où reprendre cette piste, la courante : la position logique, ou la cible
      * d'un saut en attente, qui dit où l'utilisateur veut être et l'emporte sur
-     * la position du flux arrêté.
+     * la position du flux arrêté. Hors transcodage, celle du lecteur est la
+     * vraie : la durée du catalogue, parfois fausse, ne la borne pas.
      */
     private fun positionDeReprise(fenetre: Timeline.Window): Long =
         sautEnAttente?.takeIf { it.fenetre == fenetre.uid }?.cibleMs
+            ?: player.currentPosition.takeIf { !fenetre.mediaItem.isRemoteTranscode() }?.coerceAtLeast(0L)
             ?: logicalPositionMs(
                 streamPositionMs = player.currentPosition,
                 offsetMs = decalages[fenetre.uid] ?: 0L,

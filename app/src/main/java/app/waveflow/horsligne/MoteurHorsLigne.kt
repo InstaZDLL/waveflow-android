@@ -114,7 +114,7 @@ class MoteurHorsLigne(
     /** Les fins de téléchargement que la base n'a pas pu noter : Media3 ne les redira pas. */
     private val finsARejouer = mutableListOf<Nouvelle.Fini>()
 
-    /** Les copies entières refaites parce que leur contenu ne se lisait pas. */
+    /** Les copies refaites ou complétées parce que la lecture n'a pas pu les lire. */
     private val refaites = mutableSetOf<String>()
 
     private sealed interface Ouverture {
@@ -334,7 +334,8 @@ class MoteurHorsLigne(
      * sauf si [contenu] dit que ses octets sont en cause — le même original
      * vient de se lire depuis le serveur. Elle est alors refaite en entier, une
      * seule fois par processus : un téléphone qui ne sait pas la relire la
-     * retéléchargerait sinon à chaque écoute.
+     * retéléchargerait sinon à chaque écoute. Une copie complétée ne l'est plus
+     * non plus : la preuve peut arriver après elle, et viser celle d'avant.
      */
     suspend fun signalerIllisible(cle: String, contenu: Boolean) = sousLeVerrou(siImpossible = Unit) {
         val prete = ouverture.value as? Ouverture.Prete ?: return@sousLeVerrou
@@ -343,8 +344,8 @@ class MoteurHorsLigne(
         val entiere = withContext(Dispatchers.IO) { prete.magasin.estEntiere(cle, taille) }
         if (entiere && (!contenu || cle in refaites)) return@sousLeVerrou
         prete.dao.modifier(ligne.copy(etat = EtatDePiste.EN_ATTENTE.name, cause = RaisonDEchec.COPIE_PERDUE.name))
+        refaites += cle
         if (entiere) {
-            refaites += cle
             effacerLesOctets(prete, listOf(ligne))
         } else {
             withContext(Dispatchers.IO) { prete.magasin.preparerLaReprise(cle, taille) }

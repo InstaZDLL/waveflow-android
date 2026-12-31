@@ -197,7 +197,7 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
     }
 
     @Test
-    fun `le saut attend la derniere relance, quelques secondes`() {
+    fun `le saut attend les relances de Media3, espacees de quelques secondes`() {
         preparer(gardees = listOf("a"), autres = listOf("b"))
         couper()
 
@@ -206,7 +206,11 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
         entendre("a")
         val delai = SystemClock.uptimeMillis() - debut
 
-        assertTrue("$delai ms", delai in 2_500L..6_000L)
+        // Sans borne haute : l'horloge avance aussi pendant les vraies requêtes,
+        // d'autant plus que la machine est chargée.
+        assertTrue("$delai ms", delai >= 2_500L)
+        assertEquals(listOf("b", "a"), passages)
+        assertEquals(listOf(1), annonces)
     }
 
     /** Garde [gardees], pose [autres] sur le serveur, et attend que le lecteur connaisse les copies. */

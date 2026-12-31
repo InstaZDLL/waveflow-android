@@ -189,6 +189,19 @@ internal class LectureDesCopiesTest : BancDeLectureHorsLigne() {
     }
 
     @Test
+    fun `une copie illisible reprend a sa vraie position, meme au-dela de la duree du catalogue`() {
+        son("a", secondes = 60)
+        assembler()
+        garderEtConnaitre("a")
+        assertTrue(fichiersDeMusique().single().delete())
+
+        jouer(distante("a", secondes = 10), aMs = 20_000L, enPause = true)
+        tourner("le flux") { !joueSaCopie && lecteur.playbackState == Player.STATE_READY }
+
+        assertEquals(20_000L, lecteur.currentPosition)
+    }
+
+    @Test
     fun `une copie de la bonne taille mais au contenu abime se refait une fois le fichier du serveur lu`() {
         son("a", secondes = 10)
         assembler()

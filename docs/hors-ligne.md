@@ -650,7 +650,7 @@ du cache de lecture (HO35). Ce que le code a tranché :
   (`signalerIllisible`). Il remet « à télécharger » celle à qui il manque des
   octets. Si tous les octets sont là, c'est peut-être le fichier du serveur qui
   ne se lit pas : la copie n'est refaite que si ce même original vient de se lire
-  depuis le serveur, et une fois par processus au plus.
+  depuis le serveur, et une fois par processus au plus, complétée ou refaite.
 
 **Le compte (HO35)**
 
@@ -692,8 +692,8 @@ du cache de lecture (HO35). Ce que le code a tranché :
   `noBackupFilesDir/hors-ligne-pochettes/`, et non dedans comme le disait HO6 :
   `SimpleCache` supprime de son dossier ce qu'il ne reconnaît pas. Une par compte
   et par empreinte ; elles partent avec la dernière piste qui les montre.
-- Une réponse qui n'est pas une image ne se garde pas : un portail Wi-Fi répond
-  `200` avec sa page.
+- Une réponse qui n'est pas une image lisible ne se garde pas : un portail Wi-Fi
+  répond `200` avec sa page, et une image vide passerait devant la bonne.
 - **`hors_ligne.db` passe en version 2** par une vraie migration, qui ajoute la
   table `complements` : les paroles, et ce qui reste à demander.
 - Des paroles gardées se lisent sans demander le serveur : corrigées là-bas,

@@ -26,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowBitmapFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -173,6 +174,31 @@ internal class ComplementsTest : BancHorsLigne() {
     }
 
     @Test
+    fun `une image vide ou indechiffrable ne se garde pas, puis la vraie la remplace`() {
+        // Robolectric prend sinon n'importe quels octets pour une image.
+        ShadowBitmapFactory.setAllowInvalidImageData(false)
+        for (corps in listOf(ByteArray(0), ByteArray(2_000) { it.toByte() })) {
+            serveur.pochetteDeLAlbum = "image-${corps.size}"
+            serveur.pochettes[serveur.pochetteDeLAlbum] = corps
+        }
+        serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendre("le refus noté") { complement("POCHETTE")?.etat == "A_REPRENDRE" }
+        serveur.pochetteDeLAlbum = "image-0"
+        serveur.poser("t2")
+        garder("t2", cible = "a2")
+        attendre("les deux refus") { complements().count { it.etat == "A_REPRENDRE" } == 2 }
+        assertTrue(imagesSurLeDisque().isEmpty())
+
+        serveur.pochettes["image-0"] = IMAGE
+        moteur.reveiller()
+
+        attendre("la vraie") { moteur.pochette(compte, "image-0") != null }
+        assertArrayEquals(IMAGE, moteur.pochette(compte, "image-0")!!.readBytes())
+    }
+
+    @Test
     fun `le dernier retrait emporte la pochette et les paroles, pas avant`() {
         listOf("t1", "t2").forEach { serveur.poser(it) }
         serveur.pochettes["image"] = IMAGE
@@ -299,7 +325,7 @@ internal class ComplementsTest : BancHorsLigne() {
     @Test
     fun `serveur eteint, l'ecran et la notification montrent la pochette gardee`() {
         serveur.poser("t1")
-        serveur.pochettes["image"] = png()
+        serveur.pochettes["image"] = IMAGE
         demarrer()
         garder("t1")
         attendre("la pochette et les paroles") { complement("POCHETTE") != null && complement("PAROLES") != null }
@@ -343,13 +369,11 @@ internal class ComplementsTest : BancHorsLigne() {
     private fun imagesSurLeDisque(): List<File> =
         File(context.noBackupFilesDir, "hors-ligne-pochettes").walkTopDown().filter { it.isFile }.toList()
 
-    private fun png(): ByteArray = ByteArrayOutputStream().also {
-        Bitmap.createBitmap(COTE, COTE, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
-    }.toByteArray()
-
     private companion object {
         const val COTE = 7
-        val IMAGE = ByteArray(2_000) { it.toByte() }
+        val IMAGE: ByteArray = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(COTE, COTE, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
         const val PAROLES = """{"structuredLyrics":[{"synced":true,"line":[
             {"start":1000,"value":"un"},{"start":2000,"value":"deux"}]}]}"""
     }

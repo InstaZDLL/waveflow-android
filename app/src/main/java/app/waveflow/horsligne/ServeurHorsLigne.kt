@@ -1,5 +1,6 @@
 package app.waveflow.horsligne
 
+import android.graphics.BitmapFactory
 import app.waveflow.data.local.FicheGardee
 import app.waveflow.data.local.PisteGardeeEntity
 import app.waveflow.data.remote.ArtworkUrls
@@ -66,7 +67,11 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
         )
     }
 
-    /** La pochette [empreinte] ; `null` si le serveur n'en a pas. */
+    /**
+     * La pochette [empreinte] ; `null` si le serveur n'en a pas. Une image que
+     * le téléphone ne sait pas lire est un échec : gardée, elle passerait devant
+     * la bonne et ne montrerait rien.
+     */
     suspend fun pochette(compte: String, empreinte: String): ByteArray? = sousLeCompte(compte) { appel ->
         try {
             sansRedirection.image(
@@ -75,11 +80,18 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
                 pathSegment = empreinte,
                 accessToken = appel.accessToken,
                 auPlus = POCHETTE_AU_PLUS,
-            )
+            ).also { if (!seLit(it)) throw ServerException.Unexpected("Image illisible.") }
         } catch (refus: ServerException.Rejected) {
             if (refus.httpCode != ABSENT) throw refus
             null
         }
+    }
+
+    /** Lit l'en-tête de l'image seulement, sans la décoder. */
+    private fun seLit(image: ByteArray): Boolean {
+        val mesure = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val _ = BitmapFactory.decodeByteArray(image, 0, image.size, mesure)
+        return mesure.outWidth > 0 && mesure.outHeight > 0
     }
 
     /** Les paroles de [piste] ; `null` si le serveur n'en connaît pas. */
