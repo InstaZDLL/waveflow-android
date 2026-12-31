@@ -47,7 +47,7 @@ internal class ServeurHorsLigneTest : BancHorsLigne() {
     }
 
     @Test
-    fun `un jeton neuf qui ne s'enregistre pas est une panne du stockage`() {
+    fun `un jeton perime qui ne s'enregistre pas est une panne du stockage`() {
         serveur.poser("t1")
         val source = ServeurHorsLigne(ServerHttp(), session)
         serveur.avant = {
