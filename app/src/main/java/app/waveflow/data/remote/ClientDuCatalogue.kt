@@ -36,7 +36,11 @@ internal data class ArtisteCite(val id: String, val name: String = "")
 @Serializable
 internal data class ContributeurRecu(val artist: ArtisteCite)
 
-/** Un titre de `/api/v2/songs` ou de `/api/v2/catalog/lookup`, réduit à ce que la copie garde. */
+/**
+ * Un titre de `/api/v2/songs` ou de `/api/v2/catalog/lookup`, réduit à ce que
+ * gardent la copie et la musique hors ligne ; [disc] et [size] ne servent qu'à
+ * la seconde (HO7 de `docs/hors-ligne.md`).
+ */
 @Serializable
 internal data class TitreRecu(
     val id: String,
@@ -51,7 +55,9 @@ internal data class TitreRecu(
     @SerialName("album_artists") val albumArtists: List<ArtisteCite> = emptyList(),
     val contributors: List<ContributeurRecu> = emptyList(),
     val track: Int? = null,
+    val disc: Int? = null,
     @SerialName("duration_ms") val durationMs: Long,
+    val size: Long? = null,
     @SerialName("created_at") val createdAt: Long? = null,
     @SerialName("full_hash") val fullHash: String? = null,
     @SerialName("artwork_hash") val artworkHash: String? = null,

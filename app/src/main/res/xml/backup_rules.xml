@@ -18,4 +18,21 @@
     <exclude domain="database" path="catalogue.db-wal" />
     <exclude domain="database" path="catalogue.db-shm" />
     <exclude domain="database" path="catalogue.db-journal" />
+    <!--
+      La musique gardée hors ligne ne se sauvegarde pas : restaurées sans les
+      fichiers, sa base et les index de Media3 annonceraient une musique
+      absente (HO8 de docs/hors-ligne.md).
+    -->
+    <exclude domain="database" path="hors_ligne.db" />
+    <exclude domain="database" path="hors_ligne.db-wal" />
+    <exclude domain="database" path="hors_ligne.db-shm" />
+    <exclude domain="database" path="hors_ligne.db-journal" />
+    <exclude domain="database" path="hors_ligne_media3.db" />
+    <exclude domain="database" path="hors_ligne_media3.db-wal" />
+    <exclude domain="database" path="hors_ligne_media3.db-shm" />
+    <exclude domain="database" path="hors_ligne_media3.db-journal" />
+    <exclude domain="database" path="exoplayer_internal.db" />
+    <exclude domain="database" path="exoplayer_internal.db-wal" />
+    <exclude domain="database" path="exoplayer_internal.db-shm" />
+    <exclude domain="database" path="exoplayer_internal.db-journal" />
 </full-backup-content>

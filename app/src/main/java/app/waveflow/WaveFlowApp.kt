@@ -48,6 +48,7 @@ import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.SignetsDesEpisodes
 import app.waveflow.data.remote.episodesEnAttente
 import app.waveflow.data.tirageStoreOf
+import app.waveflow.horsligne.MoteurHorsLigne
 import app.waveflow.playback.AbLoop
 import app.waveflow.playback.Media3PlaybackController
 import app.waveflow.playback.PlaybackController
@@ -85,6 +86,7 @@ class WaveFlowApp : Application(), ImageLoaderFactory {
         container.restoreServerSession()
         container.demarrerEnvoiDesEcoutes()
         container.demarrerLaSynchro()
+        container.demarrerLeHorsLigne()
     }
 
     /**
@@ -290,6 +292,13 @@ class AppContainer(app: Application) {
         http = serverHttp,
     )
 
+    /**
+     * La musique gardée sur le téléphone (`docs/hors-ligne.md`). Aucun écran ne
+     * la commande encore, et rien ne lui donne le droit de télécharger : le
+     * droit viendra avec la surveillance du réseau et de la place (HL3a).
+     */
+    val moteurHorsLigne = MoteurHorsLigne(context = appContext, http = serverHttp, session = serverSessionRepository)
+
     /** Les écritures des données personnelles, en file puis remises (D14 à D22). */
     val fileDesEcritures = FileDesEcritures(
         file = database.ecrituresEnAttenteDao(),
@@ -412,5 +421,10 @@ class AppContainer(app: Application) {
         applicationScope.launch { releveDesDonnees.tourner() }
         applicationScope.launch { releveDuCatalogue.tourner() }
         applicationScope.launch { fileDesEcritures.tourner() }
+    }
+
+    /** Contrôle la musique gardée, s'il y en a, puis suit les téléchargements (HO11, HO22). */
+    fun demarrerLeHorsLigne() {
+        applicationScope.launch { moteurHorsLigne.tourner() }
     }
 }

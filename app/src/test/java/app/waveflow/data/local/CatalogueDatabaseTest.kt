@@ -2,8 +2,10 @@ package app.waveflow.data.local
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.R
+import app.waveflow.horsligne.MagasinHorsLigne
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -83,8 +85,14 @@ class CatalogueDatabaseTest {
     }
 
     @Test
-    fun `la sauvegarde et le transfert d'appareil laissent la copie et ses fichiers annexes`() {
-        val attendus = setOf("", "-wal", "-shm", "-journal").map { CatalogueDatabase.NAME + it }.toSet()
+    fun `la sauvegarde et le transfert d'appareil laissent la copie et la musique gardee`() {
+        val bases = listOf(
+            CatalogueDatabase.NAME,
+            HorsLigneDatabase.NAME,
+            MagasinHorsLigne.INDEX,
+            StandaloneDatabaseProvider.DATABASE_NAME,
+        )
+        val attendus = bases.flatMap { base -> listOf("", "-wal", "-shm", "-journal").map { base + it } }.toSet()
 
         assertEquals(mapOf("full-backup-content" to attendus), exclusions(R.xml.backup_rules))
         assertEquals(
