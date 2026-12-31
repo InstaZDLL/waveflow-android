@@ -139,6 +139,19 @@ class RemoteStreamResolverTest {
     }
 
     @Test
+    fun `l'adresse rendue est le marqueur d'une piste du serveur, et la vraie pour le reste`() = runTest {
+        // Une liste HLS donnée par un autre contrôleur se lit depuis l'adresse
+        // où sa redirection l'a menée.
+        val resolveur = ResolveurAuMarqueur(resolver(FakeCatalogApi()))
+        val menee = "https://ailleurs.test/cdn/liste.m3u8".toUri()
+
+        resolveur.resolveDataSpec(specOf("waveflow://track/abc"))
+        assertEquals("waveflow://track/abc".toUri(), resolveur.resolveReportedUri(menee))
+        resolveur.resolveDataSpec(specOf("https://radio.test/liste.m3u8"))
+        assertEquals(menee, resolveur.resolveReportedUri(menee))
+    }
+
+    @Test
     fun `aucun ticket ne se demande pour la piste d'un autre compte`() = runTest {
         // HO35 de `docs/hors-ligne.md` : le compte est vérifié par l'appel même
         // qui demande le ticket.

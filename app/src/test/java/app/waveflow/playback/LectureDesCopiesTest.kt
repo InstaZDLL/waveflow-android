@@ -147,6 +147,30 @@ internal class LectureDesCopiesTest : BancDeLectureHorsLigne() {
     }
 
     @Test
+    fun `une copie refaite sert de nouveau quand le reseau tombe pendant la meme ecoute`() {
+        son("a", secondes = 200)
+        assembler()
+        garderEtConnaitre("a")
+        assertTrue(fichiersDeMusique().single().delete())
+
+        jouer(distante("a"), enPause = true)
+        tourner("le flux") { !joueSaCopie && lecteur.playbackState == Player.STATE_READY }
+        attendre("la copie refaite") {
+            fichiersDeMusique().sumOf { it.length() } == serveur.fichiers.getValue("a").octets.size.toLong()
+        }
+        attendreGardees("a")
+        attendre("la copie connue du lecteur") { "a" in copies.aPresent().cles }
+        couper()
+        cacheDeLecture.viderPourLeTest()
+
+        lecteur.seekTo(150_000L)
+        tourner("la copie") { joueSaCopie && lecteur.playbackState == Player.STATE_READY }
+
+        assertTrue(annonces.isEmpty())
+        assertTrue(erreurs.isEmpty())
+    }
+
+    @Test
     fun `une copie illisible repasse au serveur dans la qualite choisie, a la meme position`() {
         son("a", secondes = 60)
         assembler()
@@ -159,8 +183,8 @@ internal class LectureDesCopiesTest : BancDeLectureHorsLigne() {
 
         val uri = lecteur.currentMediaItem!!.localConfiguration!!.uri
         assertEquals(StreamRendering("opus", 96), renderingOfRemoteUri(uri))
-        // Le moteur, lui, redemande l'original pour refaire la copie.
         assertEquals(listOf("format=opus&bitrate=96&offset_ms=20000"), serveur.flux.mapNotNull { it.rendu })
+        attendre("l'original redemandé pour refaire la copie") { serveur.flux.count { it.rendu == null } == 2 }
         assertEquals(20_000L, lecteur.currentPosition)
     }
 
@@ -222,6 +246,7 @@ internal class LectureDesCopiesTest : BancDeLectureHorsLigne() {
         assertTrue(joueSaCopie)
 
         retirer()
+        attendre("les octets partis") { moteur.cache!!.keys.isEmpty() }
         lecteur.seekTo(150_000L)
         tourner("le flux") { !joueSaCopie && lecteur.playbackState == Player.STATE_READY }
 

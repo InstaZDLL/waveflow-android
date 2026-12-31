@@ -341,9 +341,10 @@ class MoteurHorsLigne(
         val ligne = prete.dao.pisteParCle(cle)?.takeIf { it.etatLu == EtatDePiste.GARDEE } ?: return@sousLeVerrou
         val taille = ligne.taille ?: return@sousLeVerrou
         val entiere = withContext(Dispatchers.IO) { prete.magasin.estEntiere(cle, taille) }
-        if (entiere && (!contenu || !refaites.add(cle))) return@sousLeVerrou
+        if (entiere && (!contenu || cle in refaites)) return@sousLeVerrou
         prete.dao.modifier(ligne.copy(etat = EtatDePiste.EN_ATTENTE.name, cause = RaisonDEchec.COPIE_PERDUE.name))
         if (entiere) {
+            refaites += cle
             effacerLesOctets(prete, listOf(ligne))
         } else {
             withContext(Dispatchers.IO) { prete.magasin.preparerLaReprise(cle, taille) }
@@ -707,6 +708,8 @@ class MoteurHorsLigne(
     /**
      * Les lignes sont déjà parties de la base : si leurs octets ne s'effacent
      * pas, le geste est fait quand même, et le démarrage suivant les efface.
+     * La musique d'abord : ses fiches parties, rien d'autre ne l'effacerait
+     * avant. Les pochettes et les paroles se nettoient aussi au démarrage.
      */
     private suspend fun oublier(prete: Ouverture.Prete, lignes: List<PisteGardeeEntity>) {
         lignes.forEach {
@@ -714,10 +717,16 @@ class MoteurHorsLigne(
             versionsChangees -= it.id
         }
         try {
-            prete.complements.nettoyer()
             effacerLesOctets(prete, lignes)
         } catch (panne: IOException) {
             Log.w(TAG, "Octets non effacés, laissés au prochain démarrage", panne)
+        }
+        try {
+            prete.complements.nettoyer()
+        } catch (panne: SQLiteException) {
+            Log.w(TAG, "Pochettes et paroles non effacées, laissées au prochain démarrage", panne)
+        } catch (panne: IOException) {
+            Log.w(TAG, "Pochettes non effacées, laissées au prochain démarrage", panne)
         }
     }
 

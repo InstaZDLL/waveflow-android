@@ -66,34 +66,35 @@ class LyricsRepository(
     suspend fun lyricsFor(mediaId: String): LyricsResult {
         synchronized(gardes) { gardes[mediaId] }?.let { return it }
 
-        val resultat = chercher(mediaId)
-        if (resultat != LyricsResult.Unavailable) {
-            synchronized(gardes) { gardes[mediaId] = resultat }
-        }
+        val (resultat, sur) = chercher(mediaId)
+        if (sur) synchronized(gardes) { gardes[mediaId] = resultat }
         return resultat
     }
 
-    private suspend fun chercher(mediaId: String): LyricsResult {
+    /** @property sur faux quand une panne en est la cause : une autre demande dira mieux. */
+    private data class Trouvaille(val resultat: LyricsResult, val sur: Boolean = true)
+
+    private suspend fun chercher(mediaId: String): Trouvaille {
         localSongIdOf(mediaId)?.let { songId ->
             val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
-            return (embedded(uri) ?: sidecar(uri)).trouve()
+            return Trouvaille((embedded(uri) ?: sidecar(uri)).trouve())
         }
 
         val trackId = mediaId.takeIf { it.startsWith(REMOTE_PREFIX) }?.removePrefix(REMOTE_PREFIX)
             ?.takeIf { it.isNotEmpty() }
-            ?: return LyricsResult.None
+            ?: return Trouvaille(LyricsResult.None)
         return duServeur(trackId)
     }
 
-    private suspend fun duServeur(trackId: String): LyricsResult {
+    private suspend fun duServeur(trackId: String): Trouvaille {
         val gardees = gardees(trackId)
-        gardees?.paroles?.let { return LyricsResult.Found(it) }
+        gardees?.paroles?.let { return Trouvaille(LyricsResult.Found(it)) }
         // « Aucune » a pu changer depuis : le serveur se redemande, et ce qui
         // est gardé ne sert que s'il ne répond pas.
         return try {
-            server(trackId).trouve()
+            Trouvaille(server(trackId).trouve())
         } catch (_: ServerException) {
-            if (gardees != null) LyricsResult.None else LyricsResult.Unavailable
+            Trouvaille(if (gardees != null) LyricsResult.None else LyricsResult.Unavailable, sur = false)
         }
     }
 

@@ -656,8 +656,9 @@ du cache de lecture (HO35). Ce que le code a tranché :
 
 - La clé du cache de lecture commence par le compte haché, comme celle des
   copies. **Celle des épisodes aussi** : ils passent par la même fonction et le
-  même cache, et la raison vaut pour eux. Sans session, une piste ne lit ni
-  n'écrit ce cache. Les radios n'y passent pas.
+  même cache, et la raison vaut pour eux. Une piste entrée en file
+  sans session n'y lit ni n'y écrit ; entrée sous un compte, elle s'y lit encore
+  une fois la session fermée, et la piste en cours finit. Les radios n'y passent pas.
 - Une piste ne s'ouvre pas quand un autre compte est ouvert, copie, cache ou
   flux. Sortir les pistes de la file à la déconnexion attend HL3b.
 - Le cache de lecture rend le marqueur comme adresse : les deux caches font de

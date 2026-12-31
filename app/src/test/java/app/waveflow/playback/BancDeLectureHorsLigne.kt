@@ -56,6 +56,9 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
     /** Ce que le réglage et le réseau demandent en ce moment. */
     protected var rendu: StreamRendering = StreamRendering.ORIGINAL
 
+    /** Ce que le lecteur croit entier dans le cache de lecture ; dit vrai par défaut. */
+    protected var entiereEnCache: (String) -> Boolean = { cacheDeLecture.estEntiere(it) }
+
     /** Les annonces de titres sautés, dans l'ordre. */
     protected val annonces: MutableList<Int> = CopyOnWriteArrayList()
 
@@ -94,7 +97,7 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
             horsLigne = RessourcesHorsLigne(
                 copies = copies::aPresent,
                 rendu = { rendu },
-                entiereEnCache = cacheDeLecture::estEntiere,
+                entiereEnCache = { entiereEnCache(it) },
                 signalerIllisible = { cle, contenu -> portee.launch { moteur.signalerIllisible(cle, contenu) } },
                 annoncerLesSauts = { annonces += it },
             ),

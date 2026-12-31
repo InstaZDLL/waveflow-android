@@ -79,13 +79,16 @@ internal class PistesAVenir(
      * une piste dont la copie est partie revient au serveur, dans ce [rendu]
      * (HO25). Les pistes d'un autre compte ne changent pas.
      *
-     * Quand rien n'est à changer, la suivante ne se protège pas : les copies se
+     * Quand aucune d'elles n'est à changer, la suivante ne se protège pas : les copies se
      * disent aussi quand elles n'apprennent rien à cette file, et la figer la
      * priverait de la sienne.
      */
     fun marquer(copies: CopiesGardees, rendu: StreamRendering) {
-        val file = (0 until enveloppe.mediaItemCount).map(enveloppe::getMediaItemAt)
-        if (file.any { it.marquee(copies, rendu) !== it }) remplacerLesAVenir { it.marquee(copies, rendu) }
+        noterLaCourante()
+        val timeline = enveloppe.currentTimeline
+        val aChanger = (0 until timeline.windowCount).map { timeline.getWindow(it, Timeline.Window()) }
+            .any { it.uid !in commencees && it.mediaItem.marquee(copies, rendu) !== it.mediaItem }
+        if (aChanger) remplacerLesAVenir { it.marquee(copies, rendu) }
     }
 
     private fun MediaItem.marquee(copies: CopiesGardees, rendu: StreamRendering): MediaItem {

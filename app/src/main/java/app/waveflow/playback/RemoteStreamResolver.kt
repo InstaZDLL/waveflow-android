@@ -69,7 +69,7 @@ internal class ResolveurAuMarqueur(
     private var marqueur: Uri? = null
 
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
-        marqueur = dataSpec.uri
+        marqueur = dataSpec.uri.takeIf { trackIdOfRemoteUri(it) != null }
         return resolveur.resolveDataSpec(dataSpec)
     }
 

@@ -108,7 +108,11 @@ class PlaybackServiceEcoutesTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val chemin = request.requestUrl!!.encodedPath
                 if (horsLigne) {
-                    if (chemin == "/api/v2/scrobbles") ecoutesRefusees.incrementAndGet()
+                    if (chemin == "/api/v2/scrobbles" &&
+                        JSONObject(request.body.readUtf8()).getBoolean("submission")
+                    ) {
+                        ecoutesRefusees.incrementAndGet()
+                    }
                     if (chemin.endsWith("/stream-ticket")) ticketsDemandes.incrementAndGet()
                     return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
                 }

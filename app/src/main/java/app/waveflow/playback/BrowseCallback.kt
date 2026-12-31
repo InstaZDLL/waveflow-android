@@ -536,15 +536,19 @@ class BrowseCallback internal constructor(
         )
     }
 
-    /** Les pistes du serveur de [items], sous le compte ouvert, dans le rendu choisi ou depuis leur copie. */
+    /**
+     * Les pistes du serveur de [items], sous le compte ouvert, dans le rendu
+     * choisi ou depuis leur copie. Le rendu se lit en dernier : le réseau a pu
+     * changer pendant qu'on attendait les copies (Q4).
+     */
     private fun pourLaFile(items: List<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
         val duServeur = items.any { it.estUnePisteDuServeur }
         return Futures.transformAsync(
-            rendering(),
-            { choisi ->
+            if (duServeur) copies() else Futures.immediateFuture(CopiesGardees(null)),
+            { gardees ->
                 Futures.transform(
-                    if (duServeur) copies() else Futures.immediateFuture(CopiesGardees(null)),
-                    { gardees -> items.map { it.pourLaFile(choisi, gardees) }.toMutableList() },
+                    rendering(),
+                    { choisi -> items.map { it.pourLaFile(choisi, gardees) }.toMutableList() },
                     MoreExecutors.directExecutor(),
                 )
             },

@@ -44,6 +44,10 @@ class FauxServeurDeFichiers {
     val pochettes = ConcurrentHashMap<String, ByteArray>()
     val paroles = ConcurrentHashMap<String, String>()
 
+    /** La pochette de l'album commun, que montrent les fiches relues. */
+    @Volatile
+    var pochetteDeLAlbum = "image"
+
     /** Les pochettes et les paroles demandées, dans l'ordre : `pochette <empreinte>`, `paroles <piste>`. */
     val complements: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
@@ -108,7 +112,7 @@ class FauxServeurDeFichiers {
                     .put("id", id).put("library_id", "b1").put("title", "Titre $id")
                     .put("album", "Album").put("album_id", "a1").put("artist", "Artiste").put("artist_id", "p1")
                     .put("track", 3).put("disc", 2).put("duration_ms", 180_000)
-                    .put("artwork_hash", "image").put("replay_gain_track_gain", -6.5)
+                    .put("artwork_hash", pochetteDeLAlbum).put("replay_gain_track_gain", -6.5)
                     .put("size", fichier.annoncee).put("full_hash", fichier.empreinte),
             )
         }

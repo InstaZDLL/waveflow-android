@@ -203,17 +203,36 @@ internal class ComplementsTest : BancHorsLigne() {
         garder("t1")
         attendre("la pochette demandée") { serveur.complements.isNotEmpty() }
         retirer()
-        serveur.poser("t2")
         porte.countDown()
 
         // La demande suivante ne part qu'une fois la réponse rangée ou refusée.
-        serveur.fichiers["t2"] = serveur.fichiers.getValue("t2").copy(empreinte = "h2")
+        // Sous une autre pochette : « t2 » garderait sinon celle qui arrive.
+        serveur.poser("t2")
+        serveur.pochetteDeLAlbum = "autre"
         serveur.avant = { null }
-        serveur.pochettes.clear()
         garder("t2", cible = "a2")
         attendre("la suite") { complements().any { it.cible == "t2" } }
 
         assertTrue(imagesSurLeDisque().isEmpty())
+    }
+
+    @Test
+    fun `la musique s'efface meme quand le menage des pochettes echoue`() {
+        serveur.poser("t1")
+        serveur.pochettes["image"] = IMAGE
+        demarrer()
+        garder("t1")
+        attendre("tout gardé") { complements().size == 2 }
+        sur(baseDesFiches) {
+            execSQL("CREATE TRIGGER pleine BEFORE DELETE ON complements BEGIN SELECT RAISE(ABORT, 'plein'); END")
+        }
+
+        assertEquals(SuiteDuGeste.FAIT, retirer())
+
+        attendre("la musique effacée") { fichiersDeMusique().isEmpty() }
+        sur(baseDesFiches) { execSQL("DROP TRIGGER pleine") }
+        redemarrer()
+        attendre("le reste, au démarrage") { complements().isEmpty() && imagesSurLeDisque().isEmpty() }
     }
 
     @Test

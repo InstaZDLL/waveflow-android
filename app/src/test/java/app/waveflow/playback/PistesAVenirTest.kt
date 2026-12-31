@@ -195,10 +195,12 @@ class PistesAVenirTest {
         })
         file(3)
         pistesAVenir.marquer(copies(), WIFI)
+        // Celle de la courante n'y change rien non plus : elle finit en flux.
+        pistesAVenir.marquer(copies("p0"), WIFI)
         ecouler()
         duree = DUREE_MS
 
-        pistesAVenir.marquer(copies("p1"), WIFI)
+        pistesAVenir.marquer(copies("p0", "p1"), WIFI)
         ecouler()
 
         assertEquals(listOf(null, "copie-p1", null), clesDesCopies())

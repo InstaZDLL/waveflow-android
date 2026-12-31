@@ -54,8 +54,9 @@ internal class SecoursDesCopies(
 ) : Player.Listener {
 
     /**
-     * Les copies qui ne se sont pas lues : une panne du serveur n'y ramène pas,
-     * sans quoi la piste irait de l'une à l'autre sans fin.
+     * Les copies qui ne se sont pas lues depuis que quelque chose s'est entendu :
+     * une panne du serveur n'y ramène pas, sans quoi la piste irait de l'une à
+     * l'autre sans fin. Au-delà, la copie a pu être refaite, sous la même clé.
      */
     private val illisibles = mutableSetOf<String>()
 
@@ -94,6 +95,7 @@ internal class SecoursDesCopies(
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState != Player.STATE_READY) return
+        illisibles.clear()
         val (ecoute, copie) = temoin ?: return
         temoin = null
         if (exoPlayer.currentMediaItem?.occurrence == ecoute) ressources.signalerIllisible(copie, true)

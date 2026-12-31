@@ -117,6 +117,20 @@ class BrowseCallbackTest {
         assertEquals("copie-a", copieOfRemoteUri(distante.get().single().localConfiguration!!.uri))
     }
 
+    @Test
+    fun `le rendu est celui du reseau quand la file entre, pas quand elle a commence d'attendre`() {
+        val copies = SettableFuture.create<CopiesGardees>()
+        var rendu = StreamRendering.ORIGINAL
+        val rappel =
+            BrowseCallback(BrowseTree { BrowseSnapshot() }, { Futures.immediateFuture(rendu) }, copies = { copies })
+
+        val file = rappel.addMediaItems(listOf(remoteSong(id = "a").toMediaItem()))
+        rendu = StreamRendering("opus", 96)
+        copies.set(CopiesGardees(COMPTE))
+
+        assertEquals(StreamRendering("opus", 96), renderingOfRemoteUri(file.get().single().localConfiguration!!.uri))
+    }
+
     private companion object {
         const val COMPTE = "0c0a"
     }

@@ -108,6 +108,22 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
     }
 
     @Test
+    fun `des pistes que le systeme a videes du cache ne font pas tourner la file sans fin`() {
+        // Crues entières, elles ne le sont plus : sans mémoire de leur panne, la
+        // file irait de l'une à l'autre.
+        preparer(autres = listOf("a", "b"))
+        entiereEnCache = { true }
+        couper()
+
+        jouer(distante("a"), distante("b"))
+        lecteur.repeatMode = Player.REPEAT_MODE_ALL
+        tourner("l'erreur") { lecteur.playerError != null }
+
+        assertEquals(listOf("a", "b"), passages)
+        assertTrue(annonces.isEmpty())
+    }
+
+    @Test
     fun `repeter un titre injouable l'arrete, sans passer au suivant`() {
         preparer(gardees = listOf("a"), autres = listOf("b"))
         couper()
