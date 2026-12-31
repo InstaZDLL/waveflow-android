@@ -17,10 +17,13 @@ import java.util.concurrent.atomic.AtomicLong
  * immédiat, cela prend moins de quatre secondes. Quand chacun attend, une
  * quarantaine. Passé [PATIENCE_MS] sans rien recevoir, l'échec suivant suffit.
  *
- * L'erreur n'est jamais déclarée définitive : elle tuerait le chargement d'une
- * piste préparée d'avance, qui doit pouvoir repartir quand le réseau revient.
- * Seul le nombre d'échecs tolérés change, et Media3 ne le regarde que pour la
- * piste en cours.
+ * Rien ici ne déclare une erreur définitive : elle tuerait le chargement d'une
+ * piste préparée d'avance, qui doit pouvoir repartir quand le réseau revient. Ce
+ * que [commune] juge définitif le reste, un transcodage coupé en route par exemple
+ * (R25 de `docs/deplacement-dans-un-transcodage.md`).
+ * Ne changent que le nombre d'échecs tolérés, que Media3 ne regarde que pour la
+ * piste en cours, et, passé la patience, le délai de relance : une seconde au
+ * moins, pour une piste préparée d'avance aussi.
  *
  * Une par source, parce que Media3 demande ce nombre sans dire pour laquelle :
  * partagée, l'attente d'une piste à venir écourterait celle qui joue. Appelée

@@ -242,7 +242,7 @@ class AppContainer(app: Application) {
         portee = applicationScope,
     )
 
-    private val catalogApi = HttpCatalogApi(serverHttp)
+    private val catalogApi = HttpCatalogApi.pourLaLecture(serverHttp)
 
     val catalogRepository = CatalogRepository(
         api = catalogApi,

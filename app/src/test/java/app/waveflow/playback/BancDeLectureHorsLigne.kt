@@ -109,7 +109,7 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
             context = context,
             dataSourceFactory = cacheDeLecture.dataSourceFactory(
                 RemoteStreamResolver(
-                    CatalogRepository(HttpCatalogApi(ServerHttp()), session, attenteDuTicket = attenteDuTicket),
+                    CatalogRepository(HttpCatalogApi.pourLaLecture(ServerHttp(), attenteDuTicket), session),
                     sansReseau = {
                         if (sansReseau) essaisSansReseau.incrementAndGet()
                         sansReseau

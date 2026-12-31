@@ -115,6 +115,22 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
     }
 
     @Test
+    fun `un 404 dont le corps se tait garde son erreur aussi`() {
+        attenteDuTicket = 300.milliseconds
+        preparer(gardees = listOf("a"))
+        serveur.avant = { requete ->
+            MockResponse().setResponseCode(404).setBody("{}").setBodyDelay(3, TimeUnit.SECONDS)
+                .takeIf { "/stream" in requete.path!! }
+        }
+
+        jouer(distante("inconnue"), distante("a"))
+        tourner("l'erreur") { lecteur.playerError != null || courante == "a" }
+
+        assertEquals("inconnue", courante)
+        assertTrue(annonces.isEmpty())
+    }
+
+    @Test
     fun `avec la repetition, le saut fait le tour de la file`() {
         preparer(gardees = listOf("a"), autres = listOf("b"))
         couper()

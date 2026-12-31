@@ -12,9 +12,6 @@ import app.waveflow.model.RemoteArtistDetail
 import app.waveflow.model.RemoteSearchResults
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.StreamRendering
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * Le catalogue distant, muni d'une session.
@@ -37,7 +34,6 @@ class CatalogRepository(
     private val effacement: suspend (compte: String) -> Int = { 0 },
     private val rangerLesFiches: suspend (compte: String, effacement: Int, fiches: List<FicheEntity>) -> Unit =
         { _, _, _ -> },
-    private val attenteDuTicket: Duration = 7.seconds,
 ) {
 
     suspend fun album(albumId: String): RemoteAlbumDetail =
@@ -68,10 +64,6 @@ class CatalogRepository(
      *   `null` pour celui du moment. La piste est celle du compte sous lequel
      *   elle est entrée en file, et la session a pu changer depuis (HO35 de
      *   `docs/hors-ligne.md`).
-     * @throws ServerException.Unreachable si le ticket se fait attendre plus de
-     *   [attenteDuTicket] : un réseau muet ne refuse rien, et la piste resterait
-     *   en suspens. Le renouvellement du jeton n'est pas compris : coupé en vol,
-     *   il fermerait la session.
      */
     suspend fun streamUrl(
         trackId: String,
@@ -79,8 +71,7 @@ class CatalogRepository(
         offsetMs: Long = 0L,
         compte: String? = null,
     ): String = authorizedDuCompte(accepte = { compte == null || compteHache(it.compte) == compte }) { url, token ->
-        withTimeoutOrNull(attenteDuTicket) { api.streamTicket(url, token, trackId, rendering, offsetMs) }
-            ?: throw ServerException.Unreachable("Le serveur ne répond pas.")
+        api.streamTicket(url, token, trackId, rendering, offsetMs)
     }.first
 
     /** Les paroles d'une piste du serveur, `null` s'il n'en connaît pas. */

@@ -3,6 +3,11 @@ package app.waveflow.data.remote
 import android.net.Uri
 import app.waveflow.model.StreamRendering
 import app.waveflow.playback.estUnFluxDeRadio
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -14,6 +19,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Le client du catalogue face à un serveur de test.
@@ -31,6 +38,7 @@ class HttpCatalogApiTest {
 
     private lateinit var server: MockWebServer
     private lateinit var api: CatalogApi
+    private val deLaLecture = HttpCatalogApi.pourLaLecture(ServerHttp(), attente = 300.milliseconds)
 
     @Before
     fun setUp() {
@@ -49,6 +57,60 @@ class HttpCatalogApiTest {
     private suspend fun echecDe(bloc: suspend () -> Unit): Throwable =
         runCatching { bloc() }.exceptionOrNull()
             ?: throw AssertionError("aucune exception levée")
+
+    /** Les en-têtes arrivent, et le corps se tait bien plus longtemps que l'attente permise. */
+    private fun corpsMuet(code: Int, corps: String = TICKET) =
+        MockResponse().setResponseCode(code).setBody(corps).setBodyDelay(3, TimeUnit.SECONDS)
+
+    @Test
+    fun `un ticket dont le corps se tait est une panne du reseau, sans attendre davantage`() = runBlocking {
+        server.enqueue(corpsMuet(200))
+        val depart = System.nanoTime()
+
+        val panne = echecDe { deLaLecture.streamTicket(url(), "wfa_1", "t", StreamRendering.ORIGINAL) }
+
+        val dureeMs = (System.nanoTime() - depart) / 1_000_000
+        assertTrue("$panne", panne is ServerException.Unreachable)
+        assertTrue("$dureeMs ms", dureeMs in 300L..2_500L)
+    }
+
+    @Test
+    fun `un refus dont le corps se tait reste ce refus`() = runBlocking {
+        listOf(404, 429).forEach { code ->
+            server.enqueue(corpsMuet(code))
+
+            val refus = echecDe { deLaLecture.streamTicket(url(), "wfa_1", "t", StreamRendering.ORIGINAL) }
+
+            assertEquals("$refus", code, (refus as? ServerException.Rejected)?.httpCode)
+        }
+    }
+
+    @Test
+    fun `l'attente du ticket n'ecourte ni les autres appels, ni les tickets des telechargements`() = runBlocking {
+        val lent = { corps: String -> MockResponse().setBody(corps).setBodyDelay(700, TimeUnit.MILLISECONDS) }
+        server.enqueue(lent("""{"songs":[],"albums":[],"artists":[]}"""))
+        server.enqueue(lent(TICKET))
+
+        val _ = deLaLecture.search(url(), "wfa_1", PageDeRecherche("nuit", 50))
+        val ticket = api.streamTicket(url(), "wfa_1", "t", StreamRendering.ORIGINAL)
+
+        assertTrue(ticket, "/api/v2/stream/t1" in ticket)
+    }
+
+    @Test
+    fun `un ticket abandonne par l'appelant est une annulation, et non une panne`() = runBlocking {
+        listOf(200, 404).forEach { code ->
+            server.enqueue(corpsMuet(code))
+            var issue: Throwable? = null
+            val demande = launch(Dispatchers.Default) {
+                issue = echecDe { deLaLecture.streamTicket(url(), "wfa_1", "t", StreamRendering.ORIGINAL) }
+            }
+            val _ = server.takeRequest()
+            demande.cancelAndJoin()
+
+            assertTrue("$code : $issue", issue is CancellationException)
+        }
+    }
 
     @Test
     fun `la recherche porte un decalage par sorte, et sa bibliotheque s'il y en a une`() = runTest {
@@ -411,6 +473,8 @@ class HttpCatalogApiTest {
     }
 
     private companion object {
+        const val TICKET = """{"url":"/api/v2/stream/t1","expires_at":0}"""
+
         val ALBUMS_BODY = """
             [
               {

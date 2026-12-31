@@ -3,15 +3,11 @@ package app.waveflow.data.remote
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.ServerSession
-import app.waveflow.model.StreamRendering
 import app.waveflow.testing.FakeCatalogApi
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.changerDeCompte
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -86,47 +82,6 @@ class CatalogRepositoryTest {
 
         // La relève compare ce nombre au sien, et jette les fiches.
         assertEquals(listOf(cleDuCompte("https://musique.test", "admin") to 0), ranges)
-    }
-
-    @Test
-    fun `un ticket qui se fait attendre est une panne du reseau`() = runTest {
-        val catalog = object : CatalogApi by FakeCatalogApi() {
-            override suspend fun streamTicket(
-                serverUrl: String,
-                accessToken: String,
-                trackId: String,
-                rendering: StreamRendering,
-                offsetMs: Long,
-            ): String = awaitCancellation()
-        }
-        val repository = CatalogRepository(catalog, connectedSessionRepository())
-
-        val error = runCatching { repository.streamUrl("t", StreamRendering.ORIGINAL) }.exceptionOrNull()
-
-        assertTrue("$error", error is ServerException.Unreachable)
-        assertEquals(7_000L, currentTime)
-    }
-
-    @Test
-    fun `le renouvellement du jeton n'est pas coupe par l'attente du ticket`() = runTest {
-        val api = FakeServerApi()
-        val lent = object : ServerApi by api {
-            override suspend fun refresh(serverUrl: String, refreshToken: String): AuthTokens {
-                delay(20_000L)
-                return api.refresh(serverUrl, refreshToken)
-            }
-        }
-        val sessions = ServerSessionRepository(
-            api = lent,
-            store = FakeSessionStore(stored = session.copy(accessExpiresAtMs = 0L)),
-            deviceName = "Pixel de test",
-            now = { 0L },
-        ).also { it.restore() }
-
-        val url = CatalogRepository(FakeCatalogApi(), sessions).streamUrl("t", StreamRendering.ORIGINAL)
-
-        assertTrue(url.isNotEmpty())
-        assertEquals(20_000L, currentTime)
     }
 
     @Test
