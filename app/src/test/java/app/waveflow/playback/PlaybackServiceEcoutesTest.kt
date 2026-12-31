@@ -205,6 +205,8 @@ class PlaybackServiceEcoutesTest {
         leReseauRevient()
         attendre("l'écoute reçue par le serveur") { ecoutesRecues.isNotEmpty() }
 
+        attendre("la file vidée") { runBlocking { fileDEnvoi.ecoutesEnAttenteDao().toutes().isEmpty() } }
+
         assertEquals(enFile.playedAtMs, ecoutesRecues.single().corps.getLong("played_at"))
         assertEquals("Bearer wfa_alice", ecoutesRecues.single().autorisation)
         assertTrue(fluxOuverts.isEmpty())

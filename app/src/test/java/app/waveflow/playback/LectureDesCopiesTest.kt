@@ -183,8 +183,8 @@ internal class LectureDesCopiesTest : BancDeLectureHorsLigne() {
 
         val uri = lecteur.currentMediaItem!!.localConfiguration!!.uri
         assertEquals(StreamRendering("opus", 96), renderingOfRemoteUri(uri))
-        assertEquals(listOf("format=opus&bitrate=96&offset_ms=20000"), serveur.flux.mapNotNull { it.rendu })
-        attendre("l'original redemandé pour refaire la copie") { serveur.flux.count { it.rendu == null } == 2 }
+        assertEquals(listOf("format=opus&bitrate=96&offset_ms=20000"), serveur.flux.toList().mapNotNull { it.rendu })
+        attendre("l'original redemandé pour refaire la copie") { serveur.flux.toList().count { it.rendu == null } == 2 }
         assertEquals(20_000L, lecteur.currentPosition)
     }
 

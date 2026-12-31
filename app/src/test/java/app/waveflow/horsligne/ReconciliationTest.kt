@@ -64,7 +64,7 @@ internal class ReconciliationTest : BancHorsLigne() {
     }
 
     @Test
-    fun `une copie a refaire se redemande si la base a d'abord refuse de le noter`() {
+    fun `une copie a refaire se redemande si la base a d'abord refuse de le noter, puis plus jamais`() {
         val octets = serveur.poser("t1")
         demarrer()
         garder("t1")
@@ -82,6 +82,10 @@ internal class ReconciliationTest : BancHorsLigne() {
         attendre("la copie redemandée") { serveur.flux.size == 2 }
         attendreGardees("t1")
         verifierLaCopie("t1", octets)
+
+        // Un téléphone qui ne sait pas la relire la retéléchargerait à chaque écoute.
+        faire { moteur.signalerIllisible(cle, contenu = true) }
+        assertEquals(EtatDePiste.GARDEE, piste("t1").etatLu)
     }
 
     @Test

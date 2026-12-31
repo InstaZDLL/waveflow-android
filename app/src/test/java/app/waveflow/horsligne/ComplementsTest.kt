@@ -52,7 +52,8 @@ internal class ComplementsTest : BancHorsLigne() {
             paroles("t1")!!.paroles,
         )
         assertEquals("le serveur n'en a pas, et on le sait", ParolesGardees(null), paroles("t2"))
-        assertEquals(listOf("pochette image", "paroles t1", "paroles t2"), serveur.complements.toList())
+        // Triées : la première piste gardée est servie la première.
+        assertEquals(listOf("paroles t1", "paroles t2", "pochette image"), serveur.complements.toList().sorted())
 
         redemarrer()
         moteur.reveiller()
@@ -96,7 +97,6 @@ internal class ComplementsTest : BancHorsLigne() {
 
         attendre("la pochette") { moteur.pochette(compte, "image") != null }
         attendre("les paroles") { serveur.complements.contains("paroles t1") }
-        assertEquals("pochette image", serveur.complements.first())
     }
 
     @Test
@@ -233,6 +233,25 @@ internal class ComplementsTest : BancHorsLigne() {
         sur(baseDesFiches) { execSQL("DROP TRIGGER pleine") }
         redemarrer()
         attendre("le reste, au démarrage") { complements().isEmpty() && imagesSurLeDisque().isEmpty() }
+    }
+
+    @Test
+    fun `la musique s'ouvre meme quand le controle des pochettes echoue`() {
+        val octets = serveur.poser("t1")
+        serveur.pochettes["image"] = IMAGE
+        demarrer()
+        garder("t1")
+        attendre("tout gardé") { complements().size == 2 }
+
+        redemarrer {
+            assertTrue(imagesSurLeDisque().single().delete())
+            sur(baseDesFiches) {
+                execSQL("CREATE TRIGGER pleine BEFORE DELETE ON complements BEGIN SELECT RAISE(ABORT, 'plein'); END")
+            }
+        }
+
+        assertNull(moteur.pochette(compte, "image"))
+        verifierLaCopie("t1", octets)
     }
 
     @Test

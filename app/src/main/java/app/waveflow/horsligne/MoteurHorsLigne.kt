@@ -426,7 +426,10 @@ class MoteurHorsLigne(
                 val _ = base.horsLigneDao().marquee(MarqueEntity.RECONSTRUCTION_FINIE)
                 magasin = MagasinHorsLigne.ouvrir(context)
                 Reconciliation(base.horsLigneDao(), magasin).faire()
-                Ouverture.Prete(base, magasin, pochettes).also { it.complements.reconcilier() }
+                Ouverture.Prete(base, magasin, pochettes).also {
+                    // Sans pochette ni paroles, la musique contrôlée se joue.
+                    sansArreter("Pochettes et paroles non contrôlées") { it.complements.reconcilier() }
+                }
             } catch (panne: Exception) {
                 Log.w(TAG, "Musique gardée non ouverte, rien n'est effacé", panne)
                 magasin?.fermer()
@@ -721,13 +724,18 @@ class MoteurHorsLigne(
         } catch (panne: IOException) {
             Log.w(TAG, "Octets non effacés, laissés au prochain démarrage", panne)
         }
-        try {
+        sansArreter("Pochettes et paroles non effacées, laissées au prochain démarrage") {
             prete.complements.nettoyer()
-        } catch (panne: SQLiteException) {
-            Log.w(TAG, "Pochettes et paroles non effacées, laissées au prochain démarrage", panne)
-        } catch (panne: IOException) {
-            Log.w(TAG, "Pochettes non effacées, laissées au prochain démarrage", panne)
         }
+    }
+
+    /** Fait [geste] ; si la base ou le disque refuse, le journalise et continue. */
+    private suspend fun sansArreter(message: String, geste: suspend () -> Unit) = try {
+        geste()
+    } catch (panne: SQLiteException) {
+        Log.w(TAG, message, panne)
+    } catch (panne: IOException) {
+        Log.w(TAG, message, panne)
     }
 
     /**
