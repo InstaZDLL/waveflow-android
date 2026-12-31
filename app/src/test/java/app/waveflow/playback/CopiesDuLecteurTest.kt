@@ -98,6 +98,16 @@ internal class CopiesDuLecteurTest {
         runCurrent()
 
         assertEquals("inconnues, pas absentes", null, copies.copies.value)
+        val file = copies.aLEntree()
+        advanceTimeBy(10_000L)
+        assertFalse("sans compte, la file ne prendrait jamais ses copies", file.isDone)
+
+        ouvert = ALICE
+        session.value = ALICE
+        parCompte.getValue(ALICE).emit(mapOf("a" to "copie-a"))
+        relue.value = true
+        runCurrent()
+        assertEquals(CopiesGardees(compteHache(ALICE), mapOf("a" to "copie-a")), file.get())
     }
 
     @Test

@@ -93,8 +93,11 @@ class LyricsRepository(
         // est gardé ne sert que s'il ne répond pas.
         return try {
             Trouvaille(server(trackId).trouve())
-        } catch (_: ServerException) {
+        } catch (_: ServerException.Unreachable) {
             Trouvaille(if (gardees != null) LyricsResult.None else LyricsResult.Unavailable, sur = false)
+        } catch (_: ServerException) {
+            // Un refus est une réponse, et dit « pas maintenant » (P4).
+            Trouvaille(LyricsResult.Unavailable, sur = false)
         }
     }
 

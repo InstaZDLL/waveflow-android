@@ -538,21 +538,25 @@ class BrowseCallback internal constructor(
 
     /**
      * Les pistes du serveur de [items], sous le compte ouvert, dans le rendu
-     * choisi ou depuis leur copie. Le rendu se lit en dernier : le réseau a pu
-     * changer pendant qu'on attendait les copies (Q4).
+     * choisi ou depuis leur copie. Le rendu se lit une fois les copies connues :
+     * le réseau a pu changer pendant qu'on les attendait (Q4). Elles se relisent
+     * après lui, qui s'attend aussi au démarrage à froid.
      */
     private fun pourLaFile(items: List<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
         val duServeur = items.any { it.estUnePisteDuServeur }
+        val gardees = { if (duServeur) copies() else Futures.immediateFuture(CopiesGardees(null)) }
+        val direct = MoreExecutors.directExecutor()
+        val rendu = Futures.transformAsync(gardees(), { rendering() }, direct)
         return Futures.transformAsync(
-            if (duServeur) copies() else Futures.immediateFuture(CopiesGardees(null)),
-            { gardees ->
+            rendu,
+            { choisi ->
                 Futures.transform(
-                    rendering(),
-                    { choisi -> items.map { it.pourLaFile(choisi, gardees) }.toMutableList() },
-                    MoreExecutors.directExecutor(),
+                    gardees(),
+                    { copies -> items.map { it.pourLaFile(choisi, copies) }.toMutableList() },
+                    direct,
                 )
             },
-            MoreExecutors.directExecutor(),
+            direct,
         )
     }
 

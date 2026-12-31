@@ -117,6 +117,9 @@ class LyricsRepositoryTest {
         serveur = { throw ServerException.Unreachable("Connexion interrompue.") }
         assertEquals(LyricsResult.None, depot.lyricsFor("remote:uuid-8"))
 
+        serveur = { throw ServerException.Rejected("Trop de demandes.", 429) }
+        assertEquals("un refus n'est pas une absence", LyricsResult.Unavailable, depot.lyricsFor("remote:uuid-8"))
+
         serveur = { duServeur }
         assertEquals("la panne ne se retient pas", LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-8"))
     }

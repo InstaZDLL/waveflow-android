@@ -83,6 +83,9 @@ internal class CopiesDuLecteur(
         connues()?.let { return Futures.immediateFuture(it) }
         val futur = SettableFuture.create<CopiesGardees>()
         portee.launch {
+            // Hors du délai : sans compte connu, la piste n'aurait ni copie ni
+            // cache de toute l'écoute. La relecture finit toujours.
+            val _ = sessionRelue.first { it }
             futur.set(withTimeoutOrNull(attente) { etat.filterNotNull().first { it.duCompteOuvert() } } ?: aPresent())
         }.invokeOnCompletion { cause -> if (cause != null) futur.setException(cause) }
         return futur

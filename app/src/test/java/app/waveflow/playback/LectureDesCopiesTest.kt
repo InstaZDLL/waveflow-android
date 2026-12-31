@@ -275,15 +275,21 @@ internal class LectureDesCopiesTest : BancDeLectureHorsLigne() {
 
     @Test
     fun `sans session une copie en file se lit encore`() {
-        son("a")
+        son("a", secondes = 200)
         assembler()
         garderEtConnaitre("a")
-        jouer(distante("a"))
-        assertTrue(joueSaCopie)
+        jouer(distante("a"), enPause = true)
+        tourner("« a » prête") { lecteur.playbackState == Player.STATE_READY }
         faire { session.disconnect() }
+        val avant = requetes
 
-        tourner("la fin") { lecteur.playbackState == Player.STATE_ENDED }
+        // Au-delà de ce qui est lu d'avance : la copie se rouvre sans session.
+        lecteur.seekTo(150_000L)
+        tourner("la suite") { lecteur.playbackState == Player.STATE_READY }
 
+        assertTrue(joueSaCopie)
+        assertEquals(150_000L, lecteur.currentPosition)
+        assertEquals(avant, requetes)
         assertTrue(erreurs.isEmpty())
         assertNull(session.designee())
     }
