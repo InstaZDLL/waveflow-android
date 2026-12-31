@@ -500,7 +500,7 @@ class MoteurHorsLigne(
             if (refus?.version != null) {
                 changerDeVersion(prete, ligne, refus.version)
             } else {
-                noter(prete, ligne, raisonDe(fin.echec))
+                noter(prete, ligne, raisonDe(fin.echec), perime = fin.remise !in remisesDuReveil)
             }
         }
     }
@@ -520,7 +520,8 @@ class MoteurHorsLigne(
             effacerLesOctets(prete, listOf(ligne))
             // La fiche se relit avant l'essai suivant : c'est peut-être sa
             // taille qui était fausse.
-            noter(prete, ligne.copy(empreinte = null, taille = null, cle = null), RaisonDEchec.COPIE_INCOMPLETE)
+            val aRelire = ligne.copy(empreinte = null, taille = null, cle = null)
+            noter(prete, aRelire, RaisonDEchec.COPIE_INCOMPLETE, perime = ligne.remise !in remisesDuReveil)
         }
     }
 
@@ -544,9 +545,15 @@ class MoteurHorsLigne(
 
     /**
      * Garde la cause d'un échec, et décide s'il y aura un autre essai (HO22).
-     * Il attend le prochain réveil, sauf si l'échec date d'avant le dernier.
+     * Il attend le prochain réveil, sauf s'il est [perime] : parti avant le
+     * dernier.
      */
-    private suspend fun noter(prete: Ouverture.Prete, ligne: PisteGardeeEntity, raison: RaisonDEchec) {
+    private suspend fun noter(
+        prete: Ouverture.Prete,
+        ligne: PisteGardeeEntity,
+        raison: RaisonDEchec,
+        perime: Boolean = false,
+    ) {
         val essais = if (raison.comptee) ligne.essais + 1 else ligne.essais
         val etat = if (raison.comptee && essais >= RaisonDEchec.ESSAIS_AU_PLUS) {
             EtatDePiste.ECHEC
@@ -554,8 +561,7 @@ class MoteurHorsLigne(
             EtatDePiste.EN_ATTENTE
         }
         prete.dao.modifier(ligne.copy(etat = etat.name, cause = raison.name, essais = essais))
-        // Sans remise, c'est une lecture de fiches, que [ranger] a déjà datée.
-        if (ligne.remise != null && ligne.remise !in remisesDuReveil) return
+        if (perime) return
         attendentUnReveil += ligne.id
         if (raison.arreteLaFile) fileArretee = true
     }

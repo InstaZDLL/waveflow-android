@@ -154,6 +154,7 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
         droit.regle = { false }
         droit.changements.tryEmit(Unit)
         attendre("la piste arrêtée") { piste("t1").etatLu == EtatDePiste.EN_ATTENTE }
+        attendre("Media3 arrêté") { "${Download.STATE_STOPPED}" == etatDansMedia3() }
         attendre("ses premiers octets rangés") { fichiersDeMusique().isNotEmpty() }
         laisserPasser()
         assertEquals(1, serveur.flux.size)
@@ -282,6 +283,23 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
     }
 
     @Test
+    fun `apres une taille fausse, une fiche qui ne se relit pas ne se redemande qu'au reveil`() {
+        val octets = serveur.poser("t1")
+        serveur.fichiers["t1"] = FichierServi(octets, "h-t1", annoncee = octets.size + 1L)
+        demarrer()
+        garder("t1")
+        attendreEnPanne("t1", RaisonDEchec.COPIE_INCOMPLETE, essais = 1)
+        serveur.avant = { MockResponse().setResponseCode(429) }
+        serveur.appels.clear()
+
+        moteur.reveiller()
+        attendreEnPanne("t1", RaisonDEchec.SERVEUR_OCCUPE)
+        laisserPasser()
+
+        assertEquals(1, serveur.appels.size)
+    }
+
+    @Test
     fun `un 429 met toute la file en attente, sans compter d'essai`() {
         listOf("t1", "t2", "t3", "t4").forEach { serveur.poser(it) }
         serveur.avant = { if (it.path!!.endsWith("stream-ticket")) MockResponse().setResponseCode(429) else null }
@@ -389,9 +407,11 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
     @Test
     fun `l'echec d'une remise n'arrete pas celle qui l'a remplacee`() {
         val octets = serveur.poser("t1")
+        val filArrete = CountDownLatch(1)
         val suite = CountDownLatch(1)
         serveur.surLeFlux = { _, reponse ->
             if (serveur.flux.size <= 2) {
+                filArrete.await(10, TimeUnit.SECONDS)
                 MockResponse().setResponseCode(500)
             } else {
                 suite.await(10, TimeUnit.SECONDS)
@@ -404,6 +424,7 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
 
         // Le fil principal ne tourne pas : l'échec y attend pendant que le
         // droit se perd et revient, et n'arrive donc qu'après la remise neuve.
+        filArrete.countDown()
         attendreSansLeFilPrincipal { "${Download.STATE_FAILED}" == etatDansMedia3() }
         Thread.sleep(200)
         droit.regle = { false }
