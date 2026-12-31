@@ -181,11 +181,13 @@ retirée, elle est introuvable (HO31). Il faut en plus :
   comprises ; mais la purge d'un fichier manquant l'en retire aussi, d'où le
   `lookup`, fait **après**. Il ne suffit pas : l'identifiant d'une piste se
   calcule sur ses étiquettes (`src/library/pid/mod.rs` du serveur), et un
-  fichier purgé puis retrouvé revient sous le même, hors de la playlist. La
-  piste ne doit donc **pas avoir disparu depuis qu'on l'a vue dans la
-  playlist** : ni absente d'un `lookup`, ni `delete` au journal du catalogue,
-  ni curseur expiré entre les deux. Si elle a disparu, ce n'est pas un
-  retrait : elle reste, gardée seule, jusqu'à ce que l'utilisateur la retire ;
+  fichier purgé puis retrouvé revient sous le même, hors de la playlist. Il
+  faut donc **prouver que la piste n'a pas disparu** depuis qu'on l'a vue dans
+  la playlist : aucun `lookup` ne l'a omise, et le journal de sa bibliothèque,
+  lu sans trou de ce moment jusqu'après le nouveau `track_ids`, n'en porte
+  aucun `delete` (le serveur en écrit un dès que le fichier manque, avant
+  toute purge). Sans cette preuve, elle reste, gardée seule, jusqu'à ce que
+  l'utilisateur la retire ;
 - pour un album, que la piste ait un autre `album_id`, que l'ancien album soit
   rendu par le **même** `lookup`, et que la relève suivante le confirme.
   L'identifiant d'un album se calcule sur ses étiquettes (`src/config/pid.rs`
@@ -206,9 +208,11 @@ l'identifiant de la playlist (`LectureDuJournal.lirePlaylist`). Un instantané
 n'en porte pas : après un curseur expiré, une piste absente du `track_ids`
 suivant reste, gardée seule. La disparition se note dans la même base.
 
-**Reste un cas** : dans une bibliothèque sans copie, dont le journal du
-catalogue n'est pas lu, une piste purgée puis revenue entre deux relèves passe
-pour un retrait. Rien, côté client, ne l'en distingue.
+**Une bibliothèque sans copie ne prouve aucun retrait de playlist** : son
+journal n'est pas lu, et une piste purgée puis revenue entre deux relèves ne
+s'y distingue pas d'un retrait. Ses pistes retirées restent donc gardées
+seules. De même quand le curseur de ce journal a expiré ou reculé (C6) : la
+preuve repart de la copie refaite et du `track_ids` reçu ensuite.
 
 **HO5. Une playlist ou un album disparus du serveur restent gardés**, avec la
 mention « Introuvable sur le serveur », jusqu'à ce que l'utilisateur les
@@ -532,7 +536,7 @@ un test JVM qui échoue sans le code.
 | **HL3a** Le moteur en arrière-plan | Service, notification et sa pause, réveil, réseau, limite de place, causes d'arrêt. Sans geste ni écran : livrable, mais invisible | HO15 à HO17 et HO19 pour le moteur, HO20, HO21, HO23 | HL1 | Règles pures (causes, limite) ; Robolectric : le service s'arrête quand le réseau manque, la pause survit au redémarrage, un processus relancé en réseau facturé ne télécharge rien, service et travail ensemble ; durées et quotas sur l'appareil |
 | **HL3b** Les écrans et les comptes | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; une piste mise en cache sous un compte ne se joue pas sous un autre ; `MockWebServer` : bibliothèque retirée, réponse en échec |
 | **HL4** Le filtre | « Hors ligne », lignes grisées | HO40 à HO42 | HL3b | Règles pures et ViewModel |
-| **HL5** Le suivi | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3b | `MockWebServer` : disque démonté puis remonté, purge, piste purgée puis revenue, album réétiqueté, copie recréée vide, `lookup` en erreur |
+| **HL5** Le suivi | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3b | `MockWebServer` : disque démonté puis remonté, purge, piste purgée puis revenue (avec et sans copie de la bibliothèque), album réétiqueté, copie recréée vide, `lookup` en erreur |
 | **HL6** La qualité transcodée | Réglage, téléchargeur maison, contrôle de fin | HO10 pour le transcodé, HO13, HO14, HO18, HO26 | HL3b | Flux coupé, flux tronqué terminé proprement |
 | **HL7** Android Auto et la voix | Playlists et albums gardés dans l'arbre, recherche vocale | à écrire dans le lot | HL2, HL3b | `MediaBrowser` réel sous Robolectric |
 
