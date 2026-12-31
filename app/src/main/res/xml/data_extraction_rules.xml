@@ -8,6 +8,10 @@
   reconnexion redemande simplement le mot de passe.
 
   La copie du catalogue du serveur aussi : elle se redemande au serveur.
+
+  La musique gardée hors ligne non plus : restaurées sans les fichiers, sa base
+  et les index de Media3 annonceraient une musique absente (HO8 de
+  docs/hors-ligne.md).
 -->
 <data-extraction-rules>
     <cloud-backup>
@@ -16,6 +20,18 @@
         <exclude domain="database" path="catalogue.db-wal" />
         <exclude domain="database" path="catalogue.db-shm" />
         <exclude domain="database" path="catalogue.db-journal" />
+        <exclude domain="database" path="hors_ligne.db" />
+        <exclude domain="database" path="hors_ligne.db-wal" />
+        <exclude domain="database" path="hors_ligne.db-shm" />
+        <exclude domain="database" path="hors_ligne.db-journal" />
+        <exclude domain="database" path="hors_ligne_media3.db" />
+        <exclude domain="database" path="hors_ligne_media3.db-wal" />
+        <exclude domain="database" path="hors_ligne_media3.db-shm" />
+        <exclude domain="database" path="hors_ligne_media3.db-journal" />
+        <exclude domain="database" path="exoplayer_internal.db" />
+        <exclude domain="database" path="exoplayer_internal.db-wal" />
+        <exclude domain="database" path="exoplayer_internal.db-shm" />
+        <exclude domain="database" path="exoplayer_internal.db-journal" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/session_serveur.preferences_pb" />
@@ -23,5 +39,17 @@
         <exclude domain="database" path="catalogue.db-wal" />
         <exclude domain="database" path="catalogue.db-shm" />
         <exclude domain="database" path="catalogue.db-journal" />
+        <exclude domain="database" path="hors_ligne.db" />
+        <exclude domain="database" path="hors_ligne.db-wal" />
+        <exclude domain="database" path="hors_ligne.db-shm" />
+        <exclude domain="database" path="hors_ligne.db-journal" />
+        <exclude domain="database" path="hors_ligne_media3.db" />
+        <exclude domain="database" path="hors_ligne_media3.db-wal" />
+        <exclude domain="database" path="hors_ligne_media3.db-shm" />
+        <exclude domain="database" path="hors_ligne_media3.db-journal" />
+        <exclude domain="database" path="exoplayer_internal.db" />
+        <exclude domain="database" path="exoplayer_internal.db-wal" />
+        <exclude domain="database" path="exoplayer_internal.db-shm" />
+        <exclude domain="database" path="exoplayer_internal.db-journal" />
     </device-transfer>
 </data-extraction-rules>

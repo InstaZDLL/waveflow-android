@@ -1,0 +1,206 @@
+package app.waveflow.horsligne
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import app.waveflow.data.local.EtatDePiste
+import app.waveflow.data.local.HorsLigneDatabase
+import app.waveflow.data.local.PisteGardeeEntity
+import app.waveflow.data.local.SorteDeGeste
+import app.waveflow.data.local.etatLu
+import app.waveflow.data.remote.ServerHttp
+import app.waveflow.data.remote.ServerSessionRepository
+import app.waveflow.data.remote.cleDuCompte
+import app.waveflow.testing.FakeServerApi
+import app.waveflow.testing.FakeSessionStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
+import org.junit.Before
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/**
+ * Le moteur entier sur la JVM : vrai `DownloadManager`, vrai cache, vraies
+ * bases sur le disque, et un faux serveur au bout du réseau. Les fils sont les
+ * vrais aussi : un test attend un état, il ne l'avance pas.
+ *
+ * L'application de Robolectric n'est pas la nôtre : son moteur à elle ouvrirait
+ * les mêmes fichiers.
+ */
+@Config(application = Application::class)
+internal abstract class BancHorsLigne {
+
+    protected val context: Context = ApplicationProvider.getApplicationContext()
+    protected val serveur = FauxServeurDeFichiers()
+    protected val droit = DroitDuTest()
+    protected lateinit var session: ServerSessionRepository
+    protected lateinit var moteur: MoteurHorsLigne
+    private lateinit var portee: CoroutineScope
+    private var boucle: Job? = null
+
+    protected val compte: String get() = cleDuCompte(serveur.adresse, "alice")
+    protected val autreCompte: String get() = cleDuCompte(serveur.adresse, "bob")
+
+    protected class DroitDuTest : DroitDePartir {
+        @Volatile
+        var regle: (PisteGardeeEntity) -> Boolean = { true }
+        override val changements = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+
+        override fun accorde(piste: PisteGardeeEntity) = regle(piste)
+    }
+
+    @Before
+    fun preparer() {
+        ShadowLog.clear()
+        serveur.demarrer()
+        val connectivite = context.getSystemService(ConnectivityManager::class.java)
+        val valide = ShadowNetworkCapabilities.newInstance()
+        shadowOf(valide).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        shadowOf(connectivite).setNetworkCapabilities(connectivite.activeNetwork, valide)
+        session = ServerSessionRepository(FakeServerApi(), FakeSessionStore(), "Téléphone de test")
+        runBlocking { session.connect(serveur.adresse, "alice", "secret") }
+    }
+
+    @After
+    fun ranger() {
+        if (boucle != null) arreter()
+        serveur.web.shutdown()
+    }
+
+    protected fun demarrer(droit: DroitDePartir = this.droit) {
+        moteur = MoteurHorsLigne(
+            context = context,
+            http = ServerHttp(),
+            session = session,
+            droit = droit,
+            principal = Handler(Looper.getMainLooper()).asCoroutineDispatcher(),
+            relances = 1,
+        )
+        portee = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        boucle = portee.launch { moteur.tourner() }
+        attendre("le contrôle du démarrage") { etat() !is EtatHorsLigne.Verification }
+    }
+
+    /** Ce que laisse la mort du processus : les fichiers, et rien d'autre. */
+    protected fun arreter() {
+        portee.cancel()
+        faire { moteur.fermer() }
+        boucle = null
+    }
+
+    protected fun redemarrer(entre: () -> Unit = {}) {
+        arreter()
+        entre()
+        demarrer()
+    }
+
+    /** Fait [geste] sur un autre fil, en laissant vivre le fil principal. */
+    protected fun <T> faire(geste: suspend () -> T): T {
+        val resultat = CoroutineScope(Dispatchers.Default).async { geste() }
+        attendre("la fin du geste") { resultat.isCompleted }
+        return runBlocking { resultat.await() }
+    }
+
+    protected fun attendre(quoi: String, condition: () -> Boolean) {
+        val limite = System.nanoTime() + PATIENCE_NS
+        while (true) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return
+            if (System.nanoTime() > limite) fail("Toujours pas : $quoi. ${runCatching { pistes() }.getOrNull()}")
+            Thread.sleep(PAUSE_MS)
+        }
+    }
+
+    /** Laisse à un téléchargement de trop le temps de se montrer. */
+    protected fun laisserPasser() {
+        repeat(20) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(PAUSE_MS)
+        }
+    }
+
+    protected fun garder(
+        vararg pistes: String,
+        sorte: SorteDeGeste = SorteDeGeste.ALBUM,
+        cible: String = "a1",
+        compte: String = this.compte,
+    ): SuiteDuGeste = faire { moteur.garder(compte, Geste(sorte, cible, titre = "Album"), pistes.toList()) }
+
+    protected fun retirer(sorte: SorteDeGeste = SorteDeGeste.ALBUM, cible: String = "a1") =
+        faire { moteur.retirer(compte, sorte, cible) }
+
+    protected fun changerDeCompte(utilisateur: String) = faire {
+        session.disconnect()
+        session.connect(serveur.adresse, utilisateur, "secret")
+    }
+
+    protected fun etat(compte: String = this.compte): EtatHorsLigne =
+        runBlocking { moteur.observer(compte).first() }
+
+    protected fun pistes(compte: String = this.compte): List<PisteGardeeEntity> =
+        (etat(compte) as EtatHorsLigne.Pret).pistes
+
+    protected fun piste(id: String): PisteGardeeEntity = pistes().single { it.pisteId == id }
+
+    protected fun attendreGardees(vararg ids: String) = attendre("${ids.toList()} gardées") {
+        ids.all { id -> piste(id).etatLu == EtatDePiste.GARDEE }
+    }
+
+    protected fun attendreEnPanne(id: String, raison: RaisonDEchec, essais: Int? = null) =
+        attendre("$id en panne : $raison") {
+            piste(id).let {
+                it.cause == raison.name && it.etatLu != EtatDePiste.EN_COURS && (essais ?: it.essais) == it.essais
+            }
+        }
+
+    /** Les octets de la copie, lus dans le cache comme le ferait un lecteur sans réseau. */
+    protected fun octetsGardes(cle: String): ByteArray {
+        val sortie = ByteArrayOutputStream()
+        moteur.cache!!.getCachedSpans(cle).forEach { sortie.write(it.file!!.readBytes()) }
+        return sortie.toByteArray()
+    }
+
+    protected fun verifierLaCopie(id: String, attendus: ByteArray) {
+        val ligne = piste(id)
+        assertEquals(EtatDePiste.GARDEE, ligne.etatLu)
+        assertArrayEquals(attendus, octetsGardes(ligne.cle!!))
+    }
+
+    protected val dossier: File get() = MagasinHorsLigne.dossier(context)
+    protected val baseDesFiches: File get() = context.getDatabasePath(HorsLigneDatabase.NAME)
+    protected val baseDeMedia3: File get() = context.getDatabasePath(MagasinHorsLigne.INDEX)
+
+    /** Les fichiers de musique sur le disque, sans celui où le cache se nomme. */
+    protected fun fichiersDeMusique(): List<File> =
+        dossier.walkTopDown().filter { it.isFile && it.extension == "exo" }.toList()
+
+    protected fun supprimer(base: File) {
+        listOf("", "-wal", "-shm", "-journal").forEach { File(base.path + it).delete() }
+    }
+
+    private companion object {
+        const val PATIENCE_NS = 30_000_000_000L
+        const val PAUSE_MS = 10L
+    }
+}

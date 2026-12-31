@@ -1,9 +1,11 @@
 # L'écoute hors ligne : garder de la musique du serveur sur le téléphone
 
 Règles arrêtées **avant le code**, comme celles de
-`docs/bibliotheque-unifiee.md`. **Rien n'est construit.** Chaque règle dit ce
-qu'on doit observer, pour pouvoir s'éprouver, et donne sa raison quand elle ne
-va pas de soi. Une règle qui change se change ici d'abord.
+`docs/bibliotheque-unifiee.md`. **HL1 est construit** (le magasin et le moteur,
+sans rien à l'écran) ; les autres lots ne le sont pas. Voir « Ce que HL1 a
+construit ». Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver,
+et donne sa raison quand elle ne va pas de soi. Une règle qui change se change
+ici d'abord.
 
 Les choix de produit ont été tranchés le 31/12/2026 : huit par le mainteneur,
 un retenu par défaut (Q4). Ils sont dans « Les décisions du 31/12 », et les
@@ -533,7 +535,7 @@ un test JVM qui échoue sans le code.
 
 | Lot | Contenu | Règles | Dépend de | Prouvé par |
 |---|---|---|---|---|
-| **HL1** Le magasin et le moteur | `hors_ligne.db`, second cache, téléchargement d'un original, résolveur à part, contrôle, causes d'échec, réconciliation, sauvegarde. Sans interface : livrable, mais invisible | HO2, HO6 à HO9, HO10 pour l'original, HO11, HO12, HO18, HO22, HO24, HO30 | rien | `MockWebServer` : coupure puis reprise, ticket renouvelé, empreinte changée, compte changé, taille fausse ; Robolectric : redémarrage, base recréée, reconstruction interrompue |
+| **HL1** Le magasin et le moteur (**construit**) | `hors_ligne.db`, second cache, téléchargement d'un original, résolveur à part, contrôle, causes d'échec, réconciliation, sauvegarde. Sans interface : livrable, mais invisible | HO2, HO6 à HO9, HO10 pour l'original, HO11, HO12, HO18, HO22, HO24, HO30 | rien | `MockWebServer` : coupure puis reprise, ticket renouvelé, empreinte changée, compte changé, taille fausse ; Robolectric : redémarrage, base recréée, reconstruction interrompue |
 | **HL2** La lecture | Marqueur, lecture sans amont, pochettes, paroles, titres sautés, écoutes | HO25 à HO29, HO35 pour la clé du cache de lecture | HL1 | Vraie chaîne Media3, serveur éteint : aucune requête ; deux comptes, un même identifiant, deux sons différents : le second ne reçoit jamais les octets du premier |
 | **HL3a** Le moteur en arrière-plan | Service, notification et sa pause, réveil, réseau, limite de place, causes d'arrêt. Sans geste ni écran : livrable, mais invisible | HO15 à HO17 et HO19 pour le moteur, HO20, HO21, HO23 | HL1 | Règles pures (causes, limite) ; Robolectric : le service s'arrête quand le réseau manque, la pause survit au redémarrage, un processus relancé en réseau facturé ne télécharge rien, service et travail ensemble ; durées et quotas sur l'appareil |
 | **HL3b** Les écrans et les comptes | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; à la déconnexion, les pistes du serveur qui suivent quittent la file ; `MockWebServer` : bibliothèque retirée, réponse en échec |
@@ -548,6 +550,62 @@ annoncé (HO28), au lieu d'arrêter la file. HL2 et HL3a sont indépendants. **H
 doit suivre HL3b de près** : jusque-là, un album ou une playlist gardés sont une
 photo du jour, et l'écran doit le dire. HL4, HL5 et HL6 sont indépendants.
 Ensuite, chacun dans son lot : favoris, artiste, podcasts, carte SD.
+
+## Ce que HL1 a construit
+
+Le code est dans `app/waveflow/horsligne`, la base dans
+`data/local/HorsLigneDatabase.kt`. `MoteurHorsLigne` est la seule porte : garder,
+retirer, réessayer, réveiller, observer, effacer un compte. **Dans
+l'application livrée, rien ne se télécharge** : aucun écran n'appelle le moteur,
+et son droit de partir (`RienNePart`) refuse tout. Tant que rien n'a été gardé,
+le démarrage regarde si la base et le dossier existent, et s'arrête là : ni
+fichier, ni requête.
+
+Aucune règle n'a changé. Voici ce qu'elles ne disaient pas, et que le code a
+tranché :
+
+- **La file d'attente n'est pas une table.** C'est la requête des pistes « en
+  attente », dans l'ordre des gestes puis de leur contenu (HO18) : une table à
+  part pourrait se désaccorder des gestes.
+- **Une piste naît sans fiche** : garder sans réseau retient le geste, et la
+  fiche se lit quand la piste peut partir. Dans un lot de 500 au plus, et sans
+  laisser une piste suivante passer devant.
+- **La clé porte le compte haché** (SHA-256), pas en clair : il contient
+  l'adresse du serveur, et Media3 écrit la clé dans le journal quand un
+  téléchargement échoue. `DownloadRequest.data`, qui n'est pas journalisé, le
+  garde en clair pour HO11.
+- **Certaines causes arrêtent toute la file jusqu'au réveil** : serveur
+  injoignable, 429, compte, stockage. Les pistes suivantes échoueraient de même,
+  une à une. Un transfert coupé n'arrête que la sienne, puisque le serveur venait
+  de répondre. « Introuvable » se compte comme une erreur du serveur.
+- **Après une copie de mauvaise taille, la fiche se relit** : c'est peut-être la
+  taille annoncée qui était fausse.
+- **Une version changée fait repartir la piste aussitôt, une seule fois par
+  réveil** (HO24).
+- **Une réponse finie avant sa longueur annoncée compte comme une coupure**, et
+  se reprend à l'octet atteint ; sans cela le cache consignerait une longueur
+  fausse, et tout serait à refaire.
+- **La réconciliation mesure les fichiers eux-mêmes** : le cache s'en tient à la
+  longueur de son index, et ne verrait pas un fichier tronqué (HO11).
+
+Trois faits de Media3 1.11.1 s'ajoutent aux six limites du tableau, lus dans les
+sources :
+
+- `DownloadManager` ne rattrape que les `IOException` en lisant son index : une
+  seule ligne abîmée ferait tomber l'application à chaque démarrage.
+  `IndexTolerant` la saute ;
+- `SimpleCache` ne lève pas quand son index ne s'ouvre pas, il se dit vide. Il
+  faut le lui demander (`checkInitialization`) avant de réconcilier, sinon tout
+  passerait pour perdu ;
+- `CacheDataSource` écrit dans l'index l'adresse d'où viennent les octets quand
+  elle diffère de celle demandée : le ticket et l'adresse du serveur. La source
+  des téléchargements lui rend donc le marqueur.
+
+**Ce qui attend HL3a** : donner un vrai `DroitDePartir`, décidé piste par piste,
+et appeler `reveiller()`. Le moteur ne lit ni le réseau ni la place, et ne se
+réveille seul qu'au démarrage et quand la session change. **Ce qui attend
+HL3b** : `effacerLeCompte` est prêt et éprouvé, mais « Se déconnecter et effacer
+ses données » ne l'appelle pas encore (HO34).
 
 ## Ce qui reste à essayer
 

@@ -1,0 +1,626 @@
+package app.waveflow.horsligne
+
+import android.content.Context
+import android.database.sqlite.SQLiteException
+import android.util.Log
+import androidx.annotation.VisibleForTesting
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
+import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadManager
+import app.waveflow.data.local.EtatDePiste
+import app.waveflow.data.local.GesteEntity
+import app.waveflow.data.local.HorsLigneDao
+import app.waveflow.data.local.HorsLigneDatabase
+import app.waveflow.data.local.MarqueEntity
+import app.waveflow.data.local.PisteGardeeEntity
+import app.waveflow.data.local.SorteDeGeste
+import app.waveflow.data.local.etatLu
+import app.waveflow.data.remote.ServerHttp
+import app.waveflow.data.remote.ServerSessionRepository
+import app.waveflow.model.StreamRendering
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.UUID
+
+/**
+ * La musique gardée sur le téléphone : retient les gestes, télécharge les
+ * pistes, les contrôle et les réconcilie (HO2, HO6 à HO12, HO18, HO22, HO24 et
+ * HO30 de `docs/hors-ligne.md`).
+ *
+ * La file d'attente est dans `hors_ligne.db` ; Media3 ne reçoit que les pistes
+ * qui peuvent partir tout de suite, [ENSEMBLE] au plus (HO18). [droit] dit
+ * lesquelles.
+ *
+ * Tout ce qui change une ligne passe sous [verrou] : un geste, un retrait, la
+ * fin d'un téléchargement. Media3 rend ses nouvelles en différé, et chacune
+ * relit donc la ligne avant d'agir. Sous ce verrou, le moteur ne demande jamais
+ * rien au serveur ni à la session qui puisse attendre : l'effacement d'un
+ * compte s'appelle sous le verrou de la session (D8 ter de
+ * `docs/donnees-personnelles.md`), et les deux s'attendraient l'un l'autre.
+ *
+ * @param principal le fil de `DownloadManager`, qui n'en admet qu'un.
+ * @param relances combien de fois Media3 retente tout de suite une panne avant
+ *   de nous la rendre, en une dizaine de secondes ; un test n'attend pas autant.
+ */
+@Suppress("TooManyFunctions") // Une fonction par geste et par nouvelle, toutes sous le même verrou.
+class MoteurHorsLigne(
+    context: Context,
+    http: ServerHttp,
+    private val session: ServerSessionRepository,
+    private val droit: DroitDePartir = RienNePart,
+    private val principal: CoroutineDispatcher = Dispatchers.Main,
+    private val relances: Int = DownloadManager.DEFAULT_MIN_RETRY_COUNT,
+) {
+    private val context = context.applicationContext
+    private val serveur = ServeurHorsLigne(http, session)
+    private val verrou = Mutex()
+    private val ouverture = MutableStateFlow<Ouverture>(Ouverture.EnCours)
+    private val nouvelles = Channel<Nouvelle>(Channel.UNLIMITED)
+
+    // Lus et écrits sous [verrou] seulement.
+
+    /** Les pistes qui ont échoué, et n'essaient plus avant le prochain réveil (HO22). */
+    private val attendentUnReveil = mutableSetOf<Long>()
+
+    /** Celles dont la version a déjà changé depuis le dernier réveil. */
+    private val versionsChangees = mutableSetOf<Long>()
+
+    /** Une panne qui vaut pour toutes les pistes : la file attend le prochain réveil. */
+    private var fileArretee = false
+
+    /** Une lecture de fiches est en route. */
+    private var lectureEnRoute = false
+
+    private sealed interface Ouverture {
+        /** Le démarrage n'a pas fini son contrôle. */
+        data object EnCours : Ouverture
+
+        /** Rien n'a jamais été gardé : ni base ni dossier, et rien n'est créé pour le savoir. */
+        data object Vide : Ouverture
+
+        data object Impossible : Ouverture
+
+        class Prete(val base: HorsLigneDatabase, val magasin: MagasinHorsLigne) : Ouverture {
+            val dao: HorsLigneDao = base.horsLigneDao()
+
+            /** Créé au premier besoin, puis gardé. Écrit sous [verrou]. */
+            @Volatile
+            var gestionnaire: DownloadManager? = null
+        }
+    }
+
+    /** Ce qui arrive au moteur du dehors, traité dans l'ordre par [tourner]. */
+    private sealed interface Nouvelle {
+        data object Reveil : Nouvelle
+
+        data object DroitChange : Nouvelle
+
+        /** Un téléchargement a fini ; [echec] est nul s'il a réussi. */
+        class Fini(val cle: String, val remise: String?, val reussi: Boolean, val echec: Exception?) : Nouvelle
+
+        /** Les fiches de [lignes] sont arrivées, ou [panne] dit pourquoi non. */
+        class Fiches(
+            val lignes: List<PisteGardeeEntity>,
+            val versions: Map<String, VersionDuServeur>,
+            val panne: RaisonDEchec?,
+        ) : Nouvelle
+    }
+
+    // Ce que les écrans et la lecture demandent
+
+    /**
+     * Garde ce que désigne [geste], sans rien demander au réseau : le geste est
+     * retenu, et ses pistes partiront quand elles en auront le droit.
+     *
+     * Le compte est comparé à la session sous [verrou], que prend aussi
+     * [effacerLeCompte] : un geste fait pendant une déconnexion qui efface ne
+     * peut pas s'écrire après l'effacement.
+     *
+     * @param pistes les pistes du serveur, dans l'ordre de l'album ou de la
+     *   playlist, doublons compris.
+     */
+    suspend fun garder(compte: String, geste: Geste, pistes: List<String>): SuiteDuGeste =
+        sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
+            if (session.designee()?.compte != compte) return@sousLeVerrou SuiteDuGeste.AUTRE_COMPTE
+            val prete = ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
+            val _ = prete.dao.garder(
+                GesteEntity(
+                    compte = compte,
+                    sorte = geste.sorte.name,
+                    cibleId = geste.cible,
+                    titre = geste.titre,
+                    artiste = geste.artiste,
+                    pochette = geste.pochette,
+                    faitLeMs = System.currentTimeMillis(),
+                ),
+                pistes,
+                rendu = StreamRendering.FORMAT_ORIGINAL,
+            )
+            replanifier()
+            SuiteDuGeste.FAIT
+        }
+
+    /**
+     * Défait un geste. Les pistes que plus aucun autre ne demande quittent la
+     * base, puis leurs octets s'effacent : un processus tué entre les deux
+     * laisse des fichiers sans fiche, que le démarrage suivant efface (HO11).
+     */
+    suspend fun retirer(compte: String, sorte: SorteDeGeste, cible: String): SuiteDuGeste =
+        sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
+            val prete = when (ouverture.value) {
+                Ouverture.Vide -> return@sousLeVerrou SuiteDuGeste.FAIT
+                else -> ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
+            }
+            oublier(prete, prete.dao.retirer(compte, sorte.name, cible))
+            replanifier()
+            SuiteDuGeste.FAIT
+        }
+
+    /** Remet en attente une piste en échec : « Réessayer » (HO22). */
+    suspend fun reessayer(compte: String, piste: String): SuiteDuGeste =
+        sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
+            val prete = ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
+            prete.dao.pistesDe(compte, piste).filter { it.etatLu == EtatDePiste.ECHEC }.forEach {
+                prete.dao.modifier(it.copy(etat = EtatDePiste.EN_ATTENTE.name, cause = null, essais = 0))
+                attendentUnReveil -= it.id
+                versionsChangees -= it.id
+            }
+            fileArretee = false
+            replanifier()
+            SuiteDuGeste.FAIT
+        }
+
+    /**
+     * Efface tout ce que [compte] garde, en deux temps comme [retirer].
+     *
+     * S'appelle quand sa session est fermée, sous le verrou de la session au
+     * besoin.
+     *
+     * @throws IOException si la musique gardée ne s'ouvre ou ne s'écrit pas :
+     *   rien n'est effacé, et l'effacement reste à reprendre.
+     */
+    suspend fun effacerLeCompte(compte: String) {
+        val fait = sousLeVerrou(siImpossible = false) {
+            if (ouverture.value == Ouverture.EnCours && !dejaUtilise()) return@sousLeVerrou true
+            if (ouverture.value == Ouverture.Vide) return@sousLeVerrou true
+            val prete = ouvrir() ?: return@sousLeVerrou false
+            oublier(prete, prete.dao.effacerLeCompte(compte))
+            true
+        }
+        if (!fait) throw IOException("Musique gardée non effacée")
+    }
+
+    /**
+     * Retente ce qui attend : le réseau est revenu, un travail de fond
+     * commence, l'application s'ouvre (HO22). N'attend rien.
+     */
+    fun reveiller() {
+        val _ = nouvelles.trySend(Nouvelle.Reveil)
+    }
+
+    /** La musique gardée de [compte], au fil de ses changements. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observer(compte: String): Flow<EtatHorsLigne> = ouverture.flatMapLatest { ouverte ->
+        when (ouverte) {
+            Ouverture.EnCours -> flowOf(EtatHorsLigne.Verification)
+            Ouverture.Vide -> flowOf(EtatHorsLigne.Pret(emptyList(), emptyList()))
+            Ouverture.Impossible -> flowOf(EtatHorsLigne.Indisponible)
+            is Ouverture.Prete -> combine(
+                ouverte.dao.observerGestes(compte),
+                ouverte.dao.observerContenus(compte),
+                ouverte.dao.observerPistes(compte),
+            ) { gestes, contenus, pistes ->
+                val parGeste = contenus.groupBy({ it.gesteId }, { it.pisteId })
+                EtatHorsLigne.Pret(gestes.map { GesteGarde(it, parGeste[it.id].orEmpty()) }, pistes)
+            }.catch<EtatHorsLigne> { panne ->
+                if (panne !is SQLiteException) throw panne
+                Log.w(TAG, "Musique gardée illisible", panne)
+                emit(EtatHorsLigne.Indisponible)
+            }
+        }
+    }
+
+    /**
+     * La copie entière de [piste], si [compte] en garde une ; `null` tant que
+     * le contrôle du démarrage n'est pas fini. Ses octets sont dans [cache],
+     * sous sa [PisteGardeeEntity.cle].
+     */
+    suspend fun copieGardee(compte: String, piste: String): PisteGardeeEntity? {
+        val prete = ouverture.value as? Ouverture.Prete ?: return null
+        return try {
+            prete.dao.pistesDe(compte, piste).lastOrNull { it.etatLu == EtatDePiste.GARDEE }
+        } catch (panne: SQLiteException) {
+            Log.w(TAG, "Copie gardée illisible", panne)
+            null
+        }
+    }
+
+    /** Les octets gardés ; `null` tant que le contrôle du démarrage n'est pas fini. */
+    val cache: Cache? get() = (ouverture.value as? Ouverture.Prete)?.magasin?.cache
+
+    // La vie du moteur
+
+    /**
+     * Contrôle ce qui est gardé, puis suit les téléchargements, la session et
+     * le droit de partir, pour la vie du processus. Si rien n'a jamais été
+     * gardé, rien ne s'ouvre et rien ne se crée.
+     */
+    suspend fun tourner() = coroutineScope {
+        sousLeVerrou(siImpossible = Unit) { demarrer() }
+        launch {
+            session.session.map { session.designee() }.distinctUntilChanged().collect { reveiller() }
+        }
+        launch { droit.changements.collect { nouvelles.trySend(Nouvelle.DroitChange) } }
+        for (nouvelle in nouvelles) {
+            sousLeVerrou(siImpossible = Unit) { traiter(nouvelle, portee = this@coroutineScope) }
+        }
+    }
+
+    private suspend fun demarrer() {
+        if (ouverture.value != Ouverture.EnCours) return
+        if (dejaUtilise()) {
+            val _ = ouvrir()
+        } else {
+            ouverture.value = Ouverture.Vide
+        }
+    }
+
+    private suspend fun dejaUtilise(): Boolean = withContext(Dispatchers.IO) {
+        context.getDatabasePath(HorsLigneDatabase.NAME).exists() || MagasinHorsLigne.dossier(context).exists()
+    }
+
+    /**
+     * Le magasin et la base, contrôlés ; `null` s'ils ne s'ouvrent pas. Un
+     * échec se retente au prochain appel : le disque a pu se libérer.
+     */
+    private suspend fun ouvrir(): Ouverture.Prete? {
+        (ouverture.value as? Ouverture.Prete)?.let { return it }
+        // Commencée, l'ouverture va au bout : annulée au milieu, elle
+        // laisserait un cache ouvert que plus personne ne tient, et le dossier
+        // refuserait de s'ouvrir jusqu'à la mort du processus.
+        return withContext(NonCancellable + Dispatchers.IO) {
+            val base = HorsLigneDatabase.build(context)
+            var magasin: MagasinHorsLigne? = null
+            try {
+                // La base d'abord : si elle ne s'ouvre pas, le cache n'a pas à l'être.
+                val _ = base.horsLigneDao().marquee(MarqueEntity.RECONSTRUCTION_FINIE)
+                magasin = MagasinHorsLigne.ouvrir(context)
+                Reconciliation(base.horsLigneDao(), magasin).faire()
+                Ouverture.Prete(base, magasin)
+            } catch (panne: Exception) {
+                Log.w(TAG, "Musique gardée non ouverte, rien n'est effacé", panne)
+                magasin?.fermer()
+                base.close()
+                null
+            }.also { ouverture.value = it ?: Ouverture.Impossible }
+        }
+    }
+
+    private suspend fun traiter(nouvelle: Nouvelle, portee: CoroutineScope) {
+        if (nouvelle is Nouvelle.Fiches) lectureEnRoute = false
+        val prete = when (ouverture.value) {
+            Ouverture.Vide, Ouverture.EnCours -> return
+            else -> ouvrir() ?: return
+        }
+        when (nouvelle) {
+            Nouvelle.DroitChange -> Unit
+            Nouvelle.Reveil -> {
+                attendentUnReveil.clear()
+                versionsChangees.clear()
+                fileArretee = false
+            }
+            is Nouvelle.Fini -> finir(prete, nouvelle)
+            is Nouvelle.Fiches -> ranger(prete, nouvelle)
+        }
+        planifier(prete, portee)
+    }
+
+    // La file
+
+    /** Laisse [tourner] reprendre la file : le geste qui l'appelle est écrit, et n'attend pas Media3. */
+    private fun replanifier() {
+        val _ = nouvelles.trySend(Nouvelle.DroitChange)
+    }
+
+    /**
+     * Arrête ce qui a perdu son droit, puis remet à Media3 les premières pistes
+     * de la file qui l'ont, dans la limite de [ENSEMBLE].
+     */
+    private suspend fun planifier(prete: Ouverture.Prete, portee: CoroutineScope) {
+        val compte = session.designee()?.compte
+        val (gardent, perdent) = prete.dao.enCours().partition { it.compte == compte && droit.accorde(it) }
+        perdent.forEach { suspendre(prete, it) }
+        if (compte == null || fileArretee) return
+        var places = ENSEMBLE - gardent.size
+        var rang = 0
+        while (places > 0) {
+            // Chaque remise ôte une ligne de la file : la page suivante
+            // commence plus tôt d'autant.
+            val page = prete.dao.enAttente(compte, PAGE, rang)
+            for (piste in page) {
+                rang++
+                if (places == 0 || piste.id in attendentUnReveil || !droit.accorde(piste)) continue
+                if (piste.cle == null) {
+                    // L'ordre des gestes tient : on attend sa fiche plutôt que
+                    // de laisser passer les suivantes.
+                    demanderLesFiches(prete, compte, portee)
+                    return
+                }
+                if (remettre(prete, piste)) {
+                    places--
+                    rang--
+                }
+            }
+            if (page.size < PAGE) return
+        }
+    }
+
+    /** @return faux si la ligne ne dit pas de quoi la demander : elle n'est pas partie. */
+    private suspend fun remettre(prete: Ouverture.Prete, piste: PisteGardeeEntity): Boolean {
+        val remise = UUID.randomUUID().toString()
+        val demande = piste.demande(remise)
+        if (demande == null) {
+            noter(prete, piste, RaisonDEchec.INATTENDUE)
+            return false
+        }
+        // La base d'abord : tuée entre les deux, l'application retrouve une
+        // piste en cours que Media3 ne connaît pas, et la remet en attente.
+        prete.dao.modifier(piste.copy(etat = EtatDePiste.EN_COURS.name, cause = null, remise = remise))
+        val gestionnaire = gestionnaire(prete)
+        withContext(principal) { gestionnaire.addDownload(demande.pourMedia3()) }
+        return true
+    }
+
+    private suspend fun suspendre(prete: Ouverture.Prete, piste: PisteGardeeEntity) {
+        prete.dao.modifier(piste.copy(etat = EtatDePiste.EN_ATTENTE.name))
+        val cle = piste.cle ?: return
+        prete.gestionnaire?.let { withContext(principal) { it.setStopReason(cle, ARRETEE) } }
+    }
+
+    /**
+     * Lit les fiches des premières pistes qui n'en ont pas, hors du verrou :
+     * un geste ou un retrait n'attend pas le serveur. La réponse revient par
+     * [nouvelles].
+     */
+    private suspend fun demanderLesFiches(prete: Ouverture.Prete, compte: String, portee: CoroutineScope) {
+        if (lectureEnRoute) return
+        val lignes = prete.dao.enAttente(compte, FICHES_PAR_LECTURE, rang = 0)
+            .filter { it.cle == null && it.id !in attendentUnReveil }
+        lectureEnRoute = true
+        portee.launch {
+            val reponse = try {
+                Nouvelle.Fiches(lignes, serveur.versions(compte, lignes.map { it.pisteId }.distinct()), panne = null)
+            } catch (annule: CancellationException) {
+                throw annule
+            } catch (panne: Exception) {
+                Nouvelle.Fiches(lignes, emptyMap(), raisonDe(panne))
+            }
+            nouvelles.send(reponse)
+        }
+    }
+
+    /** Une ligne relue ici a pu être retirée, ou servie, pendant la lecture. */
+    private suspend fun ranger(prete: Ouverture.Prete, fiches: Nouvelle.Fiches) {
+        for (lue in fiches.lignes) {
+            val ligne = prete.dao.piste(lue.id)?.takeIf { it.cle == null } ?: continue
+            val version = fiches.versions[ligne.pisteId]
+            if (version == null) {
+                noter(prete, ligne, fiches.panne ?: RaisonDEchec.INTROUVABLE)
+            } else {
+                prete.dao.modifier(ligne.avec(version).copy(cause = null))
+            }
+        }
+    }
+
+    // Les fins de téléchargement
+
+    private suspend fun finir(prete: Ouverture.Prete, fin: Nouvelle.Fini) {
+        // Absente : retirée pendant le téléchargement ou son contrôle. D'une
+        // autre remise : retirée puis gardée de nouveau, ou déjà relancée.
+        val ligne = prete.dao.pisteParCle(fin.cle)?.takeIf { it.remise == fin.remise } ?: return
+        if (fin.reussi) {
+            controler(prete, ligne)
+        } else if (ligne.etatLu == EtatDePiste.EN_COURS) {
+            val refus = fin.echec as? RefusDeTelechargement
+            if (refus?.version != null) {
+                changerDeVersion(prete, ligne, refus.version)
+            } else {
+                noter(prete, ligne, raisonDe(fin.echec))
+            }
+        }
+    }
+
+    /** « Gardée » ne se dit qu'une fois la taille contrôlée (HO10). */
+    private suspend fun controler(prete: Ouverture.Prete, ligne: PisteGardeeEntity) {
+        val entiere = withContext(Dispatchers.IO) {
+            val cle = ligne.cle
+            val taille = ligne.taille
+            cle != null && taille != null && prete.magasin.estEntiere(cle, taille)
+        }
+        if (entiere) {
+            prete.dao.modifier(ligne.copy(etat = EtatDePiste.GARDEE.name, cause = null, essais = 0))
+            // Le réseau, le serveur et le disque répondent : la file reprend.
+            fileArretee = false
+        } else {
+            effacerLesOctets(prete, listOf(ligne))
+            // La fiche se relit avant l'essai suivant : c'est peut-être sa
+            // taille qui était fausse.
+            noter(prete, ligne.copy(empreinte = null, taille = null, cle = null), RaisonDEchec.COPIE_INCOMPLETE)
+        }
+    }
+
+    /**
+     * Le fichier a changé sur le serveur : son début déjà reçu s'efface, et la
+     * piste repart sous sa nouvelle clé (HO24). Une seule fois par réveil : un
+     * serveur qui change d'avis à chaque réponse ne la fait pas tourner sans
+     * fin.
+     */
+    private suspend fun changerDeVersion(prete: Ouverture.Prete, ligne: PisteGardeeEntity, version: VersionDuServeur) {
+        prete.dao.modifier(
+            ligne.avec(version).copy(
+                etat = EtatDePiste.EN_ATTENTE.name,
+                cause = RaisonDEchec.VERSION_CHANGEE.name,
+                remise = null,
+            ),
+        )
+        effacerLesOctets(prete, listOf(ligne))
+        if (!versionsChangees.add(ligne.id)) attendentUnReveil += ligne.id
+    }
+
+    /** Garde la cause d'un échec, et décide s'il y aura un autre essai (HO22). */
+    private suspend fun noter(prete: Ouverture.Prete, ligne: PisteGardeeEntity, raison: RaisonDEchec) {
+        val essais = if (raison.comptee) ligne.essais + 1 else ligne.essais
+        val etat = if (raison.comptee && essais >= RaisonDEchec.ESSAIS_AU_PLUS) {
+            EtatDePiste.ECHEC
+        } else {
+            EtatDePiste.EN_ATTENTE
+        }
+        prete.dao.modifier(ligne.copy(etat = etat.name, cause = raison.name, essais = essais))
+        attendentUnReveil += ligne.id
+        if (raison.arreteLaFile) fileArretee = true
+    }
+
+    // Les octets
+
+    private suspend fun oublier(prete: Ouverture.Prete, lignes: List<PisteGardeeEntity>) {
+        lignes.forEach {
+            attendentUnReveil -= it.id
+            versionsChangees -= it.id
+        }
+        effacerLesOctets(prete, lignes)
+    }
+
+    /**
+     * Efface les octets de [lignes]. Media3 s'en charge s'il tourne : lui seul
+     * sait arrêter d'abord un téléchargement en cours.
+     */
+    private suspend fun effacerLesOctets(prete: Ouverture.Prete, lignes: List<PisteGardeeEntity>) {
+        val cles = lignes.mapNotNull { it.cle }
+        val gestionnaire = prete.gestionnaire
+        if (gestionnaire == null) {
+            withContext(Dispatchers.IO) { cles.forEach(prete.magasin::effacer) }
+        } else {
+            withContext(principal) { cles.forEach(gestionnaire::removeDownload) }
+        }
+    }
+
+    /**
+     * Le `DownloadManager`, créé à la première remise.
+     *
+     * Il reprend de lui-même ce que le processus précédent n'a pas fini. Or
+     * c'est [droit] qui décide, piste par piste : tout est donc arrêté avant
+     * d'être mis en route, et chaque remise lève l'arrêt de la sienne.
+     */
+    private suspend fun gestionnaire(prete: Ouverture.Prete): DownloadManager = prete.gestionnaire
+        ?: withContext(principal + NonCancellable) {
+            DownloadManager(
+                context,
+                prete.magasin.index,
+                DefaultDownloaderFactory(copieur(prete), Runnable::run),
+            ).apply {
+                maxParallelDownloads = ENSEMBLE
+                minRetryCount = relances
+                addListener(Ecouteur())
+                setStopReason(/* id = */ null, ARRETEE)
+                resumeDownloads()
+                prete.gestionnaire = this
+            }
+        }
+
+    private fun copieur(prete: Ouverture.Prete): CacheDataSource.Factory {
+        val reseau = DefaultHttpDataSource.Factory()
+        return CacheDataSource.Factory()
+            .setCache(prete.magasin.cache)
+            .setUpstreamDataSourceFactory(
+                DataSource.Factory { SourceDesTelechargements(prete.dao, serveur, reseau.createDataSource()) },
+            )
+    }
+
+    /** Sur le fil principal : ne fait que transmettre, [tourner] agit. */
+    private inner class Ecouteur : DownloadManager.Listener {
+        override fun onDownloadChanged(
+            downloadManager: DownloadManager,
+            download: Download,
+            finalException: Exception?,
+        ) {
+            if (!download.isTerminalState) return
+            val _ = nouvelles.trySend(
+                Nouvelle.Fini(
+                    cle = download.request.id,
+                    remise = DemandeDeTelechargement.lire(download.request.data)?.remise,
+                    reussi = download.state == Download.STATE_COMPLETED,
+                    echec = finalException,
+                ),
+            )
+        }
+    }
+
+    /**
+     * Fait [bloc] sous [verrou]. Une panne, du disque d'abord, ne fait tomber ni
+     * l'application ni la boucle : [bloc] rend [siImpossible], et le prochain
+     * réveil reprend.
+     */
+    private suspend fun <T> sousLeVerrou(siImpossible: T, bloc: suspend () -> T): T = verrou.withLock {
+        try {
+            bloc()
+        } catch (annule: CancellationException) {
+            throw annule
+        } catch (panne: Exception) {
+            Log.w(TAG, "Musique gardée non lue ou non écrite", panne)
+            siImpossible
+        }
+    }
+
+    /**
+     * Rend ce que le moteur tient : un test qui rouvre les mêmes fichiers
+     * remplace ainsi la mort du processus. L'application ne l'appelle pas.
+     */
+    @VisibleForTesting
+    internal suspend fun fermer() = verrou.withLock {
+        val prete = ouverture.value as? Ouverture.Prete ?: return@withLock
+        prete.gestionnaire?.let { withContext(principal) { it.release() } }
+        withContext(Dispatchers.IO) {
+            prete.magasin.fermer()
+            prete.base.close()
+        }
+        ouverture.value = Ouverture.EnCours
+    }
+
+    private companion object {
+        const val TAG = "MoteurHorsLigne"
+
+        /** HO18. */
+        const val ENSEMBLE = 2
+
+        const val PAGE = 100
+
+        /** Le plus que `catalog/lookup` accepte d'un coup. */
+        const val FICHES_PAR_LECTURE = 500
+
+        /** La raison d'arrêt donnée à Media3. Il n'en retient qu'une : les vraies sont chez nous (HO23). */
+        const val ARRETEE = 1
+    }
+}
