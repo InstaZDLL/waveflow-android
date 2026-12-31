@@ -338,7 +338,10 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
         assertEquals(EtatDePiste.EN_COURS, piste("t2").etatLu)
         refusNote.countDown()
         attendreGardees("t2")
-        laisserPasser()
+        // Le moteur note la réussite et reprend la file sous un même verrou, que
+        // ce geste sans objet attend : la file a donc fini de se décider.
+        assertEquals(SuiteDuGeste.FAIT, retirer(cible = "inconnu"))
+        assertEquals(EtatDePiste.EN_ATTENTE, piste("t3").etatLu)
         assertEquals(0, serveur.appels.count { "ticket t3" in it })
 
         serveur.avant = { null }
