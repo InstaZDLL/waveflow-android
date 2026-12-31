@@ -1,6 +1,7 @@
 package app.waveflow.data.remote
 
 import app.waveflow.model.RemoteAlbum
+import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeCatalogApi
 import app.waveflow.testing.FakeServerApi
@@ -42,28 +43,32 @@ class CatalogRepositoryTest {
         val catalog = FakeCatalogApi()
         val repository = CatalogRepository(catalog, connectedSessionRepository())
 
-        repository.albums(offset = 10, limit = 20)
+        repository.album("alb-1")
 
         assertEquals("https://musique.test", catalog.lastServerUrl)
         assertEquals("wfa_stocke", catalog.lastAccessToken)
-        assertEquals(10 to 20, catalog.lastPage)
     }
 
     @Test
-    fun `les fiches d'une liste se rangent avec le nombre d'effacements lu avant la requete`() = runTest {
+    fun `les fiches d'un album se rangent avec le nombre d'effacements lu avant la requete`() = runTest {
         var effacements = 0
         val ranges = mutableListOf<Pair<String, Int>>()
         // « Se déconnecter et effacer », puis la reconnexion au même compte,
-        // pendant que la liste est en vol.
+        // pendant que l'album est en vol.
         val catalog = object : CatalogApi by FakeCatalogApi() {
-            override suspend fun albums(
-                serverUrl: String,
-                accessToken: String,
-                offset: Int,
-                limit: Int,
-            ): List<RemoteAlbum> {
+            override suspend fun album(serverUrl: String, accessToken: String, albumId: String): RemoteAlbumDetail {
                 effacements++
-                return listOf(RemoteAlbum("a1", "Aube", artist = null, artistId = null, year = null, artworkUri = null))
+                return RemoteAlbumDetail(
+                    album = RemoteAlbum(
+                        albumId,
+                        "Aube",
+                        artist = null,
+                        artistId = null,
+                        year = null,
+                        artworkUri = null,
+                    ),
+                    songs = emptyList(),
+                )
             }
         }
         val repository = CatalogRepository(
@@ -73,7 +78,7 @@ class CatalogRepositoryTest {
             rangerLesFiches = { compte, effacement, _ -> ranges += compte to effacement },
         )
 
-        repository.albums(0)
+        repository.album("alb-1")
 
         // La relève compare ce nombre au sien, et jette les fiches.
         assertEquals(listOf(cleDuCompte("https://musique.test", "admin") to 0), ranges)
@@ -92,7 +97,7 @@ class CatalogRepositoryTest {
             ),
         )
 
-        val error = runCatching { repository.albums(0) }.exceptionOrNull()
+        val error = runCatching { repository.album("alb-1") }.exceptionOrNull()
 
         assertTrue(error is ServerException.Unauthorized)
         assertEquals(0, catalog.calls)
@@ -107,7 +112,7 @@ class CatalogRepositoryTest {
         val serverApi = FakeServerApi()
         val repository = CatalogRepository(catalog, connectedSessionRepository(serverApi))
 
-        repository.albums(0)
+        repository.album("alb-1")
 
         assertEquals("deux appels : le refusé, puis celui d'après", 2, catalog.calls)
         assertEquals(1, serverApi.refreshCalls)
@@ -119,7 +124,7 @@ class CatalogRepositoryTest {
         val catalog = FakeCatalogApi(failuresBeforeSuccess = Int.MAX_VALUE)
         val repository = CatalogRepository(catalog, connectedSessionRepository())
 
-        val error = runCatching { repository.albums(0) }.exceptionOrNull()
+        val error = runCatching { repository.album("alb-1") }.exceptionOrNull()
 
         assertTrue(error is ServerException.Unauthorized)
         assertEquals(2, catalog.calls)
@@ -172,7 +177,7 @@ class CatalogRepositoryTest {
         val serverApi = FakeServerApi()
         val repository = CatalogRepository(catalog, connectedSessionRepository(serverApi))
 
-        val error = runCatching { repository.albums(0) }.exceptionOrNull()
+        val error = runCatching { repository.album("alb-1") }.exceptionOrNull()
 
         assertTrue(error is ServerException.Unreachable)
         assertEquals("rien à renouveler", 0, serverApi.refreshCalls)

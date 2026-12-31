@@ -8,8 +8,10 @@ import android.provider.MediaStore
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -147,6 +149,44 @@ class SansPermissionShellTest {
         assertEquals("le scan ne part pas", 0, observateurs.size)
         assertEquals("le lecteur ne se lie pas", 0, shadowOf(app).boundServiceConnections.size)
     }
+
+    /** Le catalogue se parcourt dans la bibliothèque : c'est elle qu'une page du serveur retrouve (U23). */
+    @Test
+    fun `une page du serveur ouverte depuis la bibliotheque y revient`() {
+        surUnReseauLibre()
+        runBlocking {
+            (app as WaveFlowApp).container.serverSessionRepository
+                .connect(server.url("/").toString().trimEnd('/'), "alice", "secret")
+        }
+        activite = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
+        attendre(hasText("Bibliothèque") and hasClickAction())
+        compose.onNode(hasText("Bibliothèque") and hasClickAction()).performClick()
+
+        attendre(hasText("Albums") and estUnOnglet)
+        compose.onNode(hasText("Albums") and estUnOnglet).performClick()
+        attendre(hasText("Album a-b1"))
+        compose.onNodeWithText("Album a-b1").performClick()
+        attendre(hasText("Titre b1-t00000"))
+        compose.onNodeWithContentDescription("Retour").performClick()
+        attendre(hasText("Albums") and estUnOnglet and isSelected())
+        assertEquals(true, present("Album a-b1"))
+
+        // D'un artiste à son album, puis page par page jusqu'aux artistes.
+        compose.onNode(hasText("Artistes") and estUnOnglet).performClick()
+        attendre(hasText("Artiste p-b1"))
+        compose.onNodeWithText("Artiste p-b1").performClick()
+        attendre(hasText("Album a-b1"))
+        compose.onNodeWithText("Album a-b1").performClick()
+        attendre(hasText("Titre b1-t00000"))
+        compose.onNodeWithContentDescription("Retour").performClick()
+        attendre(hasText("Album a-b1"))
+        compose.onNodeWithContentDescription("Retour").performClick()
+        attendre(hasText("Artistes") and estUnOnglet and isSelected())
+        assertEquals(true, present("Artiste p-b1"))
+    }
+
+    private fun attendre(matcher: SemanticsMatcher) =
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
 
     private companion object {
         const val TIMEOUT_MS = 10_000L

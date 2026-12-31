@@ -1,16 +1,15 @@
 package app.waveflow.ui.server.catalog
 
-import app.waveflow.data.remote.CATALOG_PAGE_SIZE
 import app.waveflow.data.remote.CatalogRepository
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.model.RadioStation
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.ServerSession
+import app.waveflow.testing.CatalogueParCompte
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.MainDispatcherRule
-import app.waveflow.testing.PagingCatalogApi
 import app.waveflow.testing.changerDeCompte
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,7 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * Le parcours paginé du catalogue.
+ * Les détails et les radios du serveur, à travers la session.
  *
  * Robolectric parce que le ViewModel journalise les échecs inattendus par
  * `android.util.Log`.
@@ -66,7 +65,7 @@ class CatalogViewModelTest {
      * suivent la même session, celle de [depot] (par défaut, [sessions]).
      */
     private suspend fun viewModel(
-        catalog: PagingCatalogApi,
+        catalog: CatalogueParCompte,
         depot: ServerSessionRepository? = null,
     ): CatalogViewModel {
         val sessions = depot ?: sessions()
@@ -83,161 +82,14 @@ class CatalogViewModelTest {
             RemoteAlbum("id-$it", titre, "Aurore", "artiste-1", null, null)
         }
 
-    /** Chaque compte a son catalogue : trois albums, à son nom. */
-    private fun catalogueParCompte() =
-        PagingCatalogApi(albumsOf = { serverUrl, accessToken -> albums(3, "$serverUrl $accessToken") })
+    /** Chaque compte a ses albums et ses radios, à son nom. */
+    private fun catalogueParCompte() = CatalogueParCompte(
+        albumsOf = { serverUrl, accessToken -> albums(3, "$serverUrl $accessToken") },
+        radiosOf = radiosParCompte(),
+    )
 
     @Test
-    fun `une session ouverte declenche la premiere page`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            val catalog = PagingCatalogApi(albums = albums(3))
-            val viewModel = viewModel(catalog)
-            advanceUntilIdle()
-
-            val state = viewModel.albums.value
-            assertEquals(3, state.items.size)
-            assertFalse(state.isLoading)
-            // Une page plus courte que demandée : il n'y a rien après.
-            assertTrue(state.endReached)
-        }
-
-    @Test
-    fun `une page pleine n'est pas prise pour la derniere`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            val catalog = PagingCatalogApi(albums = albums(CATALOG_PAGE_SIZE))
-            val viewModel = viewModel(catalog)
-            advanceUntilIdle()
-
-            assertFalse(viewModel.albums.value.endReached)
-        }
-
-    @Test
-    fun `la page suivante s'ajoute a la precedente sans la remplacer`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            val catalog = PagingCatalogApi(albums = albums(CATALOG_PAGE_SIZE + 3))
-            val viewModel = viewModel(catalog)
-            advanceUntilIdle()
-
-            viewModel.loadMoreAlbums()
-            advanceUntilIdle()
-
-            val state = viewModel.albums.value
-            assertEquals(CATALOG_PAGE_SIZE + 3, state.items.size)
-            assertEquals("Album 1", state.items.first().title)
-            assertTrue(state.endReached)
-            assertEquals("deux pages, deux appels", 2, catalog.albumCalls)
-        }
-
-    @Test
-    fun `arrive au bout on cesse de redemander`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            // Le défilement appelle en continu : sans cette garde, chaque
-            // recomposition relancerait une requête inutile.
-            val catalog = PagingCatalogApi(albums = albums(2))
-            val viewModel = viewModel(catalog)
-            advanceUntilIdle()
-
-            viewModel.loadMoreAlbums()
-            viewModel.loadMoreAlbums()
-            advanceUntilIdle()
-
-            assertEquals(1, catalog.albumCalls)
-        }
-
-    @Test
-    fun `une page en vol n'est pas doublee`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            // Le portail maintient la première page en vol : sans lui, elle
-            // s'achèverait avant la seconde demande et la garde ne servirait
-            // jamais. Le défilement, lui, redemande sans attendre.
-            val portail = CompletableDeferred<Unit>()
-            val catalog = PagingCatalogApi(albums = albums(CATALOG_PAGE_SIZE), gate = portail)
-            val viewModel = viewModel(catalog)
-            runCurrent()
-
-            viewModel.loadMoreAlbums()
-            portail.complete(Unit)
-            advanceUntilIdle()
-
-            assertEquals(1, catalog.albumCalls)
-            assertEquals(CATALOG_PAGE_SIZE, viewModel.albums.value.items.size)
-        }
-
-    @Test
-    fun `un echec laisse un message sans effacer ce qui est deja la`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            val catalog = PagingCatalogApi(
-                albums = albums(CATALOG_PAGE_SIZE),
-                failFromCall = 2,
-            )
-            val viewModel = viewModel(catalog)
-            advanceUntilIdle()
-
-            viewModel.loadMoreAlbums()
-            advanceUntilIdle()
-
-            val state = viewModel.albums.value
-            assertEquals("la première page reste lisible", CATALOG_PAGE_SIZE, state.items.size)
-            assertEquals("Serveur injoignable.", state.errorMessage)
-        }
-
-    @Test
-    fun `reprendre une page suivante qui a echoue ne relit pas les precedentes`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            // C'est ce que fait « Réessayer » au pied de la grille : la page
-            // manquante seule, à la suite de celles déjà lues.
-            val catalog = PagingCatalogApi(albums = albums(CATALOG_PAGE_SIZE + 3), failFromCall = 2)
-            val viewModel = viewModel(catalog)
-            advanceUntilIdle()
-            viewModel.loadMoreAlbums()
-            advanceUntilIdle()
-            assertTrue(viewModel.albums.value.errorMessage != null)
-
-            catalog.stopFailing()
-            viewModel.loadMoreAlbums()
-            advanceUntilIdle()
-
-            val state = viewModel.albums.value
-            assertEquals(CATALOG_PAGE_SIZE + 3, state.items.size)
-            assertNull(state.errorMessage)
-            assertEquals("la première page n'est pas relue", 3, catalog.albumCalls)
-        }
-
-    @Test
-    fun `reessayer repart de la premiere page`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            val catalog = PagingCatalogApi(albums = albums(3), failFromCall = 1)
-            val viewModel = viewModel(catalog)
-            advanceUntilIdle()
-            assertTrue(viewModel.albums.value.errorMessage != null)
-
-            catalog.stopFailing()
-            viewModel.retryAlbums()
-            advanceUntilIdle()
-
-            val state = viewModel.albums.value
-            assertEquals(3, state.items.size)
-            assertNull(state.errorMessage)
-        }
-
-    @Test
-    fun `la deconnexion vide le catalogue`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            // Les pages appartiennent à un compte : l'écran suivant pourrait
-            // être celui d'un autre.
-            val sessions = sessions()
-            val viewModel = viewModel(PagingCatalogApi(albums = albums(3)), sessions)
-            advanceUntilIdle()
-            assertEquals(3, viewModel.albums.value.items.size)
-
-            sessions.disconnect()
-            advanceUntilIdle()
-
-            assertEquals(0, viewModel.albums.value.items.size)
-        }
-
-    @Test
-    fun `un autre utilisateur du meme serveur vide le catalogue et le recharge, detail ouvert compris`() =
+    fun `un autre utilisateur du meme serveur relit les radios et le detail ouvert`() =
         changerDeCompte(serverUrl = connected.serverUrl, username = "invite") { viewModel, detailsDemandes, nouveau ->
             assertEquals("l'album et l'artiste ouverts se relisent", 2, detailsDemandes)
             assertEquals(
@@ -250,7 +102,7 @@ class CatalogViewModelTest {
         }
 
     @Test
-    fun `le meme utilisateur sur un autre serveur vide le catalogue et le recharge, et ferme le detail ouvert`() =
+    fun `le meme utilisateur sur un autre serveur relit les radios et ferme le detail ouvert`() =
         changerDeCompte(serverUrl = "https://autre.test", username = connected.username) {
                 viewModel,
                 detailsDemandes,
@@ -351,10 +203,10 @@ class CatalogViewModelTest {
         advanceUntilIdle()
         viewModel.openAlbum("id-1")
         viewModel.openArtist("artiste-1")
-        viewModel.onSearchQueryChange("aurore")
+        viewModel.loadRadios()
         advanceUntilIdle()
         val ancien = "${connected.serverUrl} ${connected.accessToken}"
-        assertEquals(albums(3, ancien), viewModel.albums.value.items)
+        assertEquals(radiosDe(ancien), viewModel.radios.value.stations.map { it.name })
         assertEquals("Album 1 · $ancien", viewModel.albumDetail.value.value?.album?.title)
         assertEquals("artiste-1", viewModel.artistDetail.value.value?.artist?.id)
         val avant = catalog.requests.size
@@ -373,19 +225,23 @@ class CatalogViewModelTest {
             apres.toSet(),
         )
         val nouveau = "$serverUrl ${session.accessToken}"
-        assertEquals("les listes ne montrent que le nouveau compte", albums(3, nouveau), viewModel.albums.value.items)
-        assertEquals("", viewModel.search.value.query)
+        assertEquals(
+            "les radios ne sont que celles du nouveau compte",
+            radiosDe(nouveau),
+            viewModel.radios.value.stations.map { it.name },
+        )
         detail(viewModel, catalog.detailCalls - detailsAvant, nouveau)
     }
 
     @Test
-    fun `un jeton renouvele garde le catalogue sans rien relire`() =
+    fun `un jeton renouvele garde les radios et le detail sans rien relire`() =
         runTest(mainDispatcherRule.dispatcher) {
             val sessions = sessions()
             val catalog = catalogueParCompte()
             val viewModel = viewModel(catalog, sessions)
             advanceUntilIdle()
             viewModel.openAlbum("id-1")
+            viewModel.loadRadios()
             advanceUntilIdle()
             val avant = catalog.requests.size
 
@@ -398,14 +254,14 @@ class CatalogViewModelTest {
             assertEquals("wfa_1", (sessions.session.value as ServerSession.Connected).accessToken)
             assertEquals("rien ne se relit", avant, catalog.requests.size)
             val compte = "${connected.serverUrl} ${connected.accessToken}"
-            assertEquals(albums(3, compte), viewModel.albums.value.items)
+            assertEquals(radiosDe(compte), viewModel.radios.value.stations.map { it.name })
             assertEquals("Album 1 · $compte", viewModel.albumDetail.value.value?.album?.title)
         }
 
     @Test
     fun `ouvrir un album expose son detail`() =
         runTest(mainDispatcherRule.dispatcher) {
-            val viewModel = viewModel(PagingCatalogApi(albums = albums(1)))
+            val viewModel = viewModel(CatalogueParCompte(albums = albums(1)))
             advanceUntilIdle()
 
             viewModel.openAlbum("id-1")
@@ -424,7 +280,7 @@ class CatalogViewModelTest {
             // bloqué sur son indicateur au retour.
             val portail = CompletableDeferred<Unit>()
             val viewModel = viewModel(
-                PagingCatalogApi(albums = albums(1), detailGate = portail),
+                CatalogueParCompte(albums = albums(1), detailGate = portail),
             )
             advanceUntilIdle()
 
@@ -444,7 +300,7 @@ class CatalogViewModelTest {
             // Un seul détail d'album pour toute la pile : sans l'identifiant,
             // la page de l'album A ne saurait pas que l'état est celui de B.
             val portail = CompletableDeferred<Unit>()
-            val viewModel = viewModel(PagingCatalogApi(albums = albums(2), detailGate = portail))
+            val viewModel = viewModel(CatalogueParCompte(albums = albums(2), detailGate = portail))
             advanceUntilIdle()
 
             viewModel.openAlbum("id-2")
@@ -464,7 +320,7 @@ class CatalogViewModelTest {
     @Test
     fun `un detail qui echoue devient un message`() =
         runTest(mainDispatcherRule.dispatcher) {
-            val catalog = PagingCatalogApi(
+            val catalog = CatalogueParCompte(
                 albums = albums(1),
                 detailFailure = ServerException.Unauthorized("périmé"),
             )
@@ -491,7 +347,7 @@ class CatalogViewModelTest {
             // Revenir d'un album ouvert depuis la page d'un artiste relançait
             // l'artiste : la page passait par « Chargement… » et sa liste
             // revenait en haut.
-            val catalog = PagingCatalogApi(albums = albums(1))
+            val catalog = CatalogueParCompte(albums = albums(1))
             val viewModel = viewModel(catalog)
             advanceUntilIdle()
 
@@ -511,7 +367,7 @@ class CatalogViewModelTest {
             // vidé sans son identifiant, le détail laissait la page sur
             // « Chargement… », sans rien pour réessayer.
             val sessions = sessions()
-            val viewModel = viewModel(PagingCatalogApi(albums = albums(1)), sessions)
+            val viewModel = viewModel(CatalogueParCompte(albums = albums(1)), sessions)
             advanceUntilIdle()
             viewModel.openAlbum("id-1")
             advanceUntilIdle()
@@ -527,6 +383,9 @@ class CatalogViewModelTest {
 
     // --- Les radios (docs/radios.md, D2) ---
 
+    /** Les noms des deux radios de [compte], son adresse et son jeton. */
+    private fun radiosDe(compte: String) = listOf("Radio 1 · $compte", "Radio 2 · $compte")
+
     /** Les radios du compte qui appelle : leur nom dit de quel compte elles viennent. */
     private fun radiosParCompte(nombre: Int = 2) = { serverUrl: String, accessToken: String ->
         (1..nombre).map {
@@ -537,16 +396,17 @@ class CatalogViewModelTest {
     @Test
     fun `les radios ne se lisent qu'a l'ouverture de leur vue, et a chaque ouverture`() =
         runTest(mainDispatcherRule.dispatcher) {
-            val catalog = PagingCatalogApi(radiosOf = radiosParCompte())
+            val catalog = CatalogueParCompte(radiosOf = radiosParCompte())
             val viewModel = viewModel(catalog)
             advanceUntilIdle()
-            assertEquals("rien avant la vue", 0, catalog.radioCalls)
-            assertFalse("jamais lue", viewModel.radios.value.endReached)
+            // Ni radios, ni listes d'albums ou d'artistes : le catalogue vient de la copie.
+            assertEquals("rien avant la vue", emptyList<Any>(), catalog.requests)
+            assertFalse("jamais lue", viewModel.radios.value.lues)
 
             viewModel.loadRadios()
             advanceUntilIdle()
-            assertEquals(2, viewModel.radios.value.items.size)
-            assertTrue("lue", viewModel.radios.value.endReached)
+            assertEquals(2, viewModel.radios.value.stations.size)
+            assertTrue("lue", viewModel.radios.value.lues)
 
             viewModel.loadRadios()
             advanceUntilIdle()
@@ -554,9 +414,9 @@ class CatalogViewModelTest {
         }
 
     @Test
-    fun `une relecture des radios qui echoue garde la liste et le dit`() =
+    fun `une relecture des radios qui echoue garde la liste et le dit, et se reessaie`() =
         runTest(mainDispatcherRule.dispatcher) {
-            val catalog = PagingCatalogApi(radiosOf = radiosParCompte())
+            val catalog = CatalogueParCompte(radiosOf = radiosParCompte())
             val viewModel = viewModel(catalog)
             viewModel.loadRadios()
             advanceUntilIdle()
@@ -566,16 +426,22 @@ class CatalogViewModelTest {
             advanceUntilIdle()
 
             val radios = viewModel.radios.value
-            assertEquals(2, radios.items.size)
-            assertFalse(radios.isLoading)
-            assertTrue(radios.errorMessage != null)
+            assertEquals(2, radios.stations.size)
+            assertEquals("Serveur injoignable.", radios.errorMessage)
+
+            // « Réessayer » : la même lecture, qui lève l'échec.
+            catalog.radioFailure = null
+            viewModel.loadRadios()
+            advanceUntilIdle()
+            assertNull(viewModel.radios.value.errorMessage)
+            assertEquals(2, viewModel.radios.value.stations.size)
         }
 
     @Test
     fun `une lecture des radios en vol n'est pas doublee`() =
         runTest(mainDispatcherRule.dispatcher) {
             val porte = CompletableDeferred<Unit>()
-            val catalog = PagingCatalogApi(radiosOf = radiosParCompte(), radioGate = porte)
+            val catalog = CatalogueParCompte(radiosOf = radiosParCompte(), radioGate = porte)
             val viewModel = viewModel(catalog)
             viewModel.loadRadios()
             runCurrent()
@@ -586,32 +452,29 @@ class CatalogViewModelTest {
             advanceUntilIdle()
 
             assertEquals(1, catalog.radioCalls)
-            assertEquals(2, viewModel.radios.value.items.size)
+            assertEquals(2, viewModel.radios.value.stations.size)
         }
 
     @Test
     fun `la deconnexion vide les radios, et un autre compte relit les siennes`() =
         runTest(mainDispatcherRule.dispatcher) {
             val sessions = sessions()
-            val viewModel = viewModel(PagingCatalogApi(radiosOf = radiosParCompte()), sessions)
+            val viewModel = viewModel(CatalogueParCompte(radiosOf = radiosParCompte()), sessions)
             viewModel.loadRadios()
             advanceUntilIdle()
 
             sessions.disconnect()
             advanceUntilIdle()
-            assertEquals(0, viewModel.radios.value.items.size)
-            assertFalse("de nouveau jamais lue", viewModel.radios.value.endReached)
+            assertEquals(0, viewModel.radios.value.stations.size)
+            assertFalse("de nouveau jamais lue", viewModel.radios.value.lues)
 
             remplacer(sessions, "https://autre.test", "invite", password = "secret")
             advanceUntilIdle()
             val session = sessions.session.value as ServerSession.Connected
             assertEquals(
                 "les radios du nouveau compte, sans rouvrir la vue",
-                listOf(
-                    "Radio 1 · https://autre.test ${session.accessToken}",
-                    "Radio 2 · https://autre.test ${session.accessToken}",
-                ),
-                viewModel.radios.value.items.map { it.name },
+                radiosDe("https://autre.test ${session.accessToken}"),
+                viewModel.radios.value.stations.map { it.name },
             )
         }
 }

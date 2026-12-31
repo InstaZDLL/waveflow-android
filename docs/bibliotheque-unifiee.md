@@ -2,10 +2,10 @@
 
 Règles arrêtées **avant le code**, comme celles des données personnelles
 (`docs/donnees-personnelles.md`) et des playlists du serveur
-(`docs/playlists-du-serveur.md`). Du découpage en lots, **BU1, le tri commun, BU2,
-la copie du catalogue, BU3, le filtre et les listes mêlées, et BU4, la
-recherche commune, sont construits** ; « Ce qu'Android a aujourd'hui »
-décrit l'état d'avant.
+(`docs/playlists-du-serveur.md`). **Le chantier est achevé** : ses cinq lots,
+BU1, le tri commun, BU2, la copie du catalogue, BU3, le filtre et les listes
+mêlées, BU4, la recherche commune, et BU5, la pastille Serveur réduite, sont
+construits. « Ce qu'Android a aujourd'hui » décrit l'état d'avant.
 Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver par un test,
 et donne sa raison. Une règle qui change se change ici d'abord.
 
@@ -1076,7 +1076,10 @@ compte que ses crédits d'artiste : il peut être nul. La raison : la liste du
 serveur les montre ; les écarter est un choix d'affichage. **La vue Artistes ne
 montre pas ceux qui n'ont aucun titre à eux** (28/12, BU3). La raison : leur
 ligne dirait « 0 titre », et l'appareil, qui déduit ses artistes de ses
-titres, n'en a jamais. C'est un écart avec le bureau, lu au commit
+titres, n'en a jamais. Depuis BU5, qui retire la liste d'artistes de la
+pastille Serveur, leur page ne s'ouvre plus que d'un favori, ou de la partie
+« Sur le serveur » de la Recherche tant que leur bibliothèque n'est pas
+copiée. C'est un écart avec le bureau, lu au commit
 `903691e52` : sa moitié locale demande un titre (`track_artist`), sa moitié
 serveur liste tout `remote_artist`, sans raison écrite. Un artiste d'album
 sans titre crédité à son nom n'y est donc pas non plus ; ses albums restent
@@ -1186,8 +1189,8 @@ attendre ce mélange. Seule la première lecture de l'appareil retient la
 liste (U13). Un appareil sans musique ne dit rien si le serveur a de quoi montrer, et attend
 que la copie soit lue avant de se dire vide.
 
-**E8. Un titre du serveur a le menu qu'il a dans la pastille Serveur** :
-favori, note, playlist du serveur, partage.
+**E8. Un titre du serveur a le menu qu'il avait dans la recherche de la
+pastille Serveur** : favori, note, playlist du serveur, partage.
 
 ### La provenance et l'appui
 
@@ -1262,8 +1265,8 @@ mêlée à celle de l'appareil, elle ferait deux règles dans une même liste.
 Les résultats du serveur mènent à ses pages (U17) et se lisent par sa file
 (U18).
 
-Avant BU4, le bouton menait à la recherche de la pastille Serveur, que BU5
-retire (U23) : la partie « Sur le serveur » est donc venue dans la Recherche
+Avant BU4, le bouton menait à la recherche de la pastille Serveur, que BU5 a
+retirée (U23) : la partie « Sur le serveur » est donc venue dans la Recherche
 avant que la pastille ne la perde.
 
 ### La recherche telle qu'elle est construite
@@ -1349,9 +1352,9 @@ les prérequis de la RFC-006, qui ont leur issue, #177, après la copie
 
 ## La pastille Serveur
 
-Aujourd'hui, elle porte quatre vues (Albums, Artistes, Radios, Podcasts),
-l'écran de connexion sans session, l'entrée du compte et la recherche du
-serveur. Trois options étaient posées : la garder telle quelle (deux chemins
+Avant ce chantier, elle portait quatre vues (Albums, Artistes, Radios,
+Podcasts), l'écran de connexion sans session, l'entrée du compte et la
+recherche du serveur. Trois options étaient posées : la garder telle quelle (deux chemins
 vers les mêmes albums, rangés de deux façons), la retirer (les Radios, les
 Podcasts et le compte à reloger), ou la garder pour ce que le filtre ne
 couvre pas. La troisième a été retenue le 13/12 (décision Q3).
@@ -1369,13 +1372,40 @@ y mènent (U17). La raison : aucun élément n'a plus deux chemins, et rien ne
 perd sa place.
 
 **U24. La pastille ne change qu'une fois les listes mêlées livrées.** Les
-vues Albums et Artistes de la pastille restent jusqu'au lot BU5, qui suit
-BU3 et BU4. La raison : sans la copie et le filtre, elles sont le seul
+vues Albums et Artistes de la pastille sont restées jusqu'au lot BU5, qui
+suit BU3 et BU4. La raison : sans la copie et le filtre, elles étaient le seul
 chemin vers le catalogue du serveur. Après BU5, sur un téléphone sans
 réseau non facturé, toute bibliothèque sans copie, au premier relevé du
 compte comme rejointe après lui, garde deux chemins : « Relever
 maintenant » (U13, U14) et la partie « Sur le serveur » de la Recherche
 (U21). Une bibliothèque copiée se parcourt et se cherche dans la copie.
+
+### La pastille telle qu'elle est construite
+
+Ajouté le 30/12 avec le lot BU5 (lot 38), là où le code a demandé une règle
+de plus.
+
+**S1. Elle s'ouvre sur les Radios**, la première des deux vues, puis sur la
+dernière choisie, gardée avec la route. Les radios se relisent donc à chaque
+ouverture de la pastille (`docs/radios.md`, D2). Elle ne demande plus
+elle-même aucune liste d'albums ni d'artistes ; seule la relève de la copie
+(U14) les lit.
+
+**S2. La vue ouverte survit à la mort du processus, pas à une mise à jour.**
+Android oublie l'état sauvé d'une application qu'il met à jour, même quand
+elle dormait en arrière-plan (vu à l'émulateur, Android 17) : l'ancienne
+énumération des vues est donc partie sans rien laisser derrière elle.
+
+**S3. Une session refusée se découvre sans les listes de la pastille.** La
+relève du catalogue et celle des données du compte demandent un jeton à
+chaque session, sur tout réseau ; un renouvellement que le serveur refuse
+ferme la session, d'où qu'il vienne. La pastille montre alors l'écran de
+connexion.
+
+**S4. Une page du serveur fermée par un changement de serveur renvoie à la
+bibliothèque**, et non plus à la vue Serveur : c'est là qu'elle se rouvre.
+« Session fermée » renvoie toujours à la vue Serveur, qui porte l'écran de
+connexion.
 
 ## Le découpage en lots
 
@@ -1412,8 +1442,9 @@ des bibliothèques sans copie, que la Recherche prend à la pastille, avec une
 requête par bibliothèque et la fusion par la clé du serveur. Dépend de BU2
 et BU3.
 
-**BU5. La pastille Serveur** (petit). U23 et U24 : ses vues Albums et
-Artistes et sa recherche s'en vont. Dépend de BU3 et BU4.
+**BU5. La pastille Serveur** (petit). *Construit le 30/12 (lot 38).* U23 et
+U24 : ses vues Albums et Artistes et sa recherche s'en vont. Dépend de BU3 et
+BU4. Dernier lot : le chantier est achevé.
 
 Hors de ce chantier : les pages d'album et d'artiste du serveur lues dans la
 copie hors ligne, les tris nouveaux (année, durée), et le dédoublonnage, qui

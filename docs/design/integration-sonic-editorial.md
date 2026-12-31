@@ -760,6 +760,9 @@ Il ne touche aucun écran.
 - **Risques** : pagination, erreurs réseau, grand catalogue. Les identifiants
   du serveur, c'est l'utilisateur qui les tape.
 - **Vérifications** : avec l'agent serveur, sur un grand catalogue.
+- **Depuis** (30/12, `docs/bibliotheque-unifiee.md`, U23) : la vue Serveur n'a
+  plus ni catalogue, ni champ, ni pagination ; elle garde les radios, les
+  podcasts et le compte. Ce qui suit décrit l'état du lot 7.
 - **Fait au lot 7** :
   - **Le serveur reste la cinquième pastille de la bibliothèque** (2.3) :
     sa vue garde « Bibliothèque » et le sélecteur, Serveur ouvert, et l'on

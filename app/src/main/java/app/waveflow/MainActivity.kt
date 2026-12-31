@@ -802,7 +802,7 @@ private fun WaveFlowRoot(
                     }
 
                     composable(Routes.SERVER) {
-                        // Connecté, la vue montre le catalogue ; le compte
+                        // Connecté, la vue montre radios et podcasts ; le compte
                         // s'ouvre depuis elle, ou depuis les réglages.
                         val connected = serverState.connected
                         if (connected == null) {
@@ -819,45 +819,20 @@ private fun WaveFlowRoot(
                                 onSelectTab = navController::selectLibraryTab,
                             )
                         } else {
-                            val remoteAlbums by catalogViewModel.albums
-                                .collectAsStateWithLifecycle()
-                            val remoteArtists by catalogViewModel.artists
-                                .collectAsStateWithLifecycle()
-                            val remoteSearch by catalogViewModel.search
-                                .collectAsStateWithLifecycle()
                             val radios by catalogViewModel.radios
                                 .collectAsStateWithLifecycle()
                             val podcasts by podcastsViewModel.vue.collectAsStateWithLifecycle()
-                            val notation = rememberNotationDePiste()
 
                             ServerCatalogScreen(
-                                albums = remoteAlbums,
-                                artists = remoteArtists,
                                 radios = radios,
-                                search = remoteSearch,
                                 nowPlayingMediaId = playerState.track?.mediaId,
                                 actions = CatalogActions(
                                     onSelectTab = navController::selectLibraryTab,
                                     onOpenAccount = {
                                         navController.navigate(Routes.SERVER_ACCOUNT) { launchSingleTop = true }
                                     },
-                                    onSearchQueryChange = catalogViewModel::onSearchQueryChange,
-                                    // Un résultat de recherche se lit seul : la file
-                                    // est ce morceau, faute de contexte d'album.
-                                    onPlaySong = { playerViewModel.playRemoteFrom(listOf(it), it) },
-                                    onOpenAlbum = { navController.navigate(Routes.serverAlbumDetail(it.id)) },
-                                    onOpenArtist = { navController.navigate(Routes.serverArtistDetail(it.id)) },
-                                    onLoadMoreAlbums = catalogViewModel::loadMoreAlbums,
-                                    onLoadMoreArtists = catalogViewModel::loadMoreArtists,
-                                    onRetryAlbums = catalogViewModel::retryAlbums,
-                                    onRetryArtists = catalogViewModel::retryArtists,
                                     onPlayRadio = playerViewModel::playRadio,
                                     onLoadRadios = catalogViewModel::loadRadios,
-                                    menuDePiste = { song ->
-                                        menuDePiste(persoDesEntites(EntiteDuServeur(SORTE_PISTE, song.id))) { compte ->
-                                            notation.ouvrir(compte, song.id, song.title)
-                                        }
-                                    },
                                 ),
                                 podcasts = podcasts,
                                 podcastActions = podcastActions(podcastsViewModel, playerViewModel::playEpisode) {
@@ -865,10 +840,6 @@ private fun WaveFlowRoot(
                                         Routes.serverPodcastDetail(it.id, podcastsViewModel.serveurOuvert),
                                     )
                                 },
-                            )
-                            notation.Feuille(
-                                persoDesEntites,
-                                sessionFermee = serverState.sessionStatus == SessionStatus.Closed,
                             )
                         }
                     }

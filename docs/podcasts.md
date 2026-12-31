@@ -66,7 +66,7 @@ code, au commit `1a28ae8d` : `docs/rfcs/RFC-025-smart-playlists-and-podcasts.md`
 ### La liste
 
 **P1. Les podcasts se lisent dans l'écran Serveur de la Bibliothèque**, sous
-une quatrième pastille « Podcasts », après « Radios » ; quand les pastilles
+une pastille « Podcasts », après « Radios » ; quand les pastilles
 ne tiennent pas dans la largeur, elles défilent, et le bouton du compte garde
 sa place. La vue montre, dans cet
 ordre, les « Derniers épisodes » (les 20 plus récents, tous abonnements

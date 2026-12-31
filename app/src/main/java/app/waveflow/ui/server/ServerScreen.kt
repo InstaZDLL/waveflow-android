@@ -195,8 +195,8 @@ private fun ConnectedAccount(
         Text(session.serverUrl, style = MaterialTheme.typography.bodyMedium, color = colors.ink2)
         Spacer(Modifier.height(12.dp))
         Text(
-            "Son catalogue est dans la bibliothèque, sous Serveur, et ses pistes se lisent comme " +
-                "celles de l'appareil.",
+            "Ses titres, ses albums et ses artistes sont dans la bibliothèque, et se lisent comme " +
+                "ceux de l'appareil.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.ink3,
         )

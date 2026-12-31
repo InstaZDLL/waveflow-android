@@ -124,8 +124,8 @@ fun NavHostController.selectTab(destination: TopLevelDestination) {
 private const val LAST_LIBRARY_ROOT_KEY = "waveflow.derniereVueDeLaBibliotheque"
 
 /**
- * Toucher une vue de la bibliothèque, ou y mener d'ailleurs (« chercher sur le
- * serveur » depuis la recherche).
+ * Toucher une vue de la bibliothèque, ou y mener d'ailleurs (une catégorie de
+ * l'accueil).
  *
  * La vue déjà ouverte revient à sa racine, comme un onglet de la barre du bas.
  */

@@ -17,10 +17,8 @@ import app.waveflow.ui.trackCountLabel
  * composer d'écran.
  */
 
-/** Ce que regarde le catalogue sous le sélecteur : ses albums, ses artistes, ses radios ou ses podcasts. */
-enum class CatalogView(val label: String) {
-    Albums("Albums"),
-    Artistes("Artistes"),
+/** Ce que montre la vue Serveur sous le sélecteur : les radios du compte, ou les podcasts du serveur. */
+enum class VueDuServeur(val label: String) {
     Radios("Radios"),
     Podcasts("Podcasts"),
 }
@@ -112,4 +110,4 @@ internal const val SESSION_CLOSED = "Session fermée. Reconnectez-vous depuis la
  * Ce que dit une page de détail ouverte avant que la session passe à un autre
  * serveur : son identifiant ne vaut plus rien sur le nouveau.
  */
-internal const val OTHER_SERVER = "Cette page venait d'un autre serveur. Rouvrez-la depuis la vue Serveur."
+internal const val OTHER_SERVER = "Cette page venait d'un autre serveur. Rouvrez-la depuis la bibliothèque."

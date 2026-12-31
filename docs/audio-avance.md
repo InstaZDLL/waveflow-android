@@ -173,10 +173,10 @@ vérifie que le disque est **entier** ni **dans son ordre** : seule l'unicité d
 l'album compte. Il en découle :
 
 - un album lancé depuis sa page, par la voix ou depuis Android Auto : un disque ;
-- un morceau lancé seul (une recherche sur le serveur), une playlist ou la liste
+- un morceau lancé seul (une suggestion de l'accueil), une playlist ou la liste
   des titres qui mêlent plusieurs albums : pas un disque ;
 - mais aussi, **comptés comme un disque** : la page d'un artiste qui n'a qu'un
-  album, une recherche locale qui ramène deux titres du même album, un album
+  album, une recherche qui ne ramène que des titres du même album, un album
   dont on a réordonné la file, une playlist faite d'un seul album. Le gain
   d'album y est appliqué ; il reste juste pour les titres d'un même disque, qui
   n'y perdent que l'égalisation de titre à titre.

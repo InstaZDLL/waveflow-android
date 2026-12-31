@@ -123,6 +123,8 @@ class FauxServeurDuCatalogue {
             chemin == "artists" -> page(requete, artistes, { it.bibliotheque }, ::artiste)
             chemin == "search" -> chercher(requete)
             chemin == "catalog/lookup" -> relire(JSONObject(requete.body.readUtf8()))
+            chemin.startsWith("albums/") -> detailDeLAlbum(morceaux[1])
+            chemin.startsWith("artists/") -> detailDeLArtiste(morceaux[1])
             morceaux.first() != "libraries" || morceaux[1] !in bibliotheques -> MockResponse().setResponseCode(404)
             morceaux.last() == "folders" -> dossiers(morceaux[1])
             else -> flux(morceaux[1], url.queryParameter("after")!!.toLong(), url.queryParameter("limit")!!.toInt())
@@ -169,6 +171,19 @@ class FauxServeurDuCatalogue {
                 .put("artists", trouver("artist", artistes, { it.id }, { it.bibliotheque }, ::artiste))
                 .toString(),
         )
+    }
+
+    /** Un album et ses titres, d'un seul tenant. */
+    private fun detailDeLAlbum(id: String): MockResponse {
+        val servi = albums.find { it.id == id } ?: return MockResponse().setResponseCode(404)
+        val siens = titres.filter { it.album == id && it.versionDe == null }
+        return json(album(servi).put("songs", JSONArray(tableau(siens, ::titre))).toString())
+    }
+
+    private fun detailDeLArtiste(id: String): MockResponse {
+        val servi = artistes.find { it.id == id } ?: return MockResponse().setResponseCode(404)
+        val siens = albums.filter { it.artiste == id }
+        return json(artiste(servi).put("albums", JSONArray(tableau(siens, ::album))).toString())
     }
 
     private fun relire(demande: JSONObject): MockResponse {
