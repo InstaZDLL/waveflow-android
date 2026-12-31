@@ -1,0 +1,209 @@
+package app.waveflow.playback
+
+import android.os.SystemClock
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import app.waveflow.model.StreamRendering
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** Sans réseau, passer les titres que le téléphone n'a pas (HO28 de `docs/hors-ligne.md`). */
+@RunWith(RobolectricTestRunner::class)
+internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
+
+    @Test
+    fun `une file melee saute ce qui manque, en une seule annonce`() {
+        preparer(gardees = listOf("a", "d"), autres = listOf("b", "c"))
+        couper()
+
+        jouer(distante("a"), distante("b"), distante("c"), distante("d"), locale(1))
+        tourner("la fin") { lecteur.playbackState == Player.STATE_ENDED }
+
+        assertEquals(listOf("a", "b", "d", "local:1"), passages)
+        assertEquals(listOf(2), annonces)
+        assertTrue("la session n'en voit rien", erreurs.isEmpty())
+    }
+
+    @Test
+    fun `une piste entiere dans le cache de lecture n'est pas sautee, dans son rendu seulement`() {
+        preparer(gardees = listOf("d"), autres = listOf("b", "c"))
+        jouer(distante("b"))
+        tourner("la fin") { lecteur.playbackState == Player.STATE_ENDED }
+        couper()
+        passages.clear()
+
+        jouer(distante("c"), distante("b"), distante("d"))
+        tourner("la fin") { lecteur.playbackState == Player.STATE_ENDED }
+        assertEquals(listOf("c", "b", "d"), passages)
+        assertEquals(listOf(1), annonces)
+
+        // Le même titre dans une autre qualité n'est pas là.
+        rendu = StreamRendering("opus", 96)
+        passages.clear()
+        jouer(distante("c"), distante("b"), distante("d"))
+        tourner("la fin") { lecteur.playbackState == Player.STATE_ENDED }
+        assertEquals(listOf("c", "d"), passages)
+        assertEquals(listOf(1, 2), annonces)
+    }
+
+    @Test
+    fun `la musique de l'appareil et ses erreurs ne se sautent pas`() {
+        preparer(gardees = listOf("a"))
+        couper()
+        val absente = MediaItem.Builder().setMediaId("local:9")
+            .setUri("file:///absente.wav").build()
+
+        jouer(absente, distante("a"))
+        tourner("l'erreur") { lecteur.playerError != null }
+
+        assertEquals(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND, lecteur.playerError?.errorCode)
+        assertEquals("local:9", courante)
+        assertTrue(annonces.isEmpty())
+    }
+
+    @Test
+    fun `un 404 garde son erreur, meme quand la suite est gardee`() {
+        preparer(gardees = listOf("a"))
+        serveur.avant = { requete -> MockResponse().setResponseCode(404).takeIf { "/stream" in requete.path!! } }
+
+        jouer(distante("inconnue"), distante("a"))
+        tourner("l'erreur") { lecteur.playerError != null }
+
+        assertEquals("inconnue", courante)
+        assertEquals(1, erreurs.size)
+        assertTrue(annonces.isEmpty())
+    }
+
+    @Test
+    fun `avec la repetition, le saut fait le tour de la file`() {
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        couper()
+
+        jouer(distante("b"), distante("a"), distante("b"))
+        lecteur.repeatMode = Player.REPEAT_MODE_ALL
+        tourner("un tour") { passages.size >= 4 && annonces.size >= 2 }
+
+        assertEquals(listOf("b", "a", "b", "a"), passages.take(4))
+        assertEquals("« b » en fin puis en tête de file", listOf(1, 2), annonces.take(2))
+        assertTrue(erreurs.isEmpty())
+    }
+
+    @Test
+    fun `un tour entier sans rien de jouable arrete la lecture avec l'erreur`() {
+        preparer(autres = listOf("a", "b", "c"))
+        couper()
+
+        jouer(distante("a"), distante("b"), distante("c"))
+        lecteur.repeatMode = Player.REPEAT_MODE_ALL
+        tourner("l'erreur") { lecteur.playerError != null }
+
+        assertEquals("a", courante)
+        assertEquals(listOf(PlaybackException.ERROR_CODE_IO_UNSPECIFIED), erreurs.map { it })
+        assertTrue(annonces.isEmpty())
+    }
+
+    @Test
+    fun `repeter un titre injouable l'arrete, sans passer au suivant`() {
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        couper()
+
+        jouer(distante("b"), distante("a"))
+        lecteur.repeatMode = Player.REPEAT_MODE_ONE
+        tourner("l'erreur") { lecteur.playerError != null }
+
+        assertEquals("b", courante)
+        assertTrue(annonces.isEmpty())
+    }
+
+    @Test
+    fun `en aleatoire, la suivante est celle de l'ordre tire`() {
+        val gardees = listOf("a", "c", "e")
+        preparer(gardees = gardees, autres = listOf("b", "d", "f"))
+        couper()
+
+        jouer(*listOf("a", "b", "c", "d", "e", "f").map(::distante).toTypedArray())
+        lecteur.shuffleModeEnabled = true
+        val ordre = ordreDeLecture()
+        tourner("la fin") { lecteur.playbackState == Player.STATE_ENDED || lecteur.playerError != null }
+
+        val depuisLaPremiere = ordre.dropWhile { it != "a" }
+        assertEquals(depuisLaPremiere.filter { it in gardees }, passages.filter { it in gardees })
+    }
+
+    @Test
+    fun `precedent vers un titre injouable repart vers le prochain jouable`() {
+        preparer(gardees = listOf("a", "c"), autres = listOf("b"))
+        couper()
+        jouer(distante("a"), distante("b"), distante("c"), depuis = 2)
+        entendre("c")
+
+        lecteur.seekToPreviousMediaItem()
+        entendre("c")
+
+        assertEquals(listOf("c", "b", "c"), passages)
+        assertEquals(listOf(1), annonces)
+    }
+
+    @Test
+    fun `en pause, rien ne se saute`() {
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        couper()
+
+        jouer(distante("b"), distante("a"))
+        lecteur.pause()
+        tourner("l'erreur") { lecteur.playerError != null }
+
+        assertEquals("b", courante)
+        retablir()
+        lecteur.prepare()
+        lecteur.play()
+        entendre("b")
+    }
+
+    @Test
+    fun `les relances de Media3 passent d'abord, et une coupure breve ne saute rien`() {
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        couper()
+        val avant = requetes
+
+        jouer(distante("b"), distante("a"))
+        tourner("deux essais") { requetes >= avant + 2 }
+        retablir()
+        entendre("b")
+
+        assertTrue(annonces.isEmpty())
+        assertTrue(erreurs.isEmpty())
+    }
+
+    @Test
+    fun `le saut attend la derniere relance, quelques secondes`() {
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        couper()
+
+        val debut = SystemClock.uptimeMillis()
+        jouer(distante("b"), distante("a"))
+        entendre("a")
+        val delai = SystemClock.uptimeMillis() - debut
+
+        assertTrue("$delai ms", delai in 2_500L..6_000L)
+    }
+
+    /** Garde [gardees], pose [autres] sur le serveur, et attend que le lecteur connaisse les copies. */
+    private fun preparer(gardees: List<String> = emptyList(), autres: List<String> = emptyList()) {
+        (gardees + autres).forEach { son(it) }
+        assembler()
+        if (gardees.isNotEmpty()) garderEtConnaitre(*gardees.toTypedArray())
+    }
+
+    private fun ordreDeLecture(): List<String> {
+        val timeline = lecteur.currentTimeline
+        return generateSequence(timeline.getFirstWindowIndex(true)) { index ->
+            timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, true).takeIf { it >= 0 }
+        }.map { lecteur.getMediaItemAt(it).mediaId.removePrefix(REMOTE_PREFIX) }.toList()
+    }
+}

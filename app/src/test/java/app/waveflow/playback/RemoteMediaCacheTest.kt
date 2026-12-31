@@ -12,6 +12,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.model.StreamRendering
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -21,6 +22,7 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -114,11 +116,12 @@ class RemoteMediaCacheTest {
         format: String = DEFAULT_FORMAT,
         bitrate: Int? = null,
         offsetMs: Long = 0L,
+        compte: String? = COMPTE,
     ): DataSpec {
         val piste = MediaItem.Builder()
             .setUri("waveflow://track/$trackId".toUri())
             .build()
-            .withRendering(StreamRendering(format, bitrate))
+            .depuisLeServeur(compte, StreamRendering(format, bitrate))
             .withStreamOffset(offsetMs)
         val configuration = checkNotNull(piste.localConfiguration)
         return DataSpec.Builder()
@@ -166,6 +169,80 @@ class RemoteMediaCacheTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `deux comptes ne se partagent pas les octets d'un meme identifiant`() {
+        // HO35 de `docs/hors-ligne.md` : ce cache passe avant le résolveur, et
+        // le serveur n'aurait pas son mot à dire.
+        server.enqueue(MockResponse().setBody("le son du premier"))
+        server.enqueue(MockResponse().setBody("celui du second"))
+        val factory = mediaCache.dataSourceFactory(resolver)
+
+        lire(factory.createDataSource(), specDe("piste-1"))
+        val second = lire(factory.createDataSource(), specDe("piste-1", compte = "autre"))
+        val premier = lire(factory.createDataSource(), specDe("piste-1"))
+
+        assertEquals("celui du second", String(second))
+        assertEquals("le son du premier", String(premier))
+        assertEquals(2, ticketsDemandes)
+    }
+
+    @Test
+    fun `une piste sans compte ne lit ni n'ecrit le cache`() {
+        repeat(2) { server.enqueue(MockResponse().setBody("octets")) }
+        val factory = mediaCache.dataSourceFactory(resolver)
+
+        repeat(2) { lire(factory.createDataSource(), specDe("piste-1", compte = null)) }
+
+        assertEquals(2, ticketsDemandes)
+        assertEquals(0L, runBlocking { mediaCache.usedBytes() })
+    }
+
+    @Test
+    fun `la piste d'un autre compte que le compte ouvert ne s'ouvre pas, meme en cache`() {
+        server.enqueue(MockResponse().setBody("octets"))
+        var ouvert: String? = COMPTE
+        val factory = mediaCache.dataSourceFactory(resolver, compteOuvert = { ouvert })
+        lire(factory.createDataSource(), specDe("piste-1"))
+
+        ouvert = "autre"
+        val refus = runCatching { lire(factory.createDataSource(), specDe("piste-1")) }.exceptionOrNull()
+        assertTrue("$refus", refus is PisteDUnAutreCompte)
+
+        // Sans session, la piste en cours finit : ce qui est là se lit encore.
+        ouvert = null
+        assertEquals("octets", String(lire(factory.createDataSource(), specDe("piste-1"))))
+        assertEquals(1, ticketsDemandes)
+    }
+
+    @Test
+    fun `la source rend le marqueur comme adresse, en cache comme a cote`() {
+        repeat(2) { server.enqueue(MockResponse().setBody("octets")) }
+        val factory = mediaCache.dataSourceFactory(resolver)
+
+        for (spec in listOf(specDe("piste-1"), specDe("piste-1", "opus", 96, offsetMs = 1_000L))) {
+            val source = factory.createDataSource()
+            source.open(spec)
+            assertEquals(spec.uri, source.uri)
+            source.close()
+        }
+    }
+
+    @Test
+    fun `une piste n'est entiere en cache qu'une fois lue jusqu'au bout`() {
+        val contenu = ByteArray(200_000) { it.toByte() }
+        servirCommeLeServeur(contenu)
+        val spec = specDe("piste-1")
+        val cle = checkNotNull(spec.key)
+        val factory = mediaCache.dataSourceFactory(resolver)
+        assertFalse(mediaCache.estEntiere(cle))
+
+        lireLeDebut(factory.createDataSource(), spec, octets = 1_000)
+        assertFalse("un début ne se joue pas sans réseau", mediaCache.estEntiere(cle))
+
+        lire(factory.createDataSource(), spec)
+        assertTrue(mediaCache.estEntiere(cle))
     }
 
     @Test
@@ -412,6 +489,9 @@ private const val AUTORITE = "app.waveflow.test.audio"
 private const val OCTETS_ECOUTES = 8_000
 
 private fun octetsAudio() = ByteArray(64_000) { (it % 251).toByte() }
+
+/** Le compte, haché, sous lequel les pistes de ces tests entrent en file. */
+private const val COMPTE = "0c0a"
 
 /** Ce que le serveur rend d'un flux décalé : reconnaissable, et autre que le morceau. */
 private fun segmentDe(offsetMs: Long) = "segment à partir de $offsetMs ms".toByteArray()

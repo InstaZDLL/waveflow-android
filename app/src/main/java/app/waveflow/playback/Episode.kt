@@ -17,6 +17,9 @@ import app.waveflow.model.PodcastEpisode
  * transcodage — puisque le serveur sert un épisode téléchargé par les mêmes
  * routes qu'une piste.
  *
+ * Comme pour une piste, le compte et le rendu se posent à l'entrée en file, et
+ * la clé de cache porte les deux ([pourLaFile]).
+ *
  * La durée est celle du flux : c'est elle que lisent les seuils des signets
  * (P8), et la timeline logique d'un transcodage.
  */
@@ -24,7 +27,6 @@ fun PodcastEpisode.toMediaItem(): MediaItem =
     MediaItem.Builder()
         .setMediaId(mediaId)
         .setUri("$REMOTE_SCHEME://track/$id".toUri())
-        .setCustomCacheKey(cacheKeyOf(id))
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)

@@ -89,7 +89,7 @@ class PistesAVenirTest {
     }
 
     private fun piste(id: String, rendu: StreamRendering = WIFI): MediaItem =
-        remoteSong(id = id, durationMs = DUREE_MS).toMediaItem().withRendering(rendu)
+        remoteSong(id = id, durationMs = DUREE_MS).toMediaItem().depuisLeServeur(COMPTE, rendu)
 
     private fun file(taille: Int, debut: Int = 0) {
         lecteur.setMediaItems((0 until taille).map { piste("p$it") }, debut, 0L)
@@ -125,8 +125,89 @@ class PistesAVenirTest {
         (0 until lecteur.mediaItemCount).forEach { index ->
             val config = lecteur.getMediaItemAt(index).localConfiguration!!
             val rendu = renderingOfRemoteUri(config.uri)
-            assertEquals(cacheKeyOf("p$index", rendu.format, rendu.bitrate), config.customCacheKey)
+            assertEquals(cacheKeyOf(COMPTE, "p$index", rendu.format, rendu.bitrate), config.customCacheKey)
         }
+    }
+
+    @Test
+    fun `une copie finie se jouera pour les pistes a venir, pas pour la courante`() {
+        // HO25 de `docs/hors-ligne.md`, sous les gardes de Q6.
+        assembler()
+        file(3)
+
+        pistesAVenir.marquer(copies("p0", "p2"), WIFI)
+        ecouler()
+
+        assertEquals(listOf(null, null, "copie-p2"), clesDesCopies())
+        assertEquals("copie-p2", lecteur.getMediaItemAt(2).localConfiguration?.customCacheKey)
+    }
+
+    @Test
+    fun `une piste qui joue sa copie ne prend pas le rendu du nouveau reseau`() {
+        assembler()
+        file(3)
+        pistesAVenir.marquer(copies("p1"), WIFI)
+
+        pistesAVenir.reecrire(MOBILE)
+        ecouler()
+
+        assertEquals(listOf(null, "copie-p1", null), clesDesCopies())
+        assertEquals(listOf(WIFI, StreamRendering.ORIGINAL, MOBILE), rendus())
+    }
+
+    @Test
+    fun `une copie partie rend la piste au serveur, dans le rendu du moment`() {
+        assembler()
+        file(3)
+        pistesAVenir.marquer(copies("p1", "p2"), WIFI)
+
+        pistesAVenir.marquer(copies("p2"), MOBILE)
+        ecouler()
+
+        assertEquals(listOf(null, null, "copie-p2"), clesDesCopies())
+        assertEquals(MOBILE, rendus()[1])
+        assertEquals(
+            cacheKeyOf(COMPTE, "p1", MOBILE.format, MOBILE.bitrate),
+            lecteur.getMediaItemAt(1).localConfiguration?.customCacheKey,
+        )
+    }
+
+    @Test
+    fun `les copies d'un autre compte ne marquent rien`() {
+        assembler()
+        file(3)
+
+        pistesAVenir.marquer(CopiesGardees("autre", mapOf("p1" to "copie-p1")), WIFI)
+        ecouler()
+
+        assertEquals(listOf(null, null, null), clesDesCopies())
+    }
+
+    @Test
+    fun `des copies qui ne changent rien ne figent pas la suivante`() {
+        // La première réponse arrive souvent avant que la durée de la courante
+        // soit connue : la suivante passe alors pour déjà lue (Q8).
+        var duree = C.TIME_UNSET
+        assembler(espion = {
+            object : ForwardingPlayer(it) {
+                override fun getDuration() = duree
+            }
+        })
+        file(3)
+        pistesAVenir.marquer(copies(), WIFI)
+        ecouler()
+        duree = DUREE_MS
+
+        pistesAVenir.marquer(copies("p1"), WIFI)
+        ecouler()
+
+        assertEquals(listOf(null, "copie-p1", null), clesDesCopies())
+    }
+
+    private fun copies(vararg pistes: String) = CopiesGardees(COMPTE, pistes.associateWith { "copie-$it" })
+
+    private fun clesDesCopies() = (0 until lecteur.mediaItemCount).map {
+        copieOfRemoteUri(lecteur.getMediaItemAt(it).localConfiguration!!.uri)
     }
 
     @Test
@@ -350,6 +431,7 @@ class PistesAVenirTest {
         val WIFI = StreamQuality.Haute.rendering
         val MOBILE = StreamQuality.Economie.rendering
 
+        const val COMPTE = "0c0a"
         const val DUREE_MS = 200_000L
         const val TAILLE_MELANGE = 8
         const val SEMENCE = 86L

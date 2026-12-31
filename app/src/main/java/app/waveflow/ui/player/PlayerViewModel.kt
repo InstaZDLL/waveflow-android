@@ -133,6 +133,12 @@ class PlayerViewModel(
         playbackNotices.notices.map { notice ->
             when (notice) {
                 PlaybackNotice.OriginalAfterRefusal -> "Serveur saturé : lecture en qualité d'origine."
+                is PlaybackNotice.TitresSautes ->
+                    if (notice.nombre > 1) {
+                        "${notice.nombre} titres sautés : pas gardés hors ligne."
+                    } else {
+                        "1 titre sauté : pas gardé hors ligne."
+                    }
             }
         },
     ).shareIn(viewModelScope, SharingStarted.Eagerly, replay = 0)

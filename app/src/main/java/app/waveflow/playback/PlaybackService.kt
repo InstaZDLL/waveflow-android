@@ -12,6 +12,7 @@ import app.waveflow.data.PlayHistoryRepository
 import app.waveflow.data.PreferencesStore
 import app.waveflow.data.remote.EnvoiDesEcoutes
 import app.waveflow.data.remote.cleDuCompte
+import app.waveflow.data.remote.compteHache
 import app.waveflow.model.Library
 import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamRendering
@@ -30,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,7 +92,20 @@ class PlaybackService : MediaLibraryService() {
             portee = artworkScope,
         ),
         resoudreLaListe = ::resoudreLaListe,
+        copies = { copiesDuLecteur.aLEntree() },
     )
+
+    /** Les copies gardées du compte ouvert (HO25 de `docs/hors-ligne.md`). */
+    private val copiesDuLecteur by lazy {
+        val container = (application as WaveFlowApp).container
+        CopiesDuLecteur(
+            sessionRelue = container.serverSessionRepository.restored,
+            sessions = container.serverSessionRepository.session,
+            compteOuvert = { container.serverSessionRepository.designee()?.compte },
+            copiesDe = container.moteurHorsLigne::copies,
+            portee = artworkScope,
+        )
+    }
 
     /** La clé du compte ouvert, `null` sans compte : la section des radios en dépend (D19). */
     private fun compteOuvert(): String? =
@@ -151,6 +166,8 @@ class PlaybackService : MediaLibraryService() {
         val container = (application as WaveFlowApp).container
         val dataSourceFactory = container.remoteMediaCache.dataSourceFactory(
             RemoteStreamResolver(container.catalogRepository),
+            copies = { container.moteurHorsLigne.cache },
+            compteOuvert = { container.serverSessionRepository.designee()?.compte?.let(::compteHache) },
         )
 
         // Tout ce qui suit parle à l'enveloppe, jamais à l'ExoPlayer : dans un
@@ -162,6 +179,13 @@ class PlaybackService : MediaLibraryService() {
             dataSourceFactory = dataSourceFactory,
             liaisonNonFacturee = ::surLiaisonNonFacturee,
             annoncerRepli = { container.playbackNotices.announce(PlaybackNotice.OriginalAfterRefusal) },
+            horsLigne = RessourcesHorsLigne(
+                copies = { copiesDuLecteur.aPresent() },
+                rendu = { rendu.value ?: StreamRendering.ORIGINAL },
+                entiereEnCache = container.remoteMediaCache::estEntiere,
+                signalerIllisible = container::signalerCopieIllisible,
+                annoncerLesSauts = { container.playbackNotices.announce(PlaybackNotice.TitresSautes(it)) },
+            ),
         )
         val player: Player = lecture.lecteur
 
@@ -186,6 +210,7 @@ class PlaybackService : MediaLibraryService() {
         observeSleepTimer(container.sleepTimer, player)
         observePlaybackSpeed(container.preferencesStore, player)
         observeStreamQuality(container.preferencesStore, lecture.pistesAVenir)
+        observerLesCopies(lecture.pistesAVenir)
         chaineAudio = lecture.chaineAudio
         observeAudioSettings(container.preferencesStore, lecture.chaineAudio)
         observeAbLoop(container.abLoop, player)
@@ -205,6 +230,17 @@ class PlaybackService : MediaLibraryService() {
     private fun observeStreamQuality(preferences: PreferencesStore, pistesAVenir: PistesAVenir) {
         artworkScope.launch {
             suivreLaQualite(preferences.preferences, reseauxSuccessifs(), rendu, pistesAVenir::reecrire)
+        }
+    }
+
+    /** Fait suivre aux pistes à venir les copies qui finissent d'arriver ou qui partent (HO25). */
+    private fun observerLesCopies(pistesAVenir: PistesAVenir) {
+        artworkScope.launch { copiesDuLecteur.tourner() }
+        artworkScope.launch {
+            copiesDuLecteur.copies.filterNotNull().collect { copies ->
+                // Sans rendu connu, aucune file n'a encore pu se poser.
+                rendu.value?.let { pistesAVenir.marquer(copies, it) }
+            }
         }
     }
 

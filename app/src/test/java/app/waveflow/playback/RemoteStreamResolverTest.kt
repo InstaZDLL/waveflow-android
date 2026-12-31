@@ -5,6 +5,8 @@ import androidx.media3.datasource.DataSpec
 import app.waveflow.data.remote.CatalogRepository
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.ServerSessionRepository
+import app.waveflow.data.remote.cleDuCompte
+import app.waveflow.data.remote.compteHache
 import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamRendering
 import app.waveflow.testing.FakeCatalogApi
@@ -134,6 +136,23 @@ class RemoteStreamResolverTest {
         )
 
         assertEquals(133_000L, catalog.lastOffsetMs)
+    }
+
+    @Test
+    fun `aucun ticket ne se demande pour la piste d'un autre compte`() = runTest {
+        // HO35 de `docs/hors-ligne.md` : le compte est vérifié par l'appel même
+        // qui demande le ticket.
+        val catalog = FakeCatalogApi()
+        val resolveur = resolver(catalog)
+        val alice = compteHache(cleDuCompte("https://musique.test", "alice"))
+        val admin = compteHache(cleDuCompte("https://musique.test", "admin"))
+
+        val refus = runCatching { resolveur.resolveDataSpec(specOf("waveflow://track/abc?compte=$alice")) }
+        assertTrue("${refus.exceptionOrNull()}", refus.exceptionOrNull() is IOException)
+        assertEquals(0, catalog.calls)
+
+        resolveur.resolveDataSpec(specOf("waveflow://track/abc?compte=$admin"))
+        assertEquals(1, catalog.calls)
     }
 
     @Test

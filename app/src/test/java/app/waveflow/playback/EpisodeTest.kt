@@ -4,6 +4,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaMetadata
 import app.waveflow.model.EtatDEpisode
 import app.waveflow.model.PodcastEpisode
+import app.waveflow.model.StreamRendering
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,7 +39,15 @@ class EpisodeTest {
         assertEquals("episode:$EPISODE", item.mediaId)
         assertEquals("waveflow://track/$EPISODE", item.localConfiguration?.uri.toString())
         assertEquals(EPISODE, trackIdOfRemoteUri(item.localConfiguration!!.uri))
-        assertEquals("remote:$EPISODE:raw", item.localConfiguration?.customCacheKey)
+    }
+
+    @Test
+    fun `sa cle de cache porte le compte, comme celle d'une piste`() {
+        val rendu = StreamRendering("opus", 96)
+        val item = episode.toMediaItem().pourLaFile(rendu, CopiesGardees("0c0a"))
+
+        assertEquals("remote:0c0a:$EPISODE:opus:96", item.localConfiguration?.customCacheKey)
+        assertEquals("episode:$EPISODE", item.mediaId)
     }
 
     @Test

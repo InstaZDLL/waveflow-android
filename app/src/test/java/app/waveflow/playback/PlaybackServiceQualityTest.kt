@@ -77,7 +77,6 @@ class PlaybackServiceQualityTest {
         val config = lecteur.getMediaItemAt(0).localConfiguration!!
         val rendu = StreamQuality.Economie.rendering
         assertEquals(rendu, renderingOfRemoteUri(config.uri))
-        assertEquals(cacheKeyOf("c07f8d98", rendu.format, rendu.bitrate), config.customCacheKey)
     }
 
     @Test
@@ -104,11 +103,6 @@ class PlaybackServiceQualityTest {
 
         val economie = StreamQuality.Economie.rendering
         assertEquals(listOf(StreamQuality.Haute.rendering, economie, economie), rendus(lecteur))
-        ids.forEachIndexed { index, id ->
-            val config = lecteur.getMediaItemAt(index).localConfiguration!!
-            val rendu = renderingOfRemoteUri(config.uri)
-            assertEquals(cacheKeyOf(id, rendu.format, rendu.bitrate), config.customCacheKey)
-        }
     }
 
     private fun rendus(lecteur: Player) = (0 until lecteur.mediaItemCount).map {

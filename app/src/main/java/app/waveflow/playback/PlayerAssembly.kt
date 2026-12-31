@@ -21,15 +21,18 @@ import kotlin.random.Random
  * @param liaisonNonFacturee voir [TranscodeRefusalFallback].
  * @param annoncerRepli voir [TranscodeRefusalFallback].
  * @param hasard la source de la gigue des relances, voir [TranscodeRefusalPolicy].
+ * @param horsLigne ce que le téléphone garde, pour se passer du serveur.
  */
+@Suppress("LongParameterList") // Ce que la chaîne tient du service, dit pièce par pièce.
 internal fun assemblerLeLecteur(
     context: Context,
     dataSourceFactory: DataSource.Factory,
     liaisonNonFacturee: () -> Boolean,
     annoncerRepli: () -> Unit,
     hasard: Random = Random.Default,
+    horsLigne: RessourcesHorsLigne = RessourcesHorsLigne(),
 ): TranscodeSeekingPlayer =
-    assemblerLaLecture(context, dataSourceFactory, liaisonNonFacturee, annoncerRepli, hasard).lecteur
+    assemblerLaLecture(context, dataSourceFactory, liaisonNonFacturee, annoncerRepli, hasard, horsLigne).lecteur
 
 /**
  * Ce que tient [PlaybackService] : le lecteur, et de quoi réécrire les pistes à
@@ -45,12 +48,14 @@ internal class LectureAssemblee(
 )
 
 /** [assemblerLeLecteur], avec la réécriture des pistes à venir branchée sur le même ExoPlayer. */
+@Suppress("LongParameterList") // Ce que la chaîne tient du service, dit pièce par pièce.
 internal fun assemblerLaLecture(
     context: Context,
     dataSourceFactory: DataSource.Factory,
     liaisonNonFacturee: () -> Boolean,
     annoncerRepli: () -> Unit,
     hasard: Random = Random.Default,
+    horsLigne: RessourcesHorsLigne = RessourcesHorsLigne(),
 ): LectureAssemblee {
     // Le ReplayGain et l'égaliseur, dans la sortie audio : tout ce que Media3
     // décode y passe, piste locale ou flux du serveur. Voir
@@ -103,6 +108,12 @@ internal fun assemblerLaLecture(
     // Une radio ne se répète pas ; la répétition revient avec la piste
     // suivante (D12 de `docs/radios.md`).
     exoPlayer.addListener(RepetitionHorsDuDirect(exoPlayer))
+    // Une copie gardée illisible repasse au serveur, et l'inverse ; puis, sans
+    // réseau, la file passe ce qui ne se joue pas. En dernier : ils ne prennent
+    // que l'erreur que les autres ont laissée (HO25 et HO28 de
+    // `docs/hors-ligne.md`).
+    exoPlayer.addListener(SecoursDesCopies(exoPlayer, enveloppe, horsLigne))
+    exoPlayer.addListener(SautHorsLigne(exoPlayer, enveloppe, horsLigne))
     // Le compte des coupures d'une radio appartient à une lecture (D15).
     exoPlayer.addListener(politique.lectures)
     // L'écoute d'un disque en entier, pour le mode Automatique (G7).

@@ -5,12 +5,18 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /** Ce que le service a fait de lui-même et que l'écran doit dire. */
-enum class PlaybackNotice {
+sealed interface PlaybackNotice {
     /**
      * Le serveur a refusé le transcodage jusqu'au bout : la piste se joue en
      * qualité d'origine. Voir `docs/deplacement-dans-un-transcodage.md`, R22.
      */
-    OriginalAfterRefusal,
+    data object OriginalAfterRefusal : PlaybackNotice
+
+    /**
+     * Sans réseau, la lecture a passé [nombre] titres que le téléphone n'a pas
+     * (HO28 de `docs/hors-ligne.md`).
+     */
+    data class TitresSautes(val nombre: Int) : PlaybackNotice
 }
 
 /**
