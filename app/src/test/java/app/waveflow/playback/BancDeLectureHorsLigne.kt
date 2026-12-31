@@ -33,7 +33,9 @@ import java.io.File
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * La lecture entière face au moteur hors ligne : la vraie chaîne Media3, le vrai
@@ -58,6 +60,16 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
 
     /** Ce que le lecteur croit entier dans le cache de lecture ; dit vrai par défaut. */
     protected var entiereEnCache: (String) -> Boolean = { cacheDeLecture.estEntiere(it) }
+
+    /** Le téléphone n'a aucun réseau, et le sait. */
+    @Volatile
+    protected var sansReseau = false
+
+    /** Les ouvertures que [sansReseau] a refusées. */
+    protected val essaisSansReseau = AtomicInteger()
+
+    /** Combien de temps, en vrai, un ticket peut se faire attendre. */
+    protected var attenteDuTicket: kotlin.time.Duration = 7.seconds
 
     /** Les annonces de titres sautés, dans l'ordre. */
     protected val annonces: MutableList<Int> = CopyOnWriteArrayList()
@@ -87,7 +99,13 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
         lecture = assemblerLaLecture(
             context = context,
             dataSourceFactory = cacheDeLecture.dataSourceFactory(
-                RemoteStreamResolver(CatalogRepository(HttpCatalogApi(ServerHttp()), session)),
+                RemoteStreamResolver(
+                    CatalogRepository(HttpCatalogApi(ServerHttp()), session, attenteDuTicket = attenteDuTicket),
+                    sansReseau = {
+                        if (sansReseau) essaisSansReseau.incrementAndGet()
+                        sansReseau
+                    },
+                ),
                 copies = { moteur.cache },
                 compteOuvert = { session.designee()?.compte?.let(::compteHache) },
             ),
@@ -180,6 +198,11 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
      */
     protected fun couper() {
         serveur.avant = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
+    }
+
+    /** Le serveur, ou le réseau devant lui, ne répond plus rien, et ne refuse rien non plus. */
+    protected fun taire() {
+        serveur.avant = { MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
     }
 
     protected fun retablir() {

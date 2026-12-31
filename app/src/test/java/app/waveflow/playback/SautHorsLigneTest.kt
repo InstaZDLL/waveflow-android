@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.time.Duration.Companion.seconds
 
 /** Sans réseau, passer les titres que le téléphone n'a pas (HO28 de `docs/hors-ligne.md`). */
 @RunWith(RobolectricTestRunner::class)
@@ -211,6 +212,94 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
         assertTrue("$delai ms", delai >= 2_500L)
         assertEquals(listOf("b", "a"), passages)
         assertEquals(listOf(1), annonces)
+    }
+
+    @Test
+    fun `sans aucun reseau, le saut n'attend pas un serveur muet et ne lui demande rien`() {
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        taire()
+        sansReseau = true
+        val avant = requetes
+
+        val debut = SystemClock.uptimeMillis()
+        jouer(distante("b"), distante("a"))
+        entendre("a")
+
+        val delai = SystemClock.uptimeMillis() - debut
+        assertTrue("$delai ms", delai in 2_500L..6_000L)
+        assertEquals("aucune connexion", avant, requetes)
+        assertEquals("les relances de Media3", 4, essaisSansReseau.get())
+        assertEquals(listOf(1), annonces)
+        assertTrue(erreurs.isEmpty())
+    }
+
+    @Test
+    fun `le reseau revenu pendant l'attente fait jouer la piste`() {
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        sansReseau = true
+
+        jouer(distante("b"), distante("a"))
+        tourner("deux essais") { essaisSansReseau.get() >= 2 }
+        sansReseau = false
+        entendre("b")
+
+        assertTrue(annonces.isEmpty())
+        assertTrue(erreurs.isEmpty())
+    }
+
+    @Test
+    fun `un reseau muet ne se fait pas attendre quatre fois`() {
+        attenteDuTicket = 2.seconds
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        taire()
+        val avant = requetes
+
+        jouer(distante("b"), distante("a"))
+        entendre("a")
+
+        // Le délai se compte en vrai, la patience à l'horloge du lecteur, qui
+        // court plus vite : seul le nombre d'essais se vérifie ici.
+        assertTrue("${requetes - avant} demandes", requetes - avant in 1..3)
+        assertEquals(listOf(1), annonces)
+    }
+
+    @Test
+    fun `un reseau muet qui revient fait jouer la piste`() {
+        attenteDuTicket = 1.seconds
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        taire()
+        val avant = requetes
+
+        jouer(distante("b"), distante("a"))
+        tourner("la demande") { requetes > avant }
+        retablir()
+        entendre("b")
+
+        assertTrue(annonces.isEmpty())
+    }
+
+    @Test
+    fun `une piste preparee d'avance sans reseau se joue s'il est revenu avant son tour`() {
+        // « a » finit bien après que les relances de « b » ont dépassé leur compte.
+        son("a", secondes = 40)
+        listOf("b", "c").forEach { son(it) }
+        assembler()
+        garderEtConnaitre("a", "c")
+        sansReseau = true
+
+        jouer(distante("a"), distante("b"), distante("c"), aMs = 30_000L, enPause = true)
+        tourner("plus d'essais que pour la piste en cours") { essaisSansReseau.get() > 5 }
+        assertEquals("a", courante)
+        sansReseau = false
+        // La relance suivante vient au plus cinq secondes après.
+        val retour = SystemClock.uptimeMillis()
+        tourner("la relance") { SystemClock.uptimeMillis() > retour + 6_000L }
+        lecteur.play()
+        tourner("la fin") { lecteur.playbackState == Player.STATE_ENDED || lecteur.playerError != null }
+
+        assertEquals(listOf("a", "b", "c"), passages)
+        assertTrue(annonces.isEmpty())
+        assertTrue(erreurs.isEmpty())
     }
 
     /** Garde [gardees], pose [autres] sur le serveur, et attend que le lecteur connaisse les copies. */

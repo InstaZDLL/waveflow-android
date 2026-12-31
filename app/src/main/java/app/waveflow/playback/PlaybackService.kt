@@ -166,7 +166,13 @@ class PlaybackService : MediaLibraryService() {
         // qu'une piste déjà lue ne redemande ni ticket ni octets.
         val container = (application as WaveFlowApp).container
         val dataSourceFactory = container.remoteMediaCache.dataSourceFactory(
-            RemoteStreamResolver(container.catalogRepository),
+            RemoteStreamResolver(
+                container.catalogRepository,
+                sansReseau = {
+                    val ouverte = container.serverSessionRepository.session.value as? ServerSession.Connected
+                    aucunReseauVers(ouverte?.serverUrl)
+                },
+            ),
             copies = { container.moteurHorsLigne.cache },
             compteOuvert = { container.serverSessionRepository.designee()?.compte?.let(::compteHache) },
         )

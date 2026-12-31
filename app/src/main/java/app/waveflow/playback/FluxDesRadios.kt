@@ -49,6 +49,9 @@ internal class SourcesParElement(
     private val autres: MediaSource.Factory,
 ) : MediaSource.Factory {
 
+    /** Celle de tous ; chaque piste en reçoit une à elle, voir [PatienceDUnePiste]. */
+    private var politique: LoadErrorHandlingPolicy? = null
+
     override fun setDrmSessionManagerProvider(drmSessionManagerProvider: DrmSessionManagerProvider) = apply {
         radios.setDrmSessionManagerProvider(drmSessionManagerProvider)
         autres.setDrmSessionManagerProvider(drmSessionManagerProvider)
@@ -57,13 +60,15 @@ internal class SourcesParElement(
     override fun setLoadErrorHandlingPolicy(loadErrorHandlingPolicy: LoadErrorHandlingPolicy) = apply {
         radios.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
         autres.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+        politique = loadErrorHandlingPolicy
     }
 
     override fun getSupportedTypes(): IntArray = (autres.supportedTypes + radios.supportedTypes).distinct().toIntArray()
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-        val fabrique = if (seLitCommeUneStation(mediaItem)) radios else autres
-        return fabrique.createMediaSource(mediaItem)
+        if (seLitCommeUneStation(mediaItem)) return radios.createMediaSource(mediaItem)
+        politique?.let { autres.setLoadErrorHandlingPolicy(PatienceDUnePiste(it)) }
+        return autres.createMediaSource(mediaItem)
     }
 
     private fun seLitCommeUneStation(item: MediaItem): Boolean {

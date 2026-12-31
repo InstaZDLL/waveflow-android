@@ -668,8 +668,24 @@ du cache de lecture (HO35). Ce que le code a tranché :
 
 - Il vient après les relances de Media3 : **3,7 s** mesurées sous Robolectric, à
   l'horloge du lecteur, quand la connexion se ferme aussitôt. Trois relances
-  espacées de 0, 1 et 2 s en font l'essentiel. Un réseau qui se tait au lieu de
-  refuser ajoute ses délais d'attente : c'est à mesurer sur l'appareil.
+  espacées de 0, 1 et 2 s en font l'essentiel.
+- **Sans aucun réseau, rien ne se tente** : l'ouverture échoue aussitôt, et le
+  saut garde ce délai. Un VPN seul n'est pas un réseau : son interface reste
+  debout en mode avion, Android la dit vérifiée, et chaque connexion y attendait
+  dix secondes, soit 30 à 40 s avant le saut sur un Z Flip 8. Au moindre doute, le
+  réseau est là : service absent, droit refusé, réseau sans Internet (le serveur
+  peut être sur le Wi-Fi de la maison), serveur sur le téléphone, partage de
+  connexion ouvert.
+- **Un réseau présent mais muet** : un ticket s'attend 7 s au plus, et passé 10 s
+  sans rien recevoir, l'échec suivant suffit au lieu du quatrième. Cela fait deux
+  essais, environ 14 s ; c'est un calcul, non une mesure sur l'appareil. Deux
+  attentes n'y sont pas bornées : le renouvellement du jeton, qui garde les délais
+  des autres appels parce qu'une coupure en vol fermerait la session, et un flux
+  coupé pendant qu'il arrivait, dont le premier échec ne compte pas.
+- **Une panne n'est jamais définitive** : Media3 redemande sans fin une piste
+  préparée d'avance, toutes les 5 s au plus. Le réseau revenu avant son tour, elle
+  se joue. Seul un retour dans les 5 dernières secondes peut encore la faire
+  sauter.
 - **Panne de réseau** : pas de connexion, ou aucune réponse. Tout code HTTP est
   une réponse et garde son erreur, `503` compris. Un serveur éteint alors que le
   réseau va bien fait donc sauter aussi : le téléphone ne voit pas la différence.

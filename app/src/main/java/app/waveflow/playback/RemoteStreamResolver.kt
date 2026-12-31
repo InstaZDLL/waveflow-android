@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.ResolvingDataSource
 import app.waveflow.data.remote.CatalogRepository
+import app.waveflow.data.remote.ServerException
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 
@@ -33,9 +34,14 @@ import java.io.IOException
  * Le compte aussi : le ticket ne se demande que sous celui de la piste, haché
  * sur le marqueur. Une session qui a changé depuis l'entrée en file ne prête pas
  * la sienne (HO35 de `docs/hors-ligne.md`).
+ *
+ * @param sansReseau vrai si rien ne peut sortir du téléphone ([aucunReseauVers]).
+ *   Aucune connexion ne se tente alors : l'échec est immédiat, et reste une panne
+ *   du réseau, que Media3 retente comme les autres.
  */
 class RemoteStreamResolver(
     private val catalogRepository: CatalogRepository,
+    private val sansReseau: () -> Boolean = { false },
 ) : ResolvingDataSource.Resolver {
 
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
@@ -44,6 +50,7 @@ class RemoteStreamResolver(
         val offsetMs = streamOffsetOfRemoteUri(dataSpec.uri)
 
         val url = try {
+            if (sansReseau()) throw ServerException.Unreachable("Aucun réseau.")
             runBlocking { catalogRepository.streamUrl(trackId, rendering, offsetMs, compteOfRemoteUri(dataSpec.uri)) }
         } catch (error: Exception) {
             // Media3 n'attend que des IOException ici : toute autre remonterait
