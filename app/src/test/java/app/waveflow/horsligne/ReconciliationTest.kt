@@ -25,6 +25,7 @@ internal class ReconciliationTest : BancHorsLigne() {
     @Test
     fun `apres un redemarrage, ce qui est garde le reste sans rien demander`() {
         val octets = garderEtAttendre("t1", "t2")
+        attendre("les paroles demandées") { complements().size == 2 }
         val avant = serveur.web.requestCount
 
         redemarrer()
@@ -66,16 +67,19 @@ internal class ReconciliationTest : BancHorsLigne() {
     fun `une base perdue se reconstruit depuis Media3, piste par piste`() {
         val octets = garderEtAttendre("t1", "t2")
         val fiches = pistes().associate { it.pisteId to it.fiche }
+        attendre("les paroles demandées") { complements().size == 2 }
         val avant = serveur.web.requestCount
 
         redemarrer { supprimer(baseDesFiches) }
+        // Les paroles étaient dans la base : elles seules se redemandent.
+        attendre("les paroles redemandées") { complements().size == 2 }
 
         octets.forEach { (id, attendus) -> verifierLaCopie(id, attendus) }
         assertEquals(fiches, pistes().associate { it.pisteId to it.fiche })
         val gestes = (etat() as EtatHorsLigne.Pret).gestes
         assertEquals(setOf(SorteDeGeste.PISTE.name), gestes.map { it.geste.sorte }.toSet())
         assertEquals(setOf("t1", "t2"), gestes.map { it.geste.cibleId }.toSet())
-        assertEquals(avant, serveur.web.requestCount)
+        assertEquals(avant + 2, serveur.web.requestCount)
     }
 
     @Test

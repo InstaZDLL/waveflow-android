@@ -17,6 +17,7 @@ import app.waveflow.data.local.HorsLigneDao
 import app.waveflow.data.local.HorsLigneDatabase
 import app.waveflow.data.local.MarqueEntity
 import app.waveflow.data.local.PisteGardeeEntity
+import app.waveflow.data.local.SorteDeComplement
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
 import app.waveflow.data.remote.ServerHttp
@@ -35,6 +36,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -43,6 +46,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
@@ -78,6 +83,7 @@ class MoteurHorsLigne(
 ) {
     private val context = context.applicationContext
     private val serveur = ServeurHorsLigne(http, session)
+    private val pochettes = PochettesGardees(this.context)
     private val verrou = Mutex()
     private val ouverture = MutableStateFlow<Ouverture>(Ouverture.EnCours)
     private val nouvelles = Channel<Nouvelle>(Channel.UNLIMITED)
@@ -96,6 +102,9 @@ class MoteurHorsLigne(
     /** Une lecture de fiches est en route. */
     private var lectureEnRoute = false
 
+    /** Une pochette ou des paroles sont en route (HO27) : une à la fois. */
+    private var complementEnRoute = false
+
     /** Le nombre de réveils traités. */
     private var reveils = 0
 
@@ -104,6 +113,9 @@ class MoteurHorsLigne(
 
     /** Les fins de téléchargement que la base n'a pas pu noter : Media3 ne les redira pas. */
     private val finsARejouer = mutableListOf<Nouvelle.Fini>()
+
+    /** Les copies entières refaites parce que leur contenu ne se lisait pas. */
+    private val refaites = mutableSetOf<String>()
 
     private sealed interface Ouverture {
         /** Le démarrage n'a pas fini son contrôle. */
@@ -114,8 +126,13 @@ class MoteurHorsLigne(
 
         data object Impossible : Ouverture
 
-        class Prete(val base: HorsLigneDatabase, val magasin: MagasinHorsLigne) : Ouverture {
+        class Prete(
+            val base: HorsLigneDatabase,
+            val magasin: MagasinHorsLigne,
+            pochettes: PochettesGardees,
+        ) : Ouverture {
             val dao: HorsLigneDao = base.horsLigneDao()
+            val complements = Complements(dao, pochettes)
 
             /** Créé au premier besoin, puis gardé. Écrit sous [verrou]. */
             @Volatile
@@ -139,6 +156,14 @@ class MoteurHorsLigne(
         class Fiches(
             val lignes: List<PisteGardeeEntity>,
             val versions: Map<String, VersionDuServeur>,
+            val panne: RaisonDEchec?,
+            val reveil: Int,
+        ) : Nouvelle
+
+        /** Ce que le serveur a rendu pour [demande], ou [panne] dit pourquoi rien. */
+        class Complement(
+            val demande: DemandeDeComplement,
+            val recu: ComplementRecu?,
             val panne: RaisonDEchec?,
             val reveil: Int,
         ) : Nouvelle
@@ -280,6 +305,75 @@ class MoteurHorsLigne(
         }
     }
 
+    /**
+     * La clé de chaque copie entière de [compte], par piste, au fil des
+     * changements. N'émet rien tant que le contrôle du démarrage n'est pas
+     * fini : « inconnu » n'est pas « aucune ».
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun copies(compte: String): Flow<Map<String, String>> = ouverture.flatMapLatest { ouverte ->
+        when (ouverte) {
+            Ouverture.EnCours -> emptyFlow()
+            Ouverture.Vide, Ouverture.Impossible -> flowOf(emptyMap())
+            is Ouverture.Prete -> ouverte.dao.observerCopies(compte)
+                .map { copies -> copies.associate { it.pisteId to it.cle } }
+                .retryWhen { panne, _ ->
+                    // Rien ne s'annonce : ce qu'on savait vaut mieux que rien.
+                    // Non éprouvé, comme dans [observer].
+                    if (panne !is SQLiteException) return@retryWhen false
+                    Log.w(TAG, "Copies gardées illisibles", panne)
+                    delay(RELECTURE)
+                    true
+                }
+        }
+    }.distinctUntilChanged()
+
+    /**
+     * La lecture n'a pas pu lire la copie [cle] : s'il y manque des octets, elle
+     * redevient à télécharger (HO25). Entière, elle est laissée telle quelle,
+     * sauf si [contenu] dit que ses octets sont en cause — le même original
+     * vient de se lire depuis le serveur. Elle est alors refaite en entier, une
+     * seule fois par processus : un téléphone qui ne sait pas la relire la
+     * retéléchargerait sinon à chaque écoute.
+     */
+    suspend fun signalerIllisible(cle: String, contenu: Boolean) = sousLeVerrou(siImpossible = Unit) {
+        val prete = ouverture.value as? Ouverture.Prete ?: return@sousLeVerrou
+        val ligne = prete.dao.pisteParCle(cle)?.takeIf { it.etatLu == EtatDePiste.GARDEE } ?: return@sousLeVerrou
+        val taille = ligne.taille ?: return@sousLeVerrou
+        val entiere = withContext(Dispatchers.IO) { prete.magasin.estEntiere(cle, taille) }
+        if (entiere && (!contenu || !refaites.add(cle))) return@sousLeVerrou
+        prete.dao.modifier(ligne.copy(etat = EtatDePiste.EN_ATTENTE.name, cause = RaisonDEchec.COPIE_PERDUE.name))
+        if (entiere) {
+            effacerLesOctets(prete, listOf(ligne))
+        } else {
+            withContext(Dispatchers.IO) { prete.magasin.preparerLaReprise(cle, taille) }
+        }
+        replanifier()
+    }
+
+    /**
+     * Ce que le téléphone sait des paroles de [piste] ; `null` s'il n'en sait
+     * rien. Attend un peu le contrôle du démarrage : le serveur, demandé à la
+     * place, ne répond pas hors ligne.
+     */
+    suspend fun paroles(compte: String, piste: String): ParolesGardees? {
+        val prete = withTimeoutOrNull(ATTENTE_DU_CONTROLE) {
+            ouverture.first { it != Ouverture.EnCours }
+        } as? Ouverture.Prete ?: return null
+        return try {
+            prete.complements.paroles(compte, piste)
+        } catch (panne: SQLiteException) {
+            Log.w(TAG, "Paroles gardées illisibles", panne)
+            null
+        }
+    }
+
+    /**
+     * Le fichier de la pochette [empreinte], si [compte] la garde. Lit le
+     * disque, et n'attend rien d'autre : pas même le contrôle du démarrage.
+     */
+    fun pochette(compte: String, empreinte: String): File? = pochettes.fichier(compte, empreinte)
+
     /** Les octets gardés ; `null` tant que le contrôle du démarrage n'est pas fini. */
     val cache: Cache? get() = (ouverture.value as? Ouverture.Prete)?.magasin?.cache
 
@@ -331,7 +425,7 @@ class MoteurHorsLigne(
                 val _ = base.horsLigneDao().marquee(MarqueEntity.RECONSTRUCTION_FINIE)
                 magasin = MagasinHorsLigne.ouvrir(context)
                 Reconciliation(base.horsLigneDao(), magasin).faire()
-                Ouverture.Prete(base, magasin)
+                Ouverture.Prete(base, magasin, pochettes).also { it.complements.reconcilier() }
             } catch (panne: Exception) {
                 Log.w(TAG, "Musique gardée non ouverte, rien n'est effacé", panne)
                 magasin?.fermer()
@@ -343,6 +437,7 @@ class MoteurHorsLigne(
 
     private suspend fun traiter(nouvelle: Nouvelle, portee: CoroutineScope) {
         if (nouvelle is Nouvelle.Fiches) lectureEnRoute = false
+        if (nouvelle is Nouvelle.Complement) complementEnRoute = false
         val prete = when (ouverture.value) {
             Ouverture.Vide, Ouverture.EnCours -> return
             else -> ouvrir() ?: return
@@ -359,10 +454,12 @@ class MoteurHorsLigne(
                 versionsChangees.clear()
                 remisesDuReveil.clear()
                 fileArretee = false
+                prete.complements.reveiller()
                 reveils++
             }
             is Nouvelle.Fini -> finir(prete, nouvelle)
             is Nouvelle.Fiches -> ranger(prete, nouvelle)
+            is Nouvelle.Complement -> ranger(prete, nouvelle)
         }
         planifier(prete, portee)
     }
@@ -383,7 +480,9 @@ class MoteurHorsLigne(
         val (gardent, perdent) = prete.dao.enCours().partition { it.compte == compte && droit.accorde(it) }
         perdent.forEach { suspendre(prete, it) }
         val places = ENSEMBLE - gardent.size
-        if (compte != null && !fileArretee && places > 0) remplir(prete, compte, places, portee)
+        if (compte == null || fileArretee) return
+        if (places > 0) remplir(prete, compte, places, portee)
+        demanderUnComplement(prete, compte, portee)
     }
 
     private suspend fun remplir(prete: Ouverture.Prete, compte: String, places: Int, portee: CoroutineScope) {
@@ -476,6 +575,45 @@ class MoteurHorsLigne(
             } else {
                 prete.dao.modifier(ligne.avec(version).copy(cause = null))
             }
+        }
+    }
+
+    // Les pochettes et les paroles
+
+    /**
+     * Demande la prochaine pochette ou les prochaines paroles d'une piste déjà
+     * gardée, hors du verrou. Leurs pannes ne regardent pas la musique : la
+     * file continue.
+     */
+    private suspend fun demanderUnComplement(prete: Ouverture.Prete, compte: String, portee: CoroutineScope) {
+        if (complementEnRoute) return
+        val demande = prete.complements.prochain(compte, droit) ?: return
+        complementEnRoute = true
+        val reveil = reveils
+        portee.launch {
+            val reponse = try {
+                val recu = when (demande.sorte) {
+                    SorteDeComplement.POCHETTE ->
+                        serveur.pochette(compte, demande.cible)?.let(ComplementRecu::Pochette)
+                    SorteDeComplement.PAROLES ->
+                        serveur.paroles(compte, demande.cible)?.let(ComplementRecu::Paroles)
+                }
+                Nouvelle.Complement(demande, recu ?: ComplementRecu.Aucun, panne = null, reveil)
+            } catch (annule: CancellationException) {
+                throw annule
+            } catch (panne: Exception) {
+                Nouvelle.Complement(demande, recu = null, raisonDe(panne), reveil)
+            }
+            nouvelles.send(reponse)
+        }
+    }
+
+    /** Une panne d'avant le dernier réveil ne dit plus rien, comme pour les fiches. */
+    private suspend fun ranger(prete: Ouverture.Prete, complement: Nouvelle.Complement) {
+        if (complement.recu != null) {
+            prete.complements.ranger(complement.demande, complement.recu)
+        } else if (complement.panne != null && complement.reveil == reveils) {
+            prete.complements.echouer(complement.demande, complement.panne)
         }
     }
 
@@ -576,6 +714,7 @@ class MoteurHorsLigne(
             versionsChangees -= it.id
         }
         try {
+            prete.complements.nettoyer()
             effacerLesOctets(prete, lignes)
         } catch (panne: IOException) {
             Log.w(TAG, "Octets non effacés, laissés au prochain démarrage", panne)
@@ -690,6 +829,9 @@ class MoteurHorsLigne(
         const val ENSEMBLE = 2
 
         const val PAGE = 100
+
+        /** Au-delà, les paroles se demandent au serveur. */
+        val ATTENTE_DU_CONTROLE = 3.seconds
 
         /** L'attente avant de relire la base pour un écran. */
         val RELECTURE = 5.seconds

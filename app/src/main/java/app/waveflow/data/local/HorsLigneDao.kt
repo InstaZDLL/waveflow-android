@@ -148,6 +148,80 @@ interface HorsLigneDao {
     @Query("SELECT * FROM pistes_gardees WHERE compte = :compte ORDER BY id")
     fun observerPistes(compte: String): Flow<List<PisteGardeeEntity>>
 
+    /** Les copies entières de [compte], pour la lecture ; la dernière d'une piste l'emporte (HO33). */
+    @Query(
+        """
+        SELECT piste_id, cle FROM pistes_gardees
+        WHERE compte = :compte AND etat = 'GARDEE' AND cle IS NOT NULL ORDER BY id
+        """,
+    )
+    fun observerCopies(compte: String): Flow<List<CopieEntiere>>
+
+    // Les pochettes et les paroles (HO27)
+
+    /** Les pistes gardées de [compte] dont la pochette reste à demander, la plus ancienne d'abord. */
+    @Query(
+        """
+        SELECT * FROM pistes_gardees p
+        WHERE p.compte = :compte AND p.etat = 'GARDEE' AND p.fiche_pochette IS NOT NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM complements c WHERE c.compte = p.compte AND c.sorte = 'POCHETTE'
+                    AND c.cible = p.fiche_pochette AND c.etat <> 'A_REPRENDRE'
+            )
+        ORDER BY p.id LIMIT :nombre OFFSET :rang
+        """,
+    )
+    suspend fun sansPochette(compte: String, nombre: Int, rang: Int): List<PisteGardeeEntity>
+
+    /** Les pistes gardées de [compte] dont les paroles restent à demander, la plus ancienne d'abord. */
+    @Query(
+        """
+        SELECT * FROM pistes_gardees p
+        WHERE p.compte = :compte AND p.etat = 'GARDEE'
+            AND NOT EXISTS (
+                SELECT 1 FROM complements c WHERE c.compte = p.compte AND c.sorte = 'PAROLES'
+                    AND c.cible = p.piste_id AND c.etat <> 'A_REPRENDRE'
+            )
+        ORDER BY p.id LIMIT :nombre OFFSET :rang
+        """,
+    )
+    suspend fun sansParoles(compte: String, nombre: Int, rang: Int): List<PisteGardeeEntity>
+
+    @Query("SELECT * FROM complements WHERE compte = :compte AND sorte = :sorte AND cible = :cible")
+    suspend fun complement(compte: String, sorte: String, cible: String): ComplementEntity?
+
+    @Query("SELECT * FROM complements WHERE sorte = :sorte")
+    suspend fun complements(sorte: String): List<ComplementEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun rangerComplement(complement: ComplementEntity)
+
+    @Delete
+    suspend fun retirerComplements(complements: List<ComplementEntity>)
+
+    /** Vrai si une piste de [compte], gardée ou non, demande encore ce complément. */
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM pistes_gardees WHERE compte = :compte AND CASE :sorte
+                WHEN 'POCHETTE' THEN fiche_pochette = :cible ELSE piste_id = :cible END
+        )
+        """,
+    )
+    suspend fun complementDemande(compte: String, sorte: String, cible: String): Boolean
+
+    /** Oublie les compléments que plus aucune piste ne demande ; les fichiers restent à effacer. */
+    @Query(
+        """
+        DELETE FROM complements WHERE NOT EXISTS (
+            SELECT 1 FROM pistes_gardees p WHERE p.compte = complements.compte AND CASE complements.sorte
+                WHEN 'POCHETTE' THEN p.fiche_pochette = complements.cible
+                ELSE p.piste_id = complements.cible END
+        )
+        """,
+    )
+    suspend fun oublierLesComplementsOrphelins()
+
     // La reconstruction
 
     @Query("SELECT EXISTS(SELECT 1 FROM marques WHERE nom = :nom)")

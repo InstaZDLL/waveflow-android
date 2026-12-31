@@ -2,6 +2,7 @@ package app.waveflow
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.media3.common.Player
@@ -21,6 +22,7 @@ import app.waveflow.data.lyrics.EmbeddedLyricsReader
 import app.waveflow.data.lyrics.LyricsRepository
 import app.waveflow.data.lyrics.SidecarLyricsReader
 import app.waveflow.data.preferencesStoreOf
+import app.waveflow.data.remote.ArtworkUrls
 import app.waveflow.data.remote.CatalogRepository
 import app.waveflow.data.remote.CatalogueDuServeur
 import app.waveflow.data.remote.ClientDuCatalogue
@@ -46,9 +48,12 @@ import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerImageAuthInterceptor
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.SignetsDesEpisodes
+import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.data.remote.episodesEnAttente
 import app.waveflow.data.tirageStoreOf
+import app.waveflow.horsligne.ChargeurDePochettes
 import app.waveflow.horsligne.MoteurHorsLigne
+import app.waveflow.model.ServerSession
 import app.waveflow.playback.AbLoop
 import app.waveflow.playback.Media3PlaybackController
 import app.waveflow.playback.PlaybackController
@@ -68,6 +73,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.io.File
 
 /**
  * Point d'entrée de l'application.
@@ -96,7 +102,7 @@ class WaveFlowApp : Application(), ImageLoaderFactory {
      * reste de l'API : Coil ne connaît rien de la session, c'est l'intercepteur
      * qui la lui apporte.
      */
-    override fun newImageLoader(): ImageLoader = imageLoaderOf(this) {
+    override fun newImageLoader(): ImageLoader = imageLoaderOf(this, container::pochetteGardee) {
         ServerHttp.imageClient(ServerImageAuthInterceptor(container.serverSessionRepository))
     }
 }
@@ -109,10 +115,17 @@ class WaveFlowApp : Application(), ImageLoaderFactory {
  * cache disque, et le respect des en-têtes `Cache-Control`. Une pochette
  * adressée par son hachage arrive en `max-age=31536000, immutable` et se
  * relit ensuite du disque sans requête ; voir `ArtworkUrls`.
+ *
+ * @param pochetteGardee voir [ChargeurDePochettes].
  */
-internal fun imageLoaderOf(context: Context, client: () -> OkHttpClient): ImageLoader =
+internal fun imageLoaderOf(
+    context: Context,
+    pochetteGardee: (Uri) -> File? = { null },
+    client: () -> OkHttpClient,
+): ImageLoader =
     ImageLoader.Builder(context)
         .okHttpClient(client)
+        .components { add(ChargeurDePochettes(pochetteGardee)) }
         .build()
 
 /** Conteneur d'objets partagés à l'échelle de l'application. */
@@ -394,6 +407,9 @@ class AppContainer(app: Application) {
             embedded = tags::read,
             sidecar = voisin::read,
             server = catalogRepository::lyrics,
+            gardees = { piste ->
+                serverSessionRepository.designee()?.compte?.let { moteurHorsLigne.paroles(it, piste) }
+            },
         )
     }
 
@@ -421,6 +437,18 @@ class AppContainer(app: Application) {
         applicationScope.launch { releveDesDonnees.tourner() }
         applicationScope.launch { releveDuCatalogue.tourner() }
         applicationScope.launch { fileDesEcritures.tourner() }
+    }
+
+    /** Voir [MoteurHorsLigne.signalerIllisible] ; n'attend pas : la lecture est déjà repassée au serveur. */
+    fun signalerCopieIllisible(cle: String, contenu: Boolean) {
+        applicationScope.launch { moteurHorsLigne.signalerIllisible(cle, contenu) }
+    }
+
+    /** La pochette que montre [adresse], si le compte ouvert la garde (HO27). Lit le disque. */
+    fun pochetteGardee(adresse: Uri): File? {
+        val session = serverSessionRepository.session.value as? ServerSession.Connected ?: return null
+        val empreinte = ArtworkUrls(session.serverUrl, serverHttp).empreinteDe(adresse) ?: return null
+        return moteurHorsLigne.pochette(cleDuCompte(session.serverUrl, session.username), empreinte)
     }
 
     /** Contrôle la musique gardée, s'il y en a, puis suit les téléchargements (HO11, HO22). */

@@ -2,6 +2,7 @@ package app.waveflow.data.lyrics
 
 import android.net.Uri
 import app.waveflow.data.remote.ServerException
+import app.waveflow.horsligne.ParolesGardees
 import app.waveflow.model.Lyrics
 import app.waveflow.model.SyncedLine
 import kotlinx.coroutines.test.runTest
@@ -29,6 +30,8 @@ class LyricsRepositoryTest {
     private var voisin: Lyrics? = null
     private var serveur: suspend (String) -> Lyrics? = { duServeur }
 
+    private var gardees: suspend (String) -> ParolesGardees? = { null }
+
     private val depot = LyricsRepository(
         embedded = { uri: Uri ->
             appels += "tags:${uri.lastPathSegment}"
@@ -42,6 +45,7 @@ class LyricsRepositoryTest {
             appels += "serveur:$id"
             serveur(id)
         },
+        gardees = { gardees(it) },
     )
 
     @Test
@@ -94,6 +98,24 @@ class LyricsRepositoryTest {
         serveur = { duServeur }
         assertEquals(LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-7"))
         assertEquals(listOf("serveur:uuid-7", "serveur:uuid-7"), appels)
+    }
+
+    @Test
+    fun `les paroles gardees avec la piste se lisent sans demander le serveur`() = runTest {
+        // HO27 de `docs/hors-ligne.md`.
+        gardees = { ParolesGardees(duServeur).takeIf { _ -> it == "uuid-7" } }
+
+        assertEquals(LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-7"))
+        assertTrue(appels.isEmpty())
+    }
+
+    @Test
+    fun `savoir qu'il n'y a pas de paroles ne sert que si le serveur ne repond pas`() = runTest {
+        gardees = { ParolesGardees(paroles = null) }
+        assertEquals("elles ont pu arriver depuis", LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-7"))
+
+        serveur = { throw ServerException.Unreachable("Connexion interrompue.") }
+        assertEquals(LyricsResult.None, depot.lyricsFor("remote:uuid-8"))
     }
 
     @Test

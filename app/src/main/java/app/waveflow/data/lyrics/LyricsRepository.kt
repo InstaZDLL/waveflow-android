@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.net.Uri
 import android.provider.MediaStore
 import app.waveflow.data.remote.ServerException
+import app.waveflow.horsligne.ParolesGardees
 import app.waveflow.model.Lyrics
 import app.waveflow.playback.REMOTE_PREFIX
 import app.waveflow.playback.localSongIdOf
@@ -36,11 +37,14 @@ sealed interface LyricsResult {
  * @param sidecar celles du `.lrc` voisin de ce même fichier.
  * @param server celles que le serveur connaît pour cet identifiant de piste ;
  *   lève [ServerException] quand il ne répond pas.
+ * @param gardees ce que le téléphone en sait déjà pour une piste gardée hors
+ *   ligne (HO27 de `docs/hors-ligne.md`) ; `null` s'il n'en sait rien.
  */
 class LyricsRepository(
     private val embedded: suspend (Uri) -> Lyrics?,
     private val sidecar: suspend (Uri) -> Lyrics?,
     private val server: suspend (String) -> Lyrics?,
+    private val gardees: suspend (String) -> ParolesGardees? = { null },
 ) {
 
     /**
@@ -78,10 +82,18 @@ class LyricsRepository(
         val trackId = mediaId.takeIf { it.startsWith(REMOTE_PREFIX) }?.removePrefix(REMOTE_PREFIX)
             ?.takeIf { it.isNotEmpty() }
             ?: return LyricsResult.None
+        return duServeur(trackId)
+    }
+
+    private suspend fun duServeur(trackId: String): LyricsResult {
+        val gardees = gardees(trackId)
+        gardees?.paroles?.let { return LyricsResult.Found(it) }
+        // « Aucune » a pu changer depuis : le serveur se redemande, et ce qui
+        // est gardé ne sert que s'il ne répond pas.
         return try {
             server(trackId).trouve()
         } catch (_: ServerException) {
-            LyricsResult.Unavailable
+            if (gardees != null) LyricsResult.None else LyricsResult.Unavailable
         }
     }
 

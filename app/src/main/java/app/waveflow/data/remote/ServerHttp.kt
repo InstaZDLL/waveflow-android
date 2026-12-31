@@ -152,6 +152,25 @@ class ServerHttp(
         accessToken: String? = null,
     ): String = execute(serverUrl, path, accessToken, pathSegment, query) { get() }
 
+    /**
+     * Les octets d'une image, [auPlus] au plus.
+     *
+     * Une réponse qui ne se dit pas une image est refusée : un portail
+     * d'hôtel répond `200` avec sa page, qu'on garderait pour une pochette.
+     */
+    suspend fun image(
+        serverUrl: String,
+        path: String,
+        pathSegment: String,
+        accessToken: String,
+        auPlus: Long,
+    ): ByteArray = recevoir(serverUrl.toApiUrl(path, pathSegment, emptyMap()), serverUrl, accessToken, { get() }) {
+        if (it.body.contentType()?.type != "image") throw ServerException.Unexpected("Réponse sans image.")
+        val source = it.body.source()
+        if (source.request(auPlus + 1)) throw ServerException.Unexpected("Image trop lourde.")
+        source.readByteArray()
+    }
+
     private suspend fun execute(
         serverUrl: String,
         path: String,
@@ -159,9 +178,18 @@ class ServerHttp(
         pathSegment: String? = null,
         query: Map<String, String> = emptyMap(),
         method: Request.Builder.() -> Request.Builder,
-    ): String {
-        val url = serverUrl.toApiUrl(path, pathSegment, query)
+    ): String = recevoir(serverUrl.toApiUrl(path, pathSegment, query), serverUrl, accessToken, method) {
+        it.body.string()
+    }
 
+    /** @param lire lit une réponse réussie ; le corps se ferme après elle. */
+    private suspend fun <T> recevoir(
+        url: HttpUrl,
+        serverUrl: String,
+        accessToken: String?,
+        method: Request.Builder.() -> Request.Builder,
+        lire: (Response) -> T,
+    ): T {
         val request = Request.Builder()
             .url(url)
             .method()
@@ -173,7 +201,7 @@ class ServerHttp(
         return withContext(Dispatchers.IO) {
             try {
                 client.newCall(request).await().use {
-                    if (it.isSuccessful) it.body.string() else throw it.toException(serverUrl)
+                    if (it.isSuccessful) lire(it) else throw it.toException(serverUrl)
                 }
             } catch (broken: IOException) {
                 // Une coupure pendant la lecture du corps lève ici, et non dans
