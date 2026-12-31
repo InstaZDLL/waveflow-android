@@ -1,5 +1,6 @@
 package app.waveflow.playback
 
+import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
@@ -83,7 +84,10 @@ internal class PatienceDUnePiste(
             recus = rendus
         }
         attenduMs = chargement.loadDurationMs - debutMs
-        return delaiMs
+        // Relancer aussitôt effacerait l'erreur avant que le lecteur ne la voie,
+        // et l'attente recommencerait. Un échec définitif, lui, le reste.
+        val aVoir = attenduMs >= PATIENCE_MS && delaiMs != C.TIME_UNSET
+        return if (aVoir) delaiMs.coerceAtLeast(DELAI_POUR_VOIR_MS) else delaiMs
     }
 
     override fun getMinimumLoadableRetryCount(dataType: Int): Int =
@@ -94,5 +98,6 @@ internal class PatienceDUnePiste(
 
     companion object {
         const val PATIENCE_MS = 10_000L
+        private const val DELAI_POUR_VOIR_MS = 1_000L
     }
 }

@@ -7,6 +7,7 @@ import androidx.media3.common.Player
 import app.waveflow.model.StreamRendering
 import app.waveflow.testing.FREQUENCE
 import app.waveflow.testing.OCTETS_PAR_ECHANTILLON
+import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
@@ -20,6 +21,7 @@ import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** Sans réseau, passer les titres que le téléphone n'a pas (HO28 de `docs/hors-ligne.md`). */
@@ -295,6 +297,22 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
     }
 
     @Test
+    fun `une premiere attente deja trop longue suffit`() {
+        attenteDuTicket = 2.seconds
+        preparer(gardees = listOf("a"), autres = listOf("b"))
+        taire()
+        val avant = requetes
+
+        jouer(distante("b"), distante("a"))
+        tourner("la demande") { requetes > avant }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(12))
+        entendre("a")
+
+        assertEquals("une seule demande", 1, requetes - avant)
+        assertEquals(listOf(1), annonces)
+    }
+
+    @Test
     fun `un debut relu du cache a chaque essai ne prolonge pas l'attente`() {
         attenteDuTicket = 2.seconds
         preparer(gardees = listOf("a"), autres = listOf("b"))
@@ -304,6 +322,7 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
 
         jouer(distante("b"), distante("a"))
         tourner("la coupure") { requetes >= avant + 2 }
+        tourner("le début gardé") { runBlocking { cacheDeLecture.usedBytes() } == 20L }
         attendreEnSilence(depuis = avant + 2, demandes = 2)
         entendre("a")
 
@@ -323,7 +342,9 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
 
     @Test
     fun `un reseau muet qui revient fait jouer la piste`() {
-        attenteDuTicket = 1.seconds
+        // L'horloge avance de 50 ms toutes les 3 ms au plus : l'essai échoue
+        // toujours avant les dix secondes de patience, comme avec le vrai délai.
+        attenteDuTicket = 200.milliseconds
         preparer(gardees = listOf("a"), autres = listOf("b"))
         taire()
         val avant = requetes
@@ -373,9 +394,14 @@ internal class SautHorsLigneTest : BancDeLectureHorsLigne() {
      * Rend [octets] du fichier, puis coupe : le serveur factice s'arrête à la
      * moitié du corps. Par blocs, parce que la JVM prend pour une fin ordinaire
      * la coupure d'un corps de longueur annoncée ; Android la dit dans les deux cas.
+     * La taille se dit donc par `Content-Range` : sans elle, le cache de lecture
+     * n'écrirait rien.
      */
     private fun MockResponse.coupeeApres(octets: Int): MockResponse {
         val entier = getBody()!!
+        if (headers["Content-Range"] == null) {
+            setHeader("Content-Range", "bytes 0-${entier.size - 1}/${entier.size}")
+        }
         return setChunkedBody(Buffer().apply { write(entier, octets * 2L) }, maxChunkSize = 512)
             .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
     }

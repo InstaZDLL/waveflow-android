@@ -156,6 +156,19 @@ class PatienceDUnePisteTest {
     }
 
     @Test
+    fun `une panne que la politique commune juge definitive le reste`() {
+        val definitive = PatienceDUnePiste(
+            object : DefaultLoadErrorHandlingPolicy() {
+                override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo) = C.TIME_UNSET
+            },
+        )
+
+        val echec = echec(1, 14_000L, patience = definitive)
+
+        assertEquals(C.TIME_UNSET, definitive.getRetryDelayMsFor(echec))
+    }
+
+    @Test
     fun `un premier ticket rate ne pese pas sur la suite`() {
         val _ = echec(1, 7_000L)
 
