@@ -445,11 +445,13 @@ même époque et la même reprise au démarrage (D8 bis, D8 ter).
 **HO35. Un compte ne voit ni n'écoute jamais la musique d'un autre.** À la
 déconnexion, la piste en cours finit ; toutes les pistes du serveur qui la
 suivent sortent de la file, gardées, dans le cache de lecture ou à diffuser.
-Si un autre compte s'ouvre avant la fin, elle s'arrête. *Raison* : la clé du
-cache de lecture ne nomme pas le compte, et une piste entière s'y lit sans
-ticket ; laissée dans la file, elle se jouerait sous un autre compte. Isoler ce
-cache par compte ne sert donc à rien de plus : hors de cette file, un compte
-n'atteint une piste que par ce que le serveur lui montre.
+Si un autre compte s'ouvre avant la fin, elle s'arrête. **La clé du cache de
+lecture porte aussi le compte** (`cleDuCompte`), dès HL2 : celui de la session
+quand la piste entre en file. *Raison* : ce cache passe avant le résolveur de
+tickets, et une piste entière s'y lit sans rien demander au serveur. Sa clé ne
+nomme aujourd'hui ni le serveur ni le compte : les octets rangés sous l'un se
+joueraient sous un autre, sans que le serveur ait pu refuser. Les entrées
+d'avant, sans compte, ne se lisent plus ; elles s'évincent avec le temps.
 Une copie ne s'ouvre que si son compte est celui de la session ; la piste en
 cours fait exception tant qu'aucun autre compte n'est ouvert, sinon un saut
 l'interromprait. La place prise par les autres comptes, elle, se voit : « Autres comptes : 1,4 Go »,
@@ -532,9 +534,9 @@ un test JVM qui échoue sans le code.
 | Lot | Contenu | Règles | Dépend de | Prouvé par |
 |---|---|---|---|---|
 | **HL1** Le magasin et le moteur | `hors_ligne.db`, second cache, téléchargement d'un original, résolveur à part, contrôle, causes d'échec, réconciliation, sauvegarde. Sans interface : livrable, mais invisible | HO2, HO6 à HO9, HO10 pour l'original, HO11, HO12, HO18, HO22, HO24, HO30 | rien | `MockWebServer` : coupure puis reprise, ticket renouvelé, empreinte changée, compte changé, taille fausse ; Robolectric : redémarrage, base recréée, reconstruction interrompue |
-| **HL2** La lecture | Marqueur, lecture sans amont, pochettes, paroles, titres sautés, écoutes | HO25 à HO29 | HL1 | Vraie chaîne Media3, serveur éteint : aucune requête |
+| **HL2** La lecture | Marqueur, lecture sans amont, pochettes, paroles, titres sautés, écoutes | HO25 à HO29, HO35 pour la clé du cache de lecture | HL1 | Vraie chaîne Media3, serveur éteint : aucune requête ; deux comptes, un même identifiant, deux sons différents : le second ne reçoit jamais les octets du premier |
 | **HL3a** Le moteur en arrière-plan | Service, notification et sa pause, réveil, réseau, limite de place, causes d'arrêt. Sans geste ni écran : livrable, mais invisible | HO15 à HO17 et HO19 pour le moteur, HO20, HO21, HO23 | HL1 | Règles pures (causes, limite) ; Robolectric : le service s'arrête quand le réseau manque, la pause survit au redémarrage, un processus relancé en réseau facturé ne télécharge rien, service et travail ensemble ; durées et quotas sur l'appareil |
-| **HL3b** Les écrans et les comptes | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; une piste mise en cache sous un compte ne se joue pas sous un autre ; `MockWebServer` : bibliothèque retirée, réponse en échec |
+| **HL3b** Les écrans et les comptes | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; à la déconnexion, les pistes du serveur qui suivent quittent la file ; `MockWebServer` : bibliothèque retirée, réponse en échec |
 | **HL4** Le filtre | « Hors ligne », lignes grisées | HO40 à HO42 | HL3b | Règles pures et ViewModel |
 | **HL5** Le suivi | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3b | `MockWebServer` : disque démonté puis remonté, purge, piste purgée puis revenue (avec et sans copie de la bibliothèque), album réétiqueté, copie recréée vide, `lookup` en erreur |
 | **HL6** La qualité transcodée | Réglage, téléchargeur maison, contrôle de fin | HO10 pour le transcodé, HO13, HO14, HO18, HO26 | HL3b | Flux coupé, flux tronqué terminé proprement |
