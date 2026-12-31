@@ -1,11 +1,13 @@
 # L'écoute hors ligne : garder de la musique du serveur sur le téléphone
 
-Règles proposées **avant le code**, dans la forme de
-`docs/bibliotheque-unifiee.md`. **Rien n'est construit et rien n'est
-tranché** : le mainteneur valide d'abord cette note et répond aux neuf
-questions de la fin. Les règles sont écrites avec la réponse recommandée ;
-chacune dit de quelle question elle dépend. Une règle qui change se change ici
-d'abord.
+Règles arrêtées **avant le code**, comme celles de
+`docs/bibliotheque-unifiee.md`. **Rien n'est construit.** Chaque règle dit ce
+qu'on doit observer, pour pouvoir s'éprouver, et donne sa raison quand elle ne
+va pas de soi. Une règle qui change se change ici d'abord.
+
+Les choix de produit ont été tranchés le 31/12/2026 : huit par le mainteneur,
+un retenu par défaut (Q4). Ils sont dans « Les décisions du 31/12 », et les
+règles y renvoient par leur numéro.
 
 Trois degrés de certitude, jamais mêlés :
 
@@ -134,7 +136,7 @@ l'arrière-plan, ce qu'Android 12 et suivants refusent : c'est pourquoi
 **Écarté pour commencer : les transferts lancés par l'utilisateur** (« user-
 initiated data transfer jobs », API 34). Android les recommande pour ce cas,
 mais ni Media3 ni Jetpack ne les gèrent, et il faudrait garder l'autre voie
-pour les API 26 à 33. À rouvrir si les mesures de HL1 montrent que le service
+pour les API 26 à 33. À rouvrir si les mesures de HL3a montrent que le service
 s'arrête trop tôt.
 
 **Écartée : la réutilisation du cache de lecture.** Une piste déjà écoutée se
@@ -161,31 +163,46 @@ ne la demande.
 ajoutée se télécharge ; une piste retirée s'efface si rien d'autre ne la
 demande. Le suivi se fait après les relèves qui existent déjà : un ajout fait
 pendant que l'application est fermée arrive à la relève suivante. Après chaque
-relève, **toutes** les pistes gardées passent aussi par `catalog/lookup`, par
-500. *Raison* : la copie du catalogue n'a ni les versions non préférées (C2)
-ni les bibliothèques jamais relevées (U14) ; leurs changements passeraient
-inaperçus.
+relève, **toutes** les pistes et tous les albums gardés passent aussi par
+`catalog/lookup`, par 500. Un album dont la bibliothèque n'a pas de copie à
+jour se relit par `GET /api/v2/albums/{id}`. *Raison* : la copie du catalogue
+n'a ni les versions non préférées (C2) ni les bibliothèques jamais relevées
+(U14) ; leurs changements passeraient inaperçus. Le contenu d'un album est
+celui de sa page : les versions préférées seulement.
 
 **HO4. Seul un retrait prouvé efface.** Ne plus voir une piste ne prouve rien :
 le serveur omet d'une playlist relue les titres momentanément indisponibles,
-et la copie du catalogue peut se recréer vide. La preuve est :
+et la copie du catalogue peut se recréer vide. Dans tous les cas,
+`catalog/lookup` doit **encore rendre la piste** ; sinon elle n'est pas
+retirée, elle est introuvable (HO31). Il faut en plus :
 
-- pour un album, que `catalog/lookup` rende la piste avec un **autre**
-  `album_id` ;
-- pour une playlist, que le corps d'un changement `playlist` du journal ne
-  porte plus la piste dans `track_ids`. Cette liste est celle que le serveur
-  garde, pistes invisibles comprises. L'application reçoit déjà ce corps, mais
-  n'en lit que l'identifiant (`LectureDuJournal.lirePlaylist`).
-  `GET /api/v2/playlists/{id}` ne prouve rien, même entouré de `lookup` : le
-  disque peut manquer juste entre les deux.
+- pour une playlist, que le dernier `track_ids` reçu du journal ne porte plus
+  la piste. Cette liste est celle que le serveur garde, pistes invisibles
+  comprises ; mais la purge d'un fichier manquant l'en retire aussi, d'où le
+  `lookup`, fait **après** ;
+- pour un album, que la piste ait un autre `album_id`, que l'ancien album soit
+  rendu par le **même** `lookup`, et que la relève suivante le confirme.
+  L'identifiant d'un album se calcule sur ses étiquettes (`src/config/pid.rs`
+  du serveur) : corriger son titre le change, et l'ancien disparaît. HO5
+  s'applique alors, rien ne s'efface ;
+- ou, pour un album, que la piste soit devenue une autre version d'un titre de
+  cet album (`version_of`), et que la version préférée soit gardée, entière.
+  Sinon l'album jouerait le titre deux fois.
 
-Dans tout autre cas, réponse en erreur ou partielle comprise, la piste reste ;
-si `lookup` ne la rend pas, HO31 s'applique. *Raison* : un disque réseau
-démonté retire les pistes de partout, puis les rend ; sans cette règle, il
-viderait le téléphone.
+Dans tout autre cas, réponse en erreur ou partielle comprise, la piste reste.
+*Raison* : une piste de trop ne coûte que de la place ; une piste effacée à
+tort manque au moment où il n'y a pas de réseau.
+
+**Le `track_ids` d'une playlist gardée se range dans `hors_ligne.db` avant que
+le curseur du journal avance**, dès que le geste existe (HL3b). *Raison* : le
+journal ne le redonne pas, et l'application n'en lit aujourd'hui que
+l'identifiant de la playlist (`LectureDuJournal.lirePlaylist`). Un instantané
+n'en porte pas : après un curseur expiré, un retrait se voit au changement
+suivant de la playlist.
 
 **HO5. Une playlist ou un album disparus du serveur restent gardés**, avec la
-mention « Plus sur le serveur », jusqu'à ce que l'utilisateur les retire.
+mention « Introuvable sur le serveur », jusqu'à ce que l'utilisateur les
+retire.
 
 ### Où, et sous quelle clé
 
@@ -232,16 +249,22 @@ par un autre de même taille, avant le scan du serveur, passerait donc
 **HO11. Au démarrage, les fiches et les fichiers se réconcilient.** Une piste
 dite gardée dont la copie n'est plus entière redevient « à télécharger » ; un
 fichier sans fiche s'efface. Avant la fin de ce contrôle, aucune piste n'est
-annoncée gardée. **Exception : si `hors_ligne.db` vient d'être créée alors que
-le cache n'est pas vide, rien ne s'efface.** Les fiches se reconstruisent
-depuis l'index de Media3, dont chaque requête porte le compte, l'identifiant,
-le rendu, l'empreinte et la taille (`DownloadRequest.data`) ; les titres
-reviennent au premier `lookup`, et les pistes sont alors gardées une à une.
-*Raison* : une base corrompue ne doit pas effacer dix gigaoctets, ni des
-titres qui ne sont plus sur le serveur. **L'inverse ne se rattrape pas** : si
-l'index de Media3 est perdu, les fichiers ne sont plus attribuables et
-`SimpleCache` les supprime. Tout se retélécharge, sauf les titres qui ne sont
-plus sur le serveur ; l'application le dit.
+annoncée gardée.
+
+**Si `hors_ligne.db` a été recréée alors que le cache n'est pas vide, les
+fiches se reconstruisent d'abord.** Une marque « reconstruction finie »
+s'écrit dans la même transaction que les fiches ; **tant qu'elle manque, aucun
+fichier ne s'efface**, même après un processus tué au milieu. La source est
+l'index de Media3 : chaque requête porte, dans `DownloadRequest.data`, le
+compte, l'identifiant, le rendu, l'empreinte, la taille et la fiche de HO7,
+sauf les paroles, redemandées au serveur. Les pistes sont alors gardées
+une à une : les gestes sur les albums et les playlists sont perdus. *Raison* :
+une base corrompue ne doit pas effacer dix gigaoctets, ni laisser sans nom, ou
+hors de portée de HO32, des titres que le serveur ne rend plus.
+
+**L'inverse ne se rattrape pas** : si l'index de Media3 est perdu, les fichiers
+ne sont plus attribuables et `SimpleCache` les supprime. Tout se retélécharge,
+sauf les titres qui ne sont plus sur le serveur ; l'application le dit.
 
 ### La qualité
 
@@ -282,7 +305,10 @@ s'ils ne tiennent pas.
 
 **HO18. Deux téléchargements à la fois, dans l'ordre des gestes**, puis dans
 l'ordre de l'album ou de la playlist. Pour un transcodé, un seul : le second
-transcodage du compte reste à l'écoute.
+transcodage du compte reste à l'écoute. La file d'attente est dans
+`hors_ligne.db` : l'application ne confie à Media3 que les pistes qui peuvent
+partir tout de suite. *Raison* : Media3 ordonne sur l'heure d'ajout seule, à la
+milliseconde, et une piste relancée repasse derrière toutes les autres.
 
 ### L'avancement et les erreurs
 
@@ -295,11 +321,17 @@ n'empêche rien** ; l'avancement reste visible dans l'application.
 démarre au geste, application visible. Dès qu'il ne reste rien à faire, ou que
 le réseau permis manque, il s'arrête et la notification part. Un travail
 WorkManager unique, contraint au réseau permis et à un stockage non bas,
-reprend plus tard, y compris après un redémarrage du téléphone. **Ce travail
-télécharge lui-même** : il fait tourner le `DownloadManager` (qu'il doit
-sortir de sa pause de départ, `resumeDownloads()`), le suspend avant la fin de
-son temps et planifie la suite. Il ne démarre pas `DownloadService` :
-Android 12 et plus le refusent depuis l'arrière-plan.
+reprend plus tard, y compris après un redémarrage du téléphone. Il télécharge
+**lui-même**, sans demander le service : Android 12 et plus refusent de le
+démarrer depuis l'arrière-plan.
+
+**Un seul objet, porté par l'application, décide de reprendre et de suspendre**
+le `DownloadManager` ; le service et le travail ne font que tenir le processus
+en vie. Le travail ne suspend, à la fin de son temps, que si le service ne
+tourne pas. *Raison* : si le service a déjà vécu dans ce processus, Media3
+tente de le relancer dès qu'un téléchargement avance sans lui
+(`DownloadManagerHelper.onDownloadChanged`). Les deux peuvent donc tourner
+ensemble.
 
 **HO21. Une limite de temps suspend, elle n'échoue pas.** Android 15 et plus
 donnent au type `dataSync` six heures par vingt-quatre heures en arrière-plan ;
@@ -317,11 +349,13 @@ autres.
 **HO23. La pause est durable, et ne lève qu'elle-même.** Elle survit à la mort
 du processus et au redémarrage. Une piste peut attendre pour plusieurs causes
 à la fois : pause, réseau, place, temps, compte. Elles sont tenues dans
-`hors_ligne.db` ; la raison d'arrêt donnée à Media3, piste par piste, en est
-déduite, à chaque changement **et à chaque ajout**. *Raison* : Media3 n'en
-retient qu'une. Reprendre après une pause ferait sinon partir sur les données
-mobiles des pistes qui attendaient le Wi-Fi. `pauseDownloads()` ne convient
-pas : il ne vit qu'en mémoire.
+`hors_ligne.db` ; ce que Media3 a le droit de télécharger en est déduit, piste
+par piste, à chaque changement, à chaque ajout, **et au démarrage du processus,
+avant toute reprise**. *Raison* : Media3 ne retient qu'une raison d'arrêt, et
+reprendre après une pause ferait partir sur les données mobiles des pistes qui
+attendaient le Wi-Fi. De même, le service redémarre seul après la mort du
+processus (`START_STICKY`) et remet en route ce qui était en cours, quel que
+soit le réseau. `pauseDownloads()` ne convient pas : il ne vit qu'en mémoire.
 
 **HO24. Chaque ouverture vérifie la version.** Le résolveur des téléchargements
 relit `full_hash` avant chaque ticket, relances de Media3 comprises. S'il a
@@ -371,8 +405,10 @@ reste ouverte tant que le serveur n'a pas refusé. Un téléchargement, lui, ne
 part que sous le compte qui l'a demandé, vérifié à chaque ouverture ; sinon il
 attend.
 
-**HO31. Une piste supprimée du serveur reste gardée et jouable**, avec « Plus
-sur le serveur ». (Q9) Si elle revient, la mention part.
+**HO31. Une piste que le serveur ne rend plus reste gardée et jouable**, avec
+« Introuvable sur le serveur ». (Q9) Si elle revient, la mention part. *Raison
+du mot* : `lookup` ne distingue pas une piste supprimée d'un disque débranché ;
+dire « supprimée » serait parfois faux.
 
 **HO32. Une bibliothèque retirée au compte emporte ses pistes gardées.** (Q9)
 Quand une réponse réussie de `/api/v2/libraries` ne la contient plus, ses
@@ -395,9 +431,10 @@ même époque et la même reprise au démarrage (D8 bis, D8 ter).
 **HO35. Un compte ne voit ni n'écoute jamais la musique d'un autre.** À la
 déconnexion, la piste en cours finit ; les pistes gardées qui la suivent
 sortent de la file. Si un autre compte s'ouvre avant la fin, elle s'arrête.
-Une copie ne s'ouvre que si son compte est celui de la session. Sa place,
-elle, se voit : « Autres comptes : 1,4 Go », avec « Effacer », qui demande
-confirmation. *Raison* : sinon la limite serait atteinte sans explication. Un
+Une copie ne s'ouvre que si son compte est celui de la session ; la piste en
+cours fait exception tant qu'aucun autre compte n'est ouvert, sinon un saut
+l'interromprait. La place prise par les autres comptes, elle, se voit : « Autres comptes : 1,4 Go »,
+avec « Effacer », qui demande confirmation. *Raison* : sinon la limite serait atteinte sans explication. Un
 serveur est une partie du compte (`cleDuCompte`) : changer son adresse fait un
 autre compte, donc d'autres fichiers.
 
@@ -459,7 +496,9 @@ l'écran le dit.
 | Le même titre deux fois dans une playlist | Un fichier, compté une fois |
 | Le téléphone se remplit pendant un transfert | Arrêt, « Plus de place sur le téléphone », ce qui est entier reste |
 | Processus tué à la moitié d'une piste | Original : reprise à l'octet atteint. Transcodé : depuis le début |
-| Disque du serveur démonté, puis remonté | HO4 : rien ne s'efface |
+| Disque du serveur démonté, puis remonté | Rien ne s'efface ; « Introuvable sur le serveur » entre les deux |
+| Fichier manquant purgé par le serveur | Il sort des playlists du serveur, il reste sur le téléphone (HO4, HO31) |
+| Album renommé ou réétiqueté | Rien ne s'efface ; l'ancien album reste gardé, « Introuvable sur le serveur » (HO5) |
 | `hors_ligne.db` illisible | HO11 : les fichiers restent, les fiches se reconstruisent |
 | Index de Media3 illisible | HO11 : tout redevient « à télécharger », et l'application le dit |
 | Version non préférée d'un titre | Gardée sous son propre identifiant ; sa fiche vient de `hors_ligne.db`, la copie du catalogue ne l'ayant pas |
@@ -473,18 +512,20 @@ un test JVM qui échoue sans le code.
 
 | Lot | Contenu | Règles | Dépend de | Prouvé par |
 |---|---|---|---|---|
-| **HL1** Le magasin et le moteur | `hors_ligne.db`, second cache, téléchargement d'un original, résolveur à part, contrôle, causes, réconciliation, sauvegarde. Sans interface : livrable, mais invisible | HO2, HO6 à HO12, HO18, HO22, HO24, HO30 | rien | `MockWebServer` : coupure puis reprise, ticket renouvelé, empreinte changée, compte changé, taille fausse ; Robolectric : redémarrage, base recréée |
+| **HL1** Le magasin et le moteur | `hors_ligne.db`, second cache, téléchargement d'un original, résolveur à part, contrôle, causes d'échec, réconciliation, sauvegarde. Sans interface : livrable, mais invisible | HO2, HO6 à HO9, HO10 pour l'original, HO11, HO12, HO18, HO22, HO24, HO30 | rien | `MockWebServer` : coupure puis reprise, ticket renouvelé, empreinte changée, compte changé, taille fausse ; Robolectric : redémarrage, base recréée, reconstruction interrompue |
 | **HL2** La lecture | Marqueur, lecture sans amont, pochettes, paroles, titres sautés, écoutes | HO25 à HO29 | HL1 | Vraie chaîne Media3, serveur éteint : aucune requête |
-| **HL3** Le geste et la gestion | Menus, états, page « Musique gardée », service, notification, réveil, réseau, limite, pause, comptes, accès retiré | HO1, HO15 à HO17, HO19 à HO21, HO23, HO32, HO34 à HO39 | HL1, HL2 | ViewModel et règles en JVM ; service et durées sur l'appareil |
-| **HL4** Le filtre | « Hors ligne », lignes grisées | HO40 à HO42 | HL3 | Règles pures et ViewModel |
-| **HL5** Le suivi | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3 | `MockWebServer` : disque démonté puis remonté, copie recréée vide, `lookup` en erreur |
-| **HL6** La qualité transcodée | Réglage, téléchargeur maison, contrôle de fin | HO13, HO14, HO18, HO26 | HL3 | Flux coupé, flux tronqué terminé proprement |
-| **HL7** Android Auto et la voix | Playlists et albums gardés dans l'arbre, recherche vocale | à écrire dans le lot | HL2, HL3 | `MediaBrowser` réel sous Robolectric |
+| **HL3a** Le moteur en arrière-plan | Service, notification et sa pause, réveil, réseau, limite de place, causes d'arrêt. Sans geste ni écran : livrable, mais invisible | HO15 à HO17 et HO19 pour le moteur, HO20, HO21, HO23 | HL1 | Règles pures (causes, limite) ; Robolectric : le service s'arrête quand le réseau manque, la pause survit au redémarrage, un processus relancé en réseau facturé ne télécharge rien, service et travail ensemble ; durées et quotas sur l'appareil |
+| **HL3b** Les écrans et les comptes | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; `MockWebServer` : bibliothèque retirée, réponse en échec |
+| **HL4** Le filtre | « Hors ligne », lignes grisées | HO40 à HO42 | HL3b | Règles pures et ViewModel |
+| **HL5** Le suivi | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3b | `MockWebServer` : disque démonté puis remonté, purge, album réétiqueté, copie recréée vide, `lookup` en erreur |
+| **HL6** La qualité transcodée | Réglage, téléchargeur maison, contrôle de fin | HO10 pour le transcodé, HO13, HO14, HO18, HO26 | HL3b | Flux coupé, flux tronqué terminé proprement |
+| **HL7** Android Auto et la voix | Playlists et albums gardés dans l'arbre, recherche vocale | à écrire dans le lot | HL2, HL3b | `MediaBrowser` réel sous Robolectric |
 
-La fonction devient visible à **HL3**, assez gros pour se couper en deux : le
-moteur (service, réveil, causes d'arrêt), puis les écrans. **HL5 doit suivre de
-près** : jusque-là, un album ou une playlist gardés sont une photo du jour, et
-l'écran doit le dire. HL4, HL5 et HL6 sont indépendants.
+**La fonction devient visible à HL3b.** Avant lui, HL1 et HL3a ne changent rien
+à l'écran, et HL2 un seul point : sans réseau, un titre injouable est sauté et
+annoncé (HO28), au lieu d'arrêter la file. HL2 et HL3a sont indépendants. **HL5
+doit suivre HL3b de près** : jusque-là, un album ou une playlist gardés sont une
+photo du jour, et l'écran doit le dire. HL4, HL5 et HL6 sont indépendants.
 Ensuite, chacun dans son lot : favoris, artiste, podcasts, carte SD.
 
 ## Ce qui reste à essayer
@@ -508,62 +549,18 @@ Pocophone F1 (Android 10, MIUI 12) :
 9. un serveur en réseau local sans Internet (HO42) ;
 10. la consommation de batterie d'un long transfert.
 
-## Les questions au mainteneur
+## Les décisions du 31/12
 
-**Q1. Que peut-on garder dans la première version ?**
-a) Pistes, albums et playlists du serveur. b) La même chose, plus les titres
-favoris. c) Seulement pistes et playlists, comme le bureau.
-*Recommandation : a.* L'album est le geste le plus attendu. Les favoris
-viennent juste après, sans rien refaire.
+Prises par le mainteneur le 31/12/2026, sauf Q4.
 
-**Q2. Une playlist gardée suit-elle ses changements ?**
-a) Oui : les ajouts se téléchargent, les retraits s'effacent. b) Les ajouts
-seulement. c) Non, c'est une photo du jour, comme sur le bureau.
-*Recommandation : a, pour les albums aussi.* Sinon la playlist gardée et la
-vraie divergent sans qu'on le voie.
-
-**Q3. Quelle qualité garder ?**
-a) Le fichier d'origine d'abord, le choix d'une qualité réduite dans un lot
-suivant. b) Une qualité réduite par défaut dès le début. c) La même que celle
-de l'écoute.
-*Recommandation : a.* Plus de place prise, mais un téléchargement qui se
-reprend et se contrôle. La qualité réduite prend environ 70 Mo par heure en
-« Haute », mais repart de zéro à chaque coupure.
-
-**Q4. Et sur les données mobiles ?**
-a) Wi-Fi par défaut, avec « Continuer sur les données mobiles » au cas par cas
-et un réglage pour toujours l'autoriser. b) Wi-Fi seulement, sans exception.
-c) Tout réseau, sans demander.
-*Recommandation : a.* Personne n'use son forfait sans l'avoir voulu.
-
-**Q5. Quelle limite de place par défaut ?**
-a) 10 Go, réglable. b) Aucune limite, sauf garder 1 Go libre. c) Demander au
-premier usage.
-*Recommandation : a.* Environ 300 titres en FLAC. À la limite, l'application
-s'arrête et prévient ; elle n'efface jamais seule.
-
-**Q6. Sans réseau, que faire d'un titre non gardé au milieu de la file ?**
-a) Le sauter et le dire. b) Arrêter la lecture, comme le bureau.
-*Recommandation : a.* La musique continue dans le métro. Le prix : l'ordre
-prévu a des trous.
-
-**Q7. Comment voir ce qui se joue sans réseau ?**
-a) Un filtre « Hors ligne » qu'on choisit soi-même. b) Le même, activé tout
-seul quand le réseau manque. c) Pas de filtre : seulement la page « Musique
-gardée ».
-*Recommandation : a.* Les listes ne changent pas dans le dos de
-l'utilisateur ; les titres injoignables sont grisés dans tous les cas.
-
-**Q8. Que devient la musique gardée quand on se déconnecte ?**
-a) Elle reste, cachée, et le dialogue dit sa taille ; « effacer ses données »
-l'efface. b) Elle s'efface toujours. c) L'application demande à chaque fois.
-*Recommandation : a.* C'est la règle actuelle des autres données du compte.
-Se reconnecter ne retélécharge rien.
-
-**Q9. Et si la musique disparaît du serveur ?**
-a) Un titre supprimé reste gardé ; une bibliothèque à laquelle on n'a plus
-accès est effacée du téléphone. b) Tout reste jusqu'au retrait par
-l'utilisateur. c) Tout s'efface.
-*Recommandation : a.* Un disque débranché côté serveur ne vide pas le
-téléphone, et un accès retiré est respecté. Le client ne sait pas si la
-bibliothèque a été retirée ou supprimée : les deux effacent.
+| | Sujet | Décision | Écarté | Règles |
+|---|---|---|---|---|
+| **Q1** | Ce qu'on garde d'abord | Titres, albums et playlists du serveur | Ajouter tout de suite les favoris ; s'en tenir aux titres et playlists, comme le bureau | HO1 |
+| **Q2** | Le suivi | Une playlist ou un album gardés suivent leurs ajouts et leurs retraits | Les ajouts seuls ; une photo du jour, comme le bureau | HO3, HO4 |
+| **Q3** | La qualité | Le fichier d'origine d'abord ; la qualité réduite dans un lot suivant (HL6) | Une qualité réduite dès le début ; celle de l'écoute | HO12 à HO14 |
+| **Q4** | Les données mobiles | **Retenue par défaut, pas encore décidée par le mainteneur** : Wi-Fi par défaut, accord au cas par cas, réglage pour toujours autoriser | Wi-Fi seulement ; tout réseau sans demander | HO15 |
+| **Q5** | La place | 10 Go, réglables | Aucune limite sauf 1 Go libre ; demander au premier usage | HO16, HO17 |
+| **Q6** | Un titre injouable sans réseau | Le sauter et le dire | Arrêter la lecture, comme le bureau | HO28 |
+| **Q7** | Voir ce qui se joue sans réseau | Un filtre « Hors ligne », choisi à la main | Le même, activé tout seul ; pas de filtre | HO40 |
+| **Q8** | La déconnexion | La musique gardée reste, cachée ; « effacer ses données » l'efface | Toujours effacer ; demander à chaque fois | HO34 |
+| **Q9** | Ce qui disparaît du serveur | Un titre supprimé reste ; une bibliothèque supprimée ou inaccessible s'efface | Tout garder ; tout effacer | HO31, HO32 |
