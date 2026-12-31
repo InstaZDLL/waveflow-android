@@ -4,7 +4,7 @@ Document vivant : chaque agent qui prend la suite le relit d'abord, et le met à
 jour avant de partir. Il dit **où en est le chantier et ce qui vient ensuite** —
 pas l'historique, que `git log` raconte mieux.
 
-Dernière mise à jour : **2026-12-27**. **La vague 6 est achevée** : le lot 14
+Dernière mise à jour : **2026-12-31**. **La vague 6 est achevée** : le lot 14
 (les pastilles de Now Playing, #144) est fusionné (#149), puis le lot 13 (les
 écoutes envoyées au serveur, #142) (#151). Le lot 15 a ramené `main` à zéro
 avertissement (#152). Le lot 16 a fermé #150 : l'authentification ne suit plus
@@ -28,15 +28,17 @@ phrase. Le lot 32 (#187) ajoute la connexion par le navigateur, pour un
 serveur relié à un fournisseur d'identité, et le lot 33 (#188) y vérifie
 l'émetteur de la réponse. Le lot 34 (#189) commence la bibliothèque unifiée
 (#176) par le tri commun, le lot 35 (#190) copie le catalogue du serveur sur
-l'appareil, le lot 36 (#192) les montre dans une même liste, sous un filtre, et
-le lot 37 (#193) cherche dans les deux à la fois. `main` = `9907d69`. Voir « La validation sur
+l'appareil, le lot 36 (#192) les montre dans une même liste, sous un filtre, le
+lot 37 (#193) cherche dans les deux à la fois, et le lot 38 (#194) réduit la
+pastille Serveur : **la bibliothèque unifiée est achevée**, #176 est fermée.
+`main` = `c498671`. Voir « La validation sur
 le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `9907d69`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `c498671`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -45,10 +47,10 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189), puis le lot 35, la copie du catalogue (#190, #191), puis le lot 36, le filtre et les listes mêlées (#192), puis le lot 37, la recherche commune (#193). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189), puis le lot 35, la copie du catalogue (#190, #191), puis le lot 36, le filtre et les listes mêlées (#192), puis le lot 37, la recherche commune (#193), puis le lot 38, la pastille Serveur réduite (#194). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **2393 tests verts** au dernier `checks.sh` complet du lot 37 (`f7dcaa1`,
+- **2369 tests verts** au dernier `checks.sh` complet du lot 38 (`87ef060`,
   la tête fusionnée, sur le VPS). La copie du catalogue a sa propre base,
   `catalogue.db`, en version 1. La base Room est en **version 6** (le lot 27
   ajoute `revisions_de_la_file`, migration 5→6). La CI
@@ -452,8 +454,8 @@ et 7, regroupées en trois lots parallèles (décision du mainteneur).
 **La vague 9 est lancée le 12/12** (label `vague: 9`).
 - **Lot 25, la conception de la bibliothèque unifiée** : #176. **Fusionné le
   13/12 (#178)**, documentation seule : `docs/bibliotheque-unifiee.md`, règles
-  U1 à U24 et décisions Q1 à Q14 du mainteneur. #176 reste ouverte et se fermera
-  avec les lots de code BU1 à BU5. En bref :
+  U1 à U24 et décisions Q1 à Q14 du mainteneur. #176 s'est fermée le 31/12 avec
+  le dernier des lots de code BU1 à BU5. En bref :
   - le catalogue du serveur est copié dans Room, par compte, et tenu à jour par
     le flux d'événements ;
   - le filtre de source a trois libellés : « Tout / Appareil / Serveur ». La
@@ -696,15 +698,34 @@ Règles U6, U19 à U22 et R1 à R10 de `docs/bibliotheque-unifiee.md`.
 - **À juger à l'usage** : sous « Serveur », avec une copie partielle, la partie
   « Sur le serveur » vient après tous les résultats de la copie.
 
+**Le lot 38 (BU5 de #176, fusionné le 31/12 par #194)** : la pastille Serveur.
+Règles U23, U24 et S1 à S4 de `docs/bibliotheque-unifiee.md`.
+- Elle s'ouvre sur les Radios et ne garde que les Radios, les Podcasts et le
+  compte. Ses listes d'albums et d'artistes, sa pagination et sa recherche sont
+  retirées, avec leurs 24 tests ; les pages d'album et d'artiste restent.
+- Un artiste du serveur sans titre à lui ne s'ouvre plus que d'un favori, ou de
+  la Recherche tant que sa bibliothèque n'est pas copiée.
+- **Vu sur le Z Flip 8** : l'ouverture, les podcasts, le compte, les retours vers
+  Albums et vers la Recherche, le dépliage.
+- **Pas vérifié** : TalkBack, et le changement de compte à l'écran.
+- **À corriger dans un lot à part** : le commentaire en tête de
+  `playback/BrowseTree.kt` explique l'absence du catalogue dans Android Auto par
+  une lecture page par page, ce qui n'est plus vrai depuis BU2.
+
+**La connexion par le navigateur est vérifiée contre le serveur 2.6.0 publié**
+(31/12, Z Flip 8) : Keycloak, le refus sur la page, et une réponse d'un autre
+émetteur, refusée par l'application. Le champ `public_url` que la 2.6.0 ajoute à
+`/web/auth/methods` n'est pas encore lu : il permettrait de nommer la bonne
+adresse avant d'ouvrir le navigateur.
+
 **À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
 de piste, alors que celui du système revient au début (R13) ; une mise en page
 propre au mode Flex.
 
 Ensuite, dans l'ordre retenu par le mainteneur le 27/12 : la bibliothèque
 unifiée d'abord (#176), car l'écoute hors ligne s'appuiera sur sa copie du
-catalogue. BU1 à BU4 sont faits, reste BU5 (la
-pastille Serveur).
-Viennent après l'écoute hors ligne (E2), la minuterie de veille (fin de piste,
+catalogue. Elle est achevée.
+Viennent maintenant l'écoute hors ligne (E2, une note de conception d'abord), la minuterie de veille (fin de piste,
 fondu), la sélection multiple et les listes M3U, les dossiers et genres, puis
 les traductions.
 
