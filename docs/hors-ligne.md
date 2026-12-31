@@ -576,11 +576,14 @@ tranché :
   garde en clair pour HO11.
 - **Certaines causes arrêtent toute la file jusqu'au réveil** : serveur
   injoignable, 429, compte, stockage. Les pistes suivantes échoueraient de même,
-  une à une. Un transfert coupé n'arrête que la sienne, puisque le serveur venait
+  une à une. Une piste déjà partie qui réussit entre-temps ne rouvre pas la file.
+  Un transfert coupé n'arrête que la sienne, puisque le serveur venait
   de répondre. « Introuvable » se compte comme une erreur du serveur.
 - **Un échec d'avant le dernier réveil n'arrête rien** : le réseau est peut-être
-  revenu depuis. Il se note, et la piste repart une fois sans attendre un autre
-  réveil.
+  revenu depuis. Celui d'un téléchargement se note, et la piste repart une fois
+  sans attendre un autre réveil ; sauf au quatrième échec compté, qui la met en
+  « Échec » comme toujours (HO22). Celui d'une lecture de fiches ne se note même
+  pas : la file la redemande.
 - **Un fichier vide ou sans empreinte passe pour introuvable** : sa copie ne
   pourrait ni se nommer ni se contrôler. Les autres pistes du lot continuent.
 - **Une fin que la base n'a pas pu noter se rejoue au réveil** : Media3 ne la dit

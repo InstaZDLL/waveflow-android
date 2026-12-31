@@ -514,8 +514,6 @@ class MoteurHorsLigne(
         }
         if (entiere) {
             prete.dao.modifier(ligne.copy(etat = EtatDePiste.GARDEE.name, cause = null, essais = 0))
-            // Le réseau, le serveur et le disque répondent : la file reprend.
-            fileArretee = false
         } else {
             effacerLesOctets(prete, listOf(ligne))
             // La fiche se relit avant l'essai suivant : c'est peut-être sa

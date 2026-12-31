@@ -323,6 +323,30 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
     }
 
     @Test
+    fun `la reussite d'une piste deja partie ne rouvre pas la file qu'un 429 a arretee`() {
+        listOf("t1", "t2", "t3").forEach { serveur.poser(it) }
+        val refusNote = CountDownLatch(1)
+        serveur.avant = { if (it.path!!.endsWith("t1/stream-ticket")) MockResponse().setResponseCode(429) else null }
+        serveur.surLeFlux = { _, reponse ->
+            refusNote.await(30, TimeUnit.SECONDS)
+            reponse
+        }
+        demarrer()
+
+        garder("t1", "t2", "t3")
+        attendreEnPanne("t1", RaisonDEchec.SERVEUR_OCCUPE)
+        assertEquals(EtatDePiste.EN_COURS, piste("t2").etatLu)
+        refusNote.countDown()
+        attendreGardees("t2")
+        laisserPasser()
+        assertEquals(0, serveur.appels.count { "ticket t3" in it })
+
+        serveur.avant = { null }
+        moteur.reveiller()
+        attendreGardees("t1", "t3")
+    }
+
+    @Test
     fun `un serveur injoignable laisse le geste en attente, qui part au reveil`() {
         val octets = serveur.poser("t1")
         serveur.avant = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
