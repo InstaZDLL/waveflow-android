@@ -40,6 +40,8 @@ val GesteGarde.cible: CibleGardee
  *
  * @property etat `null` si rien ne la garde.
  * @property echec la cause, pour une piste en échec.
+ * @property introuvable le serveur ne la rend plus (HO31) ; une copie gardée se
+ *   joue toujours.
  * @property avec les albums et les playlists qui la gardent : tant qu'il y en a,
  *   elle ne se retire pas seule (HO37).
  */
@@ -47,6 +49,7 @@ data class PisteDUneLigne(
     val etat: EtatDePiste? = null,
     val echec: RaisonDEchec? = null,
     val avec: List<CibleGardee> = emptyList(),
+    val introuvable: Boolean = false,
 )
 
 /**
@@ -94,6 +97,7 @@ data class EffetDuRetrait(val titres: Int, val octets: Long, val restent: Int)
  * @property sessionRelue faux au démarrage : la session se dit fermée sans qu'on
  *   en sache rien, et la musique du téléphone n'est encore celle de personne.
  */
+@Suppress("TooManyFunctions") // Une question d'écran par fonction, toutes sur le même état.
 class VueHorsLigne(val compte: String?, val etat: EtatHorsLigne, val sessionRelue: Boolean = true) {
 
     private val pret = etat as? EtatHorsLigne.Pret
@@ -128,6 +132,7 @@ class VueHorsLigne(val compte: String?, val etat: EtatHorsLigne, val sessionRelu
             etat = ligne.etatLu,
             echec = ligne.raison.takeIf { ligne.etatLu == EtatDePiste.ECHEC },
             avec = porteurs[id].orEmpty().filter { it.sorte != SorteDeGeste.PISTE },
+            introuvable = ligne.introuvable,
         )
     }
 
@@ -150,6 +155,10 @@ class VueHorsLigne(val compte: String?, val etat: EtatHorsLigne, val sessionRelu
     /** La pochette d'un geste : celle du premier de ses titres qui en a une. */
     fun pochetteDe(geste: GesteGarde, pochette: (String) -> Uri?): Uri? =
         geste.pistes.firstNotNullOfOrNull { pistes[it]?.fiche?.pochette }?.let(pochette)
+
+    /** HO31 : combien de [geste] le serveur ne rend plus ; aucun si c'est l'album ou la playlist qui manque. */
+    fun introuvables(geste: GesteGarde): Int =
+        if (geste.geste.introuvable) 0 else geste.pistes.toSet().count { pistes[it]?.introuvable == true }
 
     fun enEchec(ids: Collection<String>): List<PisteGardeeEntity> =
         ids.toSet().mapNotNull { pistes[it] }.filter { it.etatLu == EtatDePiste.ECHEC }

@@ -26,11 +26,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.R
 import app.waveflow.data.local.EtatDePiste
 import app.waveflow.ui.formatDuration
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -63,6 +65,7 @@ private val TRACK_ROW_THUMB = 44.dp
  *   ([MarqueDuServeur]).
  * @param horsLigne où en est la copie gardée sur le téléphone ; `null` si rien
  *   ne la garde.
+ * @param introuvable le dit sous la ligne : le serveur ne la rend plus.
  */
 @Composable
 fun TrackRow(
@@ -80,6 +83,7 @@ fun TrackRow(
     coverSeed: String? = null,
     surLeServeur: Boolean = false,
     horsLigne: EtatDePiste? = null,
+    introuvable: Boolean = false,
 ) {
     val colors = WaveFlowTheme.colors
     Row(
@@ -114,6 +118,13 @@ fun TrackRow(
             )
             subtitle?.let {
                 SousTitre(it, style = MaterialTheme.typography.bodyMedium, surLeServeur = surLeServeur)
+            }
+            if (introuvable) {
+                Text(
+                    stringResource(R.string.hl_introuvable),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.ink2,
+                )
             }
         }
         horsLigne?.let {

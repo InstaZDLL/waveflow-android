@@ -166,6 +166,7 @@ fun PlaylistDuServeurScreen(
                     notation.ouvrir(compte, piste.id, piste.title)
                 } + horsLigne.menu,
                 horsLigne = horsLigne.etat,
+                introuvable = horsLigne.introuvable,
                 horizontalPadding = gouttiere,
                 modifier = Modifier.semantics {
                     customActions = listOfNotNull(
@@ -344,6 +345,7 @@ fun PlaylistIntelligenteScreen(
                     notation.ouvrir(compte, piste.id, piste.title)
                 } + horsLigne.menu,
                 horsLigne = horsLigne.etat,
+                introuvable = horsLigne.introuvable,
                 horizontalPadding = gouttiere,
             )
         }

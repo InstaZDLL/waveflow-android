@@ -76,7 +76,11 @@ internal class HorsLigneDesEcrans(
 internal val LocalHorsLigne = staticCompositionLocalOf<HorsLigneDesEcrans?> { null }
 
 /** Ce qu'une ligne du serveur ajoute à son dessin et à son menu. */
-internal class LigneHorsLigne(val etat: EtatDePiste? = null, val menu: List<RowAction> = emptyList())
+internal class LigneHorsLigne(
+    val etat: EtatDePiste? = null,
+    val menu: List<RowAction> = emptyList(),
+    val introuvable: Boolean = false,
+)
 
 /**
  * L'état de [piste], et ce qu'on peut en faire (HO1, HO37, HO38). À ne demander
@@ -114,7 +118,7 @@ internal fun ligneHorsLigne(piste: RemoteSong): LigneHorsLigne {
             else -> etat.avec.forEach { add(RowAction(gardeAvec(it)) { horsLigne.ouvrir(it) }) }
         }
     }
-    return LigneHorsLigne(etat.etat, menu)
+    return LigneHorsLigne(etat.etat, menu, etat.introuvable)
 }
 
 /**
@@ -172,7 +176,11 @@ private fun Garde(horsLigne: HorsLigneDesEcrans, compte: String, geste: GesteGar
     val actions = horsLigne.actions
     val attente = attenteDe(vue, geste.pistes, horsLigne.conditions)
     EtatDuTelechargement(vue.bilan(geste.pistes), attente)
-    Precision(stringResource(R.string.hl_photo))
+    // HO31 : il ne reste qu'ici, et rien ne l'efface.
+    if (geste.geste.introuvable) Precision(stringResource(R.string.hl_introuvable))
+    vue.introuvables(geste).takeIf { it > 0 }?.let {
+        Precision(pluralStringResource(R.plurals.hl_titres_introuvables, it, it))
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SonicPill(
             stringResource(R.string.hl_retirer),

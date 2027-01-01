@@ -163,8 +163,8 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         droit.regle = { false }
         viewModel.garder(compte, album, listOf("t1"))
         attendre("le geste") { vue.gestes.isNotEmpty() }
-        // Sa fiche est lue, et le réseau s'est perdu avant le premier octet.
-        sur(baseDesFiches) { execSQL("UPDATE pistes_gardees SET taille = 30000, cle = 'pas encore reçue'") }
+        // Rien n'en est parti, pas même sa fiche : sa taille est celle que le geste vient de peser.
+        assertNull(piste("t1").cle)
 
         viewModel.garder(compte, album.copy(cible = "a2"), listOf("t2"))
         attendre("l'avertissement") { viewModel.avertissement.value != null }

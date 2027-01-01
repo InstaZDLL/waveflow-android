@@ -163,6 +163,7 @@ fun RemoteAlbumScreen(
                             notation.ouvrir(compte, song.id, song.title)
                         } + horsLigne.menu,
                         horsLigne = horsLigne.etat,
+                        introuvable = horsLigne.introuvable,
                     )
                 }
             }

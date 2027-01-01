@@ -26,6 +26,7 @@ internal fun gardee(
         dureeMs = 180_000L,
         bibliotheque = "b1",
     ),
+    introuvable: Boolean = false,
 ) = PisteGardeeEntity(
     compte = ALICE,
     pisteId = id,
@@ -35,6 +36,7 @@ internal fun gardee(
     cause = cause?.name,
     accordMobile = accord,
     fiche = fiche,
+    introuvable = introuvable,
 )
 
 internal fun geste(sorte: SorteDeGeste, cible: String, titre: String, vararg pistes: String) = GesteGarde(

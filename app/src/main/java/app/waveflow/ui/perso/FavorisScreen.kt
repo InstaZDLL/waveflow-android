@@ -228,6 +228,7 @@ private fun LignePiste(
         menu = menuDePiste(persoDe(ligne.entite)) { compte -> notation.ouvrir(compte, ligne.entite.id, titre) } +
             horsLigne.menu,
         horsLigne = horsLigne.etat,
+        introuvable = horsLigne.introuvable,
     )
 }
 
