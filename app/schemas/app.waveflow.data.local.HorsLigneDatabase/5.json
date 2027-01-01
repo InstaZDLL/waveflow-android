@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 5,
-    "identityHash": "f73f437a727e75d52cce072b7709e332",
+    "identityHash": "62ad512305254bffefdaae67ba3e9d76",
     "entities": [
       {
         "tableName": "gestes",
@@ -416,7 +416,7 @@
       },
       {
         "tableName": "listes_du_journal",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`geste_id` INTEGER NOT NULL, `pistes` TEXT, `vues` TEXT NOT NULL, `jugee` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`geste_id`), FOREIGN KEY(`geste_id`) REFERENCES `gestes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`geste_id` INTEGER NOT NULL, `pistes` TEXT, `vues` TEXT NOT NULL, `jugee` INTEGER NOT NULL DEFAULT 0, `recue` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`geste_id`), FOREIGN KEY(`geste_id`) REFERENCES `gestes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "gesteId",
@@ -438,6 +438,13 @@
           {
             "fieldPath": "jugee",
             "columnName": "jugee",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "recue",
+            "columnName": "recue",
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
@@ -587,7 +594,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f73f437a727e75d52cce072b7709e332')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '62ad512305254bffefdaae67ba3e9d76')"
     ]
   }
 }

@@ -251,6 +251,8 @@ data class FicheGardee(
  * @property vues les pistes que ses listes ont portées, sans trou jusqu'à
  *   maintenant. Une piste absente de là n'a rien qui la dise retirée.
  * @property jugee le suivi a déjà tiré de cette liste ce qu'il pouvait.
+ * @property recue son rang parmi les listes et les trous reçus : deux listes
+ *   pareilles ne se confondent pas, une autre a pu passer entre elles.
  */
 @Entity(
     tableName = "listes_du_journal",
@@ -271,6 +273,8 @@ data class ListeDuJournalEntity(
     val vues: String,
     @ColumnInfo(defaultValue = "0")
     val jugee: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val recue: Long = 0,
 )
 
 /**

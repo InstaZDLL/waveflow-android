@@ -23,12 +23,15 @@ internal data class LotDuSuivi(val titres: List<String>, val albums: List<String
  * @property playlists les playlists gardées dont la dernière liste n'est pas le
  *   contenu.
  * @property suivis ce qu'il faudra retenir une fois tout relu.
+ * @property complet faux après la seule relève du journal : sans les têtes, rien
+ *   ne dit que le serveur n'a pas été restauré, et aucun retrait ne se juge.
  */
 internal class PlanDuSuivi(
     val lots: List<LotDuSuivi>,
     val albums: List<GesteEntity>,
     val playlists: List<GesteEntity>,
     val suivis: List<SuiviEntity>,
+    val complet: Boolean = true,
 ) {
     val vide: Boolean get() = lots.isEmpty() && playlists.isEmpty() && suivis.isEmpty()
 }
@@ -59,16 +62,20 @@ internal fun PhotoDesGestes.aRelire(tetes: Map<String, Long>?, maintenant: Long)
         val derniere = listes.getValue(geste.id).pistes.orEmpty().enPistes().toSet()
         val vues = listes.getValue(geste.id).vues.enPistes().toSet()
         // Jamais vue dans une liste, une piste absente n'en prouvera rien.
-        ((contenu - derniere) intersect vues) + (derniere - contenu)
+        val aJuger = if (tetes == null) emptySet() else (contenu - derniere) intersect vues
+        aJuger + (derniere - contenu)
     }
-    if (tetes == null) return PlanDuSuivi(enLots(suspendues, emptyMap()), emptyList(), playlists, emptyList())
+    if (tetes == null) {
+        return PlanDuSuivi(enLots(suspendues, emptyMap()), emptyList(), playlists, emptyList(), complet = false)
+    }
 
     val neuves = tetes.filter { (bibliotheque, tete) ->
         val suivi = suivis[bibliotheque]
         suivi == null || suivi.tete != tete || abs(maintenant - suivi.faitLeMs) >= UN_JOUR_MS
     }
     val aRelire = pistes.filter { piste ->
-        piste.introuvable || piste.fiche?.bibliotheque in neuves ||
+        // Sans fiche, sa bibliothèque ne se connaît pas encore.
+        piste.introuvable || piste.fiche == null || piste.fiche.bibliotheque in neuves ||
             (piste.etatLu == EtatDePiste.ECHEC && piste.cause == RaisonDEchec.INTROUVABLE.name)
     }.mapTo(mutableSetOf()) { it.pisteId }
     val quittes = departs.mapTo(mutableSetOf()) { it.gesteId }
@@ -121,11 +128,11 @@ internal fun enLots(titres: Set<String>, albums: Map<String, Set<String>>): List
  */
 internal fun fusionner(avant: List<String>, serveur: List<String>, parties: Set<String>): List<String> {
     val fusion = serveur.toMutableList()
-    val presentes = serveur.toMutableSet()
+    val rendues = serveur.toSet()
     var precedente: String? = null
     for (piste in avant) {
-        if (piste in parties && piste !in serveur) continue
-        if (presentes.add(piste)) fusion.add(fusion.lastIndexOf(precedente) + 1, piste)
+        if (piste in parties && piste !in rendues) continue
+        if (piste !in rendues) fusion.add(fusion.lastIndexOf(precedente) + 1, piste)
         precedente = piste
     }
     return fusion

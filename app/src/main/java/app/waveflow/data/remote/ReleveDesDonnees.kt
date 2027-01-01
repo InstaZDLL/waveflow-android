@@ -342,12 +342,12 @@ class ReleveDesDonnees(
         }
 
         private suspend fun direLesPlaylists(changements: List<ChangementPerso>) {
-            // La dernière parole l'emporte : une playlist supprimée puis recréée est là.
+            // Relue, elle est là, même si la page la dit supprimée : la relecture vient après toute la page.
             val presentes = mutableMapOf<String, Boolean>()
             changements.forEach {
                 when (it) {
                     is ChangementPerso.PlaylistRemplacee -> presentes[it.recue.playlist.id] = true
-                    is ChangementPerso.PlaylistSupprimee -> presentes[it.id] = false
+                    is ChangementPerso.PlaylistSupprimee -> if (it.id !in presentes) presentes[it.id] = false
                     else -> Unit
                 }
             }

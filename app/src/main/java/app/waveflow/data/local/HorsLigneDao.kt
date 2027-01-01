@@ -77,7 +77,7 @@ interface HorsLigneDao {
             },
         )
         // Le contenu du geste a pu être lu bien avant : la prochaine relève le relit.
-        oublierLesSuivis(geste.compte)
+        perimerLesSuivis(geste.compte)
         return true
     }
 
@@ -342,12 +342,14 @@ interface HorsLigneDao {
         val gestes = playlistsGardees(compte).associateBy { it.cibleId }
         for ((playlist, recue) in listes) {
             val geste = gestes[playlist] ?: continue
-            val avant = liste(geste.id)?.vues?.enPistes().orEmpty()
+            val precedente = liste(geste.id)
+            val avant = precedente?.vues?.enPistes().orEmpty()
             rangerLaListe(
                 ListeDuJournalEntity(
                     gesteId = geste.id,
                     pistes = recue?.joinToString(" "),
                     vues = recue?.let { (avant + it).toSet().joinToString(" ") }.orEmpty(),
+                    recue = (precedente?.recue ?: 0) + 1,
                 ),
             )
         }
@@ -355,9 +357,11 @@ interface HorsLigneDao {
 
     /** Le journal de [compte] a un trou : aucune de ses playlists gardées n'a plus rien de sûr. */
     @Transaction
-    suspend fun rompreLeJournal(compte: String) = playlistsGardees(compte).forEach {
-        rangerLaListe(ListeDuJournalEntity(it.id, pistes = null, vues = ""))
-    }
+    suspend fun rompreLeJournal(compte: String) = playlistsGardees(compte).forEach { oublierCeQuOnAVu(it.id) }
+
+    /** Rien de ce que le journal a dit de la playlist [geste] n'est plus sûr. */
+    suspend fun oublierCeQuOnAVu(geste: Long) =
+        rangerLaListe(ListeDuJournalEntity(geste, pistes = null, vues = "", recue = (liste(geste)?.recue ?: 0) + 1))
 
     /**
      * Le serveur a encore les playlists [presentes], et n'a plus [disparues] :
@@ -448,6 +452,10 @@ interface HorsLigneDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun rangerLesSuivis(suivis: List<SuiviEntity>)
+
+    /** Fait tout relire, sans oublier les têtes : elles seules disent un serveur restauré (HO4). */
+    @Query("UPDATE suivis SET fait_le = 0 WHERE compte = :compte")
+    suspend fun perimerLesSuivis(compte: String)
 
     @Query("DELETE FROM suivis WHERE compte = :compte")
     suspend fun oublierLesSuivis(compte: String)

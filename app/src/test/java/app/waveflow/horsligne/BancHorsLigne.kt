@@ -189,8 +189,11 @@ internal abstract class BancHorsLigne {
         compte: String = this.compte,
     ): SuiteDuGeste = faire { moteur.garder(compte, Geste(sorte, cible, titre = "Album"), pistes.toList()) }
 
+    private var tete = 1L
+
     /** Une relève du catalogue vient de finir, et le suivi après elle. */
-    protected fun releverLeCatalogue(tete: Long, compte: String = this.compte) {
+    protected fun releverLeCatalogue(tete: Long = this.tete, compte: String = this.compte) {
+        this.tete = tete
         val avant = moteur.passages.value
         moteur.catalogueReleve(compte, mapOf("b1" to tete))
         attendre("la fin du suivi") { moteur.passages.value > avant }
@@ -200,6 +203,12 @@ internal abstract class BancHorsLigne {
     protected fun releverLeJournal(cible: String, vararg listes: List<String>?) {
         faire { moteur.noterLesListes(compte, listes.map { cible to it }) }
         suivreLeJournal()
+    }
+
+    /** Les deux relèves d'une synchronisation : [releverLeJournal], puis le catalogue, qui n'a pas bougé. */
+    protected fun synchroniser(cible: String, vararg listes: List<String>?) {
+        releverLeJournal(cible, *listes)
+        releverLeCatalogue()
     }
 
     protected fun suivreLeJournal() {

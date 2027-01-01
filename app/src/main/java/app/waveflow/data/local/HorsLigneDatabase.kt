@@ -104,6 +104,7 @@ abstract class HorsLigneDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `gestes` ADD COLUMN `introuvable` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `pistes_gardees` ADD COLUMN `introuvable` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `listes_du_journal` ADD COLUMN `jugee` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `listes_du_journal` ADD COLUMN `recue` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("UPDATE `listes_du_journal` SET `vues` = COALESCE(`pistes`, '')")
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `departs_d_album` (" +

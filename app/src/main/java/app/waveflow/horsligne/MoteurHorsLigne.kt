@@ -523,6 +523,23 @@ class MoteurHorsLigne(
         val _ = sonnetteDuSuivi.trySend(Unit)
     }
 
+    /** Redemande [passage], sans prendre la place d'une relève arrivée depuis. */
+    private fun refaireLePassage(passage: PassageDuSuivi) {
+        passageVoulu.update { deja ->
+            if (deja ==
+                null
+            ) {
+                passage
+            } else {
+                deja.copy(
+                    tetes =
+                    deja.tetes ?: passage.tetes.takeIf { deja.compte == passage.compte },
+                )
+            }
+        }
+        val _ = sonnetteDuSuivi.trySend(Unit)
+    }
+
     /** Fait les passages du suivi, un à la fois, au fil des relèves (HO3). */
     private suspend fun suivre() = sonnetteDuSuivi.receiveAsFlow().collect {
         val passage = passageVoulu.getAndUpdate { null }
@@ -532,7 +549,7 @@ class MoteurHorsLigne(
             if (ouverture.value !is Ouverture.Prete) return@collect
             val depasse = suivi.passer(passage.compte, passage.tetes)
             replanifier()
-            if (depasse) vouloirUnPassage(passage)
+            if (depasse) refaireLePassage(passage)
         } catch (annule: CancellationException) {
             throw annule
         } catch (panne: Exception) {
@@ -1214,7 +1231,8 @@ class MoteurHorsLigne(
      */
     private suspend fun refaire(prete: Ouverture.Prete, ligne: PisteGardeeEntity) {
         effacerLesOctets(prete, listOf(ligne))
-        val aRelire = ligne.copy(empreinte = null, taille = null, cle = null, accordMobile = false)
+        // L'empreinte dit quel fichier n'arrive pas entier : un autre repartira de zéro (HO33).
+        val aRelire = ligne.copy(taille = null, cle = null, accordMobile = false)
         noter(prete, aRelire, RaisonDEchec.COPIE_INCOMPLETE, perime = ligne.remise !in remisesDuReveil)
     }
 

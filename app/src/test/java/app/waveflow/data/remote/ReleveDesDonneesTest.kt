@@ -709,8 +709,7 @@ class ReleveDesDonneesTest {
 
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
-        assertEquals(1, musique.dits.size)
-        assertTrue(musique.dits.single().startsWith("instantané ["))
+        assertEquals(listOf("instantané [$ALBUM]"), musique.dits)
         assertEquals(setOf(compte), musique.comptes)
         assertEquals(listOf<Long?>(null), curseurs)
     }

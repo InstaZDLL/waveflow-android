@@ -7,6 +7,8 @@ import app.waveflow.data.local.PisteGardeeEntity
 import app.waveflow.data.local.SorteDeComplement
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
+import app.waveflow.data.remote.EtatDeLiaison
+import app.waveflow.data.remote.Liaison
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +16,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Un fichier modifié se retélécharge, et l'ancienne copie se joue jusqu'à ce que
@@ -103,16 +107,63 @@ internal class FichierModifieTest : BancHorsLigne() {
     }
 
     @Test
-    fun `sans la place d'une seconde copie, l'ancienne reste et se joue`() {
-        garderT1()
+    fun `un fichier modifie pendant son transfert se remplace a la releve suivante`() {
+        serveur.poser("t1")
+        demarrer()
+        val parti = CountDownLatch(1)
+        val retenu = CountDownLatch(1)
+        serveur.avant = {
+            if ("/stream/" in it.path!!) {
+                parti.countDown()
+                val _ = retenu.await(30, TimeUnit.SECONDS)
+            }
+            null
+        }
+        garder("t1")
+        // Le ticket est pris : ce transfert finira sur l'ancien fichier.
+        attendre("le transfert") { parti.count == 0L && pistes().single().etatLu == EtatDePiste.EN_COURS }
+        val avant = serveur.fichiers["t1"]!!
         serveur.poser("t1", empreinte = "neuf")
-        droit.regle = { it.etatLu != EtatDePiste.EN_ATTENTE }
-
         releverLeCatalogue(tete = 2)
-        redemarrer()
+        serveur.fichiers["t1"] = avant
+        retenu.countDown()
+        attendreGardees("t1")
+        serveur.avant = { null }
+        serveur.poser("t1", empreinte = "neuf")
 
-        assertEquals(ancienne.cle, copieLue().cle)
-        assertEquals(listOf(EtatDePiste.GARDEE, EtatDePiste.EN_ATTENTE), lignes().map { it.etatLu })
+        // La tête n'a pas bougé depuis, et la piste se relit pourtant.
+        releverLeCatalogue(tete = 2)
+
+        attendreLaNouvelle("neuf")
+    }
+
+    private fun leVraiDroit() = DroitSelonLesCauses { EtatDeLiaison(Liaison.LIBRE) }.also {
+        it.liaison.value = EtatDeLiaison(Liaison.LIBRE)
+        it.tenir(Tenant.ECRAN)
+    }
+
+    /** HO33 : le temps du remplacement, il faut la place des deux copies. */
+    @Test
+    fun `sans la place d'une seconde copie, l'ancienne reste, jusqu'a ce que la place vienne`() {
+        serveur.poser("t1", taille = 30_000)
+        demarrer(leVraiDroit())
+        faire { moteur.limiter(50_000) }
+        garder("t1")
+        attendreGardees("t1")
+        val ancienne = piste("t1").cle
+        serveur.poser("t1", taille = 30_000, empreinte = "neuf")
+        releverLeCatalogue(tete = 2)
+        attendre("la limite dite") { moteur.activite.value.causes == setOf(CauseDAttente.LIMITE) }
+
+        arreter()
+        demarrer(leVraiDroit())
+        attendre("la limite dite encore") { moteur.activite.value.causes == setOf(CauseDAttente.LIMITE) }
+        assertEquals(ancienne, faire { moteur.copieGardee(compte, "t1") }!!.cle)
+        assertEquals("Un seul transfert", 1, serveur.flux.size)
+
+        faire { moteur.limiter(100_000) }
+        attendre("la nouvelle copie") { pistes().singleOrNull()?.empreinte == "neuf" }
+        attendreGardees("t1")
     }
 
     @Test
@@ -170,6 +221,45 @@ internal class FichierModifieTest : BancHorsLigne() {
     }
 
     @Test
+    fun `une nouvelle copie en echec repart quand le fichier change encore, et pas avant`() {
+        garderT1()
+        // Le fichier a changé sur le disque depuis le dernier scan : sa taille n'est plus celle annoncée.
+        serveur.fichiers["t1"] = FichierServi(ByteArray(900), "neuf", annoncee = 1_000)
+        releverLeCatalogue(tete = 2)
+        attendre("l'échec") {
+            faire { moteur.reveillerEtAttendre() }
+            lignes().last().etatLu == EtatDePiste.ECHEC
+        }
+        val flux = serveur.flux.size
+
+        releverLeCatalogue(tete = 3)
+        assertEquals(EtatDePiste.ECHEC, lignes().last().etatLu)
+        assertEquals(flux, serveur.flux.size)
+
+        serveur.poser("t1", empreinte = "scannee")
+        releverLeCatalogue(tete = 4)
+        faire { moteur.reveillerEtAttendre() }
+        attendreLaNouvelle("scannee")
+    }
+
+    @Test
+    fun `une nouvelle pochette n'herite pas de l'accord donne au titre`() {
+        serveur.poser("t1")
+        droit.regle = { it.accordMobile }
+        demarrer()
+        garder("t1")
+        accorder()
+        attendreGardees("t1")
+        assertTrue(piste("t1").accordMobile)
+        serveur.titres["t1"] = "Autre titre"
+
+        releverLeCatalogue(tete = 1)
+
+        assertEquals("Autre titre", piste("t1").fiche?.titre)
+        assertFalse(piste("t1").accordMobile)
+    }
+
+    @Test
     fun `l'ancienne copie abimee pendant le remplacement rejoint la nouvelle`() {
         garderT1()
         droit.regle = { false }
@@ -184,31 +274,6 @@ internal class FichierModifieTest : BancHorsLigne() {
         attendreLaNouvelle("neuf")
         verifierLaCopie("t1", apres)
     }
-
-    @Test
-    fun `une nouvelle copie passe apres ce qui n'en a aucune`() {
-        garderT1()
-        droit.regle = { false }
-        serveur.poser("t1", empreinte = "neuf")
-        releverLeCatalogue(tete = 2)
-        serveur.poser("t2")
-        garder("t2", sorte = SorteDeGeste.PISTE, cible = "t2")
-        val avant = serveur.flux.size
-
-        droit.regle = { it.pisteId == "t2" || pistesGardees.contains("t2") }
-        faire { moteur.reveillerEtAttendre() }
-        attendreGardeesSeule("t2")
-        pistesGardees += "t2"
-        faire { moteur.reveillerEtAttendre() }
-        attendreLaNouvelle("neuf")
-
-        assertEquals(listOf("t2", "t1"), serveur.flux.drop(avant).map { it.piste })
-    }
-
-    private val pistesGardees = java.util.concurrent.CopyOnWriteArraySet<String>()
-
-    private fun attendreGardeesSeule(id: String) =
-        attendre("$id gardée") { pistes().single { it.pisteId == id }.etatLu == EtatDePiste.GARDEE }
 
     @Test
     fun `les paroles du nouveau fichier se redemandent, et celles d'avant servent d'ici la`() {

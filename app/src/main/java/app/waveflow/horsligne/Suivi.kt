@@ -97,7 +97,9 @@ internal class Suivi(
         if (!photographie || plan.vide) return false
 
         val reponse = Reponse(plan.lots.map { serveur.relire(compte, it) })
-        val playlists = plan.playlists.map { it to relirePlaylist(photo, it, reponse) }
+        val playlists = plan.playlists.map { geste ->
+            geste to if (plan.complet) relirePlaylist(photo, geste, reponse) else null
+        }
         val albums = plan.albums.map { it to relireAlbum(photo, it, reponse) }
         return ecrire(photo, plan, reponse, playlists, albums)
     }
@@ -123,15 +125,21 @@ internal class Suivi(
             complet = sousLeVerrou(compte) { suivreAlbum(geste, reponse, page) } && complet
         }
         for (pistes in reponse.demandees.chunked(PAR_ECRITURE)) {
-            complet = sousLeVerrou(compte) { pistes.forEach { suivrePiste(compte, it, reponse.titres[it]) } } && complet
+            complet = sousLeVerrou(compte) {
+                pistes.forEach { complet = suivrePiste(compte, it, reponse.titres[it]) && complet }
+            } && complet
         }
-        if (complet && !depassee && plan.suivis.isNotEmpty()) {
-            val _ = sousLeVerrou(compte) {
-                // Un geste fait depuis la photo n'a pas été relu.
-                if (dao.gestesDe(compte).map { it.id } == photo.gestes.map { it.id }) dao.rangerLesSuivis(plan.suivis)
-            }
-        }
+        if (complet && !depassee) retenirLesTetes(photo, plan)
         return depassee
+    }
+
+    private suspend fun retenirLesTetes(photo: PhotoDesGestes, plan: PlanDuSuivi) {
+        if (plan.suivis.isEmpty()) return
+        val _ = sousLeVerrou(photo.compte) {
+            // Un geste fait depuis la photo n'a pas été relu.
+            val memes = dao.gestesDe(photo.compte).map { it.id } == photo.gestes.map { it.id }
+            if (memes) dao.rangerLesSuivis(plan.suivis)
+        }
     }
 
     /** Toutes les réponses d'un passage. */
@@ -195,7 +203,7 @@ internal class Suivi(
         val absentes = contenu.toSet() - derniere.orEmpty().toSet()
         if (derniere != null && relue != null && absentes.any { it in relue }) {
             // Elle porte une piste que sa dernière liste n'a plus : le journal a reculé (HO4).
-            dao.rangerLaListe(ListeDuJournalEntity(geste.id, pistes = null, vues = ""))
+            dao.oublierCeQuOnAVu(geste.id)
         } else if (derniere != null) {
             appliquerLaListe(actuel, contenu, Indice.HorsDeLaListe(lue, enBase, relue?.toSet()), reponse)
             dao.rangerLaListe(enBase.copy(jugee = true))
@@ -297,20 +305,22 @@ internal class Suivi(
         oublier(dao.ajuster(geste, contenu, nouvelles, parties))
     }
 
-    /** Ce que le serveur dit d'une piste gardée, quel que soit le geste qui la demande. */
-    private suspend fun AccesDuSuivi.suivrePiste(compte: String, piste: String, rendue: FicheDuSuivi?) {
+    /**
+     * Ce que le serveur dit d'une piste gardée, quel que soit le geste qui la demande.
+     *
+     * @return faux si un transfert en route finit un fichier déjà dépassé : la
+     *   piste est à relire à la relève suivante.
+     */
+    private suspend fun AccesDuSuivi.suivrePiste(compte: String, piste: String, rendue: FicheDuSuivi?): Boolean {
         for (ligne in dao.pistesDe(compte, piste)) {
             if (ligne.introuvable != (rendue == null)) dao.modifier(ligne.copy(introuvable = rendue == null))
         }
-        val version = rendue?.version ?: return
+        val version = rendue?.version ?: return true
         val lignes = dao.pistesDe(compte, piste)
         val gardee = lignes.lastOrNull { it.etatLu == EtatDePiste.GARDEE && it.cle != null }
-        val autres = lignes.filter { it.id != gardee?.id && it.cle != null }
+        val autres = lignes.filter { it.id != gardee?.id }
         when {
-            gardee == null -> {
-                lignes.filter { it.cle == null }.forEach { reprendre(it) }
-                autres.forEach { rafraichir(it, version) }
-            }
+            gardee == null -> autres.forEach { rafraichir(it, version) }
             gardee.empreinte == version.empreinte -> {
                 rafraichir(gardee, version)
                 // Le fichier est revenu à celui qu'on a : rien ne le remplace plus.
@@ -321,21 +331,34 @@ internal class Suivi(
             }
             autres.isNotEmpty() -> autres.forEach { rafraichir(it, version) }
             // L'ancienne copie se joue jusqu'à ce que celle-ci soit entière (HO33).
-            lignes.none { it.cle == null } -> {
+            else -> {
                 val nouvelle = PisteGardeeEntity(compte = compte, pisteId = piste, rendu = gardee.rendu)
                 dao.insererPistes(listOf(nouvelle.avec(version)))
             }
         }
+        return autres.none { it.etatLu == EtatDePiste.EN_COURS && it.empreinte != version.empreinte }
     }
 
     /** Met à jour la fiche de [ligne], ou la fait repartir si son fichier a changé. */
     private suspend fun AccesDuSuivi.rafraichir(ligne: PisteGardeeEntity, version: VersionDuServeur) {
+        if (ligne.cle == null &&
+            (ligne.etatLu != EtatDePiste.ECHEC || ligne.empreinte in setOf(null, version.empreinte))
+        ) {
+            // Sa fiche se lira à son tour ; en échec, le même fichier échouerait de même.
+            reprendre(ligne)
+            return
+        }
         if (ligne.empreinte != version.empreinte) {
-            // En route, elle le verra à son ouverture ; le serveur relit la fiche avant chaque ticket.
+            // En route, elle finit d'abord : entière, elle se remplacera comme une autre.
             if (ligne.etatLu != EtatDePiste.EN_COURS) changerDeVersion(ligne.copy(essais = 0), version)
             return
         }
-        val jour = if (ligne.fiche == version.fiche) ligne else ligne.copy(fiche = version.fiche)
+        val jour = when {
+            ligne.fiche == version.fiche -> ligne
+            // La pochette peut changer : l'accord du téléchargement ne valait pas pour elle (HO15).
+            ligne.etatLu == EtatDePiste.GARDEE -> ligne.copy(fiche = version.fiche, accordMobile = false)
+            else -> ligne.copy(fiche = version.fiche)
+        }
         if (jour != ligne) {
             dao.modifier(jour)
             if (jour.etatLu == EtatDePiste.GARDEE) consigner(jour)

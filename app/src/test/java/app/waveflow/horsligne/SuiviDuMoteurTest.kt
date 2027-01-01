@@ -120,7 +120,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         garderLaPlaylist("t1", "t2")
         serveur.playlists["p1"] = listOf("t2")
 
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
 
         assertEquals(listOf("t2"), contenu("p1"))
         assertEquals(listOf("t2"), pistes().map { it.pisteId })
@@ -130,13 +130,13 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
     @Test
     fun `un titre retire de la playlist reste si un album le demande`() {
         garderLaPlaylist("t1", "t2")
-        garder("t1")
+        garder("t1", "t2")
         serveur.playlists["p1"] = listOf("t2")
 
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
 
         assertEquals(listOf("t2"), contenu("p1"))
-        assertEquals(listOf("t1"), contenu("a1"))
+        assertEquals(listOf("t1", "t2"), contenu("a1"))
         toutesLa("t1", "t2")
     }
 
@@ -147,7 +147,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         moteur.tenir(setOf(jouee))
         serveur.playlists["p1"] = listOf("t2")
 
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
 
         assertEquals(listOf("t2"), pistes().map { it.pisteId })
         assertTrue(jouee in moteur.cache!!.keys)
@@ -163,7 +163,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         attendreGardees("t1", "t2")
         serveur.playlists["p1"] = listOf("t2")
 
-        releverLeJournal("p1", listOf("t1", "t2"), listOf("t2"))
+        synchroniser("p1", listOf("t1", "t2"), listOf("t2"))
 
         assertEquals(listOf("t2"), contenu("p1"))
         assertEquals(listOf("t2"), pistes().map { it.pisteId })
@@ -178,7 +178,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         attendreGardees("t1", "t2")
         serveur.playlists["p1"] = listOf("t2")
 
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
 
         assertEquals(listOf("t1", "t2"), contenu("p1"))
         toutesLa("t1", "t2")
@@ -187,7 +187,8 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
     @Test
     fun `une liste plus recente arrivee pendant la lecture fait recommencer`() {
         garderLaPlaylist("t1", "t2")
-        serveur.playlists["p1"] = listOf("t1", "t2")
+        // Lue juste avant que le titre y revienne : elle ne protège pas, seule la liste le fait.
+        serveur.playlists["p1"] = listOf("t2")
         var faite = false
         serveur.avant = {
             if (!faite && it.path!!.endsWith("/catalog/lookup")) {
@@ -198,8 +199,8 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
             null
         }
 
-        releverLeJournal("p1", listOf("t2"))
-        attendre("le second passage") { moteur.passages.value >= 3 }
+        synchroniser("p1", listOf("t2"))
+        attendre("le second passage") { moteur.passages.value >= 4 }
 
         assertEquals(listOf("t1", "t2"), contenu("p1"))
         toutesLa("t1", "t2")
@@ -211,7 +212,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         serveur.fichiers.remove("t1")
         serveur.playlists["p1"] = listOf("t2")
 
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
 
         toutesLa("t1", "t2")
         assertTrue(piste("t1").introuvable)
@@ -240,7 +241,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         serveur.fichiers["t9"] = fichier
         serveur.playlists["p1"] = listOf("t2")
 
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
         releverLeCatalogue(tete = 2)
 
         assertEquals(listOf("t1", "t2"), contenu("p1"))
@@ -253,7 +254,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
     fun `une sauvegarde du serveur restauree n'efface rien`() {
         garderLaPlaylist("t1", "t2")
         serveur.avant = { if (it.path!!.endsWith("/catalog/lookup")) MockResponse().setResponseCode(503) else null }
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
         serveur.avant = { null }
 
         // La restauration : t1 est revenue, et la playlist la porte.
@@ -263,10 +264,10 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
 
         // Ce qu'on avait vu est oublié : l'absence suivante ne prouve rien à elle seule.
         serveur.playlists["p1"] = listOf("t2")
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
         toutesLa("t1", "t2")
         // Deux listes neuves, l'une avec elle et l'autre sans, le prouvent.
-        releverLeJournal("p1", listOf("t1", "t2"), listOf("t2"))
+        synchroniser("p1", listOf("t1", "t2"), listOf("t2"))
         assertEquals(listOf("t2"), contenu("p1"))
     }
 
@@ -283,13 +284,43 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         toutesLa("t1", "t2")
     }
 
+    /** Garder fait tout relire ; les têtes, elles, doivent rester pour montrer la restauration. */
+    @Test
+    fun `une sauvegarde restauree juste apres un nouveau geste n'efface rien`() {
+        garderLaPlaylist("t1", "t2")
+        releverLeCatalogue(tete = 9)
+        faire { moteur.noterLesListes(compte, listOf("p1" to listOf("t2"))) }
+        serveur.poser("t3")
+        garder("t3", sorte = SorteDeGeste.PISTE, cible = "t3")
+        attendreGardees("t3")
+
+        // La sauvegarde date d'avant que t1 entre dans la playlist : la relire ne protège pas.
+        serveur.playlists["p1"] = listOf("t2")
+        releverLeCatalogue(tete = 4)
+
+        assertEquals(listOf("t1", "t2"), contenu("p1"))
+        toutesLa("t1", "t2", "t3")
+    }
+
+    @Test
+    fun `le journal seul n'efface rien, il attend les tetes du catalogue`() {
+        garderLaPlaylist("t1", "t2")
+        serveur.playlists["p1"] = listOf("t2")
+
+        releverLeJournal("p1", listOf("t2"))
+        toutesLa("t1", "t2")
+
+        releverLeCatalogue()
+        assertEquals(listOf("t2"), contenu("p1"))
+    }
+
     @Test
     fun `apres un instantane, l'absence d'un titre ne prouve plus son retrait`() {
         garderLaPlaylist("t1", "t2")
         serveur.playlists["p1"] = listOf("t2")
         faire { moteur.noterLInstantane(compte, setOf("p1")) }
 
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
 
         toutesLa("t1", "t2")
         assertEquals(listOf("t1", "t2"), contenu("p1"))
@@ -352,7 +383,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         garderLaPlaylist("t1", "t2")
         for (code in listOf(500, 404)) {
             serveur.avant = { if ("/playlists/" in it.path!!) MockResponse().setResponseCode(code) else null }
-            releverLeJournal("p1", listOf("t1", "t2"), listOf("t2"))
+            synchroniser("p1", listOf("t1", "t2"), listOf("t2"))
             toutesLa("t1", "t2")
         }
     }
@@ -366,7 +397,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
             null
         }
 
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
 
         toutesLa("t1", "t2")
         assertEquals(listOf("t1", "t2"), contenu("p1"))
@@ -387,7 +418,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
             null
         }
 
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
 
         assertEquals(listOf("t1", "t2"), contenu("p1"))
         attendreGardees("t1", "t2")
@@ -495,7 +526,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         val jouee = piste("t1").cle!!
         moteur.tenir(setOf(jouee))
         serveur.playlists["p1"] = listOf("t2")
-        releverLeJournal("p1", listOf("t2"))
+        synchroniser("p1", listOf("t2"))
         assertTrue(jouee in moteur.cache!!.keys)
 
         redemarrer()
@@ -537,7 +568,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         // t0, que le geste portait déjà, n'est pas à redemander.
         assertEquals(List(4) { 500 } + 499, serveur.relectures.map { it.size })
         serveur.playlists["p1"] = emptyList()
-        releverLeJournal("p1", emptyList())
+        synchroniser("p1", emptyList())
         assertEquals(emptyList<PisteGardeeEntity>(), pistes())
     }
 }

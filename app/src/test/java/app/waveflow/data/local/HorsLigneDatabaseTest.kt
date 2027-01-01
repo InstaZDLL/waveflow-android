@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,7 +97,7 @@ class HorsLigneDatabaseTest {
         dao.noterLesListes(COMPTE, listOf("p1" to listOf("t2", "t4"), "p2" to listOf("t9"), "p9" to listOf("t1")))
         dao.noterLesListes(COMPTE, listOf("p1" to listOf("t4", "t4")))
 
-        assertEquals(ListeDuJournalEntity(suivie, "t4 t4", "t2 t4"), dao.liste(suivie))
+        assertEquals(ListeDuJournalEntity(suivie, "t4 t4", "t2 t4"), dao.liste(suivie)?.copy(recue = 0))
         assertEquals(null, dao.liste(dao.playlistsGardees("autre").single().id))
     }
 
@@ -107,10 +108,39 @@ class HorsLigneDatabaseTest {
         val suivie = dao.playlistsGardees(COMPTE).single().id
 
         dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1", "t2"), "p1" to listOf("t1")))
-        assertEquals(ListeDuJournalEntity(suivie, "t1", "t1 t2"), dao.liste(suivie))
+        assertEquals(ListeDuJournalEntity(suivie, "t1", "t1 t2"), dao.liste(suivie)?.copy(recue = 0))
 
         dao.noterLesListes(COMPTE, listOf("p1" to null, "p1" to listOf("t3")))
-        assertEquals(ListeDuJournalEntity(suivie, "t3", "t3"), dao.liste(suivie))
+        assertEquals(ListeDuJournalEntity(suivie, "t3", "t3"), dao.liste(suivie)?.copy(recue = 0))
+    }
+
+    /** Le suivi compare la liste lue à celle d'à présent : pareille ne veut pas dire la même. */
+    @Test
+    fun `une liste revenue pareille n'est pas celle d'avant`() = runTest {
+        val dao = base().horsLigneDao()
+        dao.garder(playlist("p1"), listOf("t1"), "raw")
+        val suivie = dao.playlistsGardees(COMPTE).single().id
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1"), "p1" to emptyList()))
+        val avant = dao.liste(suivie)!!
+
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1"), "p1" to emptyList()))
+        val apres = dao.liste(suivie)!!
+        assertEquals(avant, apres.copy(recue = avant.recue))
+        assertNotEquals(avant, apres)
+
+        dao.rompreLeJournal(COMPTE)
+        assertNotEquals(apres.recue, dao.liste(suivie)!!.recue)
+    }
+
+    @Test
+    fun `une nouvelle copie attend derriere ce qui n'en a aucune`() = runTest {
+        val dao = base().horsLigneDao()
+        dao.garder(playlist("p1"), listOf("t1", "t2"), "raw")
+        val ancienne = dao.pistesDe(COMPTE, "t1").single()
+        dao.modifier(ancienne.copy(etat = EtatDePiste.GARDEE.name, cle = "ancienne", empreinte = "h1"))
+        dao.insererPistes(listOf(PisteGardeeEntity(compte = COMPTE, pisteId = "t1", rendu = "raw", cle = "neuve")))
+
+        assertEquals(listOf("t2", "t1"), dao.enAttente(COMPTE, nombre = 10, rang = 0).map { it.pisteId })
     }
 
     @Test
@@ -121,13 +151,13 @@ class HorsLigneDatabaseTest {
         dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1", "t2")))
 
         dao.rompreLeJournal(COMPTE)
-        assertEquals(ListeDuJournalEntity(suivie, pistes = null, vues = ""), dao.liste(suivie))
+        assertEquals(ListeDuJournalEntity(suivie, pistes = null, vues = ""), dao.liste(suivie)?.copy(recue = 0))
         dao.noterLesListes(COMPTE, listOf("p1" to listOf("t2")))
         // Rien ne dit que t1 a été retirée : elle a pu partir pendant le trou.
-        assertEquals(ListeDuJournalEntity(suivie, "t2", "t2"), dao.liste(suivie))
+        assertEquals(ListeDuJournalEntity(suivie, "t2", "t2"), dao.liste(suivie)?.copy(recue = 0))
 
         dao.noterLesListes(COMPTE, listOf("p1" to null))
-        assertEquals(ListeDuJournalEntity(suivie, pistes = null, vues = ""), dao.liste(suivie))
+        assertEquals(ListeDuJournalEntity(suivie, pistes = null, vues = ""), dao.liste(suivie)?.copy(recue = 0))
     }
 
     @Test

@@ -80,11 +80,23 @@ class PlanDuSuiviTest {
     fun `le journal seul ne fait relire que ce que sa nouvelle liste change`() {
         val liste = ListeDuJournalEntity(2, pistes = "t4", vues = "t3 t4")
 
-        assertEquals(setOf("t3", "t4"), photo(mapOf(2L to liste)).aRelire(null, 1).titres())
+        val tetes = mapOf("b1" to 5L, "b2" to 9L)
+        // Sans les têtes, un retrait ne se juge pas.
+        assertEquals(setOf("t4"), photo(mapOf(2L to liste)).aRelire(null, 1).titres())
+        assertEquals(setOf("t3", "t4"), photo(mapOf(2L to liste)).aRelire(tetes, 1).titres())
         // Jamais vue, t3 n'est pas à juger.
-        assertEquals(setOf("t4"), photo(mapOf(2L to liste.copy(vues = "t4"))).aRelire(null, 1).titres())
+        assertEquals(setOf("t4"), photo(mapOf(2L to liste.copy(vues = "t4"))).aRelire(tetes, 1).titres())
         assertTrue(photo(mapOf(2L to liste.copy(jugee = true))).aRelire(null, 1).vide)
         assertTrue(photo(mapOf(2L to liste.copy(pistes = null))).aRelire(null, 1).vide)
+    }
+
+    @Test
+    fun `une piste sans fiche se redemande, avec son album`() {
+        val neuve = photo(pistes = listOf(piste("t1").copy(fiche = null), piste("t2"), piste("t3", "b2")))
+
+        val plan = neuve.aRelire(mapOf("b1" to 5L, "b2" to 9L), maintenant = 1)
+
+        assertEquals(listOf(LotDuSuivi(listOf("t1", "t2"), listOf("a1"))), plan.lots)
     }
 
     @Test
@@ -124,6 +136,7 @@ class PlanDuSuiviTest {
         )
         assertEquals(listOf("x", "a", "y", "b"), fusionner(listOf("x", "a", "y", "b"), listOf("a", "b"), emptySet()))
         assertEquals(listOf("a", "y", "b"), fusionner(listOf("x", "a", "y", "b"), listOf("a", "b"), setOf("x")))
+        assertEquals(listOf("a", "x", "x", "b"), fusionner(listOf("a", "x", "x", "b"), listOf("a", "b"), emptySet()))
         assertEquals(emptyList<String>(), fusionner(listOf("x"), emptyList(), setOf("x")))
     }
 
