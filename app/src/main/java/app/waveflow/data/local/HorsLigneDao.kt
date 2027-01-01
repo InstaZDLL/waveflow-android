@@ -214,6 +214,25 @@ interface HorsLigneDao {
     )
     suspend fun sansParoles(compte: String, nombre: Int, rang: Int): List<PisteGardeeEntity>
 
+    /** Combien de pistes gardées dont un complément reste à demander ont l'accord des données mobiles. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM pistes_gardees p
+        WHERE p.compte = :compte AND p.etat = 'GARDEE' AND p.accord_mobile = 1 AND (
+            (
+                p.fiche_pochette IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM complements c WHERE c.compte = p.compte AND c.sorte = 'POCHETTE'
+                        AND c.cible = p.fiche_pochette AND c.etat <> 'A_REPRENDRE'
+                )
+            ) OR NOT EXISTS (
+                SELECT 1 FROM complements c WHERE c.compte = p.compte AND c.sorte = 'PAROLES'
+                    AND c.cible = p.piste_id AND c.etat <> 'A_REPRENDRE'
+            )
+        )
+        """,
+    )
+    suspend fun complementsAccordes(compte: String): Int
+
     @Query("SELECT * FROM complements WHERE compte = :compte AND sorte = :sorte AND cible = :cible")
     suspend fun complement(compte: String, sorte: String, cible: String): ComplementEntity?
 

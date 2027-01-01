@@ -110,6 +110,9 @@ class MoteurHorsLigne(
     /** Les pistes qui ont échoué, et n'essaient plus avant le prochain réveil (HO22). */
     private val attendentUnReveil = mutableSetOf<Long>()
 
+    /** Arrêtées dans Media3, mais que la base dit encore en cours : elle a refusé d'écrire. */
+    private val arreteesSansLeDire = mutableSetOf<Long>()
+
     /** Celles dont la version a déjà changé depuis le dernier réveil. */
     private val versionsChangees = mutableSetOf<Long>()
 
@@ -609,7 +612,8 @@ class MoteurHorsLigne(
         var etat = EtatDuMoteur(compte, prete.commandes, mesurerLaPlace(prete))
         val gardees = mutableListOf<PisteGardeeEntity>()
         for ((piste, reste) in enCours) {
-            if (piste.compte == compte && droit.causes(piste, reste, etat).isEmpty()) {
+            val arretee = piste.id in arreteesSansLeDire
+            if (!arretee && piste.compte == compte && droit.causes(piste, reste, etat).isEmpty()) {
                 etat = etat.reserver(reste)
                 gardees += piste
             } else {
@@ -705,7 +709,8 @@ class MoteurHorsLigne(
         val causes = premiere?.let { droit.causes(it, resteDe(prete, it), etat) }.orEmpty()
         val suite = suiteDe(
             commandes = etat.commandes,
-            accordees = attente.accordees + enRoute.count { it.accordMobile },
+            accordees = attente.accordees + enRoute.count { it.accordMobile } +
+                prete.dao.complementsAccordes(compte),
             reste = enRoute.isNotEmpty() ||
                 // La limite attend un geste ; réveiller la file n'y changerait rien.
                 (premiere != null && CauseDAttente.LIMITE !in causes) ||
@@ -740,10 +745,22 @@ class MoteurHorsLigne(
         return true
     }
 
+    /**
+     * Media3 s'arrête même si la base refuse d'écrire : le transfert n'en a
+     * plus le droit. Le prochain passage reprendra la ligne.
+     */
     private suspend fun suspendre(prete: Ouverture.Prete, piste: PisteGardeeEntity) {
-        prete.dao.modifier(piste.copy(etat = EtatDePiste.EN_ATTENTE.name))
-        val cle = piste.cle ?: return
-        prete.gestionnaire?.let { withContext(principal) { it.setStopReason(cle, MagasinHorsLigne.ARRETEE) } }
+        arreteesSansLeDire += piste.id
+        try {
+            prete.dao.modifier(piste.copy(etat = EtatDePiste.EN_ATTENTE.name))
+            arreteesSansLeDire -= piste.id
+        } finally {
+            val cle = piste.cle
+            val gestionnaire = prete.gestionnaire
+            if (cle != null && gestionnaire != null) {
+                withContext(principal) { gestionnaire.setStopReason(cle, MagasinHorsLigne.ARRETEE) }
+            }
+        }
     }
 
     /**
@@ -811,6 +828,8 @@ class MoteurHorsLigne(
         val demande = prete.complements.prochain(compte) {
             droit.causes(it, reste = 0L, etat).isEmpty() && reseauPermis(it, etat.commandes, reseau)
         } ?: return
+        // La recherche a lu la base : si le réseau a changé depuis, son annonce fera redemander.
+        if (droit.reseau() != reseau) return
         complementEnRoute = true
         val reveil = reveils
         portee.launch {

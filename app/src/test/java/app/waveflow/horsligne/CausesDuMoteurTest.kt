@@ -37,8 +37,12 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
     /** Combien de lectures du réseau le trouvent encore coupé. */
     private val lecturesCoupees = AtomicInteger()
 
-    private fun lireLeReseau() =
-        EtatDeLiaison(if (lecturesCoupees.getAndUpdate { maxOf(it - 1, 0) } > 0) Liaison.ABSENTE else reseau)
+    /** Remplace le réseau lu, d'une lecture à l'autre. */
+    @Volatile
+    private var lecture: (() -> Liaison)? = null
+
+    private fun lireLeReseau() = lecture?.let { EtatDeLiaison(it()) }
+        ?: EtatDeLiaison(if (lecturesCoupees.getAndUpdate { maxOf(it - 1, 0) } > 0) Liaison.ABSENTE else reseau)
 
     private fun nouveauDroit() = DroitSelonLesCauses(::lireLeReseau).also {
         it.liaison.value = EtatDeLiaison(reseau)
@@ -299,6 +303,67 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         assertTrue(serveur.complements.isEmpty())
         annoncer(Liaison.LIBRE)
         attendre("la pochette") { moteur.pochette(compte, "image") != null }
+    }
+
+    @Test
+    fun `le reseau se relit une fois trouvee la pochette a demander`() {
+        serveur.poser("t1")
+        serveur.pochettes["image"] = ByteArray(1_000) { 1 }
+        serveur.surLeFlux = { _, reponse -> reponse.also { reseau = Liaison.FACTUREE } }
+        relancer()
+        garder("t1")
+        attendreGardees("t1")
+        reprise()
+
+        // Le Wi-Fi au début de la recherche, les données mobiles à la fin.
+        val lus = AtomicInteger()
+        lecture = { if (lus.getAndIncrement() % 2 == 0) Liaison.LIBRE else Liaison.FACTUREE }
+        reprise()
+
+        assertTrue(lus.get() > 0)
+        assertTrue(serveur.complements.isEmpty())
+    }
+
+    @Test
+    fun `l'accord d'une piste vaut pour sa pochette encore attendue`() {
+        serveur.poser("t1")
+        serveur.pochettes["image"] = ByteArray(1_000) { 1 }
+        serveur.surLeFlux = { _, reponse -> reponse.also { reseau = Liaison.ABSENTE } }
+        relancer(sur = Liaison.FACTUREE)
+        garder("t1")
+        faire { moteur.continuerSurMobiles(compte) }
+        attendreGardees("t1")
+        reprise()
+
+        assertEquals(Suite(surMobiles = true), moteur.activite.value.suite)
+    }
+
+    @Test
+    fun `une base qui refuse d'ecrire n'empeche pas d'arreter le transfert`() {
+        val octets = serveur.poser("t1", taille = 400_000)
+        serveur.surLeFlux = { demande, reponse ->
+            // Deux minutes : seul un arrêt puis une reprise finissent à temps.
+            if (demande.debut == 0L) reponse.throttleBody(20_000, 6, TimeUnit.SECONDS) else reponse
+        }
+        relancer()
+        garder("t1")
+        attendre("le premier flux") { serveur.flux.isNotEmpty() }
+        sur(baseDesFiches) {
+            execSQL(
+                "CREATE TRIGGER pleine BEFORE UPDATE ON pistes_gardees WHEN NEW.etat = 'EN_ATTENTE' " +
+                    "BEGIN SELECT RAISE(ABORT, 'plein'); END",
+            )
+        }
+
+        causes.lacher(Tenant.ECRAN)
+        attendre("la panne") { !moteur.activite.value.enCours }
+        assertEquals(EtatDePiste.EN_COURS, piste("t1").etatLu)
+
+        sur(baseDesFiches) { execSQL("DROP TRIGGER pleine") }
+        causes.tenir(Tenant.ECRAN)
+        attendreGardees("t1")
+        assertEquals(2, serveur.flux.size)
+        verifierLaCopie("t1", octets)
     }
 
     @Test

@@ -81,7 +81,6 @@ internal class SourceDesTelechargements(
         marqueur = dataSpec.uri
         dus = sansAdresse { reseau.open(dataSpec.withUri(adresse.toUri())) }
         admis = (piste.taille ?: 0L) - dataSpec.position
-        if (dus > admis) throw RefusDeTelechargement(RaisonDEchec.COPIE_INCOMPLETE)
         return dus
     }
 

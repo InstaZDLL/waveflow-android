@@ -45,7 +45,7 @@ interface DroitDePartir {
     fun reseau(): Liaison
 }
 
-/** Rien ne part : les gestes se retiennent, sans télécharger. */
+/** Rien ne part : les gestes se retiennent, sans télécharger. Ne sert qu'aux tests. */
 object RienNePart : DroitDePartir {
     override val changements: Flow<Unit> = emptyFlow()
 
