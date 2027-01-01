@@ -14,7 +14,6 @@ import app.waveflow.data.remote.Liaison
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,9 +110,10 @@ class ArrierePlan(
      * Suit l'application, le réseau et le moteur, pour la vie du processus.
      * N'inscrit rien et n'affiche rien tant que rien n'a jamais été gardé.
      */
-    suspend fun veiller() = withContext(principal) {
+    suspend fun veiller() {
+        // Avant le fil principal : tant que rien n'est gardé, il n'en sait rien.
         moteur.attendreUneGarde()
-        coroutineScope {
+        withContext(principal) {
             launch { suivreLeReseau() }
             launch { combine(moteur.activite, droit.tenants, service) { _, _, _ -> }.collect { ajusterLeService() } }
             launch {

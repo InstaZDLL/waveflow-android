@@ -6,7 +6,6 @@ import android.app.Application
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Handler
@@ -131,8 +130,10 @@ internal class ArrierePlanTest : BancHorsLigne() {
         arreter()
         service = null
         ecran = null
-        while (ombre.nextStartedService != null) Unit
-        while (ombre.nextStoppedService != null) Unit
+        ombre.clearStartedServices()
+        do {
+            val arrete = ombre.nextStoppedService
+        } while (arrete != null)
     }
 
     @After
@@ -554,9 +555,10 @@ internal class ArrierePlanTest : BancHorsLigne() {
 
         val montree = notification()!!
         assertEquals("Mettre en pause", montree.actions.single().title)
-        val tout = montree.extras.keySet().map { montree.extras.get(it).toString() } + montree.channelId
+        val tout = "${montree.extras} ${montree.channelId}"
+        assertTrue(tout, "2 sur 2" in tout)
         listOf("alice", "localhost", "127.0.0.1", serveur.adresse, "Titre").forEach { secret ->
-            assertTrue("$secret dans $tout", tout.none { secret in it })
+            assertFalse("$secret dans $tout", secret in tout)
         }
     }
 
@@ -572,7 +574,7 @@ internal class ArrierePlanTest : BancHorsLigne() {
         val geste = shadowOf(shadowOf(leve).lastForegroundNotification.actions.single().actionIntent)
         assertTrue(geste.isImmutable)
 
-        RecepteurDePause().onReceive(context as Context, geste.savedIntent as Intent)
+        RecepteurDePause().onReceive(context, geste.savedIntent)
 
         attendreLeServiceArrete()
         enPause("t1")

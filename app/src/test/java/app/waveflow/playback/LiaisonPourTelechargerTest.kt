@@ -22,6 +22,7 @@ import org.robolectric.shadows.ShadowNetworkCapabilities
 import kotlin.time.Duration.Companion.seconds
 
 /** Le réseau tel que le voit un téléchargement (HO15 et HO42 de `docs/hors-ligne.md`). */
+@Suppress("DEPRECATION") // `allNetworks`, comme `Liaison.kt`.
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class LiaisonPourTelechargerTest {
