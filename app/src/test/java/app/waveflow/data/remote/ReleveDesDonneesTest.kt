@@ -638,7 +638,7 @@ class ReleveDesDonneesTest {
 
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
-        assertEquals(listOf("listes {$PLAYLIST=[$ALBUM, $PISTE]}"), musique.dits)
+        assertEquals(listOf("listes {$PLAYLIST=[$PISTE], $PLAYLIST=[$ALBUM, $PISTE]}"), musique.dits)
         assertEquals(listOf<Long?>(3), curseurs)
         assertEquals(8L, dao.curseur(compte))
     }

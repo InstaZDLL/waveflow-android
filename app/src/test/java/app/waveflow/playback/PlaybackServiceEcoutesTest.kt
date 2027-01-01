@@ -269,6 +269,28 @@ class PlaybackServiceEcoutesTest {
     }
 
     @Test
+    fun `la file que la deconnexion raccourcit ne remplace pas celle du serveur`() {
+        // HO35 de `docs/hors-ligne.md`. Sans serveur, rien ne quitte la file
+        // d'écritures : ce qui s'y trouve est ce qui partirait.
+        horsLigne = true
+        val controleur = controleurConnecte()
+        val files = {
+            runBlocking { fileDEnvoi.ecrituresEnAttenteDao().toutes() }.filter { it.corps.orEmpty().contains(PISTE) }
+        }
+        controleur.playRemote(listOf(remoteSong(id = PISTE), remoteSong(id = AUTRE_PISTE)), startIndex = 0)
+        attendre("la file entière mise en route") { files().any { it.corps!!.contains(AUTRE_PISTE) } }
+
+        runBlocking { container.serverSessionRepository.disconnect() }
+        attendre("la file raccourcie") { lecteurDuService().mediaItemCount < 2 }
+        lecteurDuService().pause()
+        attendreEnVain()
+
+        val restees = runBlocking { fileDEnvoi.ecrituresEnAttenteDao().toutes() }
+        assertTrue(restees.isNotEmpty())
+        assertTrue(restees.toString(), restees.all { it.corps.orEmpty().contains(AUTRE_PISTE) })
+    }
+
+    @Test
     fun `une piste du serveur qui commence est signalee en cours une fois, au compte ouvert`() {
         val controleur = controleurConnecte()
 
@@ -406,6 +428,7 @@ class PlaybackServiceEcoutesTest {
 
     private companion object {
         const val PISTE = "0b6f2c1e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
+        const val AUTRE_PISTE = "1c7a3d2f-4e5b-4c6d-9eaf-1a2b3c4d5e6f"
         const val CLE = "copie-plantee"
         const val LIMITE = 10
 

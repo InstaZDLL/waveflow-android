@@ -48,7 +48,7 @@
         <item quantity="one">%1$d titre en échec</item>
         <item quantity="other">%1$d titres en échec</item>
     </plurals>
-    <string name="hl_photo">Gardé tel qu\'il était au moment du geste : les ajouts et les retraits faits depuis ne suivent pas encore.</string>
+    <string name="hl_photo">Copie du moment du geste : les ajouts et les retraits faits depuis ne suivent pas encore.</string>
     <string name="hl_titre_inconnu">Titre pas encore reçu</string>
 
     <!-- Ce qui retient (HO15 à HO17, HO22, HO23, HO42) -->
@@ -122,6 +122,7 @@
     <string name="hl_reglage_mobiles">Toujours autoriser les réseaux facturés</string>
     <string name="hl_reglage_mobiles_detail">Données mobiles comprises. Éteint, les téléchargements attendent un réseau non facturé.</string>
     <string name="hl_reglage_limite">Limite de place</string>
+    <string name="hl_zero">0 Mo</string>
     <string name="hl_go">%1$d Go</string>
     <string name="hl_sans_limite">Sans limite</string>
     <string name="hl_reglage_limite_detail">Tous comptes compris. La baisser n\'efface rien.</string>

@@ -126,6 +126,15 @@ fun PlaylistDuServeurScreen(
         },
     ) { gouttiere, _ ->
         if (playlist == null) return@CollectionPage
+        // Vidée sur le serveur, une playlist gardée se retire encore.
+        item(key = "hors-ligne") {
+            BandeauHorsLigne(
+                CibleGardee(SorteDeGeste.PLAYLIST, playlist.id, playlist.nom),
+                artiste = null,
+                pistes.map { it.id },
+                gouttiere,
+            )
+        }
         if (pistes.isEmpty()) {
             item(key = "vide") {
                 EmptyState(
@@ -135,14 +144,6 @@ fun PlaylistDuServeurScreen(
                 )
             }
             return@CollectionPage
-        }
-        item(key = "hors-ligne") {
-            BandeauHorsLigne(
-                CibleGardee(SorteDeGeste.PLAYLIST, playlist.id, playlist.nom),
-                artiste = null,
-                pistes.map { it.id },
-                gouttiere,
-            )
         }
         // La position fait la clé : un même titre peut revenir.
         itemsIndexed(pistes, key = { index, piste -> "$index-${piste.id}" }) { index, piste ->

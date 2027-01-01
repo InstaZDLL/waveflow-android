@@ -446,7 +446,7 @@ class MoteurHorsLigne(
 
     // Ce que les relèves apprennent (HO4, HO32)
 
-    override suspend fun noterLesListes(compte: String, listes: Map<String, List<String>?>) =
+    override suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) =
         siElleExiste("Playlists gardées non suivies") { it.dao.noterLesListes(compte, listes) }
 
     override suspend fun rompreLeJournal(compte: String) =

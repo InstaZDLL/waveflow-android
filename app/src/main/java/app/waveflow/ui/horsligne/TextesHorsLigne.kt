@@ -11,9 +11,13 @@ import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.horsligne.RaisonDEchec
 import app.waveflow.playback.ReseauDuMoment
 
-/** « 3,2 Go », comme le cache de lecture. */
+/** « 3,2 Go », comme le cache de lecture. Android écrirait « 0 octet(s) ». */
 @Composable
-internal fun taille(octets: Long): String = Formatter.formatShortFileSize(LocalContext.current, octets)
+internal fun taille(octets: Long): String = if (octets == 0L) {
+    stringResource(R.string.hl_zero)
+} else {
+    Formatter.formatShortFileSize(LocalContext.current, octets)
+}
 
 /** La cause d'un échec, telle qu'on la dit (HO22). */
 @get:StringRes

@@ -282,9 +282,12 @@ class ReleveDesDonnees(
             }
         }
 
-        /** La dernière liste que [lus] donne de chaque playlist changée. */
-        private fun listesDe(lus: List<LectureDuJournal>): Map<String, List<String>?> =
-            lus.filterIsInstance<LectureDuJournal.PlaylistARelire>().associate { it.id to it.trackIds }
+        /**
+         * Chaque liste de [lus], dans l'ordre : ce qu'une playlist a contenu un
+         * moment compte aussi, comme une liste illisible entre deux autres.
+         */
+        private fun listesDe(lus: List<LectureDuJournal>): List<Pair<String, List<String>?>> =
+            lus.filterIsInstance<LectureDuJournal.PlaylistARelire>().map { it.id to it.trackIds }
 
         /**
          * Écrit [changements] et le curseur de [page] en une transaction (D3).
@@ -294,7 +297,7 @@ class ReleveDesDonnees(
         private suspend fun appliquer(
             page: PageDeChangements,
             changements: List<ChangementPerso>,
-            listes: Map<String, List<String>?>,
+            listes: List<Pair<String, List<String>?>>,
             remisesAvant: Long?,
         ): Etape =
             when {

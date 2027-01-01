@@ -24,12 +24,12 @@ interface MusiqueGardee {
     suspend fun effacerLeCompte(compte: String)
 
     /**
-     * Range le `track_ids` que le journal donne de chaque playlist gardée ;
-     * `null` quand il ne se lit pas.
+     * Range chaque `track_ids` que le journal donne d'une playlist gardée, dans
+     * l'ordre du journal ; `null` quand il ne se lit pas.
      *
      * @throws IOException si la base ne s'écrit pas.
      */
-    suspend fun noterLesListes(compte: String, listes: Map<String, List<String>?>)
+    suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>)
 
     /**
      * Le journal des playlists de [compte] a un trou : ce qu'on y avait vu ne
@@ -69,7 +69,7 @@ interface MusiqueGardee {
 object SansMusiqueGardee : MusiqueGardee {
     override suspend fun effacerLeCompte(compte: String) = Unit
 
-    override suspend fun noterLesListes(compte: String, listes: Map<String, List<String>?>) = Unit
+    override suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) = Unit
 
     override suspend fun rompreLeJournal(compte: String) = Unit
 

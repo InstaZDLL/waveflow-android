@@ -17,7 +17,8 @@ class FausseMusiqueGardee : MusiqueGardee {
 
     override suspend fun effacerLeCompte(compte: String) = noter("effacer")
 
-    override suspend fun noterLesListes(compte: String, listes: Map<String, List<String>?>) = noter("listes $listes")
+    override suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) =
+        noter("listes ${listes.joinToString(prefix = "{", postfix = "}") { "${it.first}=${it.second}" }}")
 
     override suspend fun rompreLeJournal(compte: String) = noter("trou du journal")
 

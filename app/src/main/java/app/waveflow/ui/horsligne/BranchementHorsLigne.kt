@@ -19,15 +19,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.flowWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.waveflow.R
+import app.waveflow.data.local.RetraitADireEntity
 import app.waveflow.horsligne.EtatHorsLigne
 import app.waveflow.horsligne.Poids
 import app.waveflow.model.RemoteSong
 import app.waveflow.ui.settings.LigneDeLaMusiqueGardee
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 
 /** Pose la musique gardée au-dessus de [content], pour toutes les lignes et les pages du serveur. */
@@ -72,30 +75,44 @@ internal fun EffetsHorsLigne(viewModel: HorsLigneViewModel, snackbarHostState: S
     LaunchedEffect(viewModel) {
         viewModel.avis.collect { snackbarHostState.showSnackbar(textes.getString(it)) }
     }
-    val cycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(viewModel, cycle) {
-        // Le compte fermé ou l'application quittée entre-temps, l'avis s'efface
-        // et attend le retour : il n'est dit qu'une fois montré jusqu'au bout.
-        viewModel.retraitADire.flowWithLifecycle(cycle).collectLatest { retrait ->
-            if (retrait == null) return@collectLatest
-            val titres = retrait.titres
-            val nom = retrait.bibliotheque
-            snackbarHostState.showSnackbar(
-                if (nom == null) {
-                    textes.getQuantityString(R.plurals.hl_acces_retire_sans_nom, titres, titres)
-                } else {
-                    textes.getQuantityString(R.plurals.hl_acces_retire, titres, titres, nom)
-                },
-            )
-            viewModel.retraitDit(retrait)
-        }
-    }
+    DireLesRetraits(viewModel.retraitADire, viewModel::retraitDit, snackbarHostState)
     DemanderLesNotifications(viewModel)
 
     val accord by viewModel.accord.collectAsStateWithLifecycle()
     accord?.let { ConfirmerLAccord(it, { viewModel.donnerLAccord(it) }, viewModel::refuserLAccord) }
     val avertissement by viewModel.avertissement.collectAsStateWithLifecycle()
-    avertissement?.let { AvertirDuManque(it, { viewModel.garderQuandMeme(it) }, viewModel::renoncer) }
+    avertissement?.let { AvertirDuManque(it, { viewModel.garderQuandMeme(it) }, { viewModel.renoncer(it) }) }
+}
+
+/** Annonce les bibliothèques retirées (HO32), l'une après l'autre. */
+@Composable
+internal fun DireLesRetraits(
+    retraits: Flow<RetraitADireEntity?>,
+    onDit: (RetraitADireEntity) -> Unit,
+    snackbarHostState: SnackbarHostState,
+) {
+    val textes by rememberUpdatedState(LocalResources.current)
+    val dire by rememberUpdatedState(onDit)
+    val cycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(retraits, cycle) {
+        // Le compte fermé ou l'application quittée entre-temps, l'avis s'efface
+        // et attend le retour : il n'est dit qu'une fois montré jusqu'au bout.
+        cycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            retraits.collectLatest { retrait ->
+                if (retrait == null) return@collectLatest
+                val titres = retrait.titres
+                val nom = retrait.bibliotheque
+                snackbarHostState.showSnackbar(
+                    if (nom == null) {
+                        textes.getQuantityString(R.plurals.hl_acces_retire_sans_nom, titres, titres)
+                    } else {
+                        textes.getQuantityString(R.plurals.hl_acces_retire, titres, titres, nom)
+                    },
+                )
+                dire(retrait)
+            }
+        }
+    }
 }
 
 /** Un refus n'empêche rien : l'avancement reste dans l'application (HO19). */

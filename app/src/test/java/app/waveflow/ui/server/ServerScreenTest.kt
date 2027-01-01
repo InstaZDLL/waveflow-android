@@ -162,6 +162,7 @@ class ServerScreenTest {
         compose.onNodeWithText("Se déconnecter et effacer", substring = true).performClick()
 
         compose.onNodeWithText("de musique gardée quittent aussi ce téléphone", substring = true).assertIsDisplayed()
+        assertTrue(gestes.isEmpty())
     }
 
     @Test

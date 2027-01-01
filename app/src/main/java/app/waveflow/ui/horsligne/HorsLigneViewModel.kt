@@ -147,10 +147,18 @@ internal class HorsLigneViewModel(
     /** Les gestes dont la taille se demande encore. */
     val enPreparation: StateFlow<Set<Pair<SorteDeGeste, String>>> = _enPreparation.asStateFlow()
 
-    private val _avertissement = MutableStateFlow<Avertissement?>(null)
-    val avertissement: StateFlow<Avertissement?> = combine(_avertissement, compte) { avertissement, compte ->
-        avertissement?.takeIf { it.compte == compte }
+    /** Deux albums peuvent attendre leur taille ensemble : chacun aura sa question. */
+    private val avertissements = MutableStateFlow<List<Avertissement>>(emptyList())
+    val avertissement: StateFlow<Avertissement?> = combine(avertissements, compte) { avertissements, compte ->
+        avertissements.firstOrNull { it.compte == compte }
     }.tenu(null)
+
+    init {
+        // Rouvrir un compte ne ramène pas la question qu'il avait laissée.
+        viewModelScope.launch {
+            compte.collect { ouvert -> avertissements.update { tous -> tous.filter { it.compte == ouvert } } }
+        }
+    }
 
     /**
      * « Garder hors ligne » (HO1). Un album ou une playlist qui ne tiendrait
@@ -171,7 +179,7 @@ internal class HorsLigneViewModel(
                 if (manque == null) {
                     retenir(compte, geste, pistes)
                 } else {
-                    _avertissement.value = Avertissement(compte, geste, pistes, manque)
+                    avertissements.update { it + Avertissement(compte, geste, pistes, manque) }
                 }
             } finally {
                 _enPreparation.update { it - cle }
@@ -188,13 +196,11 @@ internal class HorsLigneViewModel(
     }
 
     fun garderQuandMeme(avertissement: Avertissement) {
-        _avertissement.value = null
+        renoncer(avertissement)
         viewModelScope.launch { retenir(avertissement.compte, avertissement.geste, avertissement.pistes) }
     }
 
-    fun renoncer() {
-        _avertissement.value = null
-    }
+    fun renoncer(avertissement: Avertissement) = avertissements.update { it - avertissement }
 
     private suspend fun retenir(compte: String, geste: Geste, pistes: List<String>) {
         if (dire(moteur.garder(compte, geste, pistes)) && moteur.notificationsADemander()) {

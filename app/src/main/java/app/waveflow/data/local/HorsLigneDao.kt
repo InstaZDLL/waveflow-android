@@ -106,7 +106,8 @@ interface HorsLigneDao {
         if (perdues.isEmpty()) return emptyList()
         for (pistes in perdues.map { it.pisteId }.distinct().chunked(PAR_REQUETE)) {
             val touches = gestesAvec(compte, pistes)
-            retirerDesGestes(touches, pistes)
+            // Chaque titre peut avoir son geste : ensemble, ils passeraient la borne d'une requête.
+            touches.chunked(PAR_REQUETE).forEach { retirerDesGestes(it, pistes) }
             retirerLesGestesVides(touches)
         }
         oublierLesPistes(perdues)
@@ -293,10 +294,10 @@ interface HorsLigneDao {
      * liste qui ne se lit pas (`null`) rompt la suite, comme un trou.
      */
     @Transaction
-    suspend fun noterLesListes(compte: String, listes: Map<String, List<String>?>) {
-        for (geste in playlistsGardees(compte)) {
-            if (geste.cibleId !in listes) continue
-            val recue = listes[geste.cibleId]
+    suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) {
+        val gestes = playlistsGardees(compte).associateBy { it.cibleId }
+        for ((playlist, recue) in listes) {
+            val geste = gestes[playlist] ?: continue
             val avant = liste(geste.id)?.vues?.pistes() ?: contenuDe(geste.id)
             rangerLaListe(
                 ListeDuJournalEntity(

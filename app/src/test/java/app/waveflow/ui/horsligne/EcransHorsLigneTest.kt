@@ -2,6 +2,7 @@ package app.waveflow.ui.horsligne
 
 import android.app.Application
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -26,8 +27,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.waveflow.data.local.EtatDePiste
+import app.waveflow.data.local.RetraitADireEntity
 import app.waveflow.data.local.SorteDeGeste
+import app.waveflow.data.remote.PlaylistAffichee
 import app.waveflow.horsligne.Commandes
 import app.waveflow.horsligne.EtatHorsLigne
 import app.waveflow.horsligne.Geste
@@ -39,8 +46,12 @@ import app.waveflow.model.ThemeChoice
 import app.waveflow.playback.ReseauDuMoment
 import app.waveflow.testing.remoteSong
 import app.waveflow.ui.components.TrackRow
+import app.waveflow.ui.playlists.ActionsDePlaylist
+import app.waveflow.ui.playlists.PlaylistDuServeurScreen
 import app.waveflow.ui.theme.WaveFlowTheme
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -254,11 +265,56 @@ class EcransHorsLigneTest {
         compose.onNodeWithText("1 titre sur 3").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         visible("1 titre en échec")
         visible("Le téléphone n'a pas pu l'enregistrer.")
-        visible("Gardé tel qu'il était")
+        visible("Copie du moment du geste")
         compose.onNodeWithText("Continuer sur les données mobiles").performClick()
         compose.onNodeWithText("Réessayer").performClick()
 
         assertEquals(listOf("continuer", "réessayer [t3]"), faits)
+    }
+
+    @Test
+    fun `une playlist gardee, videe sur le serveur, se retire encore`() {
+        poser(vue(listOf(route), gardee("t1"))) {
+            PlaylistDuServeurScreen(
+                playlist = PlaylistAffichee("p1", "Route", pistes = emptyList(), majLeMs = 1L),
+                nowPlayingMediaId = null,
+                onBack = {},
+                actions = ActionsDePlaylist({ _, _ -> }, {}, {}, {}, {}, { _, _ -> }, { _, _, _ -> }),
+            )
+        }
+
+        visible("Playlist vide.")
+        visible("Retirer du téléphone")
+    }
+
+    @Test
+    fun `un acces retire se dit une fois, montre jusqu'au bout`() {
+        val ecran = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        val barre = SnackbarHostState()
+        val retrait = RetraitADireEntity(id = 1, compte = ALICE, bibliotheque = "Jazz", titres = 14)
+        compose.runOnUiThread { ecran.lifecycle.currentState = Lifecycle.State.RESUMED }
+        poser(vue(emptyList())) {
+            CompositionLocalProvider(LocalLifecycleOwner provides ecran) {
+                DireLesRetraits(flowOf(retrait), { faits += "dit ${it.id}" }, barre)
+            }
+        }
+        compose.waitForIdle()
+        val texte = "14 titres retirés : vous n'avez plus accès à “Jazz”"
+        assertEquals(texte, barre.currentSnackbarData?.visuals?.message)
+
+        // L'application quittée pendant qu'il s'affiche : il n'a pas été vu.
+        compose.runOnUiThread { ecran.lifecycle.currentState = Lifecycle.State.CREATED }
+        compose.waitForIdle()
+        assertNull(barre.currentSnackbarData)
+        assertTrue(faits.isEmpty())
+
+        compose.runOnUiThread { ecran.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.waitForIdle()
+        compose.runOnUiThread { barre.currentSnackbarData!!.dismiss() }
+        compose.waitForIdle()
+        assertEquals(listOf("dit 1"), faits)
     }
 
     @Test

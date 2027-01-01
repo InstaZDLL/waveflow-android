@@ -98,7 +98,7 @@ fun RemoteAlbumScreen(
     garde: RemoteAlbumDetail? = null,
 ) {
     LoadOnSession(albumId, session, onLoad)
-    val page = remotePageOf(state, albumId, session).ouGarde(garde)
+    val page = remotePageOf(state, albumId, session).ouGarde(garde) { it.songs.isEmpty() }
     val detail = (page as? RemotePage.Ready<RemoteAlbumDetail>)?.value
     val songs = detail?.songs.orEmpty()
     val artiste = detail?.album?.artist.orUnknownArtist()
@@ -254,9 +254,12 @@ private fun ActionsPerso(titre: String, perso: PersoDeLEntite?) {
     if (noter) FeuilleDeNote(titre = titre, note = perso.note, onNoter = perso.onNoter, onDismiss = { noter = false })
 }
 
-/** La réponse du serveur d'abord ; à défaut, ce que garde le téléphone. */
-private fun <T> RemotePage<T>.ouGarde(garde: T?): RemotePage<T> =
-    if (this is RemotePage.Ready || garde == null) this else RemotePage.Ready(garde)
+/** La réponse du serveur d'abord ; à défaut, ou s'il n'a plus rien, ce que garde le téléphone. */
+private fun <T> RemotePage<T>.ouGarde(garde: T?, vide: (T) -> Boolean): RemotePage<T> = when {
+    garde == null -> this
+    this is RemotePage.Ready && !vide(value) -> this
+    else -> RemotePage.Ready(garde)
+}
 
 /**
  * Demande le détail de [id] dès qu'il y a une session : à l'ouverture de la

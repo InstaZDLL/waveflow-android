@@ -193,6 +193,14 @@ class RemoteCollectionScreensTest {
     }
 
     @Test
+    fun `un album garde se montre encore quand le serveur n'en a plus aucun titre`() {
+        val vide = nuit.copy(songs = emptyList())
+        compose.setContent { Album("album-1", AlbumDetailState("album-1", value = vide), garde = nuit) }
+
+        compose.onNodeWithText("Ciel Bas").assertIsDisplayed()
+    }
+
+    @Test
     fun `un album vide ne propose ni Lire ni Aleatoire, et le dit`() {
         poserAlbum("album-1", AlbumDetailState(id = "album-1", value = nuit.copy(songs = emptyList())))
 

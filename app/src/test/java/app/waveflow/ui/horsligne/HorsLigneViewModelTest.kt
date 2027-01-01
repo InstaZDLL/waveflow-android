@@ -160,7 +160,7 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         viewModel.garder(compte, album, listOf("t1"))
         attendre("l'avertissement") { viewModel.avertissement.value != null }
 
-        viewModel.renoncer()
+        viewModel.renoncer(viewModel.avertissement.value!!)
         attendre("la fermeture") { viewModel.avertissement.value == null }
 
         assertFalse(baseDesFiches.exists())
@@ -191,6 +191,29 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         ouvert.value = autreCompte
 
         attendre("la fermeture") { viewModel.avertissement.value == null }
+        attendre("l'autre compte") { vue.compte == autreCompte }
+        ouvert.value = compte
+        attendre("le retour") { vue.compte == compte && vue.connue }
+        laisserPasser()
+        assertNull(viewModel.avertissement.value)
+    }
+
+    @Test
+    fun `deux albums qui ne tiennent pas ont chacun leur question`() {
+        listOf("t1", "t2").forEach { serveur.poser(it, taille = 50_000) }
+        libres = LimiteDePlace.LIBRE_AU_MOINS
+        demarrer()
+        ouvrirLEcran()
+
+        viewModel.garder(compte, album, listOf("t1"))
+        viewModel.garder(compte, album.copy(cible = "a2"), listOf("t2"))
+        attendre("la première question") { viewModel.avertissement.value != null }
+        attendre("la fin des calculs") { viewModel.enPreparation.value.isEmpty() }
+        val premiere = viewModel.avertissement.value!!
+        viewModel.renoncer(premiere)
+
+        attendre("la seconde") { viewModel.avertissement.value.let { it != null && it != premiere } }
+        assertEquals(setOf("a1", "a2"), setOf(premiere.geste.cible, viewModel.avertissement.value!!.geste.cible))
     }
 
     // Les données mobiles (HO15)

@@ -192,7 +192,7 @@ internal class EffacementsDuMoteurTest : BancHorsLigne() {
         demarrer()
 
         faire {
-            moteur.noterLesListes(compte, mapOf("p1" to listOf("t1")))
+            moteur.noterLesListes(compte, listOf("p1" to listOf("t1")))
             moteur.rompreLeJournal(compte)
             moteur.noterLesDisparitions(compte, setOf("t1"))
             moteur.rompreLeFlux(compte, "b1")

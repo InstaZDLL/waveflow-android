@@ -78,7 +78,7 @@ class HorsLigneDatabaseTest {
 
         assertEquals("t1", dao.toutes().single().pisteId)
         dao.garder(playlist("p1"), listOf("t1"), "raw")
-        dao.noterLesListes(COMPTE, mapOf("p1" to listOf("t1")))
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1")))
         assertEquals("t1", dao.liste(dao.playlistsGardees(COMPTE).single().id)?.pistes)
         assertEquals(emptyList<RetraitADireEntity>(), dao.observerLesRetraits(COMPTE).first())
     }
@@ -93,11 +93,24 @@ class HorsLigneDatabaseTest {
         dao.garder(geste("p2"), listOf("t3"), "raw")
         val suivie = dao.playlistsGardees(COMPTE).single().id
 
-        dao.noterLesListes(COMPTE, mapOf("p1" to listOf("t2", "t4"), "p2" to listOf("t9"), "p9" to listOf("t1")))
-        dao.noterLesListes(COMPTE, mapOf("p1" to listOf("t4", "t4")))
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t2", "t4"), "p2" to listOf("t9"), "p9" to listOf("t1")))
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t4", "t4")))
 
         assertEquals(ListeDuJournalEntity(suivie, "t4 t4", "t1 t2 t4"), dao.liste(suivie))
         assertEquals(null, dao.liste(dao.playlistsGardees("autre").single().id))
+    }
+
+    @Test
+    fun `les listes d'une meme page se rangent toutes, une illisible rompant ce qui la precede`() = runTest {
+        val dao = base().horsLigneDao()
+        dao.garder(playlist("p1"), listOf("t1"), "raw")
+        val suivie = dao.playlistsGardees(COMPTE).single().id
+
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1", "t2"), "p1" to listOf("t1")))
+        assertEquals(ListeDuJournalEntity(suivie, "t1", "t1 t2"), dao.liste(suivie))
+
+        dao.noterLesListes(COMPTE, listOf("p1" to null, "p1" to listOf("t3")))
+        assertEquals(ListeDuJournalEntity(suivie, "t3", "t3"), dao.liste(suivie))
     }
 
     @Test
@@ -105,15 +118,15 @@ class HorsLigneDatabaseTest {
         val dao = base().horsLigneDao()
         dao.garder(playlist("p1"), listOf("t1"), "raw")
         val suivie = dao.playlistsGardees(COMPTE).single().id
-        dao.noterLesListes(COMPTE, mapOf("p1" to listOf("t1", "t2")))
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1", "t2")))
 
         dao.rompreLeJournal(COMPTE)
         assertEquals(ListeDuJournalEntity(suivie, pistes = null, vues = ""), dao.liste(suivie))
-        dao.noterLesListes(COMPTE, mapOf("p1" to listOf("t2")))
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t2")))
         // Rien ne dit que t1 a été retirée : elle a pu partir pendant le trou.
         assertEquals(ListeDuJournalEntity(suivie, "t2", "t2"), dao.liste(suivie))
 
-        dao.noterLesListes(COMPTE, mapOf("p1" to null))
+        dao.noterLesListes(COMPTE, listOf("p1" to null))
         assertEquals(ListeDuJournalEntity(suivie, pistes = null, vues = ""), dao.liste(suivie))
     }
 
