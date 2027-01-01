@@ -1,5 +1,7 @@
 package app.waveflow.ui.horsligne
 
+import android.os.Looper
+import androidx.lifecycle.viewModelScope
 import app.waveflow.R
 import app.waveflow.data.local.EtatDePiste
 import app.waveflow.data.local.SorteDeGeste
@@ -14,8 +16,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -27,6 +31,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Ce que les écrans demandent au moteur, le vrai, et ce qu'ils en lisent (HL3b de `docs/hors-ligne.md`). */
@@ -39,6 +45,11 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
     private val avis = CopyOnWriteArrayList<Int>()
     private val demandes = CopyOnWriteArrayList<Unit>()
     private lateinit var viewModel: HorsLigneViewModel
+
+    /** Un modèle encore en vie lirait un cache relâché. */
+    override fun avantDArreter() {
+        if (::viewModel.isInitialized) faire { viewModel.viewModelScope.coroutineContext.job.cancelAndJoin() }
+    }
 
     /** Un écran qui regarde tout, comme la racine de l'application. */
     private fun ouvrirLEcran() {
@@ -272,6 +283,60 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         attendre("l'avis dit") { runBlocking { moteur.retraitsADire(compte).first() }.isEmpty() }
     }
 
+    // La place, et le retour à l'écran
+
+    @Test
+    fun `la place d'un autre compte s'en va avec lui, sans session ouverte`() {
+        serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        redemarrer()
+        faire { session.disconnect() }
+        viewModel = HorsLigneViewModel(moteur, ouvert, reseau) { null }
+        ecran.launch { viewModel.poids.collect {} }
+        attendre("sa place") { viewModel.poids.value?.desAutresQue(null) == 40_000L }
+
+        viewModel.effacerLesAutresComptes(ouvert = null)
+
+        attendre("la place rendue") { viewModel.poids.value?.desAutresQue(null) == 0L }
+        assertEquals(0L, viewModel.poids.value?.place?.prise)
+    }
+
+    @Test
+    fun `tout retirer rend la place affichee, une fois les octets partis`() {
+        serveur.poser("t1")
+        demarrer()
+        ouvrirLEcran()
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("la place prise") { viewModel.poids.value?.place?.prise == 40_000L }
+
+        viewModel.retirerTout(compte)
+
+        attendre("la place rendue") { viewModel.poids.value?.place?.prise == 0L }
+    }
+
+    @Test
+    fun `au retour de l'arriere-plan, la page et sa question sont encore la`() {
+        serveur.poser("t1")
+        demarrer()
+        ouvrirLEcran()
+        droit.regle = { false }
+        reseau.value = ReseauDuMoment.MOBILE
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("l'attente") { vue.piste("t1").etat == EtatDePiste.EN_ATTENTE }
+        viewModel.demanderLAccord(compte)
+        attendre("la question") { viewModel.accord.value?.octets != null }
+
+        ecran.cancel()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(1))
+        laisserPasser()
+
+        // Ce qu'un écran neuf lit avant toute émission.
+        assertEquals(EtatDePiste.EN_ATTENTE, vue.piste("t1").etat)
+        assertEquals(1, viewModel.accord.value?.titres)
+    }
+
     // Serveur éteint, application relancée (HO39)
 
     @Test
@@ -284,7 +349,7 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
 
         ouvrirLEcran()
 
-        val album = vue.albumGarde("a1") { null }!!
+        val album = vue.albumGarde("a1", "?") { null }!!
         assertEquals("Album", album.album.title)
         assertEquals(listOf("Titre t2", "Titre t1"), album.songs.map { it.title })
         assertEquals(80_000L, vue.bilan(vue.toutes).octets)

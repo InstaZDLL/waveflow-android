@@ -71,7 +71,9 @@ internal class FileDuCompte(
 
     private fun MediaItem.estDUnAutreCompte(ouvert: String?): Boolean {
         val uri = localConfiguration?.uri?.takeIf { trackIdOfRemoteUri(it) != null } ?: return false
-        return ouvert == null || compteOfRemoteUri(uri) != ouvert
+        val compte = compteOfRemoteUri(uri)
+        // Entrée sans session, une piste n'est à aucun compte : il n'y en a pas un qui vient de se fermer.
+        return if (ouvert == null) compte != null else compte != ouvert
     }
 
     /** Les rangs qui se suivent, ensemble : une longue file part en deux retraits, pas en mille. */

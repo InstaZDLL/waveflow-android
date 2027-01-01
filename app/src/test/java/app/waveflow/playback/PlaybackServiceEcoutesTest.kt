@@ -249,9 +249,9 @@ class PlaybackServiceEcoutesTest {
     }
 
     @Test
-    fun `une ecoute commencee sous un compte ne part pas sous le suivant`() {
-        // La déconnexion n'arrête pas la lecture : la piste ouverte sous alice
-        // atteint son seuil une fois bruno connecté. L'écoute n'est pas la sienne.
+    fun `une ecoute commencee sous un compte s'arrete quand un autre s'ouvre, et ne part pas sous lui`() {
+        // La déconnexion laisse finir la piste ouverte sous alice ; bruno
+        // connecté avant qu'elle atteigne son seuil, elle sort de la file (HO35).
         val controleur = controleurConnecte()
         controleur.playRemote(listOf(remoteSong(id = PISTE, durationMs = DUREE_S * 1_000L)), startIndex = 0)
         attendre("le flux ouvert sous alice") { fluxOuverts.isNotEmpty() }
@@ -260,11 +260,8 @@ class PlaybackServiceEcoutesTest {
             container.serverSessionRepository.disconnect()
             container.serverSessionRepository.connect(adresse(), "bruno", "secret")
         }
-        attendre("l'écoute notée par l'historique", avancerHorloge = true) {
-            runBlocking { container.playHistoryRepository.observeRecent(LIMITE).first() }
-                .any { it.mediaId == "remote:$PISTE" }
-        }
-        // Mise en file à tort, elle partirait aussitôt après l'historique.
+        attendre("la piste sortie de la file") { lecteurDuService().mediaItemCount == 0 }
+        // Mise en file à tort, elle partirait aussitôt.
         attendreEnVain()
 
         assertEquals(0, ecoutesRecues.size)
@@ -316,7 +313,7 @@ class PlaybackServiceEcoutesTest {
     @Test
     fun `une piste commencee sous un compte n'est pas signalee sous le suivant`() {
         // La piste commence sous alice, en pause : elle n'a pas encore joué, et
-        // rien n'est parti. bruno se connecte, puis la lecture reprend.
+        // rien n'est parti. bruno se connecte, et elle sort de la file (HO35).
         val controleur = controleurConnecte()
         controleur.playRemote(listOf(remoteSong(id = PISTE, durationMs = DUREE_S * 1_000L)), startIndex = 0)
         controleur.playPause()
@@ -327,15 +324,30 @@ class PlaybackServiceEcoutesTest {
             container.serverSessionRepository.disconnect()
             container.serverSessionRepository.connect(adresse(), "bruno", "secret")
         }
+        attendre("la piste sortie de la file") { lecteurDuService().mediaItemCount == 0 }
         controleur.playPause()
-        // Le signal a fini quand il a renoncé : une absence de requête attendue
-        // un temps borné ne dirait pas s'il a seulement eu le temps de partir.
-        attendre("le signal refusé, faute du compte de la piste", avancerHorloge = true) {
-            ShadowLog.getLogs().any { it.msg == EnvoiDesEcoutes.PAS_AU_COMPTE_DE_LA_PISTE }
-        }
+        attendreEnVain()
 
         assertEquals(0, signauxRecus.size)
     }
+
+    @Test
+    fun `un signal pose sous un compte est refuse sous le suivant`() {
+        // Entre la connexion de bruno et l'arrêt de la piste d'alice, son
+        // signal peut encore partir : l'envoi compare les comptes à son tour.
+        val alice = checkNotNull(container.envoiDesEcoutes.compteOuvert())
+        runBlocking {
+            container.serverSessionRepository.disconnect()
+            container.serverSessionRepository.connect(adresse(), "bruno", "secret")
+        }
+
+        runBlocking { container.envoiDesEcoutes.signalerEnCours("remote:$PISTE", alice) }
+
+        assertTrue(ShadowLog.getLogs().any { it.msg == EnvoiDesEcoutes.PAS_AU_COMPTE_DE_LA_PISTE })
+        assertEquals(0, signauxRecus.size)
+    }
+
+    private fun lecteurDuService() = checkNotNull(service).get().sessions.single().player
 
     private fun adresse() = server.url("/").toString().trimEnd('/')
 

@@ -40,8 +40,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -104,6 +104,9 @@ class MoteurHorsLigne(
     private val ouverture = MutableStateFlow<Ouverture>(Ouverture.EnCours)
     private val nouvelles = Channel<Nouvelle>(Channel.UNLIMITED)
     private val _activite = MutableStateFlow(Activite())
+
+    /** Change quand des octets sont partis : [activite] n'en dit rien. */
+    private val effacements = MutableStateFlow(0)
 
     /** Où en sont les téléchargements du compte ouvert, à jour après chaque décision. */
     val activite: StateFlow<Activite> = _activite.asStateFlow()
@@ -325,6 +328,10 @@ class MoteurHorsLigne(
         }
     }
 
+    /** [peser], à chaque ouverture, piste arrivée ou effacement. */
+    fun observerLePoids(): Flow<Poids?> =
+        combine(ouverture, activite, effacements) { _, _, _ -> }.conflate().map { peser() }
+
     /**
      * Ce que pèse chacune de [pistes] sur le serveur, demandé maintenant ;
      * celles qu'il ne rend pas y manquent. Ne retient rien.
@@ -487,7 +494,13 @@ class MoteurHorsLigne(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun retraitsADire(compte: String): Flow<List<RetraitADireEntity>> = ouverture.flatMapLatest { ouverte ->
         (ouverte as? Ouverture.Prete)?.dao?.observerLesRetraits(compte) ?: flowOf(emptyList())
-    }.catch { panne -> Log.w(TAG, "Retraits à dire illisibles", panne) }
+    }.retryWhen { panne, _ ->
+        // Comme [observer] : une panne passagère ne fait pas taire la suite.
+        if (panne !is SQLiteException) return@retryWhen false
+        Log.w(TAG, "Retraits à dire illisibles", panne)
+        delay(RELECTURE)
+        true
+    }
 
     /** [retrait] est dit. */
     suspend fun retraitDit(retrait: RetraitADireEntity) = sousLeVerrou(siImpossible = Unit) {
@@ -733,8 +746,11 @@ class MoteurHorsLigne(
         when (nouvelle) {
             is Nouvelle.DroitChange -> Unit
             is Nouvelle.Reveil -> reprendreLaFile(prete)
-            // Faute de place, la file attendait un réveil : en voilà un (HO17).
-            Nouvelle.PlaceLiberee -> if (arretDeLaFile == RaisonDEchec.STOCKAGE) reprendreLaFile(prete)
+            Nouvelle.PlaceLiberee -> {
+                effacements.update { it + 1 }
+                // Faute de place, la file attendait un réveil : en voilà un (HO17).
+                if (arretDeLaFile == RaisonDEchec.STOCKAGE) reprendreLaFile(prete)
+            }
             Nouvelle.CopiesQuittees -> effacerLesQuittees(prete)
             is Nouvelle.Fini -> finir(prete, nouvelle)
             is Nouvelle.Fiches -> ranger(prete, nouvelle)
@@ -1201,6 +1217,7 @@ class MoteurHorsLigne(
         } else {
             withContext(principal) { cles.forEach(gestionnaire::removeDownload) }
         }
+        effacements.update { it + 1 }
     }
 
     /**

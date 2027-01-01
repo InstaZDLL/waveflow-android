@@ -23,8 +23,8 @@
     <string name="hl_annuler">Annuler</string>
     <string name="hl_retirer_action">Retirer</string>
     <plurals name="hl_retirer_effet">
-        <item quantity="one">%1$d titre quitte ce téléphone et libère %2$s. Il reste sur le serveur.</item>
-        <item quantity="other">%1$d titres quittent ce téléphone et libèrent %2$s. Ils restent sur le serveur.</item>
+        <item quantity="one">%1$d titre quitte ce téléphone et libère %2$s. Rien n\'est effacé sur le serveur.</item>
+        <item quantity="other">%1$d titres quittent ce téléphone et libèrent %2$s. Rien n\'est effacé sur le serveur.</item>
     </plurals>
     <plurals name="hl_retirer_restent">
         <item quantity="one">%1$d titre reste ici, gardé aussi par un autre geste.</item>
@@ -107,7 +107,7 @@
     <!-- La page « Musique gardée » (HO39) -->
     <string name="hl_place_sur">%1$s sur %2$s</string>
     <string name="hl_place_sans_limite">%1$s, sans limite</string>
-    <string name="hl_place_calcul">Calcul de la place occupée…</string>
+    <string name="hl_place_inconnue">Place occupée inconnue pour l\'instant.</string>
     <string name="hl_place_libre">%1$s libres sur le téléphone</string>
     <string name="hl_place_depassee">La limite est dépassée : rien ne s\'efface, mais plus rien ne se télécharge.</string>
     <string name="hl_distincte">Ce que vous avez choisi de garder. Le cache de lecture, lui, se remplit et se vide tout seul.</string>
@@ -122,13 +122,14 @@
     <string name="hl_reglage_mobiles">Toujours autoriser les réseaux facturés</string>
     <string name="hl_reglage_mobiles_detail">Données mobiles comprises. Éteint, les téléchargements attendent un réseau non facturé.</string>
     <string name="hl_reglage_limite">Limite de place</string>
+    <string name="hl_go">%1$d Go</string>
     <string name="hl_sans_limite">Sans limite</string>
     <string name="hl_reglage_limite_detail">Tous comptes compris. La baisser n\'efface rien.</string>
     <string name="hl_autres_comptes">Autres comptes : %1$s</string>
     <string name="hl_autres_comptes_detail">Cette place compte dans la limite. Cette musique ne se voit qu\'en rouvrant son compte.</string>
     <string name="hl_effacer">Effacer</string>
     <string name="hl_effacer_autres_titre">Effacer la musique des autres comptes ?</string>
-    <string name="hl_effacer_autres">%1$s de musique gardée par d\'autres comptes quittent ce téléphone. Elle reste sur leurs serveurs.</string>
+    <string name="hl_effacer_autres">%1$s de musique gardée par d\'autres comptes quittent ce téléphone. Rien n\'est effacé sur leurs serveurs.</string>
     <string name="hl_vide_titre">Rien n\'est gardé.</string>
     <string name="hl_vide_detail">Choisissez « Garder hors ligne » sur un album, une playlist ou un titre du serveur pour l\'écouter sans réseau.</string>
     <string name="hl_verification_titre">Vérification de la musique gardée…</string>
@@ -139,7 +140,6 @@
     <string name="hl_sans_session_detail">La musique gardée d\'un compte se retrouve en rouvrant sa session.</string>
     <string name="hl_plus_garde_titre">Ce n\'est plus gardé.</string>
     <string name="hl_plus_garde_detail">Cette musique a été retirée du téléphone.</string>
-    <string name="hl_options_de">Options de %1$s</string>
 
     <!-- La déconnexion (HO34) -->
     <string name="hl_deconnexion_titre">Se déconnecter ?</string>

@@ -3,6 +3,7 @@ package app.waveflow.ui.horsligne
 import android.net.Uri
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -30,9 +31,9 @@ import app.waveflow.ui.perso.rememberNotationDePiste
 import app.waveflow.ui.trackCountLabel
 
 /** L'album gardé [id], lu sur le téléphone, ou `null` : sa page se montre sans le serveur (HO39). */
-internal fun VueHorsLigne.albumGarde(id: String, pochette: (String) -> Uri?): RemoteAlbumDetail? =
+internal fun VueHorsLigne.albumGarde(id: String, sansNom: String, pochette: (String) -> Uri?): RemoteAlbumDetail? =
     geste(SorteDeGeste.ALBUM, id)?.let { garde ->
-        val titres = titres(garde.pistes, pochette)
+        val titres = titres(garde.pistes, sansNom, pochette)
         RemoteAlbumDetail(
             album = RemoteAlbum(
                 id = id,
@@ -47,11 +48,19 @@ internal fun VueHorsLigne.albumGarde(id: String, pochette: (String) -> Uri?): Re
     }
 
 /** Les titres de cette playlist que seul le téléphone sait encore nommer. */
-internal fun PlaylistAffichee.avecLesFichesGardees(vue: VueHorsLigne, pochette: (String) -> Uri?): PlaylistAffichee {
+internal fun PlaylistAffichee.avecLesFichesGardees(
+    vue: VueHorsLigne,
+    sansNom: String,
+    pochette: (String) -> Uri?,
+): PlaylistAffichee {
     if (pistes.none { it.title.isBlank() }) return this
     return copy(
         pistes = pistes.map { piste ->
-            if (piste.title.isBlank()) vue.titres(listOf(piste.id), pochette).single() else piste
+            if (piste.title.isBlank() && vue.piste(piste.id).etat != null) {
+                vue.titres(listOf(piste.id), sansNom, pochette).single()
+            } else {
+                piste
+            }
         },
     )
 }
@@ -74,7 +83,8 @@ internal fun CollectionGardeeScreen(
     persoDe: PersoDe = SANS_PERSO,
 ) {
     val geste = vue.geste(cible.sorte, cible.id)
-    val titres = geste?.let { vue.titres(it.pistes, pochette) }.orEmpty()
+    val sansNom = stringResource(R.string.hl_titre_inconnu)
+    val titres = remember(vue, cible) { geste?.let { vue.titres(it.pistes, sansNom, pochette) }.orEmpty() }
     val kind = if (cible.sorte == SorteDeGeste.PLAYLIST) CollectionKind.Playlist else CollectionKind.Album
     val artiste = geste?.geste?.artiste
     val notation = rememberNotationDePiste()
@@ -109,8 +119,8 @@ internal fun CollectionGardeeScreen(
         itemsIndexed(titres, key = { index, titre -> "$index-${titre.id}" }) { index, titre ->
             val horsLigne = ligneHorsLigne(titre)
             TrackRow(
-                title = titre.title.ifBlank { stringResource(R.string.hl_titre_inconnu) },
-                subtitle = titre.artist.orUnknownArtist().takeIf { titre.title.isNotBlank() && it != artiste },
+                title = titre.title,
+                subtitle = titre.artist.orUnknownArtist().takeIf { titre.durationMs > 0L && it != artiste },
                 durationMs = titre.durationMs,
                 showDuration = titre.durationMs > 0L,
                 current = titre.mediaId == nowPlayingMediaId,

@@ -123,8 +123,12 @@ internal abstract class BancHorsLigne {
         }
     }
 
+    /** Ce qui lit encore le moteur s'arrête avant lui. */
+    protected open fun avantDArreter() = Unit
+
     /** Ce que laisse la mort du processus : les fichiers, et rien d'autre. */
     protected fun arreter() {
+        avantDArreter()
         portee.cancel()
         faire { moteur.fermer() }
         boucle = null

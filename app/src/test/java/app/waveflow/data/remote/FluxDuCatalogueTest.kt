@@ -1,46 +1,19 @@
 package app.waveflow.data.remote
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import app.waveflow.data.local.CatalogueDao
-import app.waveflow.data.local.CatalogueDatabase
-import app.waveflow.data.local.LignesDuCatalogue
-import app.waveflow.data.local.WaveFlowDatabase
-import app.waveflow.model.ServerSession
 import app.waveflow.testing.AlbumServi
 import app.waveflow.testing.ArtisteServi
-import app.waveflow.testing.FakeServerApi
-import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.FauxServeurDuCatalogue
 import app.waveflow.testing.TitreServi
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.SocketPolicy
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.shadows.ShadowLog
 import java.io.IOException
-import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 
 /** La relève par le flux d'événements (U14, C2, C4 et C6 de `docs/bibliotheque-unifiee.md`). */
 @RunWith(RobolectricTestRunner::class)
@@ -98,7 +71,7 @@ internal class FluxDuCatalogueTest : BancDuCatalogue() {
         copierPuis { serveur.annoncer("track", "b1-t00000", "delete") }
         musique.avant = { if (bibliotheque().curseur == 10L && !reparee) throw IOException("base pleine") }
 
-        runCatching { releverParLeFlux() }
+        val _ = runCatching { releverParLeFlux() }
         assertEquals(10L, bibliotheque().curseur)
 
         reparee = true

@@ -22,12 +22,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.waveflow.R
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.remote.EntiteDuServeur
 import app.waveflow.data.remote.SORTE_ALBUM
@@ -147,7 +145,7 @@ fun RemoteAlbumScreen(
                 items(songs, key = { it.id }) { song ->
                     val horsLigne = ligneHorsLigne(song)
                     TrackRow(
-                        title = song.title.ifBlank { stringResource(R.string.hl_titre_inconnu) },
+                        title = song.title,
                         // L'artiste seulement s'il n'est pas celui de l'album.
                         subtitle = song.artist?.orUnknownArtist()?.takeIf { it != artiste },
                         durationMs = song.durationMs,

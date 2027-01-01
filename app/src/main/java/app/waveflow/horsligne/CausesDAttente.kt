@@ -42,7 +42,7 @@ enum class CauseDAttente {
 
 /** Les limites de place que propose l'application, en octets ; `null` pour aucune (HO16). */
 object LimiteDePlace {
-    private const val GO = 1_000_000_000L
+    const val GO = 1_000_000_000L
 
     val CHOIX: List<Long?> = listOf(5 * GO, 10 * GO, 20 * GO, 50 * GO, null)
 

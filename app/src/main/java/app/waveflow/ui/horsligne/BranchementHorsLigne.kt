@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -67,9 +68,9 @@ internal fun OuvrirDepuisLesMenus(ouvrir: (CibleGardee) -> Unit) {
  */
 @Composable
 internal fun EffetsHorsLigne(viewModel: HorsLigneViewModel, snackbarHostState: SnackbarHostState) {
-    val context = LocalContext.current
+    val textes by rememberUpdatedState(LocalResources.current)
     LaunchedEffect(viewModel) {
-        viewModel.avis.collect { snackbarHostState.showSnackbar(context.getString(it)) }
+        viewModel.avis.collect { snackbarHostState.showSnackbar(textes.getString(it)) }
     }
     val cycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(viewModel, cycle) {
@@ -81,9 +82,9 @@ internal fun EffetsHorsLigne(viewModel: HorsLigneViewModel, snackbarHostState: S
             val nom = retrait.bibliotheque
             snackbarHostState.showSnackbar(
                 if (nom == null) {
-                    context.resources.getQuantityString(R.plurals.hl_acces_retire_sans_nom, titres, titres)
+                    textes.getQuantityString(R.plurals.hl_acces_retire_sans_nom, titres, titres)
                 } else {
-                    context.resources.getQuantityString(R.plurals.hl_acces_retire, titres, titres, nom)
+                    textes.getQuantityString(R.plurals.hl_acces_retire, titres, titres, nom)
                 },
             )
             viewModel.retraitDit(retrait)

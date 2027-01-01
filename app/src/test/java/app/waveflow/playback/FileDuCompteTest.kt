@@ -9,7 +9,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Ce que deviennent la file et les copies quand le compte ou les gestes changent (HO35 et HO36 de `docs/hors-ligne.md`). */
+/**
+ * Ce que deviennent la file et les copies quand le compte ou les gestes changent
+ * (HO35 et HO36 de `docs/hors-ligne.md`).
+ */
 @RunWith(RobolectricTestRunner::class)
 internal class FileDuCompteTest : BancDeLectureHorsLigne() {
 

@@ -167,9 +167,19 @@ class VueHorsLigne(val compte: String?, val etat: EtatHorsLigne) {
     internal fun raisonDAttente(ids: Collection<String>): RaisonDEchec? =
         ids.firstNotNullOfOrNull { id -> pistes[id]?.takeIf { it.etatLu == EtatDePiste.EN_ATTENTE } }?.raison
 
-    /** Les titres de [ids], dans leur ordre et doublons compris, lisibles sans le serveur (HO39). */
-    fun titres(ids: List<String>, pochette: (String) -> Uri?): List<RemoteSong> =
-        ids.map { id -> pistes[id]?.fiche.enTitre(id, pochette) }
+    /**
+     * Les titres de [ids], dans leur ordre et doublons compris, lisibles sans le
+     * serveur (HO39).
+     *
+     * @param sansNom le nom d'une piste dont la fiche n'est pas encore arrivée,
+     *   et que son geste ne nomme pas : la file et le lecteur le montrent aussi.
+     */
+    fun titres(ids: List<String>, sansNom: String, pochette: (String) -> Uri?): List<RemoteSong> = ids.map { id ->
+        val geste = geste(SorteDeGeste.PISTE, id)?.geste
+        pistes[id]?.fiche.enTitre(id, pochette).let {
+            if (it.title.isBlank()) it.copy(title = geste?.titre ?: sansNom, artist = geste?.artiste) else it
+        }
+    }
 
     private fun Collection<PisteGardeeEntity>.octetsGardes() =
         filter { it.etatLu == EtatDePiste.GARDEE }.sumOf { it.taille ?: 0L }
@@ -178,7 +188,6 @@ class VueHorsLigne(val compte: String?, val etat: EtatHorsLigne) {
 private val PisteGardeeEntity.raison: RaisonDEchec?
     get() = RaisonDEchec.entries.firstOrNull { it.name == cause }
 
-/** Sans fiche, le titre est vide : l'écran dit qu'elle n'est pas encore arrivée. */
 private fun FicheGardee?.enTitre(id: String, pochette: (String) -> Uri?) = RemoteSong(
     id = id,
     title = this?.titre.orEmpty(),
@@ -231,26 +240,34 @@ internal enum class Attente {
 /** Ce qui retient celles de [ids] qui attendent ; `null` si aucune n'attend, ou si l'une d'elles est en route. */
 internal fun attenteDe(vue: VueHorsLigne, ids: Collection<String>, conditions: Conditions): Attente? {
     val bilan = vue.bilan(ids)
-    if (bilan.enAttente == 0) return null
-    if (conditions.commandes.pause) return Attente.PAUSE
-    if (bilan.enCours > 0) return null
-    val causes = conditions.activite.causes
-    return when (conditions.reseau) {
+    return when {
+        bilan.enAttente == 0 -> null
+        conditions.commandes.pause -> Attente.PAUSE
+        bilan.enCours > 0 -> null
+        else -> attenteDuReseau(vue, ids, conditions) ?: attenteDeLaPlace(conditions) ?: attenteDuServeur(vue, ids)
+    }
+}
+
+private fun attenteDuReseau(vue: VueHorsLigne, ids: Collection<String>, conditions: Conditions): Attente? =
+    when (conditions.reseau) {
         ReseauDuMoment.ABSENT -> Attente.PAS_DE_RESEAU
         ReseauDuMoment.WIFI_SANS_INTERNET -> Attente.WIFI_SANS_INTERNET
         ReseauDuMoment.LIBRE -> null
         else -> conditions.reseau.attente.takeIf { vue.sansAccord(ids, conditions.commandes).isNotEmpty() }
-    } ?: when {
-        CauseDAttente.LIMITE in causes -> Attente.LIMITE
-        CauseDAttente.STOCKAGE in causes -> Attente.STOCKAGE
-        else -> when (vue.raisonDAttente(ids)) {
-            RaisonDEchec.SERVEUR_INJOIGNABLE, RaisonDEchec.RESEAU_PERDU -> Attente.SERVEUR_INJOIGNABLE
-            RaisonDEchec.SERVEUR_MUET -> Attente.SERVEUR_MUET
-            RaisonDEchec.SERVEUR_OCCUPE -> Attente.SERVEUR_OCCUPE
-            RaisonDEchec.STOCKAGE -> Attente.STOCKAGE
-            else -> Attente.SON_TOUR
-        }
     }
+
+private fun attenteDeLaPlace(conditions: Conditions): Attente? = when {
+    CauseDAttente.LIMITE in conditions.activite.causes -> Attente.LIMITE
+    CauseDAttente.STOCKAGE in conditions.activite.causes -> Attente.STOCKAGE
+    else -> null
+}
+
+private fun attenteDuServeur(vue: VueHorsLigne, ids: Collection<String>): Attente = when (vue.raisonDAttente(ids)) {
+    RaisonDEchec.SERVEUR_INJOIGNABLE, RaisonDEchec.RESEAU_PERDU -> Attente.SERVEUR_INJOIGNABLE
+    RaisonDEchec.SERVEUR_MUET -> Attente.SERVEUR_MUET
+    RaisonDEchec.SERVEUR_OCCUPE -> Attente.SERVEUR_OCCUPE
+    RaisonDEchec.STOCKAGE -> Attente.STOCKAGE
+    else -> Attente.SON_TOUR
 }
 
 private val ReseauDuMoment.attente: Attente

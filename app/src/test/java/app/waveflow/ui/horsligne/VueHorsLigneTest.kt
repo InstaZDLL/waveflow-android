@@ -36,7 +36,14 @@ class VueHorsLigneTest {
 
         assertEquals(EffetDuRetrait(2, 10_000_007, 0), vue.siOnRetire(route))
         assertEquals(2, vue.bilan(route.pistes).total)
-        assertEquals(listOf("t2", "t4", "t4"), vue.titres(route.pistes) { null }.map { it.id })
+        assertEquals(listOf("t2", "t4", "t4"), vue.titres(route.pistes, "?") { null }.map { it.id })
+    }
+
+    @Test
+    fun `une piste sans fiche porte le nom de son geste, sinon celui qu'on donne`() {
+        val vue = vue(listOf(jazz, seule), gardee("t1", fiche = null), gardee("t2"), gardee("t3", fiche = null))
+
+        assertEquals(listOf("?", "Titre t2", "Titre t3"), vue.titres(jazz.pistes, "?") { null }.map { it.title })
     }
 
     @Test

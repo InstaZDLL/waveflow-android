@@ -68,22 +68,20 @@ import app.waveflow.ui.components.SectionTitle
 import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.theme.WaveFlowTheme
+import java.io.Serializable
 
-/** Ce que fait la page « Musique gardée ». Chaque geste reçoit le compte que la page montrait. */
-@Suppress("LongParameterList") // Un rappel par geste de la page.
-internal class ActionsDeLaMusiqueGardee(
-    val onBack: () -> Unit,
-    val onOuvrir: (CibleGardee) -> Unit,
-    val onLire: (queue: List<RemoteSong>, index: Int) -> Unit,
-    val onRetirer: (compte: String, CibleGardee) -> Unit,
-    val onRetirerTout: (compte: String) -> Unit,
-    val onEffacerLesAutres: (ouvert: String?) -> Unit,
-    val onReessayer: (compte: String, pistes: Collection<String>) -> Unit,
-    val onPause: (Boolean) -> Unit,
-    val onContinuer: (compte: String) -> Unit,
-    val onToujoursSurMobiles: (Boolean) -> Unit,
-    val onLimiter: (Long?) -> Unit,
-)
+/** La confirmation ouverte, retenue par ce qu'elle vise : elle relit ce qu'elle annonce. */
+private data class Question(
+    val quoi: Quoi,
+    val sorte: SorteDeGeste? = null,
+    val id: String? = null,
+) : Serializable {
+    enum class Quoi { RETIRER, TOUT_RETIRER, EFFACER_LES_AUTRES, LIMITE }
+
+    private companion object {
+        const val serialVersionUID = 1L
+    }
+}
 
 /**
  * « Musique gardée » (HO39 de `docs/hors-ligne.md`) : la place, ce qui se
@@ -107,12 +105,10 @@ internal fun MusiqueGardeeScreen(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
 ) {
-    var aRetirer by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
-    var toutRetirer by rememberSaveable { mutableStateOf(false) }
-    var effacerLesAutres by rememberSaveable { mutableStateOf(false) }
-    var choisirLaLimite by rememberSaveable { mutableStateOf(false) }
+    var question by rememberSaveable { mutableStateOf<Question?>(null) }
     val titresSeuls = remember(vue) { vue.gestes.filter { it.cible.sorte == SorteDeGeste.PISTE } }
-    val file = remember(vue) { vue.titres(titresSeuls.map { it.geste.cibleId }, pochette) }
+    val sansNom = stringResource(R.string.hl_titre_inconnu)
+    val file = remember(vue) { vue.titres(titresSeuls.map { it.geste.cibleId }, sansNom, pochette) }
 
     Column(modifier.fillMaxSize()) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp)) {
@@ -130,92 +126,101 @@ internal fun MusiqueGardeeScreen(
         ) {
             item(key = "titre") { Entete() }
             item(key = "place") { PlacePrise(poids, conditions.commandes.limite) }
-            if (vue.compte == null) {
-                item(key = "etat") {
-                    Avis(R.string.hl_sans_session_titre, R.string.hl_sans_session_detail)
-                }
+            val avis = avisDe(vue)
+            if (avis != null) {
+                item(key = "etat") { Avis(avis) }
             } else {
-                when (vue.etat) {
-                    EtatHorsLigne.Verification -> item(key = "etat") {
-                        Avis(R.string.hl_verification_titre, R.string.hl_verification_detail)
-                    }
-                    EtatHorsLigne.Indisponible -> item(key = "etat") {
-                        Avis(R.string.hl_indisponible_titre, R.string.hl_indisponible_detail)
-                    }
-                    is EtatHorsLigne.Pret -> if (vue.gestes.isEmpty()) {
-                        item(key = "etat") { Avis(R.string.hl_vide_titre, R.string.hl_vide_detail) }
-                    } else {
-                        item(key = "telechargements") {
-                            Telechargements(vue, conditions, octetsEnRoute, actions)
-                        }
-                        collections(vue, SorteDeGeste.ALBUM, R.string.hl_section_albums, pochette, actions) {
-                            aRetirer = it
-                        }
-                        collections(vue, SorteDeGeste.PLAYLIST, R.string.hl_section_playlists, pochette, actions) {
-                            aRetirer = it
-                        }
-                        titres(vue, titresSeuls, file, nowPlayingMediaId, actions)
-                        item(key = "tout retirer") {
-                            SonicPill(
-                                text = stringResource(R.string.hl_retirer_tout),
-                                icon = Icons.Rounded.DeleteOutline,
-                                onClick = { toutRetirer = true },
-                                modifier = Modifier.padding(horizontal = GOUTTIERE, vertical = 12.dp),
-                            )
-                        }
-                    }
+                item(key = "telechargements") { Telechargements(vue, conditions, octetsEnRoute, actions) }
+                collections(vue, SorteDeGeste.ALBUM, pochette, actions) { question = it }
+                collections(vue, SorteDeGeste.PLAYLIST, pochette, actions) { question = it }
+                titres(vue, titresSeuls, file, nowPlayingMediaId, actions)
+                item(key = "tout retirer") {
+                    SonicPill(
+                        text = stringResource(R.string.hl_retirer_tout),
+                        icon = Icons.Rounded.DeleteOutline,
+                        onClick = { question = Question(Question.Quoi.TOUT_RETIRER) },
+                        modifier = Modifier.padding(horizontal = GOUTTIERE, vertical = 12.dp),
+                    )
                 }
             }
             item(key = "reglages") {
-                Reglages(conditions, actions.onToujoursSurMobiles, onChoisirLaLimite = { choisirLaLimite = true })
+                Reglages(
+                    conditions,
+                    actions.onToujoursSurMobiles,
+                    onChoisirLaLimite = { question = Question(Question.Quoi.LIMITE) },
+                )
             }
             val autres = poids?.desAutresQue(vue.compte) ?: 0L
             if (autres > 0L) {
-                item(key = "autres") { AutresComptes(autres, onEffacer = { effacerLesAutres = true }) }
+                item(key = "autres") {
+                    AutresComptes(autres, onEffacer = { question = Question(Question.Quoi.EFFACER_LES_AUTRES) })
+                }
             }
         }
     }
 
-    // Retirée ailleurs, ou sous un autre compte : la confirmation se ferme, et
-    // ne revient pas d'elle-même.
-    val geste = aRetirer?.let { (sorte, id) -> vue.geste(SorteDeGeste.valueOf(sorte), id) }
-    LaunchedEffect(vue.compte, vue.connue, geste == null) { if (vue.connue && geste == null) aRetirer = null }
-    val compte = vue.compte
-    if (geste != null && compte != null) {
-        ConfirmerLeRetrait(vue, geste, { actions.onRetirer(compte, geste.cible) }, { aRetirer = null })
-    }
-    if (toutRetirer && compte != null && vue.connue) {
-        Confirmation(
-            titre = stringResource(R.string.hl_retirer_tout_titre),
-            textes = listOf(texteDuRetrait(vue.siOnRetireTout())),
-            action = stringResource(R.string.hl_retirer_tout),
-            onConfirmer = { actions.onRetirerTout(compte) },
-            onFermer = { toutRetirer = false },
-        )
-    }
-    val autres = poids?.desAutresQue(compte) ?: 0L
-    if (effacerLesAutres && autres > 0L) {
-        Confirmation(
-            titre = stringResource(R.string.hl_effacer_autres_titre),
-            textes = listOf(stringResource(R.string.hl_effacer_autres, taille(autres))),
-            action = stringResource(R.string.hl_effacer),
-            onConfirmer = { actions.onEffacerLesAutres(compte) },
-            onFermer = { effacerLesAutres = false },
-        )
-    }
     // Un autre compte s'est ouvert : ce qui se confirmait visait le premier.
-    var comptePrecedent by rememberSaveable { mutableStateOf(compte) }
-    LaunchedEffect(compte) {
-        if (comptePrecedent != compte) {
-            aRetirer = null
-            toutRetirer = false
-            effacerLesAutres = false
-            comptePrecedent = compte
+    var comptePrecedent by rememberSaveable { mutableStateOf(vue.compte) }
+    LaunchedEffect(vue.compte) {
+        if (comptePrecedent != vue.compte) {
+            if (question?.quoi != Question.Quoi.LIMITE) question = null
+            comptePrecedent = vue.compte
         }
     }
-    if (choisirLaLimite) {
-        ChoixDeLaLimite(conditions.commandes.limite, actions.onLimiter, onFermer = { choisirLaLimite = false })
+    question?.let { Confirmer(it, vue, poids, conditions.commandes.limite, actions, onFermer = { question = null }) }
+}
+
+@Composable
+private fun Confirmer(
+    question: Question,
+    vue: VueHorsLigne,
+    poids: Poids?,
+    limite: Long?,
+    actions: ActionsDeLaMusiqueGardee,
+    onFermer: () -> Unit,
+) {
+    val compte = vue.compte
+    when (question.quoi) {
+        Question.Quoi.RETIRER -> {
+            val geste = question.sorte?.let { vue.geste(it, question.id.orEmpty()) }
+            // Retirée ailleurs : la confirmation se ferme, et ne revient pas d'elle-même.
+            LaunchedEffect(vue.connue, geste == null) { if (vue.connue && geste == null) onFermer() }
+            if (geste != null && compte != null) {
+                ConfirmerLeRetrait(vue, geste, { actions.onRetirer(compte, geste.cible) }, onFermer)
+            }
+        }
+        Question.Quoi.TOUT_RETIRER -> if (compte != null && vue.connue) {
+            Confirmation(
+                titre = stringResource(R.string.hl_retirer_tout_titre),
+                textes = listOf(texteDuRetrait(vue.siOnRetireTout())),
+                action = stringResource(R.string.hl_retirer_tout),
+                onConfirmer = { actions.onRetirerTout(compte) },
+                onFermer = onFermer,
+            )
+        }
+        Question.Quoi.EFFACER_LES_AUTRES -> {
+            val autres = poids?.desAutresQue(compte) ?: 0L
+            if (autres > 0L) {
+                Confirmation(
+                    titre = stringResource(R.string.hl_effacer_autres_titre),
+                    textes = listOf(stringResource(R.string.hl_effacer_autres, taille(autres))),
+                    action = stringResource(R.string.hl_effacer),
+                    onConfirmer = { actions.onEffacerLesAutres(compte) },
+                    onFermer = onFermer,
+                )
+            }
+        }
+        Question.Quoi.LIMITE -> ChoixDeLaLimite(limite, actions.onLimiter, onFermer)
     }
+}
+
+/** Ce que la page dit à la place de la musique : sans session, en vérification, inaccessible ou vide. */
+private fun avisDe(vue: VueHorsLigne): Pair<Int, Int>? = when {
+    vue.compte == null -> R.string.hl_sans_session_titre to R.string.hl_sans_session_detail
+    vue.etat == EtatHorsLigne.Verification -> R.string.hl_verification_titre to R.string.hl_verification_detail
+    vue.etat == EtatHorsLigne.Indisponible -> R.string.hl_indisponible_titre to R.string.hl_indisponible_detail
+    vue.gestes.isEmpty() -> R.string.hl_vide_titre to R.string.hl_vide_detail
+    else -> null
 }
 
 @Composable
@@ -236,8 +241,8 @@ private fun Entete() {
 }
 
 @Composable
-private fun Avis(titre: Int, detail: Int) =
-    EmptyState(stringResource(titre), stringResource(detail), horizontalPadding = GOUTTIERE)
+private fun Avis(textes: Pair<Int, Int>) =
+    EmptyState(stringResource(textes.first), stringResource(textes.second), horizontalPadding = GOUTTIERE)
 
 /** La place prise par tous les comptes, sous la limite choisie (HO16). */
 @Composable
@@ -249,7 +254,7 @@ private fun PlacePrise(poids: Poids?, limite: Long?) {
     ) {
         if (poids == null) {
             Text(
-                stringResource(R.string.hl_place_calcul),
+                stringResource(R.string.hl_place_inconnue),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.ink2,
             )
@@ -260,7 +265,7 @@ private fun PlacePrise(poids: Poids?, limite: Long?) {
             if (limite == null) {
                 stringResource(R.string.hl_place_sans_limite, taille(prise))
             } else {
-                stringResource(R.string.hl_place_sur, taille(prise), taille(limite))
+                stringResource(R.string.hl_place_sur, taille(prise), limiteEnTexte(limite))
             },
             style = MaterialTheme.typography.titleLarge,
             color = colors.ink,
@@ -385,23 +390,23 @@ private fun EnRoute(vue: VueHorsLigne, conditions: Conditions, octetsEnRoute: St
 private fun LazyListScope.collections(
     vue: VueHorsLigne,
     sorte: SorteDeGeste,
-    titre: Int,
     pochette: (String) -> android.net.Uri?,
     actions: ActionsDeLaMusiqueGardee,
-    onRetirer: (Pair<String, String>) -> Unit,
+    onRetirer: (Question) -> Unit,
 ) {
     val gestes = vue.gestes.filter { it.cible.sorte == sorte }
     if (gestes.isEmpty()) return
     item(key = "section-$sorte") {
+        val titre = if (sorte == SorteDeGeste.ALBUM) R.string.hl_section_albums else R.string.hl_section_playlists
         SectionTitle(stringResource(titre), Modifier.padding(horizontal = GOUTTIERE))
     }
     items(gestes, key = { "geste-${it.geste.id}" }) { geste ->
         val bilan = vue.bilan(geste.pistes)
         TrackRow(
             title = geste.geste.titre ?: stringResource(R.string.hl_titre_inconnu),
-            subtitle = listOf(
+            subtitle = listOfNotNull(
                 pluralStringResource(R.plurals.hl_titres_sur, bilan.gardees, bilan.gardees, bilan.total),
-                taille(bilan.octets),
+                taille(bilan.octets).takeIf { bilan.octets > 0L },
             ).joinToString(" · "),
             durationMs = 0L,
             showDuration = false,
@@ -410,7 +415,9 @@ private fun LazyListScope.collections(
             horsLigne = bilan.etat,
             onClick = { actions.onOuvrir(geste.cible) },
             menu = listOf(
-                RowAction(stringResource(R.string.hl_retirer)) { onRetirer(sorte.name to geste.geste.cibleId) },
+                RowAction(stringResource(R.string.hl_retirer)) {
+                    onRetirer(Question(Question.Quoi.RETIRER, sorte, geste.geste.cibleId))
+                },
             ),
             horizontalPadding = GOUTTIERE,
         )
@@ -434,9 +441,9 @@ private fun LazyListScope.titres(
         val ligne = vue.piste(piste.id)
         val octets = vue.bilan(listOf(piste.id)).octets
         TrackRow(
-            title = piste.title.ifBlank { geste.geste.titre ?: stringResource(R.string.hl_titre_inconnu) },
+            title = piste.title,
             subtitle = listOfNotNull(
-                piste.artist.orUnknownArtist().takeIf { piste.title.isNotBlank() },
+                piste.artist.orUnknownArtist().takeIf { piste.artist != null || piste.durationMs > 0L },
                 taille(octets).takeIf { octets > 0L },
             ).joinToString(" · ").ifEmpty { null },
             durationMs = piste.durationMs,
@@ -501,7 +508,11 @@ private fun LigneDeReglage(titre: String, resume: String, modifier: Modifier) {
 }
 
 @Composable
-private fun limiteEnTexte(limite: Long?): String = limite?.let { taille(it) } ?: stringResource(R.string.hl_sans_limite)
+private fun limiteEnTexte(limite: Long?): String = if (limite == null) {
+    stringResource(R.string.hl_sans_limite)
+} else {
+    stringResource(R.string.hl_go, (limite / LimiteDePlace.GO).toInt())
+}
 
 @Composable
 private fun ChoixDeLaLimite(courante: Long?, onLimiter: (Long?) -> Unit, onFermer: () -> Unit) {

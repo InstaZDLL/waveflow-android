@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -79,6 +78,7 @@ internal data class AccordADonner(
  *
  * @param compteOuvert le compte de la session, `null` sans session.
  */
+@Suppress("TooManyFunctions") // Un geste de l'écran par fonction.
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class HorsLigneViewModel(
     private val moteur: MoteurHorsLigne,
@@ -97,14 +97,14 @@ internal class HorsLigneViewModel(
             moteur.observer(compte).map { VueHorsLigne(compte, it) }
                 .onStart { emit(VueHorsLigne(compte, EtatHorsLigne.Verification)) }
         }
-    }.flowOn(Dispatchers.Default).partage(RIEN)
+    }.flowOn(Dispatchers.Default).tenu(RIEN)
 
     val conditions: StateFlow<Conditions> =
         combine(moteur.observerLesCommandes(), moteur.activite, reseaux, ::Conditions).partage(Conditions())
 
     /** Ce que pèse la musique gardée, tous comptes compris ; `null` si elle ne se lit pas. */
     val poids: StateFlow<Poids?> =
-        combine(vue, moteur.activite) { _, _ -> }.conflate().map { moteur.peser() }.partage(null)
+        moteur.observerLePoids().partage(null)
 
     /** Les octets déjà reçus des pistes en route, relus tant qu'un écran les montre. */
     val octetsEnRoute: Flow<Long> = moteur.activite.map { it.enCours }.distinctUntilChanged().flatMapLatest { enCours ->
@@ -150,7 +150,7 @@ internal class HorsLigneViewModel(
     private val _avertissement = MutableStateFlow<Avertissement?>(null)
     val avertissement: StateFlow<Avertissement?> = combine(_avertissement, compte) { avertissement, compte ->
         avertissement?.takeIf { it.compte == compte }
-    }.partage(null)
+    }.tenu(null)
 
     /**
      * « Garder hors ligne » (HO1). Un album ou une playlist qui ne tiendrait
@@ -182,9 +182,8 @@ internal class HorsLigneViewModel(
     private suspend fun manqueAvant(compte: String, pistes: List<String>): Manque? {
         val dejaLa = vue.first { it.compte == compte && it.etat != EtatHorsLigne.Verification }
         val nouvelles = pistes.toSet() - dejaLa.toutes
-        if (nouvelles.isEmpty()) return null
-        val poids = moteur.peser() ?: return null
-        val voulu = moteur.peserSurLeServeur(compte, nouvelles)?.values?.sum() ?: return null
+        val poids = if (nouvelles.isEmpty()) null else moteur.peser()
+        val voulu = poids?.let { moteur.peserSurLeServeur(compte, nouvelles) }?.values?.sum() ?: return null
         return manqueDePlace(voulu, dejaLa.promis(), poids, moteur.observerLesCommandes().first().limite)
     }
 
@@ -266,7 +265,7 @@ internal class HorsLigneViewModel(
                 volumeDe(AccordADonner(demande, reseau, attendent.size), attendent)
             }
         }
-    }.partage(null)
+    }.tenu(null)
 
     private fun volumeDe(accord: AccordADonner, attendent: List<Pair<String, Long?>>) = flow {
         val connus = attendent.sumOf { it.second ?: 0L }
@@ -294,9 +293,16 @@ internal class HorsLigneViewModel(
         faire { moteur.continuerSurMobiles(accord.compte) }
     }
 
-    /** Sans écran, rien ne se garde : au retour, la valeur d'avant pourrait être celle d'un autre compte. */
+    /** Ce qui ne dépend d'aucun compte : relu au retour de l'écran, sa dernière valeur en attendant. */
     private fun <T> Flow<T>.partage(depart: T): StateFlow<T> =
-        stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS, replayExpirationMillis = 0L), depart)
+        stateIn(viewModelScope, SharingStarted.WhileSubscribed(ARRET_MS), depart)
+
+    /**
+     * Ce qui nomme un compte se suit aussi sans écran. Arrêté puis repris, il
+     * montrerait au retour soit un compte fermé entre-temps, soit une page vide
+     * qui perdrait sa place et fermerait ses questions.
+     */
+    private fun <T> Flow<T>.tenu(depart: T): StateFlow<T> = stateIn(viewModelScope, SharingStarted.Lazily, depart)
 
     companion object {
         private const val ARRET_MS = 5_000L

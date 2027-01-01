@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -937,8 +938,9 @@ private fun WaveFlowRoot(
                             ?: return@composable
                         val detail by catalogViewModel.albumDetail.collectAsStateWithLifecycle()
                         val vueHorsLigne by horsLigneViewModel.vue.collectAsStateWithLifecycle()
+                        val sansNom = stringResource(R.string.hl_titre_inconnu)
                         val garde = remember(vueHorsLigne, albumId) {
-                            vueHorsLigne.albumGarde(albumId, horsLigneViewModel.pochette)
+                            vueHorsLigne.albumGarde(albumId, sansNom, horsLigneViewModel.pochette)
                         }
 
                         // La page demande l'album d'elle-même dès qu'il y a
@@ -1096,9 +1098,10 @@ private fun WaveFlowRoot(
                             )
                             return@composable
                         }
+                        val sansNom = stringResource(R.string.hl_titre_inconnu)
                         PlaylistDuServeurScreen(
                             playlist = remember(projetee, vueHorsLigne) {
-                                projetee?.avecLesFichesGardees(vueHorsLigne, horsLigneViewModel.pochette)
+                                projetee?.avecLesFichesGardees(vueHorsLigne, sansNom, horsLigneViewModel.pochette)
                             },
                             nowPlayingMediaId = playerState.track?.mediaId,
                             onBack = { navController.popBackStack() },

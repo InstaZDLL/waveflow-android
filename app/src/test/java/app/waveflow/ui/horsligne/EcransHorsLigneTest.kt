@@ -64,6 +64,7 @@ class EcransHorsLigneTest {
 
     private val vue = mutableStateOf(VueHorsLigne(ALICE, EtatHorsLigne.Verification))
     private val conditions = mutableStateOf(Conditions())
+    private val octetsEnRoute = mutableStateOf(0L)
     private val poids = mutableStateOf<Poids?>(Poids(Place(3_200_000_000, 40_000_000_000), emptyMap()))
     private val enPreparation = mutableStateOf<Set<Pair<SorteDeGeste, String>>>(emptySet())
 
@@ -75,7 +76,7 @@ class EcransHorsLigneTest {
                     vue = vue.value,
                     conditions = conditions.value,
                     poids = poids.value,
-                    octetsEnRoute = mutableStateOf(0L),
+                    octetsEnRoute = octetsEnRoute,
                     pochette = { null },
                     nowPlayingMediaId = null,
                     actions = ActionsDeLaMusiqueGardee(
