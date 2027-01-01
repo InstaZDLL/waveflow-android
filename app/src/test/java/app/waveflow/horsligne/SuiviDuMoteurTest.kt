@@ -298,7 +298,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
     // Les réponses qui ne prouvent rien
 
     @Test
-    fun `une relecture en erreur, vide, tronquee ou qui n'est pas du serveur n'efface rien`() {
+    fun `une relecture en erreur, partielle, tronquee ou qui n'est pas du serveur n'efface rien`() {
         garderLaPlaylist("t1", "t2")
         serveur.playlists["p1"] = listOf("t2")
         faire { moteur.noterLesListes(compte, listOf("p1" to listOf("t2"))) }
@@ -311,7 +311,6 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
             json("{}"),
             json("""{"tracks":[]}"""),
             json("""{"tracks":[{"id":"t1"""),
-            json("""{"tracks":[],"albums":[],"artists":[]}"""),
             MockResponse().setHeader("Content-Type", "text/html").setBody("<html>Portail</html>"),
         )
 
@@ -320,12 +319,32 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
             releverLeCatalogue(tete = 2)
             toutesLa("t1", "t2")
             assertEquals(listOf("t1", "t2"), contenu("p1"))
+            assertTrue("Une panne ne dit rien de ce que le serveur a", pistes().none { it.introuvable })
         }
 
         // Aucune n'a fait croire la playlist suivie : la bonne réponse suffit ensuite.
         serveur.avant = { null }
         releverLeCatalogue(tete = 2)
         assertEquals(listOf("t2"), contenu("p1"))
+    }
+
+    @Test
+    fun `une reponse entiere et vide laisse tout, et le dit`() {
+        garderLaPlaylist("t1", "t2")
+        serveur.avant = {
+            if (!it.path!!.endsWith("/catalog/lookup")) {
+                null
+            } else {
+                MockResponse().setHeader("Content-Type", "application/json")
+                    .setBody("""{"tracks":[],"albums":[],"artists":[]}""")
+            }
+        }
+
+        releverLeCatalogue(tete = 2)
+
+        toutesLa("t1", "t2")
+        assertTrue(pistes().all { it.introuvable })
+        assertEquals(listOf("t1", "t2"), contenu("p1"))
     }
 
     @Test
