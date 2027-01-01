@@ -47,6 +47,7 @@ import app.waveflow.ui.components.CAROUSEL_SPACING
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.horsligne.BandeauHorsLigne
+import app.waveflow.ui.horsligne.BandeauSansServeur
 import app.waveflow.ui.horsligne.CibleGardee
 import app.waveflow.ui.horsligne.ligneHorsLigne
 import app.waveflow.ui.perso.BoutonFavori
@@ -98,7 +99,8 @@ fun RemoteAlbumScreen(
     garde: RemoteAlbumDetail? = null,
 ) {
     LoadOnSession(albumId, session, onLoad)
-    val page = remotePageOf(state, albumId, session).ouGarde(garde) { it.songs.isEmpty() }
+    val duServeur = remotePageOf(state, albumId, session)
+    val page = duServeur.ouGarde(garde) { it.songs.isEmpty() }
     val detail = (page as? RemotePage.Ready<RemoteAlbumDetail>)?.value
     val songs = detail?.songs.orEmpty()
     val artiste = detail?.album?.artist.orUnknownArtist()
@@ -117,8 +119,9 @@ fun RemoteAlbumScreen(
         bottomPadding = bottomPadding,
         barActions = {
             // Le partage attend les titres de l'album : chargé et non vide (PL21).
+            // Ceux du serveur : une copie du téléphone peut dater.
             val perso = persoDe(EntiteDuServeur(SORTE_ALBUM, albumId))
-                ?.let { if (songs.isEmpty()) it.copy(onPartager = null) else it }
+                ?.let { if (duServeur.aDesTitres()) it else it.copy(onPartager = null) }
             ActionsPerso(detail?.album?.title.orEmpty(), perso)
         },
     ) { gouttiere, _ ->
@@ -134,6 +137,9 @@ fun RemoteAlbumScreen(
                     )
                 }
             } else {
+                if (duServeur is RemotePage.Failed && duServeur.canRetry) {
+                    item(key = "sans-serveur") { BandeauSansServeur(onLoad, gouttiere) }
+                }
                 item(key = "hors-ligne") {
                     BandeauHorsLigne(
                         CibleGardee(SorteDeGeste.ALBUM, albumId, detail?.album?.title),
@@ -260,6 +266,8 @@ private fun <T> RemotePage<T>.ouGarde(garde: T?, vide: (T) -> Boolean): RemotePa
     this is RemotePage.Ready && !vide(value) -> this
     else -> RemotePage.Ready(garde)
 }
+
+private fun RemotePage<RemoteAlbumDetail>.aDesTitres() = this is RemotePage.Ready && value.songs.isNotEmpty()
 
 /**
  * Demande le détail de [id] dès qu'il y a une session : à l'ouverture de la

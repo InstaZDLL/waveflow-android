@@ -206,6 +206,18 @@ private fun Garde(horsLigne: HorsLigneDesEcrans, compte: String, geste: GesteGar
     }
 }
 
+/** La page montre la copie du téléphone, faute de réponse : elle le dit, et se recharge. */
+@Composable
+internal fun BandeauSansServeur(onRecharger: () -> Unit, gouttiere: Dp) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(start = gouttiere, end = gouttiere, bottom = 12.dp),
+    ) {
+        Precision(stringResource(R.string.hl_sans_serveur))
+        SonicPill(stringResource(R.string.hl_recharger), onClick = onRecharger)
+    }
+}
+
 @Composable
 private fun Precision(texte: String) =
     Text(texte, style = MaterialTheme.typography.bodySmall, color = WaveFlowTheme.colors.ink2)
