@@ -326,6 +326,23 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         assertEquals(listOf("t1", "t2"), contenu("p1"))
     }
 
+    @Test
+    fun `apres un instantane, ce qui s'est ajoute pendant le trou arrive, et se lit une fois`() {
+        garderLaPlaylist("t1", "t2")
+        serveur.poser("t3")
+        serveur.playlists["p1"] = listOf("t3", "t2")
+        faire { moteur.noterLInstantane(compte, setOf("p1")) }
+        val avant = serveur.appels.count { it == "playlists/p1" }
+
+        releverLeCatalogue()
+
+        attendreGardees("t1", "t2", "t3")
+        // Rien ne dit que t1 a été retirée : elle a pu être purgée pendant le trou.
+        assertEquals(listOf("t1", "t3", "t2"), contenu("p1"))
+        releverLeCatalogue(tete = 9)
+        assertEquals(avant + 1, serveur.appels.count { it == "playlists/p1" })
+    }
+
     // Les réponses qui ne prouvent rien
 
     @Test
@@ -541,10 +558,12 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
     fun `une piste en echec faute d'exister repart quand le serveur la rend`() {
         demarrer()
         garder("t1", sorte = SorteDeGeste.PISTE, cible = "t1")
-        attendre("l'échec") {
-            faire { moteur.reveillerEtAttendre() }
-            pistes().single().etatLu == EtatDePiste.ECHEC
+        // Aucun réveil après le dernier échec : lui seul la laisserait repartir.
+        repeat(RaisonDEchec.ESSAIS_AU_PLUS) { deja ->
+            if (deja > 0) faire { moteur.reveillerEtAttendre() }
+            attendre("l'essai ${deja + 1}") { pistes().single().essais == deja + 1 }
         }
+        assertEquals(EtatDePiste.ECHEC, pistes().single().etatLu)
         serveur.poser("t1")
 
         releverLeCatalogue(tete = 1)

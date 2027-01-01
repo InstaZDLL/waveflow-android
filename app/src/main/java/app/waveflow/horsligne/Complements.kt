@@ -10,8 +10,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-/** Une pochette ou des paroles à demander au serveur, sous le compte de la piste qui les veut. */
-internal data class DemandeDeComplement(val compte: String, val sorte: SorteDeComplement, val cible: String)
+/**
+ * Une pochette ou des paroles à demander au serveur, sous le compte de la piste qui les veut.
+ *
+ * @property copie la clé de la copie dont on demande les paroles : elles
+ *   peuvent venir du fichier, et ne valent plus s'il est remplacé entre-temps (HO33).
+ */
+internal data class DemandeDeComplement(
+    val compte: String,
+    val sorte: SorteDeComplement,
+    val cible: String,
+    val copie: String? = null,
+)
 
 /** Ce que le serveur a rendu : rien, s'il a répondu qu'il n'en a pas. */
 internal sealed interface ComplementRecu {
@@ -56,7 +66,7 @@ internal class Complements(private val dao: HorsLigneDao, private val pochettes:
         return premier(accorde, { rang -> dao.sansPochette(compte, PAGE, rang) }) { piste ->
             piste.fiche?.pochette?.let { DemandeDeComplement(compte, SorteDeComplement.POCHETTE, it) }
         } ?: premier(accorde, { rang -> dao.sansParoles(compte, PAGE, rang) }) { piste ->
-            DemandeDeComplement(compte, SorteDeComplement.PAROLES, piste.pisteId)
+            DemandeDeComplement(compte, SorteDeComplement.PAROLES, piste.pisteId, piste.cle)
         }
     }
 
@@ -160,7 +170,8 @@ internal class Complements(private val dao: HorsLigneDao, private val pochettes:
     }
 
     private suspend fun voulu(demande: DemandeDeComplement): Boolean =
-        dao.complementDemande(demande.compte, demande.sorte.name, demande.cible)
+        dao.complementDemande(demande.compte, demande.sorte.name, demande.cible) &&
+            (demande.copie == null || dao.pistesDe(demande.compte, demande.cible).any { it.cle == demande.copie })
 
     private suspend fun noter(
         demande: DemandeDeComplement,

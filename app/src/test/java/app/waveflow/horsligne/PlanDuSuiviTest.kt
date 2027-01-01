@@ -31,10 +31,11 @@ class PlanDuSuiviTest {
         departs: List<DepartDAlbumEntity> = emptyList(),
         pistes: List<PisteGardeeEntity> = listOf(piste("t1"), piste("t2"), piste("t3", "b2")),
         suivis: List<SuiviEntity> = listOf(SuiviEntity(COMPTE, "b1", 5, 0), SuiviEntity(COMPTE, "b2", 9, 0)),
+        contenus: Map<Long, List<String>> = mapOf(1L to listOf("t1", "t2"), 2L to listOf("t3")),
     ) = PhotoDesGestes(
         compte = COMPTE,
         gestes = listOf(album, playlist),
-        contenus = mapOf(1L to listOf("t1", "t2"), 2L to listOf("t3")),
+        contenus = contenus,
         listes = listes,
         departs = departs,
         pistes = pistes,
@@ -88,6 +89,22 @@ class PlanDuSuiviTest {
         assertEquals(setOf("t4"), photo(mapOf(2L to liste.copy(vues = "t4"))).aRelire(tetes, 1).titres())
         assertTrue(photo(mapOf(2L to liste.copy(jugee = true))).aRelire(null, 1).vide)
         assertTrue(photo(mapOf(2L to liste.copy(pistes = null))).aRelire(null, 1).vide)
+    }
+
+    @Test
+    fun `une playlist que le journal a perdue de vue se relit une fois`() {
+        val tetes = mapOf("b1" to 5L, "b2" to 9L)
+        val perdue = ListeDuJournalEntity(2, pistes = null, vues = "")
+
+        assertEquals(listOf(playlist), photo(mapOf(2L to perdue)).aRelire(tetes, 1).playlists)
+        assertTrue(photo(mapOf(2L to perdue.copy(jugee = true))).aRelire(tetes, 1).vide)
+    }
+
+    @Test
+    fun `un album vide de ses pistes se redemande encore`() {
+        val vide = photo(contenus = mapOf(2L to listOf("t3")))
+
+        assertEquals(listOf(album), vide.aRelire(mapOf("b1" to 5L, "b2" to 9L), 1).albums)
     }
 
     @Test

@@ -208,7 +208,9 @@ le curseur du journal avance**, dès que le geste existe (HL3b). *Raison* : le
 journal ne le redonne pas, et l'application n'en lit aujourd'hui que
 l'identifiant de la playlist (`LectureDuJournal.lirePlaylist`). Un instantané
 n'en porte pas : après un curseur expiré, une piste absente du `track_ids`
-suivant reste, gardée seule.
+suivant reste, gardée seule. La playlist se relit alors une fois, pour ce qui s'y
+est ajouté pendant le trou ; elle ne prouve aucun retrait, et ne compte pas dans
+ce qu'on y a vu.
 
 **L'ordre est la preuve.** L'identifiant d'une piste est tiré au hasard à sa
 création, et ne resert jamais (`src/storage/catalog/apply.rs` du serveur, dans
@@ -536,7 +538,7 @@ l'écran le dit.
 | Processus tué à la moitié d'une piste | Original : reprise à l'octet atteint. Transcodé : depuis le début |
 | Disque du serveur démonté, puis remonté | Rien ne s'efface ; « Introuvable sur le serveur » entre les deux |
 | Fichier manquant purgé par le serveur | Il sort des playlists du serveur, il reste sur le téléphone, « Introuvable sur le serveur » (HO4, HO31). Retrouvé ensuite, il revient sous un autre identifiant : c'est une autre piste |
-| Sauvegarde du serveur restaurée | Rien ne s'efface tant que deux listes neuves n'ont pas montré la piste, puis son retrait (HO4) |
+| Sauvegarde du serveur restaurée | Rien ne s'efface tant que deux listes neuves n'ont pas montré la piste, puis son retrait (HO4). Une exception rare est dite dans « Ce que HL5 a construit » |
 | Album renommé ou réétiqueté | Rien ne s'efface ; l'ancien album reste gardé, « Introuvable sur le serveur » (HO5) |
 | `hors_ligne.db` illisible | HO11 : les fichiers restent, les fiches se reconstruisent |
 | Index de Media3 illisible | HO11 : tout redevient « à télécharger », et l'application le dit |
@@ -1000,7 +1002,8 @@ aucune copie passe avant un remplacement. Un transfert déjà en route finit d'a
 Si la nouvelle copie échoue pour de bon, l'ancienne reste et l'écran n'en dit rien :
 elle repart quand le fichier change encore. Entière, la nouvelle retire l'ancienne
 dans la même écriture, et le démarrage finit ce qu'une mort du processus a laissé.
-Les paroles se redemandent, celles d'avant servent d'ici là. Une fiche qui change
+Les paroles se redemandent, celles d'avant servent d'ici là, et une réponse
+demandée pour l'ancien fichier ne compte plus. Une fiche qui change
 seule se récrit dans la base et dans l'index de Media3, sans rien télécharger.
 
 **L'accord de données mobiles ne se transmet pas** (HO15) : ce que le suivi ajoute

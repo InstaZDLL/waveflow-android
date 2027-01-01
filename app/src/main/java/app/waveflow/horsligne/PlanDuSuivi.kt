@@ -21,7 +21,7 @@ internal data class LotDuSuivi(val titres: List<String>, val albums: List<String
  *   retrait se lit dans une seule réponse (HO4).
  * @property albums les albums gardés qu'ils demandent.
  * @property playlists les playlists gardées dont la dernière liste n'est pas le
- *   contenu.
+ *   contenu, ou que le journal a perdues de vue.
  * @property suivis ce qu'il faudra retenir une fois tout relu.
  * @property complet faux après la seule relève du journal : sans les têtes, rien
  *   ne dit que le serveur n'a pas été restauré, et aucun retrait ne se juge.
@@ -52,11 +52,7 @@ internal fun PhotoDesGestes.aRecule(tetes: Map<String, Long>): Boolean =
  *   la seule relève du journal, qui ne parle que des playlists.
  */
 internal fun PhotoDesGestes.aRelire(tetes: Map<String, Long>?, maintenant: Long): PlanDuSuivi {
-    val playlists = gestes.filter { it.sorte == SorteDeGeste.PLAYLIST.name }.filter { geste ->
-        val liste = listes[geste.id]
-        val derniere = liste?.pistes?.enPistes()
-        derniere != null && (tetes != null || !liste.jugee) && derniere != contenus[geste.id].orEmpty()
-    }
+    val playlists = playlistsARelire(complet = tetes != null)
     val suspendues = playlists.flatMapTo(mutableSetOf()) { geste ->
         val contenu = contenus[geste.id].orEmpty().toSet()
         val derniere = listes.getValue(geste.id).pistes.orEmpty().enPistes().toSet()
@@ -80,7 +76,9 @@ internal fun PhotoDesGestes.aRelire(tetes: Map<String, Long>?, maintenant: Long)
     }.mapTo(mutableSetOf()) { it.pisteId }
     val quittes = departs.mapTo(mutableSetOf()) { it.gesteId }
     val albums = gestes.filter { it.sorte == SorteDeGeste.ALBUM.name }.filter { geste ->
-        geste.introuvable || geste.id in quittes || contenus[geste.id].orEmpty().any { it in aRelire }
+        val contenu = contenus[geste.id].orEmpty()
+        // Vidé de ses pistes, il peut en recevoir d'autres.
+        geste.introuvable || geste.id in quittes || contenu.isEmpty() || contenu.any { it in aRelire }
     }
     val parAlbum = albums.associate { it.cibleId to contenus[it.id].orEmpty().toSet() }
     return PlanDuSuivi(
@@ -91,6 +89,19 @@ internal fun PhotoDesGestes.aRelire(tetes: Map<String, Long>?, maintenant: Long)
             .map { (bibliotheque, tete) -> SuiviEntity(compte, bibliotheque, tete, maintenant) },
     )
 }
+
+/** Les playlists gardées que leur dernière liste, ou son absence, fait relire. */
+private fun PhotoDesGestes.playlistsARelire(complet: Boolean): List<GesteEntity> =
+    gestes.filter { it.sorte == SorteDeGeste.PLAYLIST.name }.filter { geste ->
+        val liste = listes[geste.id] ?: return@filter false
+        val derniere = liste.pistes?.enPistes()
+        if (derniere == null) {
+            // Le journal a un trou : ce qui s'y est ajouté ne se lit plus que dans la playlist (HO3).
+            complet && !liste.jugee && !geste.introuvable
+        } else {
+            (complet || !liste.jugee) && derniere != contenus[geste.id].orEmpty()
+        }
+    }
 
 /**
  * Range [titres] et les pistes de [albums] en lots, chaque piste dans le même

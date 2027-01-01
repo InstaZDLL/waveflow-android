@@ -155,12 +155,15 @@ internal class Suivi(
             lots.any { piste in it.titres && album in it.albums }
     }
 
-    /** La playlist telle qu'elle est à présent, si une de ses pistes a l'air retirée ; `null` sans elle. */
+    /**
+     * La playlist telle qu'elle est à présent, si une de ses pistes a l'air
+     * retirée ou si le journal l'a perdue de vue ; `null` sans elle.
+     */
     private suspend fun relirePlaylist(photo: PhotoDesGestes, geste: GesteEntity, reponse: Reponse): List<String>? {
         val liste = photo.listes.getValue(geste.id)
         val absentes = photo.contenus[geste.id].orEmpty().toSet() - liste.pistes.orEmpty().enPistes().toSet()
         val vues = liste.vues.enPistes().toSet()
-        if (absentes.none { it in vues && it in reponse.titres }) return null
+        if (liste.pistes != null && absentes.none { it in vues && it in reponse.titres }) return null
         return serveur.playlist(photo.compte, geste.cibleId)
     }
 
@@ -201,12 +204,18 @@ internal class Suivi(
         val contenu = dao.contenuDe(geste.id)
         val derniere = enBase.pistes?.enPistes()
         val absentes = contenu.toSet() - derniere.orEmpty().toSet()
-        if (derniere != null && relue != null && absentes.any { it in relue }) {
+        when {
+            // Relue après un trou du journal, elle dit ce qui s'ajoute, et ne prouve aucun retrait.
+            derniere == null -> if (relue != null) {
+                ajuster(actuel, contenu, relue, parties = emptySet(), reponse)
+                dao.rangerLaListe(enBase.copy(jugee = true))
+            }
             // Elle porte une piste que sa dernière liste n'a plus : le journal a reculé (HO4).
-            dao.oublierCeQuOnAVu(geste.id)
-        } else if (derniere != null) {
-            appliquerLaListe(actuel, contenu, Indice.HorsDeLaListe(lue, enBase, relue?.toSet()), reponse)
-            dao.rangerLaListe(enBase.copy(jugee = true))
+            relue != null && absentes.any { it in relue } -> dao.oublierCeQuOnAVu(geste.id)
+            else -> {
+                appliquerLaListe(actuel, contenu, Indice.HorsDeLaListe(lue, enBase, relue?.toSet()), reponse)
+                dao.rangerLaListe(enBase.copy(jugee = true))
+            }
         }
         return true
     }

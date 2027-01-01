@@ -185,7 +185,9 @@ internal class FichierModifieTest : BancHorsLigne() {
         }
         demarrer()
 
-        assertEquals(EtatDePiste.GARDEE, copieLue().etatLu)
+        attendre("la seule nouvelle") {
+            lignes().map { it.cle to it.etatLu } == listOf(neuve.cle to EtatDePiste.GARDEE)
+        }
         assertEquals(neuve.cle, copieLue().cle)
     }
 
@@ -251,12 +253,15 @@ internal class FichierModifieTest : BancHorsLigne() {
         accorder()
         attendreGardees("t1")
         assertTrue(piste("t1").accordMobile)
-        serveur.titres["t1"] = "Autre titre"
+        serveur.pochetteDeLAlbum = "neuve"
+        serveur.pochettes["neuve"] = ByteArray(10) { 1 }
 
         releverLeCatalogue(tete = 1)
+        faire { moteur.reveillerEtAttendre() }
 
-        assertEquals("Autre titre", piste("t1").fiche?.titre)
+        assertEquals("neuve", piste("t1").fiche?.pochette)
         assertFalse(piste("t1").accordMobile)
+        assertTrue("pochette neuve" !in serveur.complements)
     }
 
     @Test
@@ -291,6 +296,31 @@ internal class FichierModifieTest : BancHorsLigne() {
 
         assertEquals(avant, paroles()!!.contenu)
         assertTrue(faire { moteur.paroles(compte, "t1") }?.paroles != null)
+    }
+
+    @Test
+    fun `des paroles demandees pour l'ancien fichier ne valent pas pour le nouveau`() {
+        val demandees = CountDownLatch(1)
+        val retenues = CountDownLatch(1)
+        serveur.avant = {
+            if (it.path!!.endsWith("/lyrics") && demandees.count == 1L) {
+                demandees.countDown()
+                val _ = retenues.await(30, TimeUnit.SECONDS)
+                okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody(PAROLES)
+            } else {
+                null
+            }
+        }
+        garderT1()
+        attendre("la demande des paroles") { demandees.count == 0L }
+        serveur.poser("t1", empreinte = "neuf")
+        releverLeCatalogue(tete = 2)
+        attendreLaNouvelle("neuf")
+
+        retenues.countDown()
+
+        // Le nouveau fichier n'en a pas.
+        attendre("les paroles du nouveau") { paroles()?.etat == EtatDeComplement.ABSENT.name }
     }
 
     private fun paroles(): ComplementEntity? =
