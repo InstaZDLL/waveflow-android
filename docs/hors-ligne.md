@@ -766,7 +766,9 @@ s'initialise même pas (`WaveFlowApp.workManagerConfiguration`).
 
 - **Il se lit deux fois** : suivi par `liaisonsPourTelecharger`, puis relu juste
   avant chaque demande, entre le ticket et le flux compris. Media3 rouvre une
-  connexion coupée sans prévenir, et l'annonce d'Android peut tarder.
+  connexion coupée sans prévenir, et l'annonce d'Android peut tarder. Seules les
+  fiches d'un lot, les pochettes et les paroles ne le relisent pas une fois la
+  demande lancée, même si un jeton refusé la fait recommencer.
 - **Media3 n'en juge plus** (`Requirements(0)`) : en désaccord avec nous, il
   garderait « en file » une piste que le moteur croit partie, et le service
   attendrait avec elle.

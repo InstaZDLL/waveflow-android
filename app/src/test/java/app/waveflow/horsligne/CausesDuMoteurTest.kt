@@ -427,6 +427,53 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
     }
 
     @Test
+    fun `des paroles encore dues ne font pas redemander une pochette perdue sur les donnees mobiles`() {
+        serveur.poser("t1")
+        serveur.pochettes["image"] = ByteArray(1_000) { 1 }
+        serveur.avant = { if (it.path!!.endsWith("/lyrics")) MockResponse().setResponseCode(500) else null }
+        relancer(sur = Liaison.FACTUREE)
+        garder("t1")
+        faire { moteur.continuerSurMobiles(compte) }
+        attendre("les paroles en panne") { complements().any { it.sorte == "PAROLES" && it.etat == "A_REPRENDRE" } }
+        reprise()
+        attendre("la fin des demandes") { !moteur.activite.value.enCours }
+        assertTrue(complements().any { it.sorte == "POCHETTE" && it.etat == "GARDE" })
+        assertTrue(piste("t1").accordMobile)
+
+        arreter()
+        enVie = false
+        val images = File(context.noBackupFilesDir, "hors-ligne-pochettes").walkTopDown().filter { it.isFile }.toList()
+        assertTrue(images.single().delete())
+        val demandes = serveur.complements.toList()
+        relancer()
+        reprise()
+
+        assertEquals(demandes, serveur.complements.toList())
+        assertEquals(Suite(surMobiles = false), moteur.activite.value.suite)
+    }
+
+    @Test
+    fun `un jeton refuse ne relit pas la fiche sur un reseau devenu facture`() {
+        serveur.poser("t1")
+        serveur.avant = {
+            if (it.path!!.endsWith("/stream-ticket")) {
+                reseau = Liaison.FACTUREE
+                MockResponse().setResponseCode(401)
+            } else {
+                null
+            }
+        }
+        relancer()
+        garder("t1")
+
+        attendreEnPanne("t1", RaisonDEchec.RESEAU_NON_PERMIS, essais = 0)
+
+        // La fiche pour la file, puis celle d'avant le ticket refusé.
+        assertEquals(serveur.appels.toString(), 2, serveur.appels.count { "lookup" in it })
+        assertEquals(1, serveur.appels.count { "ticket" in it })
+    }
+
+    @Test
     fun `le reseau se relit entre la fiche et le ticket`() {
         serveur.poser("t1")
         val lectures = AtomicInteger()

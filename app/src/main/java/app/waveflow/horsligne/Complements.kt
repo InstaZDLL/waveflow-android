@@ -125,13 +125,13 @@ internal class Complements(private val dao: HorsLigneDao, private val pochettes:
      * recréée ou un processus tué, est reprise telle quelle.
      */
     suspend fun reconcilier() {
-        // Avant de chercher les perdues : l'accord d'une image reçue ne vaut pas
-        // pour la redemander.
-        dao.retirerLesAccordsHonores()
         val connues = dao.complements(SorteDeComplement.POCHETTE.name)
         val perdues = withContext(Dispatchers.IO) {
             connues.filter { it.etat == EtatDeComplement.GARDE.name && pochettes.fichier(it.compte, it.cible) == null }
         }
+        // Déjà reçue une fois : l'accord ne vaut pas pour la redemander (HO15).
+        // Des paroles encore dues attendront le Wi-Fi avec elle.
+        perdues.forEach { dao.retirerLesAccords(it.compte, it.cible) }
         dao.retirerComplements(perdues)
         val nommees = connues.mapTo(mutableSetOf()) { it.compte to it.cible }
         val retrouvees = dao.toutes()

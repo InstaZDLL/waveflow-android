@@ -69,7 +69,7 @@ internal class SourceDesTelechargements(
             runBlocking {
                 piste = piste(dataSpec.key)
                 exigerUnReseauPermis(piste)
-                serveur.adresse(piste, avantLeTicket = { exigerUnReseauPermis(piste) })
+                serveur.adresse(piste, avantChaqueDemande = { exigerUnReseauPermis(piste) })
             }
         } catch (_: InterruptedException) {
             // Media3 interrompt le fil d'un téléchargement qu'il annule.
