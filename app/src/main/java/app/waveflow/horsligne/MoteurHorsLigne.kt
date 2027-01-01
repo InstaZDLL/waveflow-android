@@ -611,15 +611,22 @@ class MoteurHorsLigne(
         // compte alors deux fois plutôt qu'aucune.
         var etat = EtatDuMoteur(compte, prete.commandes, mesurerLaPlace(prete))
         val gardees = mutableListOf<PisteGardeeEntity>()
+        var refus: SQLiteException? = null
         for ((piste, reste) in enCours) {
             val arretee = piste.id in arreteesSansLeDire
             if (!arretee && piste.compte == compte && droit.causes(piste, reste, etat).isEmpty()) {
                 etat = etat.reserver(reste)
                 gardees += piste
             } else {
-                suspendre(prete, piste)
+                // La base qui refuse pour l'une ne laisse pas l'autre continuer.
+                try {
+                    suspendre(prete, piste)
+                } catch (panne: SQLiteException) {
+                    refus = refus ?: panne
+                }
             }
         }
+        refus?.let { throw it }
         if (compte != null && arretDeLaFile == null) {
             val places = ENSEMBLE - gardees.size
             if (places > 0) etat = remplir(prete, compte, etat, places, portee)
@@ -908,11 +915,12 @@ class MoteurHorsLigne(
 
     /**
      * Efface une copie qui n'a pas la taille annoncée, et relit la fiche avant
-     * l'essai suivant : c'est peut-être cette taille qui était fausse.
+     * l'essai suivant : c'est peut-être cette taille qui était fausse. L'accord
+     * sur les données mobiles tombe : il valait pour un volume déjà reçu (HO15).
      */
     private suspend fun refaire(prete: Ouverture.Prete, ligne: PisteGardeeEntity) {
         effacerLesOctets(prete, listOf(ligne))
-        val aRelire = ligne.copy(empreinte = null, taille = null, cle = null)
+        val aRelire = ligne.copy(empreinte = null, taille = null, cle = null, accordMobile = false)
         noter(prete, aRelire, RaisonDEchec.COPIE_INCOMPLETE, perime = ligne.remise !in remisesDuReveil)
     }
 
@@ -920,7 +928,7 @@ class MoteurHorsLigne(
      * Le fichier a changé sur le serveur : son début déjà reçu s'efface, et la
      * piste repart sous sa nouvelle clé (HO24). Une seule fois par réveil : un
      * serveur qui change d'avis à chaque réponse ne la fait pas tourner sans
-     * fin.
+     * fin. L'accord sur les données mobiles tombe, comme dans [refaire].
      */
     private suspend fun changerDeVersion(prete: Ouverture.Prete, ligne: PisteGardeeEntity, version: VersionDuServeur) {
         prete.dao.modifier(
@@ -928,6 +936,7 @@ class MoteurHorsLigne(
                 etat = EtatDePiste.EN_ATTENTE.name,
                 cause = RaisonDEchec.VERSION_CHANGEE.name,
                 remise = null,
+                accordMobile = false,
             ),
         )
         effacerLesOctets(prete, listOf(ligne))

@@ -46,8 +46,12 @@ interface Reveils {
      */
     suspend fun prevoir(surMobiles: Boolean, aNeuf: Boolean): Boolean
 
-    /** Il ne reste rien : inutile de relancer l'application pour l'apprendre. */
-    suspend fun oublier()
+    /**
+     * Il ne reste rien : inutile de relancer l'application pour l'apprendre.
+     *
+     * @return faux si le travail est peut-être encore prévu : c'est à redemander.
+     */
+    suspend fun oublier(): Boolean
 }
 
 /**
@@ -99,6 +103,9 @@ class ArrierePlan(
 
     /** Ce que le dernier travail prévu sait déjà ; `null` s'il n'y a rien à prévoir. */
     private var prevue: Suite? = null
+
+    /** Une demande à [reveils] est partie sans qu'on en ait lu la réponse : [prevue] ne dit plus rien de sûr. */
+    private var incertaine = false
 
     /** Ce qui téléchargeait s'est arrêté : le prochain travail ne doit pas hériter d'une longue attente. */
     private var aNeuf = false
@@ -243,14 +250,25 @@ class ArrierePlan(
         // Le travail en cours dira lui-même s'il faut recommencer.
         if (Tenant.TRAVAIL in tenants) return
         if (suite == null) {
-            if (prevue != null) withContext(Dispatchers.IO) { reveils.oublier() }
+            if (prevue != null || incertaine) demander { reveils.oublier() }
             prevue = null
             aNeuf = false
-        } else if (suite != prevue || aNeuf) {
-            while (!withContext(Dispatchers.IO) { reveils.prevoir(suite.surMobiles, aNeuf) }) delay(NOUVEL_ESSAI)
+        } else if (suite != prevue || aNeuf || incertaine) {
+            demander { reveils.prevoir(suite.surMobiles, aNeuf) }
             prevue = suite
             aNeuf = false
         }
+    }
+
+    /**
+     * Redemande jusqu'à ce que ce soit fait. Une suite plus récente annule
+     * l'attente, mais pas ce que WorkManager a déjà écrit : [incertaine] le
+     * retient, et la suivante redemande au lieu de se croire prévue.
+     */
+    private suspend fun demander(demande: suspend () -> Boolean) {
+        incertaine = true
+        while (!withContext(Dispatchers.IO) { demande() }) delay(NOUVEL_ESSAI)
+        incertaine = false
     }
 
     /**
@@ -321,7 +339,7 @@ class ArrierePlan(
 
         val CADENCE = 1.seconds
 
-        /** Avant de redemander un travail que WorkManager n'a pas pu enregistrer. */
+        /** Avant de redemander ce que WorkManager n'a pas pu enregistrer. */
         val NOUVEL_ESSAI = 30.seconds
     }
 }

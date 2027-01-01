@@ -49,15 +49,21 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
      * autorisé : un compte qui change entre les deux ne peut pas donner le
      * ticket d'un autre que celui qu'on a vérifié.
      *
+     * @param avantLeTicket appelé entre les deux demandes : la première a pu se
+     *   faire attendre, et ce qu'il lève empêche la seconde.
      * @throws RefusDeTelechargement si le fichier n'est plus celui dont les
      *   premiers octets sont déjà là (HO24).
      */
-    suspend fun adresse(ligne: PisteGardeeEntity): String = sousLeCompte(ligne.compte) { appel ->
+    suspend fun adresse(
+        ligne: PisteGardeeEntity,
+        avantLeTicket: () -> Unit,
+    ): String = sousLeCompte(ligne.compte) { appel ->
         val version = lire(appel, listOf(ligne.pisteId))[ligne.pisteId]
             ?: throw RefusDeTelechargement(RaisonDEchec.INTROUVABLE)
         if (version.empreinte != ligne.empreinte) {
             throw RefusDeTelechargement(RaisonDEchec.VERSION_CHANGEE, version)
         }
+        avantLeTicket()
         catalogue.streamTicket(
             appel.serverUrl,
             appel.accessToken,

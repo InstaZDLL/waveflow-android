@@ -60,7 +60,8 @@ internal class PochettesGardees(context: Context) {
             // Ne part que vide.
             val _ = dossier.delete()
         }
-        octetsPris = gardes.sumOf { it.length() }
+        // Ce que le disque a refusé d'effacer pèse encore.
+        octetsPris = racine.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
     /** L'empreinte vient du serveur : hachée, elle ne désigne aucun autre fichier. */

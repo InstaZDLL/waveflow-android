@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
@@ -81,8 +82,18 @@ internal class ArrierePlanTest : BancHorsLigne() {
             return true
         }
 
-        override suspend fun oublier() {
-            val _ = oublis.incrementAndGet()
+        /** Ce que fait WorkManager une fois le travail oublié, avant de répondre. */
+        @Volatile
+        var apresLOubli: suspend () -> Unit = {}
+
+        override suspend fun oublier(): Boolean {
+            if (enPanne) {
+                refus.incrementAndGet()
+                return false
+            }
+            oublis.incrementAndGet()
+            apresLOubli()
+            return true
         }
     }
 
@@ -508,6 +519,41 @@ internal class ArrierePlanTest : BancHorsLigne() {
 
         retirer()
         attendre("le travail oublié") { reveils.oublis.get() == 1 }
+    }
+
+    @Test
+    fun `un oubli que WorkManager refuse se redemande`() {
+        serveur.poser("t1")
+        lancer(sur = Liaison.ABSENTE)
+        garder("t1")
+        attendre("le travail prévu") { reveils.prevus.isNotEmpty() }
+
+        reveils.enPanne = true
+        retirer()
+        attendre("un refus") { reveils.refus.get() > 0 }
+        reveils.enPanne = false
+
+        attendre("le travail oublié") {
+            shadowOf(Looper.getMainLooper()).idleFor(10, TimeUnit.SECONDS)
+            reveils.oublis.get() == 1
+        }
+    }
+
+    @Test
+    fun `une suite revenue pendant l'oubli prevoit un nouveau travail`() {
+        serveur.poser("t1")
+        lancer(sur = Liaison.ABSENTE)
+        garder("t1")
+        attendre("le travail prévu") { reveils.prevus.isNotEmpty() }
+        // Oublié pour de bon, mais la réponse n'arrive jamais.
+        reveils.apresLOubli = { awaitCancellation() }
+        faire { moteur.mettreEnPause(true) }
+        attendre("l'oubli") { reveils.oublis.get() == 1 }
+        val prevus = reveils.prevus.size
+
+        faire { moteur.mettreEnPause(false) }
+
+        attendre("un nouveau travail") { reveils.prevus.size > prevus }
     }
 
     @Test

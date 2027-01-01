@@ -758,7 +758,9 @@ s'initialise même pas (`WaveFlowApp.workManagerConfiguration`).
 - **Le temps est une cause comme les autres** : il manque quand ni l'écran, ni le
   service, ni un travail de fond ne tient l'application (`Tenant`).
 - **L'accord tombe** quand la piste est gardée puis perdue, ou passe en
-  « Échec » : « Réessayer » n'est pas accepter les données mobiles.
+  « Échec » : « Réessayer » n'est pas accepter les données mobiles. De même quand
+  ce qui est reçu s'efface pour repartir de zéro, parce que la taille est fausse ou
+  que le fichier a changé : l'accord valait pour le volume annoncé.
 
 **Le réseau (HO15, HO42)**
 

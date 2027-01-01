@@ -9,6 +9,19 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/** La pochette ou les paroles de cette ligne de `pistes_gardees` restent à demander (HO27). */
+private const val UN_COMPLEMENT_MANQUE = """(
+    (
+        pistes_gardees.fiche_pochette IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM complements c WHERE c.compte = pistes_gardees.compte AND c.sorte = 'POCHETTE'
+                AND c.cible = pistes_gardees.fiche_pochette AND c.etat <> 'A_REPRENDRE'
+        )
+    ) OR NOT EXISTS (
+        SELECT 1 FROM complements c WHERE c.compte = pistes_gardees.compte AND c.sorte = 'PAROLES'
+            AND c.cible = pistes_gardees.piste_id AND c.etat <> 'A_REPRENDRE'
+    )
+)"""
+
 /**
  * La musique gardée (`docs/hors-ligne.md`). Seul le moteur y écrit, sous son
  * verrou : lire une ligne puis la récrire ne laisse passer personne entre les
@@ -142,11 +155,17 @@ interface HorsLigneDao {
     )
     suspend fun resumeDeLAttente(compte: String): ResumeDeLAttente
 
-    /** Accepte un réseau facturé pour ce qui attend à ce moment, et pour rien d'autre (HO15). */
+    /**
+     * Accepte un réseau facturé pour ce qui attend à ce moment, et pour rien
+     * d'autre (HO15) : les pistes, et celles déjà gardées dont la pochette ou les
+     * paroles attendent encore.
+     */
     @Query(
         """
         UPDATE pistes_gardees SET accord_mobile = 1
-        WHERE compte = :compte AND etat IN ('EN_ATTENTE', 'EN_COURS')
+        WHERE compte = :compte AND (
+            etat IN ('EN_ATTENTE', 'EN_COURS') OR (etat = 'GARDEE' AND $UN_COMPLEMENT_MANQUE)
+        )
         """,
     )
     suspend fun accorderLesMobiles(compte: String)
@@ -217,18 +236,8 @@ interface HorsLigneDao {
     /** Combien de pistes gardées dont un complément reste à demander ont l'accord des données mobiles. */
     @Query(
         """
-        SELECT COUNT(*) FROM pistes_gardees p
-        WHERE p.compte = :compte AND p.etat = 'GARDEE' AND p.accord_mobile = 1 AND (
-            (
-                p.fiche_pochette IS NOT NULL AND NOT EXISTS (
-                    SELECT 1 FROM complements c WHERE c.compte = p.compte AND c.sorte = 'POCHETTE'
-                        AND c.cible = p.fiche_pochette AND c.etat <> 'A_REPRENDRE'
-                )
-            ) OR NOT EXISTS (
-                SELECT 1 FROM complements c WHERE c.compte = p.compte AND c.sorte = 'PAROLES'
-                    AND c.cible = p.piste_id AND c.etat <> 'A_REPRENDRE'
-            )
-        )
+        SELECT COUNT(*) FROM pistes_gardees
+        WHERE compte = :compte AND etat = 'GARDEE' AND accord_mobile = 1 AND $UN_COMPLEMENT_MANQUE
         """,
     )
     suspend fun complementsAccordes(compte: String): Int

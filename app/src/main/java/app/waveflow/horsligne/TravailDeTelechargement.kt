@@ -50,10 +50,8 @@ class ReveilsParWorkManager(private val context: Context) : Reveils {
         val _ = travaux.enqueueUniqueWork(NOM, ExistingWorkPolicy.REPLACE, travail).await()
     }
 
-    override suspend fun oublier() {
-        val _ = sansTomber {
-            val _ = WorkManager.getInstance(context).cancelUniqueWork(NOM).await()
-        }
+    override suspend fun oublier(): Boolean = sansTomber {
+        val _ = WorkManager.getInstance(context).cancelUniqueWork(NOM).await()
     }
 
     /** Fait [geste] ; faux si la base de WorkManager ne s'ouvre ou ne s'écrit pas. */

@@ -197,6 +197,45 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
     }
 
     @Test
+    fun `une copie de mauvaise taille ne se refait pas sur les donnees mobiles`() {
+        val octets = serveur.poser("t1")
+        serveur.fichiers["t1"] = FichierServi(octets, "h-t1", annoncee = octets.size + 1L)
+        relancer(sur = Liaison.FACTUREE)
+        garder("t1")
+        faire { moteur.continuerSurMobiles(compte) }
+        attendreEnPanne("t1", RaisonDEchec.COPIE_INCOMPLETE, essais = 1)
+        val demandes = serveur.flux.size
+
+        moteur.reveiller()
+        reprise()
+
+        assertEquals(setOf(CauseDAttente.RESEAU), causesDites())
+        assertEquals(demandes, serveur.flux.size)
+    }
+
+    @Test
+    fun `un fichier change sur le serveur ne se refait pas sur les donnees mobiles`() {
+        serveur.poser("t1")
+        relancer(sur = Liaison.FACTUREE)
+        garder("t1")
+        val lectures = AtomicInteger()
+        serveur.avant = {
+            // La première lit la fiche ; la seconde précède le ticket.
+            if (it.path!!.endsWith("lookup") && lectures.incrementAndGet() == 2) {
+                serveur.poser("t1", empreinte = "h-neuve")
+            }
+            null
+        }
+        faire { moteur.continuerSurMobiles(compte) }
+        attendre("la version changée") { piste("t1").cause == RaisonDEchec.VERSION_CHANGEE.name }
+        reprise()
+
+        assertEquals(EtatDePiste.EN_ATTENTE, piste("t1").etatLu)
+        assertEquals(setOf(CauseDAttente.RESEAU), causesDites())
+        assertTrue(serveur.flux.isEmpty())
+    }
+
+    @Test
     fun `une copie perdue au demarrage ne se refait pas sur les donnees mobiles`() {
         serveur.poser("t1")
         relancer(sur = Liaison.FACTUREE)
@@ -337,6 +376,73 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         reprise()
 
         assertEquals(Suite(surMobiles = true), moteur.activite.value.suite)
+    }
+
+    @Test
+    fun `un accord vaut pour la pochette d'une piste deja gardee, et pas pour une copie complete`() {
+        serveur.poser("t1")
+        serveur.pochettes["image"] = ByteArray(1_000) { 1 }
+        serveur.surLeFlux = { _, reponse -> reponse.also { reseau = Liaison.FACTUREE } }
+        relancer()
+        garder("t1")
+        attendreGardees("t1")
+        annoncer(Liaison.FACTUREE)
+        reprise()
+        assertEquals(Suite(surMobiles = false), moteur.activite.value.suite)
+        assertTrue(serveur.complements.isEmpty())
+
+        faire { moteur.continuerSurMobiles(compte) }
+        attendre("rien ne reste") { moteur.activite.value.suite == null }
+        assertTrue(serveur.complements.toString(), "pochette image" in serveur.complements)
+
+        // Tout est là : un second accord ne dit plus rien de cette piste.
+        sur(baseDesFiches) { execSQL("UPDATE pistes_gardees SET accord_mobile = 0") }
+        faire { moteur.continuerSurMobiles(compte) }
+        assertFalse(piste("t1").accordMobile)
+    }
+
+    @Test
+    fun `le reseau se relit entre la fiche et le ticket`() {
+        serveur.poser("t1")
+        val lectures = AtomicInteger()
+        serveur.avant = {
+            // La première lit la fiche pour la file ; la seconde précède le ticket.
+            if (it.path!!.endsWith("lookup") && lectures.incrementAndGet() == 2) reseau = Liaison.FACTUREE
+            null
+        }
+        relancer()
+        garder("t1")
+
+        attendreEnPanne("t1", RaisonDEchec.RESEAU_NON_PERMIS, essais = 0)
+
+        assertEquals(2, lectures.get())
+        assertTrue(serveur.appels.toString(), serveur.appels.none { "ticket" in it })
+    }
+
+    @Test
+    fun `une base qui refuse d'ecrire n'empeche pas d'arreter les deux transferts`() {
+        serveur.poser("t1", taille = 400_000)
+        serveur.poser("t2", taille = 400_000)
+        serveur.surLeFlux = { _, reponse -> reponse.throttleBody(20_000, 6, TimeUnit.SECONDS) }
+        relancer()
+        garder("t1", "t2")
+        attendre("les deux flux") { serveur.flux.size == 2 }
+        sur(baseDesFiches) {
+            execSQL(
+                "CREATE TRIGGER pleine BEFORE UPDATE ON pistes_gardees WHEN NEW.etat = 'EN_ATTENTE' " +
+                    "BEGIN SELECT RAISE(ABORT, 'plein'); END",
+            )
+        }
+
+        assertTrue(faire { moteur.mettreEnPause(true) })
+
+        attendre("les deux arrêts") {
+            sur(baseDeMedia3) {
+                rawQuery("SELECT COUNT(*) FROM ExoPlayerDownloads WHERE state = ${Download.STATE_STOPPED}", null).use {
+                    it.moveToFirst() && it.getInt(0) == 2
+                }
+            }
+        }
     }
 
     @Test
