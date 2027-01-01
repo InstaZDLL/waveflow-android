@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.media3.common.Player
+import androidx.work.Configuration
 import app.waveflow.data.LibraryStore
 import app.waveflow.data.MediaStoreMusicRepository
 import app.waveflow.data.MusicRepository
@@ -51,8 +52,12 @@ import app.waveflow.data.remote.SignetsDesEpisodes
 import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.data.remote.episodesEnAttente
 import app.waveflow.data.tirageStoreOf
+import app.waveflow.horsligne.ArrierePlan
 import app.waveflow.horsligne.ChargeurDePochettes
+import app.waveflow.horsligne.DroitSelonLesCauses
 import app.waveflow.horsligne.MoteurHorsLigne
+import app.waveflow.horsligne.PorteurDArrierePlan
+import app.waveflow.horsligne.ReveilsParWorkManager
 import app.waveflow.model.ServerSession
 import app.waveflow.playback.AbLoop
 import app.waveflow.playback.Media3PlaybackController
@@ -62,6 +67,8 @@ import app.waveflow.playback.RemoteMediaCache
 import app.waveflow.playback.SignetsDuLecteur
 import app.waveflow.playback.SleepTimer
 import app.waveflow.playback.SuiviDeLaFile
+import app.waveflow.playback.liaisonPourTelecharger
+import app.waveflow.playback.liaisonsPourTelecharger
 import app.waveflow.playback.liaisonsSuccessives
 import app.waveflow.playback.suiviDuReseau
 import app.waveflow.ui.permission.hasAudioPermission
@@ -82,7 +89,7 @@ import java.io.File
  * un simple conteneur suffit tant que le graphe reste petit. On migrera vers
  * Hilt quand le nombre de dépendances le justifiera.
  */
-class WaveFlowApp : Application(), ImageLoaderFactory {
+class WaveFlowApp : Application(), ImageLoaderFactory, Configuration.Provider, PorteurDArrierePlan {
     lateinit var container: AppContainer
         private set
 
@@ -92,8 +99,16 @@ class WaveFlowApp : Application(), ImageLoaderFactory {
         container.restoreServerSession()
         container.demarrerEnvoiDesEcoutes()
         container.demarrerLaSynchro()
-        container.demarrerLeHorsLigne()
+        container.demarrerLeHorsLigne(this)
     }
+
+    /**
+     * WorkManager ne s'initialise qu'au premier travail à prévoir, et non à
+     * chaque démarrage : le manifeste retire son initialiseur.
+     */
+    override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
+
+    override val arrierePlan: ArrierePlan get() = container.arrierePlan
 
     /**
      * Chargeur d'images unique, partagé par les pochettes locales et distantes.
@@ -305,12 +320,29 @@ class AppContainer(app: Application) {
         http = serverHttp,
     )
 
+    private val droitDeTelecharger = DroitSelonLesCauses(appContext::liaisonPourTelecharger)
+
     /**
      * La musique gardée sur le téléphone (`docs/hors-ligne.md`). Aucun écran ne
-     * la commande encore, et rien ne lui donne le droit de télécharger : le
-     * droit viendra avec la surveillance du réseau et de la place (HL3a).
+     * la commande encore (HL3b).
      */
-    val moteurHorsLigne = MoteurHorsLigne(context = appContext, http = serverHttp, session = serverSessionRepository)
+    val moteurHorsLigne = MoteurHorsLigne(
+        context = appContext,
+        http = serverHttp,
+        session = serverSessionRepository,
+        droit = droitDeTelecharger,
+    )
+
+    /** Ce qui fait vivre les téléchargements hors de l'écran (HO20, HO21). */
+    val arrierePlan = ArrierePlan(
+        context = appContext,
+        moteur = moteurHorsLigne,
+        droit = droitDeTelecharger,
+        reveils = ReveilsParWorkManager(appContext),
+        relue = serverSessionRepository.restored,
+        liaisons = appContext.liaisonsPourTelecharger(),
+        portee = applicationScope,
+    )
 
     /** Les écritures des données personnelles, en file puis remises (D14 à D22). */
     val fileDesEcritures = FileDesEcritures(
@@ -452,7 +484,9 @@ class AppContainer(app: Application) {
     }
 
     /** Contrôle la musique gardée, s'il y en a, puis suit les téléchargements (HO11, HO22). */
-    fun demarrerLeHorsLigne() {
+    fun demarrerLeHorsLigne(application: Application) {
+        arrierePlan.suivreLesEcrans(application)
         applicationScope.launch { moteurHorsLigne.tourner() }
+        applicationScope.launch { arrierePlan.veiller() }
     }
 }

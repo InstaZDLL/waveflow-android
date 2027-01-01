@@ -22,11 +22,11 @@ internal class ServeurHorsLigneTest : BancHorsLigne() {
         serveur.poser("t1")
         val source = ServeurHorsLigne(ServerHttp(), session)
         val piste = PisteGardeeEntity(compte = compte, pisteId = "t1", rendu = "raw", empreinte = "h-t1")
-        faire { source.adresse(piste) }
+        faire { source.adresse(piste) {} }
         changerDeCompte("bob")
         serveur.appels.clear()
 
-        assertEquals(RaisonDEchec.COMPTE, refus { source.adresse(piste) })
+        assertEquals(RaisonDEchec.COMPTE, refus { source.adresse(piste) {} })
 
         assertEquals(emptyList<String>(), serveur.appels)
     }

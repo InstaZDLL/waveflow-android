@@ -9,11 +9,15 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
-    <!-- Service de lecture en arrière-plan.
-         POST_NOTIFICATIONS n'est pas nécessaire : les notifications liées à une
-         MediaSession sont exemptées de la permission runtime d'Android 13. -->
+    <!-- Service de lecture en arrière-plan. Sa notification se passe de
+         POST_NOTIFICATIONS : Android 13 exempte celles d'une MediaSession. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <!-- Téléchargements en arrière-plan (docs/hors-ligne.md, HO19 et HO20).
+         Refusée, POST_NOTIFICATIONS ne cache que leur notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Serveur WaveFlow auto-hébergé -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -111,6 +115,31 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- Tient l'application en vie pendant qu'elle télécharge, et
+             seulement alors (docs/hors-ligne.md, HO20). -->
+        <service
+            android:name=".horsligne.ServiceDeTelechargement"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- « Mettre en pause », sur la notification des téléchargements. -->
+        <receiver
+            android:name=".horsligne.RecepteurDePause"
+            android:exported="false" />
+
+        <!-- WorkManager s'initialise au premier travail à prévoir, et non à
+             chaque démarrage : voir WaveFlowApp.workManagerConfiguration. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 
 </manifest>

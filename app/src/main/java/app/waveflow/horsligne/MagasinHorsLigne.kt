@@ -58,6 +58,14 @@ internal class MagasinHorsLigne private constructor(
         cache.getCachedSpans(cle).filter { it.file?.length() != it.length }.forEach(cache::removeSpan)
     }
 
+    /**
+     * Les octets qui manquent à la copie [cle] pour en faire [taille], d'après
+     * l'index que le cache tient en mémoire. Un morceau en cours d'écriture y
+     * manque encore, et compte donc comme à recevoir.
+     */
+    fun reste(cle: String, taille: Long): Long =
+        (taille - cache.getCachedBytes(cle, /* position= */ 0, taille)).coerceAtLeast(0L)
+
     /** Ce que l'index de Media3 sait dire de chaque téléchargement lisible. */
     fun telechargements(): List<Download> = index.getDownloads().use { curseur ->
         buildList { while (curseur.moveToNext()) add(curseur.download) }

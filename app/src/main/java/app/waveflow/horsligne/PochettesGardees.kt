@@ -20,6 +20,15 @@ internal class PochettesGardees(context: Context) {
 
     private val racine = File(context.noBackupFilesDir, DOSSIER)
 
+    /**
+     * Ce que pèsent les images, tenu à jour à chaque écriture pour ne pas
+     * relire le disque. Juste après le premier [nettoyer], que fait le contrôle
+     * du démarrage.
+     */
+    @Volatile
+    var octetsPris = 0L
+        private set
+
     /** Le fichier de la pochette [empreinte] ; `null` si elle n'est pas gardée. */
     fun fichier(compte: String, empreinte: String): File? = emplacement(compte, empreinte).takeIf { it.isFile }
 
@@ -35,7 +44,9 @@ internal class PochettesGardees(context: Context) {
                 it.write(octets)
                 it.fd.sync()
             }
+            val avant = fichier.length()
             if (!brouillon.renameTo(fichier)) throw IOException("Pochette non rangée")
+            octetsPris += octets.size - avant
         } finally {
             val _ = brouillon.delete()
         }
@@ -49,6 +60,8 @@ internal class PochettesGardees(context: Context) {
             // Ne part que vide.
             val _ = dossier.delete()
         }
+        // Ce que le disque a refusé d'effacer pèse encore.
+        octetsPris = racine.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
     /** L'empreinte vient du serveur : hachée, elle ne désigne aucun autre fichier. */

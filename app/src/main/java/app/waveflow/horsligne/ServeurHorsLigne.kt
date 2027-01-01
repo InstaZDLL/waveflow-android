@@ -49,15 +49,21 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
      * autorisé : un compte qui change entre les deux ne peut pas donner le
      * ticket d'un autre que celui qu'on a vérifié.
      *
+     * @param avantChaqueDemande ce qui précède a pu se faire attendre ; ce qu'il
+     *   lève empêche la demande, second essai compris.
      * @throws RefusDeTelechargement si le fichier n'est plus celui dont les
      *   premiers octets sont déjà là (HO24).
      */
-    suspend fun adresse(ligne: PisteGardeeEntity): String = sousLeCompte(ligne.compte) { appel ->
+    suspend fun adresse(
+        ligne: PisteGardeeEntity,
+        avantChaqueDemande: () -> Unit,
+    ): String = sousLeCompte(ligne.compte, avantChaqueDemande) { appel ->
         val version = lire(appel, listOf(ligne.pisteId))[ligne.pisteId]
             ?: throw RefusDeTelechargement(RaisonDEchec.INTROUVABLE)
         if (version.empreinte != ligne.empreinte) {
             throw RefusDeTelechargement(RaisonDEchec.VERSION_CHANGEE, version)
         }
+        avantChaqueDemande()
         catalogue.streamTicket(
             appel.serverUrl,
             appel.accessToken,
@@ -110,16 +116,25 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
     /**
      * Fait [requete] sous [compte], avec un second jeton si le premier est
      * refusé. Le compte est comparé aux deux : il a pu changer entre-temps.
+     * Obtenir un jeton peut prendre du temps : [avant] se rappelle après.
      */
-    private suspend fun <T> sousLeCompte(compte: String, requete: suspend (AuthorizedCall) -> T): T = try {
+    private suspend fun <T> sousLeCompte(
+        compte: String,
+        avant: () -> Unit = {},
+        requete: suspend (AuthorizedCall) -> T,
+    ): T = try {
         val premier = autoriser(compte)
+        avant()
         try {
             requete(premier)
         } catch (refus: ServerException.Unauthorized) {
             // Un `403` refuse la piste, pas le jeton : un neuf n'y changerait rien.
             if (refus.httpCode == INTERDIT) throw refus
             session.expireAccessToken(premier.accessToken)
-            requete(autoriser(compte))
+            avant()
+            val second = autoriser(compte)
+            avant()
+            requete(second)
         }
     } catch (panne: ServerException) {
         throw panne.enPanneDeTelechargement()

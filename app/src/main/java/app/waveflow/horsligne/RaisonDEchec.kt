@@ -20,8 +20,14 @@ enum class RaisonDEchec(val arreteLaFile: Boolean = false, val comptee: Boolean 
      */
     RESEAU_PERDU,
 
+    /** Le réseau de cet instant est facturé sans accord, ou n'en est pas un (HO15). */
+    RESEAU_NON_PERMIS(arreteLaFile = true),
+
     /** Le serveur ne répond pas, ou un relais répond à sa place. */
     SERVEUR_INJOIGNABLE(arreteLaFile = true),
+
+    /** Le serveur répond, mais ses fichiers n'arrivent pas : les suivants attendraient autant. */
+    SERVEUR_MUET(arreteLaFile = true),
 
     /** `429` : pas maintenant. */
     SERVEUR_OCCUPE(arreteLaFile = true),

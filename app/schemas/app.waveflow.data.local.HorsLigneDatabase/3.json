@@ -1,0 +1,409 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "b717b5ba0af2fd1c0ae7a9b2c68e2b44",
+    "entities": [
+      {
+        "tableName": "gestes",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `compte` TEXT NOT NULL, `sorte` TEXT NOT NULL, `cible_id` TEXT NOT NULL, `titre` TEXT, `artiste` TEXT, `pochette` TEXT, `fait_le` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sorte",
+            "columnName": "sorte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cibleId",
+            "columnName": "cible_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "titre",
+            "columnName": "titre",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artiste",
+            "columnName": "artiste",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "pochette",
+            "columnName": "pochette",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "faitLeMs",
+            "columnName": "fait_le",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_gestes_compte_sorte_cible_id",
+            "unique": true,
+            "columnNames": [
+              "compte",
+              "sorte",
+              "cible_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_gestes_compte_sorte_cible_id` ON `${TABLE_NAME}` (`compte`, `sorte`, `cible_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "contenus_des_gestes",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`geste_id` INTEGER NOT NULL, `position` INTEGER NOT NULL, `piste_id` TEXT NOT NULL, PRIMARY KEY(`geste_id`, `position`), FOREIGN KEY(`geste_id`) REFERENCES `gestes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "gesteId",
+            "columnName": "geste_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pisteId",
+            "columnName": "piste_id",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "geste_id",
+            "position"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_contenus_des_gestes_piste_id",
+            "unique": false,
+            "columnNames": [
+              "piste_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_contenus_des_gestes_piste_id` ON `${TABLE_NAME}` (`piste_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "gestes",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "geste_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "pistes_gardees",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `compte` TEXT NOT NULL, `piste_id` TEXT NOT NULL, `rendu` TEXT NOT NULL, `empreinte` TEXT, `taille` INTEGER, `cle` TEXT, `etat` TEXT NOT NULL, `cause` TEXT, `essais` INTEGER NOT NULL, `remise` TEXT, `accord_mobile` INTEGER NOT NULL DEFAULT 0, `fiche_titre` TEXT, `fiche_artiste` TEXT, `fiche_artiste_id` TEXT, `fiche_album` TEXT, `fiche_album_id` TEXT, `fiche_disque` INTEGER, `fiche_numero` INTEGER, `fiche_duree` INTEGER, `fiche_gain_piste` REAL, `fiche_pic_piste` REAL, `fiche_gain_album` REAL, `fiche_pic_album` REAL, `fiche_bibliotheque` TEXT, `fiche_pochette` TEXT)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pisteId",
+            "columnName": "piste_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rendu",
+            "columnName": "rendu",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "empreinte",
+            "columnName": "empreinte",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "taille",
+            "columnName": "taille",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "cle",
+            "columnName": "cle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "etat",
+            "columnName": "etat",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cause",
+            "columnName": "cause",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "essais",
+            "columnName": "essais",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remise",
+            "columnName": "remise",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "accordMobile",
+            "columnName": "accord_mobile",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "fiche.titre",
+            "columnName": "fiche_titre",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fiche.artiste",
+            "columnName": "fiche_artiste",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fiche.artisteId",
+            "columnName": "fiche_artiste_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fiche.album",
+            "columnName": "fiche_album",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fiche.albumId",
+            "columnName": "fiche_album_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fiche.disque",
+            "columnName": "fiche_disque",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fiche.numero",
+            "columnName": "fiche_numero",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fiche.dureeMs",
+            "columnName": "fiche_duree",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fiche.gainDePiste",
+            "columnName": "fiche_gain_piste",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "fiche.picDePiste",
+            "columnName": "fiche_pic_piste",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "fiche.gainDAlbum",
+            "columnName": "fiche_gain_album",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "fiche.picDAlbum",
+            "columnName": "fiche_pic_album",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "fiche.bibliotheque",
+            "columnName": "fiche_bibliotheque",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fiche.pochette",
+            "columnName": "fiche_pochette",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_pistes_gardees_compte_piste_id",
+            "unique": false,
+            "columnNames": [
+              "compte",
+              "piste_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pistes_gardees_compte_piste_id` ON `${TABLE_NAME}` (`compte`, `piste_id`)"
+          },
+          {
+            "name": "index_pistes_gardees_cle",
+            "unique": true,
+            "columnNames": [
+              "cle"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_pistes_gardees_cle` ON `${TABLE_NAME}` (`cle`)"
+          },
+          {
+            "name": "index_pistes_gardees_etat",
+            "unique": false,
+            "columnNames": [
+              "etat"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pistes_gardees_etat` ON `${TABLE_NAME}` (`etat`)"
+          }
+        ]
+      },
+      {
+        "tableName": "marques",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`nom` TEXT NOT NULL, PRIMARY KEY(`nom`))",
+        "fields": [
+          {
+            "fieldPath": "nom",
+            "columnName": "nom",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "nom"
+          ]
+        }
+      },
+      {
+        "tableName": "complements",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`compte` TEXT NOT NULL, `sorte` TEXT NOT NULL, `cible` TEXT NOT NULL, `etat` TEXT NOT NULL, `essais` INTEGER NOT NULL, `contenu` TEXT, PRIMARY KEY(`compte`, `sorte`, `cible`))",
+        "fields": [
+          {
+            "fieldPath": "compte",
+            "columnName": "compte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sorte",
+            "columnName": "sorte",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cible",
+            "columnName": "cible",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "etat",
+            "columnName": "etat",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "essais",
+            "columnName": "essais",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contenu",
+            "columnName": "contenu",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "compte",
+            "sorte",
+            "cible"
+          ]
+        }
+      },
+      {
+        "tableName": "commandes",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`nom` TEXT NOT NULL, `valeur` INTEGER NOT NULL, PRIMARY KEY(`nom`))",
+        "fields": [
+          {
+            "fieldPath": "nom",
+            "columnName": "nom",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "valeur",
+            "columnName": "valeur",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "nom"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b717b5ba0af2fd1c0ae7a9b2c68e2b44')"
+    ]
+  }
+}

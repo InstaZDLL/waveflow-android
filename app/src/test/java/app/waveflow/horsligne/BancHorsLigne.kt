@@ -14,6 +14,7 @@ import app.waveflow.data.local.HorsLigneDatabase
 import app.waveflow.data.local.PisteGardeeEntity
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
+import app.waveflow.data.remote.Liaison
 import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.cleDuCompte
@@ -60,6 +61,10 @@ internal abstract class BancHorsLigne {
     protected lateinit var session: ServerSessionRepository
     protected lateinit var moteur: MoteurHorsLigne
     private lateinit var portee: CoroutineScope
+
+    /** Ce que le téléphone a de libre. */
+    @Volatile
+    protected var libres = 100_000_000_000L
     private var boucle: Job? = null
 
     protected val compte: String get() = cleDuCompte(serveur.adresse, "alice")
@@ -70,7 +75,10 @@ internal abstract class BancHorsLigne {
         var regle: (PisteGardeeEntity) -> Boolean = { true }
         override val changements = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
 
-        override fun accorde(piste: PisteGardeeEntity) = regle(piste)
+        override fun causes(piste: PisteGardeeEntity, reste: Long, etat: EtatDuMoteur) =
+            if (regle(piste)) emptySet() else setOf(CauseDAttente.RESEAU)
+
+        override fun reseau() = Liaison.LIBRE
     }
 
     @Before
@@ -91,14 +99,21 @@ internal abstract class BancHorsLigne {
         serveur.web.shutdown()
     }
 
+    /** Le client du moteur ; un test sur un réseau muet n'attend pas trente secondes. */
+    protected var http = ServerHttp()
+
+    /** Combien de fois Media3 retente tout de suite. */
+    protected var relances = 1
+
     protected fun demarrer(droit: DroitDePartir = this.droit) {
         moteur = MoteurHorsLigne(
             context = context,
-            http = ServerHttp(),
+            http = http,
             session = session,
             droit = droit,
             principal = Handler(Looper.getMainLooper()).asCoroutineDispatcher(),
-            relances = 1,
+            relances = relances,
+            octetsLibres = { libres },
         )
         portee = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         boucle = portee.launch { moteur.tourner() }
@@ -225,6 +240,14 @@ internal abstract class BancHorsLigne {
 
     protected fun <T> sur(base: File, geste: SQLiteDatabase.() -> T): T =
         SQLiteDatabase.openDatabase(base.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.geste() }
+
+    /** L'état que Media3 a noté pour le premier téléchargement. */
+    protected fun etatDansMedia3(): String = sur(baseDeMedia3) {
+        rawQuery("SELECT state FROM ExoPlayerDownloads", null).use {
+            it.moveToFirst()
+            it.getString(0)
+        }
+    }
 
     /** Ce que la base dit des pochettes et des paroles, tous comptes confondus. */
     protected fun complements(): List<ComplementEntity> = sur(baseDesFiches) {

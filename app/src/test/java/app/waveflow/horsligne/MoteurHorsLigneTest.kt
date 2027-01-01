@@ -709,13 +709,6 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
         }
     }
 
-    private fun etatDansMedia3(): String = sur(baseDeMedia3) {
-        rawQuery("SELECT state FROM ExoPlayerDownloads", null).use {
-            it.moveToFirst()
-            it.getString(0)
-        }
-    }
-
     private fun couperLePremierFlux() {
         serveur.surLeFlux = { _, reponse ->
             if (serveur.flux.size == 1) {

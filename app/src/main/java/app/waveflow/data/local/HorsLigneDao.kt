@@ -9,6 +9,19 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/** La pochette ou les paroles de cette ligne de `pistes_gardees` restent à demander (HO27). */
+private const val UN_COMPLEMENT_MANQUE = """(
+    (
+        pistes_gardees.fiche_pochette IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM complements c WHERE c.compte = pistes_gardees.compte AND c.sorte = 'POCHETTE'
+                AND c.cible = pistes_gardees.fiche_pochette AND c.etat <> 'A_REPRENDRE'
+        )
+    ) OR NOT EXISTS (
+        SELECT 1 FROM complements c WHERE c.compte = pistes_gardees.compte AND c.sorte = 'PAROLES'
+            AND c.cible = pistes_gardees.piste_id AND c.etat <> 'A_REPRENDRE'
+    )
+)"""
+
 /**
  * La musique gardée (`docs/hors-ligne.md`). Seul le moteur y écrit, sous son
  * verrou : lire une ligne puis la récrire ne laisse passer personne entre les
@@ -132,6 +145,39 @@ interface HorsLigneDao {
     )
     suspend fun enAttente(compte: String, nombre: Int, rang: Int): List<PisteGardeeEntity>
 
+    /** Ce qui attend dans la file de [compte], en un total. */
+    @Query(
+        """
+        SELECT COUNT(*) AS nombre, COALESCE(SUM(taille), 0) AS octets,
+            COALESCE(SUM(taille IS NULL), 0) AS sans_taille, COALESCE(SUM(accord_mobile), 0) AS accordees
+        FROM pistes_gardees WHERE compte = :compte AND etat = 'EN_ATTENTE'
+        """,
+    )
+    suspend fun resumeDeLAttente(compte: String): ResumeDeLAttente
+
+    /**
+     * Accepte un réseau facturé pour ce qui attend à ce moment, et pour rien
+     * d'autre (HO15) : les pistes, et celles déjà gardées dont la pochette ou les
+     * paroles attendent encore.
+     */
+    @Query(
+        """
+        UPDATE pistes_gardees SET accord_mobile = 1
+        WHERE compte = :compte AND (
+            etat IN ('EN_ATTENTE', 'EN_COURS') OR (etat = 'GARDEE' AND $UN_COMPLEMENT_MANQUE)
+        )
+        """,
+    )
+    suspend fun accorderLesMobiles(compte: String)
+
+    // Les commandes
+
+    @Query("SELECT * FROM commandes")
+    suspend fun commandes(): List<CommandeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun rangerCommandes(commandes: List<CommandeEntity>)
+
     // Les écrans
 
     @Query("SELECT * FROM gestes WHERE compte = :compte ORDER BY id")
@@ -186,6 +232,22 @@ interface HorsLigneDao {
         """,
     )
     suspend fun sansParoles(compte: String, nombre: Int, rang: Int): List<PisteGardeeEntity>
+
+    /** Combien de pistes gardées dont un complément reste à demander ont l'accord des données mobiles. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM pistes_gardees
+        WHERE compte = :compte AND etat = 'GARDEE' AND accord_mobile = 1 AND $UN_COMPLEMENT_MANQUE
+        """,
+    )
+    suspend fun complementsAccordes(compte: String): Int
+
+    /** Retire l'accord des pistes gardées qui montrent la pochette [empreinte]. */
+    @Query(
+        "UPDATE pistes_gardees SET accord_mobile = 0 " +
+            "WHERE compte = :compte AND etat = 'GARDEE' AND fiche_pochette = :empreinte",
+    )
+    suspend fun retirerLesAccords(compte: String, empreinte: String)
 
     @Query("SELECT * FROM complements WHERE compte = :compte AND sorte = :sorte AND cible = :cible")
     suspend fun complement(compte: String, sorte: String, cible: String): ComplementEntity?

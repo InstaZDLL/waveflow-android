@@ -213,9 +213,9 @@ class PlaybackServiceEcoutesTest {
     }
 
     /**
-     * Pose la copie de [PISTE] dans le vrai magasin de l'application. Rien n'y
-     * a encore le droit de télécharger (`RienNePart`) : le geste passe par le
-     * moteur, et ses octets sont écrits à sa place.
+     * Pose la copie de [PISTE] dans le vrai magasin de l'application. Aucun
+     * écran n'y est ouvert, et rien ne se télécharge donc : le geste passe par
+     * le moteur, et ses octets sont écrits à sa place.
      */
     private fun planterUneCopie() = runBlocking {
         val moteur = container.moteurHorsLigne

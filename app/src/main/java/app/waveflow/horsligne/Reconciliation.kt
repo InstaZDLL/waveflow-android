@@ -51,7 +51,11 @@ internal class Reconciliation(
         val relue = when {
             entiere -> piste.copy(etat = EtatDePiste.GARDEE.name, cause = null, essais = 0)
             piste.etatLu == EtatDePiste.GARDEE ->
-                piste.copy(etat = EtatDePiste.EN_ATTENTE.name, cause = RaisonDEchec.COPIE_PERDUE.name)
+                piste.copy(
+                    etat = EtatDePiste.EN_ATTENTE.name,
+                    cause = RaisonDEchec.COPIE_PERDUE.name,
+                    accordMobile = false,
+                )
             piste.etatLu == EtatDePiste.ECHEC -> piste
             // Remise à Media3 par un processus qui n'est plus là, ou d'un état
             // qu'on ne sait pas lire.

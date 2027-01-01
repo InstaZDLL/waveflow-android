@@ -42,25 +42,33 @@ internal class Complements(private val dao: HorsLigneDao, private val pochettes:
         arretes = false
     }
 
-    /** Le prochain à demander pour [compte], les pochettes d'abord ; `null` s'il n'y en a pas. */
-    suspend fun prochain(compte: String, droit: DroitDePartir): DemandeDeComplement? {
+    /** Vrai s'il reste une pochette ou des paroles à demander pour [compte], maintenant ou plus tard. */
+    suspend fun enAttente(compte: String): Boolean =
+        dao.sansPochette(compte, nombre = 1, rang = 0).isNotEmpty() ||
+            dao.sansParoles(compte, nombre = 1, rang = 0).isNotEmpty()
+
+    /**
+     * Le prochain à demander pour [compte], les pochettes d'abord, parmi les
+     * pistes que [accorde] laisse partir ; `null` s'il n'y en a pas.
+     */
+    suspend fun prochain(compte: String, accorde: (PisteGardeeEntity) -> Boolean): DemandeDeComplement? {
         if (arretes) return null
-        return premier(droit, { rang -> dao.sansPochette(compte, PAGE, rang) }) { piste ->
+        return premier(accorde, { rang -> dao.sansPochette(compte, PAGE, rang) }) { piste ->
             piste.fiche?.pochette?.let { DemandeDeComplement(compte, SorteDeComplement.POCHETTE, it) }
-        } ?: premier(droit, { rang -> dao.sansParoles(compte, PAGE, rang) }) { piste ->
+        } ?: premier(accorde, { rang -> dao.sansParoles(compte, PAGE, rang) }) { piste ->
             DemandeDeComplement(compte, SorteDeComplement.PAROLES, piste.pisteId)
         }
     }
 
     private suspend fun premier(
-        droit: DroitDePartir,
+        accorde: (PisteGardeeEntity) -> Boolean,
         page: suspend (rang: Int) -> List<PisteGardeeEntity>,
         demande: (PisteGardeeEntity) -> DemandeDeComplement?,
     ): DemandeDeComplement? {
         var rang = 0
         do {
             val pistes = page(rang)
-            pistes.filter(droit::accorde).firstNotNullOfOrNull { piste ->
+            pistes.filter(accorde).firstNotNullOfOrNull { piste ->
                 demande(piste)?.takeIf { it !in attendentUnReveil }
             }?.let { return it }
             rang += PAGE
@@ -121,6 +129,9 @@ internal class Complements(private val dao: HorsLigneDao, private val pochettes:
         val perdues = withContext(Dispatchers.IO) {
             connues.filter { it.etat == EtatDeComplement.GARDE.name && pochettes.fichier(it.compte, it.cible) == null }
         }
+        // Déjà reçue une fois : l'accord ne vaut pas pour la redemander (HO15).
+        // Des paroles encore dues attendront le Wi-Fi avec elle.
+        perdues.forEach { dao.retirerLesAccords(it.compte, it.cible) }
         dao.retirerComplements(perdues)
         val nommees = connues.mapTo(mutableSetOf()) { it.compte to it.cible }
         val retrouvees = dao.toutes()

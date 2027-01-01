@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import app.waveflow.data.remote.EtatDeLiaison
 import app.waveflow.data.remote.Liaison
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.SocketException
@@ -60,23 +62,26 @@ internal fun Context.surLiaisonNonFacturee(): Boolean {
 internal fun Context.aucunReseauVers(
     adresse: String?,
     partage: () -> Boolean = ::unPartageEstOuvert,
-): Boolean = adresse != null && !unReseauPhysique() && !estCeTelephone(adresse) && !partage()
+): Boolean = adresse != null && !unReseauPhysique(dansLeDoute = true) && !estCeTelephone(adresse) && !partage()
 
 /**
  * La liste entière, et non un rappel : celui-ci ne dit rien quand il n'y a aucun
  * réseau, ce qui ne se distingue pas d'une réponse qui tarde.
+ *
+ * @param dansLeDoute ce que vaut un réseau dont on ne lit pas les capacités : il
+ *   peut être en train de partir.
  */
 @Suppress("DEPRECATION") // Voir au-dessus : `registerNetworkCallback` ne remplace pas cette lecture.
-private fun Context.unReseauPhysique(): Boolean {
-    val connectivite = getSystemService(ConnectivityManager::class.java) ?: return true
+private fun Context.unReseauPhysique(dansLeDoute: Boolean): Boolean {
+    val connectivite = getSystemService(ConnectivityManager::class.java) ?: return dansLeDoute
     return try {
         connectivite.allNetworks.any { reseau ->
-            val capacites = connectivite.getNetworkCapabilities(reseau) ?: return@any true
+            val capacites = connectivite.getNetworkCapabilities(reseau) ?: return@any dansLeDoute
             capacites.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 capacites.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
         }
     } catch (_: SecurityException) {
-        true
+        dansLeDoute
     }
 }
 
@@ -172,6 +177,78 @@ private fun Context.etatDeLiaison(connectivite: ConnectivityManager?): EtatDeLia
     val liaison = if (surLiaisonNonFacturee()) Liaison.LIBRE else Liaison.FACTUREE
     return EtatDeLiaison(liaison, reseau.networkHandle)
 }
+
+/**
+ * Le réseau de cet instant, pour un téléchargement (HO15 et HO42 de
+ * `docs/hors-ligne.md`). Il coûte ce qu'en dit [surLiaisonNonFacturee], et
+ * compte pour absent dans trois cas de plus que pour la relève du catalogue :
+ *
+ * - Android ne l'a pas vérifié : un Wi-Fi sans Internet, un portail ;
+ * - c'est un VPN sans rien dessous. Son interface reste debout en mode avion et
+ *   Android la dit vérifiée ; seule sa facturation la trahit, et un accord sur
+ *   les données mobiles la laisserait passer ;
+ * - on ne sait pas lire ce qu'il est : dans le doute, rien ne part.
+ */
+internal fun Context.liaisonPourTelecharger(): EtatDeLiaison {
+    val absente = EtatDeLiaison(Liaison.ABSENTE)
+    val connectivite = getSystemService(ConnectivityManager::class.java) ?: return absente
+    return try {
+        val reseau = connectivite.activeNetwork
+        val capacites = connectivite.getNetworkCapabilities(reseau)
+        val utilisable = capacites != null &&
+            capacites.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            (
+                capacites.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
+                    unReseauPhysique(dansLeDoute = false)
+                )
+        when {
+            reseau == null || !utilisable -> absente
+            capacites.nonFacturee() -> EtatDeLiaison(Liaison.LIBRE, reseau.networkHandle)
+            else -> EtatDeLiaison(Liaison.FACTUREE, reseau.networkHandle)
+        }
+    } catch (_: SecurityException) {
+        absente
+    }
+}
+
+/**
+ * [liaisonPourTelecharger], puis chacun de ses changements. Suit le réseau par
+ * défaut, et aussi les réseaux physiques : la perte de celui que porte un VPN
+ * n'est pas celle du VPN. Chaque annonce fait relire l'état entier, hors du fil
+ * du système.
+ */
+internal fun Context.liaisonsPourTelecharger(): Flow<EtatDeLiaison> = callbackFlow {
+    val connectivite: ConnectivityManager? = getSystemService(ConnectivityManager::class.java)
+    fun rappel() = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) = dire()
+
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = dire()
+
+        override fun onLost(network: Network) = dire()
+
+        private fun dire() {
+            val _ = trySend(Unit)
+        }
+    }
+    // `NetworkRequest` écarte les VPN d'elle-même.
+    val physiques = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+    val inscrits = mutableListOf<ConnectivityManager.NetworkCallback>()
+    try {
+        rappel().let {
+            connectivite?.registerDefaultNetworkCallback(it)
+            inscrits += it
+        }
+        rappel().let {
+            connectivite?.registerNetworkCallback(physiques, it)
+            inscrits += it
+        }
+    } catch (_: SecurityException) {
+        // On s'en tient à la première lecture.
+    }
+    // Après l'inscription : perdu entre les deux, le réseau ne s'annoncerait pas.
+    val _ = trySend(Unit)
+    awaitClose { inscrits.forEach { connectivite?.unregisterNetworkCallback(it) } }
+}.conflate().map { liaisonPourTelecharger() }.distinctUntilChanged()
 
 /**
  * Traduit les annonces du réseau par défaut. Android les fait sur un seul fil,

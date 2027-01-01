@@ -36,7 +36,7 @@ class HorsLigneDatabaseTest {
      */
     @Test
     fun `une base batie sur le schema exporte s'ouvre avec ses lignes`() = runTest {
-        batir(version = 2)
+        batir(version = 3)
 
         val piste = base().horsLigneDao().toutes().single()
 
@@ -55,6 +55,31 @@ class HorsLigneDatabaseTest {
         val paroles = ComplementEntity(COMPTE, SorteDeComplement.PAROLES.name, "t1", EtatDeComplement.ABSENT.name)
         dao.rangerComplement(paroles)
         assertEquals(paroles, dao.complement(COMPTE, SorteDeComplement.PAROLES.name, "t1"))
+    }
+
+    @Test
+    fun `la migration vers les causes d'attente garde les pistes, sans pause ni accord`() = runTest {
+        batir(version = 2)
+
+        val dao = base().horsLigneDao()
+
+        assertEquals(listOf("t1" to false), dao.toutes().map { it.pisteId to it.accordMobile })
+        assertEquals(emptyList<CommandeEntity>(), dao.commandes())
+        dao.rangerCommandes(listOf(CommandeEntity("pause", 1)))
+        assertEquals(listOf(CommandeEntity("pause", 1)), dao.commandes())
+    }
+
+    @Test
+    fun `l'accord sur les donnees mobiles ne vaut que pour ce qui attend`() = runTest {
+        val dao = base().horsLigneDao()
+        dao.garder(geste("a1"), listOf("t1", "t2"), "raw")
+        dao.garder(geste("a1", compte = "autre"), listOf("t9"), "raw")
+        dao.modifier(dao.pistesDe(COMPTE, "t2").single().copy(etat = EtatDePiste.ECHEC.name))
+
+        dao.accorderLesMobiles(COMPTE)
+        dao.garder(geste("a2"), listOf("t3"), "raw")
+
+        assertEquals(listOf("t1"), dao.toutes().filter { it.accordMobile }.map { it.pisteId })
     }
 
     @Test
