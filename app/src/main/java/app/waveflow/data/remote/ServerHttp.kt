@@ -1,6 +1,7 @@
 package app.waveflow.data.remote
 
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -232,7 +233,13 @@ class ServerHttp(
     private suspend fun repondre(appel: Call): Response {
         if (attenteDesEnTetes == null) return appel.await()
         var arrivee: Response? = null
-        val _ = withTimeoutOrNull(attenteDesEnTetes) { arrivee = appel.await() }
+        try {
+            val _ = withTimeoutOrNull(attenteDesEnTetes) { arrivee = appel.await() }
+        } catch (abandon: CancellationException) {
+            // L'appelant est parti juste après la remise : `await` ne la ferme plus.
+            arrivee?.close()
+            throw abandon
+        }
         return arrivee ?: throw ServerException.Unreachable("Le serveur ne répond pas.")
     }
 

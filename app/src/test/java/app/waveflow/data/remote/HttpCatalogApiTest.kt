@@ -182,8 +182,10 @@ class HttpCatalogApiTest {
             val demande = launch(Dispatchers.Default) {
                 issue = echecDe { lecture.streamTicket(url(), "wfa_1", "t", StreamRendering.ORIGINAL) }
             }
-            corpsAttendu.await()
+            val lu = withTimeoutOrNull(5.seconds) { corpsAttendu.await() }
             demande.cancelAndJoin()
+
+            assertTrue("$code : le corps se lit", lu != null)
 
             assertTrue("$code : $issue", issue is CancellationException)
         }

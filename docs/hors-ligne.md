@@ -678,18 +678,19 @@ du cache de lecture (HO35). Ce que le code a tranché :
   connexion ouvert.
 - **Un réseau présent mais muet** : un ticket s'attend 7 s au plus, nom du
   serveur et corps compris (le double au pire, si cinq tickets abandonnés
-  occupent encore les places d'OkHttp), et passé 10 s sans rien recevoir, l'échec suivant suffit au lieu du
-  quatrième. Cela fait deux essais, environ 14 s ; c'est un calcul, non une
-  mesure sur l'appareil. Quatre cas durent plus : un jeton à renouveler garde
-  les délais des autres appels, parce qu'une coupure en vol fermerait la
-  session ; un serveur qui donne le ticket puis se tait garde les 8 s de Media3 par
-  essai, soit 16 s ; un titre dont le début vient du cache demande un essai de
-  plus, soit 22 s environ ; un flux coupé net pendant qu'il arrivait aussi, soit
-  15 s après la coupure. Des octets reçus du réseau sont une réponse, et
-  l'attente repart de là : un essai qui en rend quelques-uns puis se tait attend
-  ses 8 s de lecture, puis deux tickets de 7 s, soit 25 s environ, moins ce que
-  le tampon joue pendant ce temps. Un serveur qui en rendrait un peu à chaque
-  essai garde les relances de Media3, sans borne de temps.
+  occupent encore les places d'OkHttp), et passé 10 s sans rien recevoir,
+  l'échec suivant suffit au lieu du quatrième. Cela fait deux essais, environ 14
+  s ; c'est un calcul, non une mesure sur l'appareil. Quatre cas durent plus :
+  un jeton à renouveler garde les délais des autres appels, parce qu'une coupure
+  en vol fermerait la session ; un serveur qui donne le ticket puis se tait
+  garde les 8 s de Media3 par essai, soit 16 s ; un titre dont le début vient du
+  cache demande un essai de plus, soit 22 s environ ; un flux coupé net pendant
+  qu'il arrivait aussi, soit 15 s après la coupure. Des octets reçus du réseau
+  sont une réponse, et l'attente repart de là : un essai qui en rend
+  quelques-uns puis se tait attend ses 8 s de lecture, puis deux tickets de 7 s,
+  soit 25 s environ, moins ce que le tampon joue pendant ce temps. Un serveur
+  qui en rendrait un peu à chaque essai garde les relances de Media3, sans borne
+  de temps.
 - **Une panne n'est jamais définitive**, sauf celle d'un transcodage coupé en
   route, que le serveur ne sait pas reprendre à l'octet : elle garde sa propre
   reprise (R25 de `docs/deplacement-dans-un-transcodage.md`). Pour le reste,
