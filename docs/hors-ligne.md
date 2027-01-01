@@ -912,6 +912,9 @@ travail ; régler la limite ou le réseau avant d'avoir rien gardé crée la bas
   qu'elle joue, une copie reste, une fois sa fiche relue ; sans réseau d'ici à ce
   que le lecteur la quitte, elle se téléchargera de nouveau.
 - « Autres comptes » pèse la musique reçue de chaque compte, pas les pochettes.
+- **Avant que la session soit relue, au démarrage, aucune musique n'est celle
+  d'un « autre compte ».** La session se dit alors fermée sans l'être : les écrans
+  disent qu'ils vérifient, et le moteur refuse d'effacer.
 
 **Ce que les relèves apprennent (HO4, HO32)**
 

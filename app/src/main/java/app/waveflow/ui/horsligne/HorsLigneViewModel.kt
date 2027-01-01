@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -79,18 +80,24 @@ internal data class Preparation(val compte: String, val sorte: SorteDeGeste, val
  * Chaque geste porte le compte que l'écran montrait ; le moteur le compare à
  * celui de la session.
  *
+ * @param sessionRelue ce qui dit que [compteOuvert] est celui de la session relue.
  * @param compteOuvert le compte de la session, `null` sans session.
  */
 @Suppress("TooManyFunctions") // Un geste de l'écran par fonction.
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class HorsLigneViewModel(
     private val moteur: MoteurHorsLigne,
+    sessionRelue: Flow<Boolean>,
     compteOuvert: Flow<String?>,
     reseaux: Flow<ReseauDuMoment>,
     val pochette: (empreinte: String) -> Uri?,
 ) : ViewModel() {
 
-    private val compte = compteOuvert.distinctUntilChanged()
+    /** Muet tant que la session n'est pas relue : son `null` d'alors ne veut rien dire. */
+    private val compte = flow {
+        val _ = sessionRelue.first { it }
+        emitAll(compteOuvert)
+    }.distinctUntilChanged()
 
     /** Sous un compte nouveau, rien de l'ancien ne reste le temps de la première lecture (HO35). */
     val vue: StateFlow<VueHorsLigne> = compte.flatMapLatest { compte ->
@@ -100,7 +107,7 @@ internal class HorsLigneViewModel(
             moteur.observer(compte).map { VueHorsLigne(compte, it) }
                 .onStart { emit(VueHorsLigne(compte, EtatHorsLigne.Verification)) }
         }
-    }.flowOn(Dispatchers.Default).tenu(RIEN)
+    }.flowOn(Dispatchers.Default).tenu(PAS_ENCORE_LUE)
 
     val conditions: StateFlow<Conditions> =
         combine(moteur.observerLesCommandes(), moteur.activite, reseaux, ::Conditions).partage(Conditions())
@@ -326,12 +333,15 @@ internal class HorsLigneViewModel(
         private val ATTENTE_DE_LA_TAILLE = 4.seconds
 
         private val RIEN = VueHorsLigne(compte = null, etat = EtatHorsLigne.Verification)
+        private val PAS_ENCORE_LUE =
+            VueHorsLigne(compte = null, etat = EtatHorsLigne.Verification, sessionRelue = false)
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as WaveFlowApp
                 HorsLigneViewModel(
                     moteur = app.container.moteurHorsLigne,
+                    sessionRelue = app.container.serverSessionRepository.restored,
                     compteOuvert = app.container.donneesPersonnelles.compteOuvert,
                     reseaux = app.container.reseauxDuMoment,
                     pochette = app.container::adresseDePochette,

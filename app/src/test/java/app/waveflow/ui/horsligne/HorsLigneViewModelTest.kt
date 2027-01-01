@@ -41,6 +41,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 internal class HorsLigneViewModelTest : BancHorsLigne() {
 
+    private val relue = MutableStateFlow(true)
     private val ouvert = MutableStateFlow<String?>(null)
     private val reseau = MutableStateFlow(ReseauDuMoment.LIBRE)
     private val ecran = CoroutineScope(Job() + Dispatchers.Main)
@@ -56,7 +57,7 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
     /** Un écran qui regarde tout, comme la racine de l'application. */
     private fun ouvrirLEcran() {
         ouvert.value = compte
-        viewModel = HorsLigneViewModel(moteur, ouvert, reseau) { null }
+        viewModel = HorsLigneViewModel(moteur, relue, ouvert, reseau) { null }
         listOf(viewModel.vue, viewModel.conditions, viewModel.poids, viewModel.accord, viewModel.avertissement)
             .forEach { etat -> ecran.launch { etat.collect {} } }
         ecran.launch { viewModel.avis.collect { avis += it } }
@@ -352,7 +353,7 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         attendreGardees("t1")
         redemarrer()
         faire { session.disconnect() }
-        viewModel = HorsLigneViewModel(moteur, ouvert, reseau) { null }
+        viewModel = HorsLigneViewModel(moteur, relue, ouvert, reseau) { null }
         ecran.launch { viewModel.poids.collect {} }
         attendre("sa place") { viewModel.poids.value?.desAutresQue(null) == 40_000L }
 
@@ -360,6 +361,25 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
 
         attendre("la place rendue") { viewModel.poids.value?.desAutresQue(null) == 0L }
         assertEquals(0L, viewModel.poids.value?.place?.prise)
+    }
+
+    @Test
+    fun `avant la relecture de la session, la page ne sait pas encore a qui est la musique`() {
+        demarrer()
+        relue.value = false
+        viewModel = HorsLigneViewModel(moteur, relue, ouvert, reseau) { null }
+        ecran.launch { viewModel.vue.collect {} }
+        laisserPasser()
+        assertFalse(vue.sessionRelue)
+
+        ouvert.value = compte
+        relue.value = true
+        attendre("son compte") { vue.compte == compte }
+        assertTrue(vue.sessionRelue)
+
+        ouvert.value = null
+        attendre("la fermeture") { vue.compte == null }
+        assertTrue(vue.sessionRelue)
     }
 
     @Test

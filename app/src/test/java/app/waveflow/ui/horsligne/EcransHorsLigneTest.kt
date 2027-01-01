@@ -186,8 +186,8 @@ class EcransHorsLigneTest {
 
         ouvrirLeMenu("Ciel")
         absent("Retirer du téléphone")
-        visible("Gardé avec la playlist “Route”")
-        compose.onNodeWithText("Gardé avec l'album “Jazz”").performClick()
+        visible("Gardé avec la playlist « Route »")
+        compose.onNodeWithText("Gardé avec l'album « Jazz »").performClick()
 
         assertEquals(listOf("ouvrir ALBUM a1"), faits)
     }
@@ -301,7 +301,7 @@ class EcransHorsLigneTest {
             }
         }
         compose.waitForIdle()
-        val texte = "14 titres retirés : vous n'avez plus accès à “Jazz”"
+        val texte = "14 titres retirés : vous n'avez plus accès à « Jazz »"
         assertEquals(texte, barre.currentSnackbarData?.visuals?.message)
 
         // L'application quittée pendant qu'il s'affiche : il n'a pas été vu.
@@ -452,6 +452,33 @@ class EcransHorsLigneTest {
     }
 
     @Test
+    fun `avant la relecture de la session, ni autres comptes, ni effacement`() {
+        poids.value = Poids(Place(1_500_000_000, 40_000_000_000), mapOf(ALICE to 1_400_000_000L))
+        poserLaPage(VueHorsLigne(null, EtatHorsLigne.Verification, sessionRelue = false))
+
+        visible("Vérification de la musique gardée…")
+        absent("Aucune session ouverte")
+        absent("Autres comptes")
+        absent("Effacer")
+
+        vue.value = VueHorsLigne(null, EtatHorsLigne.Verification)
+        compose.waitForIdle()
+        visible("Aucune session ouverte")
+        compose.onNodeWithText("Effacer").performClick()
+        visible("de musique gardée par d'autres comptes")
+    }
+
+    @Test
+    fun `un album garde attend la relecture de la session`() {
+        poser(VueHorsLigne(null, EtatHorsLigne.Verification, sessionRelue = false)) {
+            CollectionGardeeScreen(album, vue.value, { null }, null, {}, { _, _ -> }, {})
+        }
+
+        visible("Vérification de la musique gardée…")
+        absent("Aucune session ouverte")
+    }
+
+    @Test
     fun `la pause, les mobiles et la limite se reglent`() {
         conditions.value = Conditions(Commandes(mobilesToujours = true))
         poserLaPage(vue(listOf(jazz), gardee("t1", EtatDePiste.EN_COURS)))
@@ -522,7 +549,7 @@ class EcransHorsLigneTest {
         val avertissement = Avertissement(ALICE, Geste(SorteDeGeste.ALBUM, "a1", "Jazz"), listOf("t1"), manque)
         poser(vue(emptyList())) { AvertirDuManque(avertissement, { faits += "oui" }, { faits += "fermé" }) }
 
-        visible("“Jazz” ne tient pas en entier")
+        visible("« Jazz » ne tient pas en entier")
         visible("sous votre limite de place")
         compose.onNodeWithText("Garder quand même").performClick()
 

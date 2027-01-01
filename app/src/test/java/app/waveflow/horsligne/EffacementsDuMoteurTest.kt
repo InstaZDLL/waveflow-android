@@ -4,6 +4,8 @@ import app.waveflow.data.local.EtatDePiste
 import app.waveflow.data.local.RetraitADireEntity
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
+import app.waveflow.data.remote.ServerSessionRepository
+import app.waveflow.testing.FakeServerApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -151,6 +153,25 @@ internal class EffacementsDuMoteurTest : BancHorsLigne() {
         assertEquals(emptyList<Any>(), pistes())
         assertEquals(2, pistes(autreCompte).size)
         assertEquals(0L, faire { moteur.peser() }!!.desAutresQue(autreCompte))
+    }
+
+    @Test
+    fun `avant la relecture de la session, aucun compte ne passe pour un autre`() {
+        serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        // Un processus neuf : alice va se rouvrir, et la session se dit encore fermée.
+        redemarrer { session = ServerSessionRepository(FakeServerApi(), magasinDeSession, "Téléphone de test") }
+        assertEquals(null, session.designee())
+
+        assertEquals(SuiteDuGeste.INDISPONIBLE, faire { moteur.effacerLesAutresComptes(ouvert = null) })
+        assertEquals(1, pistes().size)
+        assertEquals(1, fichiersDeMusique().size)
+
+        faire { session.restore() }
+        assertEquals(SuiteDuGeste.AUTRE_COMPTE, faire { moteur.effacerLesAutresComptes(ouvert = null) })
+        assertEquals(1, pistes().size)
     }
 
     @Test

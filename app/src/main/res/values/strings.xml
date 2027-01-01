@@ -12,12 +12,12 @@
     <string name="hl_garder">Garder hors ligne</string>
     <string name="hl_garde">Gardé hors ligne</string>
     <string name="hl_retirer">Retirer du téléphone</string>
-    <string name="hl_garde_avec_album">Gardé avec l\'album “%1$s”</string>
-    <string name="hl_garde_avec_playlist">Gardé avec la playlist “%1$s”</string>
+    <string name="hl_garde_avec_album">Gardé avec l\'album « %1$s »</string>
+    <string name="hl_garde_avec_playlist">Gardé avec la playlist « %1$s »</string>
     <string name="hl_preparation">Calcul de la taille…</string>
     <string name="hl_reessayer">Réessayer</string>
     <string name="hl_reessayer_piste">Réessayer le téléchargement</string>
-    <string name="hl_retirer_titre">Retirer “%1$s” ?</string>
+    <string name="hl_retirer_titre">Retirer « %1$s » ?</string>
     <string name="hl_retirer_tout">Tout retirer</string>
     <string name="hl_retirer_tout_titre">Retirer toute la musique gardée ?</string>
     <string name="hl_annuler">Annuler</string>
@@ -103,7 +103,7 @@
     </plurals>
     <string name="hl_accord_portee">Cet accord ne vaut que pour eux : ce que vous garderez ensuite attendra un réseau non facturé.</string>
     <string name="hl_accord_action">Télécharger</string>
-    <string name="hl_manque_titre">“%1$s” ne tient pas en entier</string>
+    <string name="hl_manque_titre">« %1$s » ne tient pas en entier</string>
     <string name="hl_manque_limite">Il pèse %1$s, et il reste %2$s sous votre limite de place. Les premiers titres seront gardés, les autres attendront.</string>
     <string name="hl_manque_telephone">Il pèse %1$s, et il reste %2$s à utiliser sur ce téléphone. Les premiers titres seront gardés, les autres attendront.</string>
     <string name="hl_garder_quand_meme">Garder quand même</string>
@@ -159,8 +159,8 @@
     <string name="hl_geste_impossible">La musique gardée ne s\'ouvre pas : rien n\'a été fait.</string>
     <string name="hl_reglage_impossible">Le réglage n\'a pas pu être enregistré.</string>
     <plurals name="hl_acces_retire">
-        <item quantity="one">%1$d titre retiré : vous n\'avez plus accès à “%2$s”</item>
-        <item quantity="other">%1$d titres retirés : vous n\'avez plus accès à “%2$s”</item>
+        <item quantity="one">%1$d titre retiré : vous n\'avez plus accès à « %2$s »</item>
+        <item quantity="other">%1$d titres retirés : vous n\'avez plus accès à « %2$s »</item>
     </plurals>
     <plurals name="hl_acces_retire_sans_nom">
         <item quantity="one">%1$d titre retiré : vous n\'avez plus accès à sa bibliothèque</item>

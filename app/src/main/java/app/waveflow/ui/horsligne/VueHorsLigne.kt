@@ -89,8 +89,12 @@ data class EffetDuRetrait(val titres: Int, val octets: Long, val restent: Int)
  *
  * Une instance ne parle que d'un compte : un écran qui la montre et le geste
  * qu'il déclenche portent le même.
+ *
+ * @property compte `null` sans session, et tant qu'on ne le sait pas.
+ * @property sessionRelue faux au démarrage : la session se dit fermée sans qu'on
+ *   en sache rien, et la musique du téléphone n'est encore celle de personne.
  */
-class VueHorsLigne(val compte: String?, val etat: EtatHorsLigne) {
+class VueHorsLigne(val compte: String?, val etat: EtatHorsLigne, val sessionRelue: Boolean = true) {
 
     private val pret = etat as? EtatHorsLigne.Pret
 

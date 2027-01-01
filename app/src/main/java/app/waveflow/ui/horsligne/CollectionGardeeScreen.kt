@@ -13,7 +13,6 @@ import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.remote.EntiteDuServeur
 import app.waveflow.data.remote.PlaylistAffichee
 import app.waveflow.data.remote.SORTE_PISTE
-import app.waveflow.horsligne.EtatHorsLigne
 import app.waveflow.model.RemoteAlbum
 import app.waveflow.model.RemoteAlbumDetail
 import app.waveflow.model.RemoteSong
@@ -99,14 +98,11 @@ internal fun CollectionGardeeScreen(
         },
         onPlay = titres.takeIf { it.isNotEmpty() }?.let { { onPlayAt(it, 0) } },
         onShuffle = titres.takeIf { it.isNotEmpty() }?.let { { onShuffle(it) } },
-        notice = when {
-            geste != null -> null
-            vue.compte == null -> avis(R.string.hl_sans_session_titre, R.string.hl_sans_session_detail)
-            vue.etat == EtatHorsLigne.Verification ->
-                avis(R.string.hl_verification_titre, R.string.hl_verification_detail)
-            vue.etat == EtatHorsLigne.Indisponible ->
-                avis(R.string.hl_indisponible_titre, R.string.hl_indisponible_detail)
-            else -> avis(R.string.hl_plus_garde_titre, R.string.hl_plus_garde_detail)
+        notice = if (geste != null) {
+            null
+        } else {
+            val (titre, detail) = avisDeLEtat(vue) ?: (R.string.hl_plus_garde_titre to R.string.hl_plus_garde_detail)
+            avis(titre, detail)
         },
         onBack = onBack,
         modifier = modifier,
@@ -136,7 +132,7 @@ internal fun CollectionGardeeScreen(
             )
         }
     }
-    notation.Feuille(persoDe, sessionFermee = vue.compte == null)
+    notation.Feuille(persoDe, sessionFermee = vue.sessionRelue && vue.compte == null)
 }
 
 @Composable

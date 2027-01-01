@@ -273,6 +273,9 @@ class MoteurHorsLigne(
      * (HO35). Le compte ouvert se compare sous [verrou] : ouvert pendant la
      * confirmation, un autre compte verrait partir ce qu'il vient de retrouver.
      *
+     * Refusé tant que la session n'est pas relue : elle se dit fermée, et la
+     * musique du compte qui va se rouvrir passerait pour celle d'un autre.
+     *
      * @param ouvert le compte que l'écran montrait ; `null` sans session.
      */
     suspend fun effacerLesAutresComptes(ouvert: String?): SuiteDuGeste = effacerSi({ it == ouvert }) { prete ->
@@ -288,7 +291,12 @@ class MoteurHorsLigne(
         var suite = SuiteDuGeste.FAIT
         try {
             siElleExiste("Musique gardée non effacée") { prete ->
-                if (bonCompte(session.designee()?.compte)) geste(prete) else suite = SuiteDuGeste.AUTRE_COMPTE
+                // Le drapeau d'abord : levé, le compte qui suit est celui de la session relue.
+                suite = when {
+                    !session.restored.value -> SuiteDuGeste.INDISPONIBLE
+                    !bonCompte(session.designee()?.compte) -> SuiteDuGeste.AUTRE_COMPTE
+                    else -> SuiteDuGeste.FAIT.also { geste(prete) }
+                }
             }
         } catch (_: IOException) {
             // Déjà journalisée.

@@ -150,7 +150,7 @@ internal fun MusiqueGardeeScreen(
                     onChoisirLaLimite = { question = Question(Question.Quoi.LIMITE) },
                 )
             }
-            val autres = poids?.desAutresQue(vue.compte) ?: 0L
+            val autres = autresComptes(vue, poids)
             if (autres > 0L) {
                 item(key = "autres") {
                     AutresComptes(autres, onEffacer = { question = Question(Question.Quoi.EFFACER_LES_AUTRES) })
@@ -199,7 +199,7 @@ private fun Confirmer(
             )
         }
         Question.Quoi.EFFACER_LES_AUTRES -> {
-            val autres = poids?.desAutresQue(compte) ?: 0L
+            val autres = autresComptes(vue, poids)
             if (autres > 0L) {
                 Confirmation(
                     titre = stringResource(R.string.hl_effacer_autres_titre),
@@ -214,12 +214,20 @@ private fun Confirmer(
     }
 }
 
-/** Ce que la page dit à la place de la musique : sans session, en vérification, inaccessible ou vide. */
-private fun avisDe(vue: VueHorsLigne): Pair<Int, Int>? = when {
+/** Ce que pèsent les autres comptes ; rien tant qu'on ne sait pas lequel est ouvert. */
+private fun autresComptes(vue: VueHorsLigne, poids: Poids?): Long =
+    if (vue.sessionRelue) poids?.desAutresQue(vue.compte) ?: 0L else 0L
+
+/** Ce que la page dit à la place de la musique : [avisDeLEtat], ou qu'il n'y en a pas. */
+private fun avisDe(vue: VueHorsLigne): Pair<Int, Int>? =
+    avisDeLEtat(vue) ?: (R.string.hl_vide_titre to R.string.hl_vide_detail).takeIf { vue.gestes.isEmpty() }
+
+/** Pourquoi la musique gardée ne se lit pas : en vérification, sans session ou inaccessible. */
+internal fun avisDeLEtat(vue: VueHorsLigne): Pair<Int, Int>? = when {
+    !vue.sessionRelue -> R.string.hl_verification_titre to R.string.hl_verification_detail
     vue.compte == null -> R.string.hl_sans_session_titre to R.string.hl_sans_session_detail
     vue.etat == EtatHorsLigne.Verification -> R.string.hl_verification_titre to R.string.hl_verification_detail
     vue.etat == EtatHorsLigne.Indisponible -> R.string.hl_indisponible_titre to R.string.hl_indisponible_detail
-    vue.gestes.isEmpty() -> R.string.hl_vide_titre to R.string.hl_vide_detail
     else -> null
 }
 
