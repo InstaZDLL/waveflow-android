@@ -69,8 +69,18 @@ interface HorsLigneDao {
      */
     @Transaction
     suspend fun effacerLeCompte(compte: String): List<PisteGardeeEntity> {
-        retirerGestes(compte)
         oublierLesRetraits(compte)
+        return retirerTout(compte)
+    }
+
+    /**
+     * Défait tous les gestes de [compte].
+     *
+     * @return ses pistes, oubliées : leurs octets restent à effacer.
+     */
+    @Transaction
+    suspend fun retirerTout(compte: String): List<PisteGardeeEntity> {
+        retirerGestes(compte)
         return pistesDe(compte).also { oublierLesPistes(it) }
     }
 

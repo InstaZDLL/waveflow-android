@@ -679,6 +679,119 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
         assertArrayEquals(octets, octetsGardes(deBob))
     }
 
+    // Effacer en deux temps (HO36)
+
+    @Test
+    fun `ce que le lecteur tient ne s'efface qu'une fois quitte`() {
+        serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        val cle = piste("t1").cle!!
+        moteur.tenir(setOf(cle))
+
+        retirer()
+        faire { moteur.faireLePoint() }
+        assertTrue(pistes().isEmpty())
+        assertEquals(setOf(cle), moteur.cache!!.keys)
+
+        moteur.tenir(emptySet())
+        attendre("les octets quittés") { moteur.cache!!.keys.isEmpty() }
+        assertTrue(fichiersDeMusique().isEmpty())
+    }
+
+    @Test
+    fun `un effacement retenu par la lecture se finit au demarrage`() {
+        serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        moteur.tenir(setOf(piste("t1").cle!!))
+        faire { moteur.effacerLeCompte(compte) }
+        faire { moteur.faireLePoint() }
+        assertEquals(1, fichiersDeMusique().size)
+
+        redemarrer()
+
+        assertTrue(moteur.cache!!.keys.isEmpty())
+        assertTrue(fichiersDeMusique().isEmpty())
+    }
+
+    @Test
+    fun `une copie gardee de nouveau pendant qu'elle joue n'est pas effacee quand elle est quittee`() {
+        val octets = serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        moteur.tenir(setOf(piste("t1").cle!!))
+        retirer()
+        serveur.flux.clear()
+
+        garder("t1")
+        attendreGardees("t1")
+        moteur.tenir(emptySet())
+        faire { moteur.faireLePoint() }
+
+        verifierLaCopie("t1", octets)
+        assertTrue("rien n'a été repris au serveur", serveur.flux.isEmpty())
+    }
+
+    @Test
+    fun `tout retirer emporte tous les gestes du compte, et de lui seul`() {
+        listOf("t1", "t2").forEach { serveur.poser(it) }
+        demarrer()
+        garder("t1")
+        garder("t2", sorte = SorteDeGeste.PISTE, cible = "t2")
+        attendreGardees("t1", "t2")
+        changerDeCompte("bob")
+        garder("t1", compte = autreCompte)
+        attendre("la copie de bob") { pistes(autreCompte).singleOrNull()?.etatLu == EtatDePiste.GARDEE }
+
+        assertEquals(SuiteDuGeste.FAIT, faire { moteur.retirerTout(compte) })
+
+        assertEquals(EtatHorsLigne.Pret(emptyList(), emptyList()), etat())
+        attendre("les octets d'alice effacés") { moteur.cache!!.keys == setOf(pistes(autreCompte).single().cle) }
+    }
+
+    // Les autres comptes (HO35)
+
+    @Test
+    fun `les autres comptes se pesent et s'effacent, jamais celui qui est ouvert`() {
+        serveur.poser("t1", taille = 30_000)
+        serveur.poser("t2", taille = 50_000)
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        changerDeCompte("bob")
+        garder("t1", "t2", compte = autreCompte)
+        attendre("les copies de bob") { pistes(autreCompte).count { it.etatLu == EtatDePiste.GARDEE } == 2 }
+
+        val poids = faire { moteur.peser() }!!
+        assertEquals(30_000L, poids.desAutresQue(autreCompte))
+        assertEquals(80_000L, poids.de(autreCompte))
+        assertEquals(110_000L, poids.place.prise)
+
+        // La confirmation montrait alice ; bob s'est ouvert depuis.
+        assertEquals(SuiteDuGeste.AUTRE_COMPTE, faire { moteur.effacerLesAutresComptes(ouvert = compte) })
+        assertEquals(2, pistes(autreCompte).size)
+        assertEquals(1, pistes().size)
+
+        assertEquals(SuiteDuGeste.FAIT, faire { moteur.effacerLesAutresComptes(ouvert = autreCompte) })
+        assertEquals(emptyList<Any>(), pistes())
+        assertEquals(2, pistes(autreCompte).size)
+        assertEquals(0L, faire { moteur.peser() }!!.desAutresQue(autreCompte))
+    }
+
+    @Test
+    fun `peser ne cree rien, et dit la place libre avant la premiere garde`() {
+        demarrer()
+
+        assertEquals(Poids(Place(prise = 0L, libre = libres), emptyMap()), faire { moteur.peser() })
+
+        assertFalse(baseDesFiches.exists())
+        assertFalse(dossier.exists())
+    }
+
     // L'accès retiré (HO32)
 
     @Test

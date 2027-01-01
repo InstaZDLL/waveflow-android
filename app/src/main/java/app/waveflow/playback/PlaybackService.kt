@@ -11,6 +11,7 @@ import app.waveflow.WaveFlowApp
 import app.waveflow.data.PlayHistoryRepository
 import app.waveflow.data.PreferencesStore
 import app.waveflow.data.remote.EnvoiDesEcoutes
+import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.cleDuCompte
 import app.waveflow.data.remote.compteHache
 import app.waveflow.model.Library
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,6 +64,7 @@ class PlaybackService : MediaLibraryService() {
     private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var suiviDesSignets: SuiviDesSignets? = null
     private var suiviDeLaFile: SuiviDeLaFile? = null
+    private var copiesTenues: CopiesTenues? = null
 
     /**
      * Ce que l'arbre de navigation donne à voir, tenu à jour en continu.
@@ -214,6 +217,8 @@ class PlaybackService : MediaLibraryService() {
             .also(player::addListener)
         // La file part vers le serveur au fil de la lecture (PL24).
         suiviDeLaFile = container.suiviDeLaFile(player).also(player::addListener)
+        copiesTenues = CopiesTenues(player, container.moteurHorsLigne::tenir).also(player::addListener)
+        tenirLaFileAuCompte(container.serverSessionRepository, player)
         observeSleepTimer(container.sleepTimer, player)
         observePlaybackSpeed(container.preferencesStore, player)
         observeStreamQuality(container.preferencesStore, lecture.pistesAVenir)
@@ -237,6 +242,19 @@ class PlaybackService : MediaLibraryService() {
     private fun observeStreamQuality(preferences: PreferencesStore, pistesAVenir: PistesAVenir) {
         artworkScope.launch {
             suivreLaQualite(preferences.preferences, reseauxSuccessifs(), rendu, pistesAVenir::reecrire)
+        }
+    }
+
+    /** À la déconnexion, les pistes du serveur sortent de la file (HO35). Voir [FileDuCompte]. */
+    private fun tenirLaFileAuCompte(sessions: ServerSessionRepository, player: Player) {
+        val file = FileDuCompte(
+            lecteur = player,
+            compteOuvert = { sessions.designee()?.compte?.let(::compteHache) },
+            avantDeRetirer = { suiviDeLaFile?.oublierLeCompte() },
+        ).also(player::addListener)
+        artworkScope.launch {
+            val _ = sessions.restored.first { it }
+            sessions.session.map { sessions.designee() }.distinctUntilChanged().collect { file.sessionChangee() }
         }
     }
 
@@ -519,6 +537,7 @@ class PlaybackService : MediaLibraryService() {
             release()
         }
         mediaSession = null
+        copiesTenues?.lacher()
         artworkScope.cancel()
         // Le cache n'est pas relâché ici : il appartient au conteneur, qui le
         // partage avec l'écran des réglages. Son verrou tombe avec le processus,

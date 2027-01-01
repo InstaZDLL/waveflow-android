@@ -99,6 +99,18 @@ data class Place(val prise: Long, val libre: Long) {
     fun reserver(reste: Long) = Place(prise + reste, libre - reste)
 }
 
+/**
+ * Ce que pèse la musique gardée.
+ *
+ * @property place celle de tous les comptes, pochettes comprises.
+ * @property parCompte la musique reçue de chaque compte, pistes en route comprises.
+ */
+data class Poids(val place: Place, val parCompte: Map<String, Long>) {
+    fun de(compte: String?): Long = parCompte[compte] ?: 0L
+
+    fun desAutresQue(compte: String?): Long = (parCompte - setOfNotNull(compte)).values.sum()
+}
+
 /** Ce que le moteur sait de lui-même au moment de décider. */
 data class EtatDuMoteur(val compte: String?, val commandes: Commandes, val place: Place) {
     fun reserver(reste: Long) = copy(place = place.reserver(reste))
