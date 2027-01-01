@@ -180,18 +180,13 @@ et la copie du catalogue peut se recréer vide. Dans tous les cas,
 `catalog/lookup` doit **encore rendre la piste** ; sinon elle n'est pas
 retirée, elle est introuvable (HO31). Il faut en plus :
 
-- pour une playlist, que le dernier `track_ids` reçu du journal ne porte plus
-  la piste. Cette liste est celle que le serveur garde, pistes invisibles
-  comprises ; mais la purge d'un fichier manquant l'en retire aussi, d'où le
-  `lookup`, fait **après**. Il ne suffit pas : l'identifiant d'une piste se
-  calcule sur ses étiquettes (`src/library/pid/mod.rs` du serveur), et un
-  fichier purgé puis retrouvé revient sous le même, hors de la playlist. Il
-  faut donc **prouver que la piste n'a pas disparu** depuis qu'on l'a vue dans
-  la playlist : aucun `lookup` ne l'a omise, et le journal de sa bibliothèque,
-  lu sans trou de ce moment jusqu'après le nouveau `track_ids`, n'en porte
-  aucun `delete` (le serveur en écrit un dès que le fichier manque, avant
-  toute purge). Sans cette preuve, elle reste, gardée seule, jusqu'à ce que
-  l'utilisateur la retire ;
+- pour une playlist, que la piste ait été vue dans **cette** playlist par un
+  `track_ids` du journal, et que le dernier reçu ne la porte plus. Cette liste
+  est celle que le serveur garde, pistes invisibles comprises ; la purge d'un
+  fichier manquant l'en retire aussi, d'où le `lookup`, qui part **après** la
+  réception de cette liste, sous le même compte, et répond en entier. Un
+  résultat lu avant elle, même de peu, ne compte pas. La playlist se relit
+  enfin : si elle porte encore la piste, rien ne s'efface ;
 - pour un album, que la piste ait un autre `album_id`, que l'ancien album soit
   rendu par le **même** `lookup`, et que la relève suivante le confirme.
   L'identifiant d'un album se calcule sur ses étiquettes (`src/config/pid.rs`
@@ -210,13 +205,29 @@ le curseur du journal avance**, dès que le geste existe (HL3b). *Raison* : le
 journal ne le redonne pas, et l'application n'en lit aujourd'hui que
 l'identifiant de la playlist (`LectureDuJournal.lirePlaylist`). Un instantané
 n'en porte pas : après un curseur expiré, une piste absente du `track_ids`
-suivant reste, gardée seule. La disparition se note dans la même base.
+suivant reste, gardée seule.
 
-**Une bibliothèque sans copie ne prouve aucun retrait de playlist** : son
-journal n'est pas lu, et une piste purgée puis revenue entre deux relèves ne
-s'y distingue pas d'un retrait. Ses pistes retirées restent donc gardées
-seules. De même quand le curseur de ce journal a expiré ou reculé (C6) : la
-preuve repart de la copie refaite et du `track_ids` reçu ensuite.
+**L'ordre est la preuve.** L'identifiant d'une piste est tiré au hasard à sa
+création, et ne resert jamais (`src/storage/catalog/apply.rs` du serveur, dans
+`v2.6.0`). Une piste que le `lookup` rend encore après la liste qui ne la porte
+plus n'a donc pas été purgée : quelqu'un l'a retirée. Cette règle disait
+d'abord l'identifiant calculé sur les étiquettes, ce qui n'est vrai que d'un
+album, et demandait en plus de prouver que la piste n'avait pas disparu
+entre-temps. C'était faux : un fichier purgé puis retrouvé revient sous un
+autre identifiant.
+
+**Un identifiant ne revient que d'une sauvegarde du serveur restaurée.** Une
+piste purgée, donc sortie de la playlist, y revient alors, et le `lookup` la
+rend de nouveau : sans autre garde, elle passerait pour retirée. Le journal ne
+dit pas qu'il a reculé, il répond une page vide. Deux choses le montrent : la
+tête d'une bibliothèque plus basse que celle déjà suivie, et la playlist relue
+qui porte la piste que sa dernière liste n'a plus. Ce qu'on a vu repart alors à
+zéro, comme après une liste illisible, un curseur expiré ou un instantané, et
+rien ne se prouve avant deux listes neuves, l'une avec la piste, l'autre sans.
+
+**Au moment d'écrire, tout se revérifie** sous le verrou du moteur : la session
+relue, le même compte, le même geste toujours là, la même dernière liste. Une
+liste plus récente arrivée entre-temps fait recommencer.
 
 **HO5. Une playlist ou un album disparus du serveur restent gardés**, avec la
 mention « Introuvable sur le serveur », jusqu'à ce que l'utilisateur les
@@ -521,7 +532,8 @@ l'écran le dit.
 | Le téléphone se remplit pendant un transfert | Arrêt, « Plus de place sur le téléphone », ce qui est entier reste |
 | Processus tué à la moitié d'une piste | Original : reprise à l'octet atteint. Transcodé : depuis le début |
 | Disque du serveur démonté, puis remonté | Rien ne s'efface ; « Introuvable sur le serveur » entre les deux |
-| Fichier manquant purgé par le serveur | Il sort des playlists du serveur, il reste sur le téléphone, même s'il revient ensuite (HO4, HO31) |
+| Fichier manquant purgé par le serveur | Il sort des playlists du serveur, il reste sur le téléphone, « Introuvable sur le serveur » (HO4, HO31). Retrouvé ensuite, il revient sous un autre identifiant : c'est une autre piste |
+| Sauvegarde du serveur restaurée | Rien ne s'efface tant que deux listes neuves n'ont pas montré la piste, puis son retrait (HO4) |
 | Album renommé ou réétiqueté | Rien ne s'efface ; l'ancien album reste gardé, « Introuvable sur le serveur » (HO5) |
 | `hors_ligne.db` illisible | HO11 : les fichiers restent, les fiches se reconstruisent |
 | Index de Media3 illisible | HO11 : tout redevient « à télécharger », et l'application le dit |
@@ -541,7 +553,7 @@ un test JVM qui échoue sans le code.
 | **HL3a** Le moteur en arrière-plan (**construit**) | Service, notification et sa pause, réveil, réseau, limite de place, causes d'arrêt. Sans geste ni écran : livrable, mais invisible | HO15 à HO17 et HO19 pour le moteur, HO20, HO21, HO23 | HL1 | Règles pures (causes, limite) ; Robolectric : le service s'arrête quand le réseau manque, la pause survit au redémarrage, un processus relancé en réseau facturé ne télécharge rien, service et travail ensemble ; durées et quotas sur l'appareil |
 | **HL3b** Les écrans et les comptes (**construit**) | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; à la déconnexion, les pistes du serveur qui suivent quittent la file ; `MockWebServer` : bibliothèque retirée, réponse en échec |
 | **HL4** Le filtre | « Hors ligne », lignes grisées | HO40 à HO42 | HL3b | Règles pures et ViewModel |
-| **HL5** Le suivi | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3b | `MockWebServer` : disque démonté puis remonté, purge, piste purgée puis revenue (avec et sans copie de la bibliothèque), album réétiqueté, copie recréée vide, `lookup` en erreur |
+| **HL5** Le suivi | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3b | `MockWebServer` : disque démonté puis remonté, purge, piste purgée puis restaurée pendant le délai de grâce, piste supprimée dont le fichier revient sous un autre identifiant, sauvegarde du serveur restaurée, album réétiqueté, copie recréée vide, `lookup` en erreur |
 | **HL6** La qualité transcodée | Réglage, téléchargeur maison, contrôle de fin | HO10 pour le transcodé, HO13, HO14, HO18, HO26 | HL3b | Flux coupé, flux tronqué terminé proprement |
 | **HL7** Android Auto et la voix | Playlists et albums gardés dans l'arbre, recherche vocale | à écrire dans le lot | HL2, HL3b | `MediaBrowser` réel sous Robolectric |
 
