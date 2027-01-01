@@ -192,8 +192,9 @@ class HorsLigneDatabaseTest {
         dao.garder(geste("a1", compte = "autre"), listOf("t9"), "raw")
         dao.modifier(dao.pistesDe(COMPTE, "t2").single().copy(etat = EtatDePiste.ECHEC.name))
 
-        dao.accorderLesMobiles(COMPTE)
+        // « t3 » s'est ajoutée pendant que l'écran montrait les deux autres.
         dao.garder(geste("a2"), listOf("t3"), "raw")
+        dao.accorderLesMobiles(COMPTE, listOf("t1", "t2"))
 
         assertEquals(listOf("t1"), dao.toutes().filter { it.accordMobile }.map { it.pisteId })
     }

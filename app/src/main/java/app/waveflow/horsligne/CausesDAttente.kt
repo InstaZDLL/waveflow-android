@@ -104,9 +104,10 @@ data class Place(val prise: Long, val libre: Long) {
  *
  * @property place celle de tous les comptes, pochettes comprises.
  * @property parCompte la musique reçue de chaque compte, pistes en route comprises.
- * @property partiels ce qui est déjà reçu d'une piste pas encore gardée, par ligne.
+ * @property aVenir ce que les pistes demandées par chaque compte prendront encore,
+ *   lu avec le reste : une piste qui finit ne se compte pas des deux côtés.
  */
-data class Poids(val place: Place, val parCompte: Map<String, Long>, val partiels: Map<Long, Long> = emptyMap()) {
+data class Poids(val place: Place, val parCompte: Map<String, Long>, val aVenir: Map<String, Long> = emptyMap()) {
     fun de(compte: String?): Long = parCompte[compte] ?: 0L
 
     fun desAutresQue(compte: String?): Long = (parCompte - setOfNotNull(compte)).values.sum()

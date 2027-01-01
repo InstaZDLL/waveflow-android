@@ -6,6 +6,9 @@ import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.testing.FakeServerApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -65,6 +68,56 @@ internal class EffacementsDuMoteurTest : BancHorsLigne() {
         assertTrue(fichiersDeMusique().isEmpty())
     }
 
+    /** « Précédent », pendant que le retrait attend la boucle du lecteur. */
+    private fun reprendrePendantLeRetrait() {
+        val cle = piste("t1").cle!!
+        // Ce fil est celui du lecteur : occupé ici, il laisse le retrait à sa porte.
+        val retrait = CoroutineScope(Dispatchers.Default).async { moteur.retirer(compte, SorteDeGeste.ALBUM, "a1") }
+        attendreSansLeFilPrincipal { pistes().isEmpty() }
+        Thread.sleep(300)
+        moteur.tenir(setOf(cle))
+        attendre("le retrait") { retrait.isCompleted }
+        faire { moteur.faireLePoint() }
+        assertEquals(setOf(cle), moteur.cache!!.keys)
+
+        moteur.tenir(emptySet())
+        attendre("les octets quittés") { moteur.cache!!.keys.isEmpty() }
+    }
+
+    @Test
+    fun `une copie que le lecteur reprend pendant son retrait attend qu'il la quitte`() {
+        serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        reprendrePendantLeRetrait()
+    }
+
+    @Test
+    fun `elle attend aussi quand rien ne s'est telecharge depuis le demarrage`() {
+        serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        redemarrer()
+        reprendrePendantLeRetrait()
+    }
+
+    @Test
+    fun `une piste arrivee et pas encore dite gardee ne pese qu'une fois`() {
+        serveur.poser("t1", taille = 30_000)
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        // L'instant d'avant : tout est là, et la base dit encore « en cours ».
+        sur(baseDesFiches) { execSQL("UPDATE pistes_gardees SET etat = 'EN_COURS'") }
+
+        val poids = faire { moteur.peser() }!!
+
+        assertEquals(30_000L, poids.place.prise)
+        assertEquals(0L, poids.aVenir[compte])
+    }
+
     @Test
     fun `un effacement retenu par la lecture se finit au demarrage`() {
         serveur.poser("t1")
@@ -116,7 +169,7 @@ internal class EffacementsDuMoteurTest : BancHorsLigne() {
         assertEquals(SuiteDuGeste.AUTRE_COMPTE, faire { moteur.retirerTout(compte) })
         assertEquals(SuiteDuGeste.AUTRE_COMPTE, retirer())
         assertEquals(SuiteDuGeste.AUTRE_COMPTE, faire { moteur.reessayer(compte, "t1") })
-        assertEquals(SuiteDuGeste.AUTRE_COMPTE, faire { moteur.continuerSurMobiles(compte) })
+        assertEquals(SuiteDuGeste.AUTRE_COMPTE, faire { moteur.continuerSurMobiles(compte, listOf("t1")) })
         assertEquals(2, pistes().size)
 
         changerDeCompte("alice")

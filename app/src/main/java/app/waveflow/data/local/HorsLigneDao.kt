@@ -229,19 +229,31 @@ interface HorsLigneDao {
     suspend fun resumeDeLAttente(compte: String): ResumeDeLAttente
 
     /**
-     * Accepte un réseau facturé pour ce qui attend à ce moment, et pour rien
-     * d'autre (HO15) : les pistes, et celles déjà gardées dont la pochette ou les
-     * paroles attendent encore.
+     * Accepte un réseau facturé pour celles de [pistes] qui attendent, et pour
+     * rien d'autre (HO15), sauf les pochettes et les paroles des pistes déjà
+     * gardées.
      */
+    @Transaction
+    suspend fun accorderLesMobiles(compte: String, pistes: Collection<String>) {
+        pistes.distinct().chunked(PAR_REQUETE).forEach { accorderLesPistes(compte, it) }
+        accorderLesComplements(compte)
+    }
+
     @Query(
         """
         UPDATE pistes_gardees SET accord_mobile = 1
-        WHERE compte = :compte AND (
-            etat IN ('EN_ATTENTE', 'EN_COURS') OR (etat = 'GARDEE' AND $UN_COMPLEMENT_MANQUE)
-        )
+        WHERE compte = :compte AND piste_id IN (:pistes) AND etat IN ('EN_ATTENTE', 'EN_COURS')
         """,
     )
-    suspend fun accorderLesMobiles(compte: String)
+    suspend fun accorderLesPistes(compte: String, pistes: List<String>)
+
+    @Query(
+        """
+        UPDATE pistes_gardees SET accord_mobile = 1
+        WHERE compte = :compte AND etat = 'GARDEE' AND $UN_COMPLEMENT_MANQUE
+        """,
+    )
+    suspend fun accorderLesComplements(compte: String)
 
     // Les commandes
 

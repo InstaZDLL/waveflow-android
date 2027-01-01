@@ -187,6 +187,10 @@ internal abstract class BancHorsLigne {
     protected fun retirer(sorte: SorteDeGeste = SorteDeGeste.ALBUM, cible: String = "a1") =
         faire { moteur.retirer(compte, sorte, cible) }
 
+    /** « Continuer sur les données mobiles », pour tout ce que montre la page. */
+    protected fun accorder(): SuiteDuGeste =
+        faire { moteur.continuerSurMobiles(compte, pistes().map { it.pisteId }) }
+
     protected fun changerDeCompte(utilisateur: String) = faire {
         session.disconnect()
         session.connect(serveur.adresse, utilisateur, "secret")

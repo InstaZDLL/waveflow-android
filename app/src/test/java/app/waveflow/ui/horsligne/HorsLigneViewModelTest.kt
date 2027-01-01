@@ -155,6 +155,24 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
     }
 
     @Test
+    fun `ce qui attend deja reserve sa place avant un nouvel album`() {
+        listOf("t1", "t2").forEach { serveur.poser(it, taille = 30_000) }
+        libres = LimiteDePlace.LIBRE_AU_MOINS + 50_000
+        demarrer()
+        ouvrirLEcran()
+        droit.regle = { false }
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("le geste") { vue.gestes.isNotEmpty() }
+        // Sa fiche est lue, et le réseau s'est perdu avant le premier octet.
+        sur(baseDesFiches) { execSQL("UPDATE pistes_gardees SET taille = 30000, cle = 'pas encore reçue'") }
+
+        viewModel.garder(compte, album.copy(cible = "a2"), listOf("t2"))
+        attendre("l'avertissement") { viewModel.avertissement.value != null }
+
+        assertEquals(Manque(30_000, 20_000, parLaLimite = false), viewModel.avertissement.value!!.manque)
+    }
+
+    @Test
     fun `renoncer ne garde rien`() {
         serveur.poser("t1", taille = 50_000)
         libres = LimiteDePlace.LIBRE_AU_MOINS
@@ -262,7 +280,7 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         viewModel.demanderLAccord(compte)
         attendre("le volume") { viewModel.accord.value?.octets != null }
         val accord = viewModel.accord.value!!
-        assertEquals(AccordADonner(compte, ReseauDuMoment.MOBILE, titres = 1, octets = 30_000), accord)
+        assertEquals(AccordADonner(compte, ReseauDuMoment.MOBILE, setOf("t1"), octets = 30_000), accord)
 
         viewModel.donnerLAccord(accord)
         attendre("t1 gardée") { vue.piste("t1").etat == EtatDePiste.GARDEE }
@@ -270,6 +288,51 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         attendre("le geste") { vue.geste(SorteDeGeste.PISTE, "t2") != null }
 
         assertFalse(reseauPermis(piste("t2"), moteur.commandes!!, Liaison.FACTUREE))
+    }
+
+    @Test
+    fun `un titre garde depuis l'affichage de l'accord n'en profite pas`() {
+        listOf("t1", "t2").forEach { serveur.poser(it) }
+        demarrer()
+        ouvrirLEcran()
+        surLesMobiles()
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("l'attente") { vue.piste("t1").etat == EtatDePiste.EN_ATTENTE }
+        viewModel.demanderLAccord(compte)
+        attendre("le volume") { viewModel.accord.value?.octets != null }
+        val montre = viewModel.accord.value!!
+
+        viewModel.garder(compte, Geste(SorteDeGeste.PISTE, "t2", "Titre", null), listOf("t2"))
+        attendre("le second geste") { vue.piste("t2").etat == EtatDePiste.EN_ATTENTE }
+        viewModel.donnerLAccord(montre)
+
+        attendre("t1 gardée") { vue.piste("t1").etat == EtatDePiste.GARDEE }
+        faire { moteur.faireLePoint() }
+        assertEquals(EtatDePiste.EN_ATTENTE, piste("t2").etatLu)
+        assertFalse(piste("t2").accordMobile)
+    }
+
+    @Test
+    fun `une seule taille qui manque, et le volume reste inconnu`() {
+        serveur.poser("t1", taille = 30_000)
+        demarrer()
+        ouvrirLEcran()
+        surLesMobiles()
+        // Les fiches ne se lisent pas encore : seule la question les demandera.
+        serveur.avant = { MockResponse().setResponseCode(500) }
+        viewModel.garder(compte, album, listOf("t1", "inconnue"))
+        attendre("l'attente") { vue.piste("t1").etat == EtatDePiste.EN_ATTENTE }
+        attendre("la fin du calcul") { viewModel.enPreparation.value.isEmpty() }
+        faire { moteur.faireLePoint() }
+        assertNull(piste("t1").taille)
+        serveur.avant = { null }
+
+        val dits = CopyOnWriteArrayList<AccordADonner>()
+        ecran.launch { viewModel.accord.collect { accord -> accord?.let { dits += it } } }
+        viewModel.demanderLAccord(compte)
+
+        attendre("la réponse") { dits.lastOrNull()?.calcul == false }
+        assertEquals(AccordADonner(compte, ReseauDuMoment.MOBILE, setOf("t1", "inconnue"), octets = null), dits.last())
     }
 
     @Test
@@ -407,9 +470,8 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         ouvrirLEcran()
         viewModel.garder(compte, album, listOf("t1", "t2"))
         attendre("le morceau reçu") { (moteur.cache?.cacheSpace ?: 0L) > 5_000_000 }
-        val recu = faire { moteur.peser() }!!.partiels
-        assertEquals(setOf(piste("t2").id), recu.keys)
-        assertTrue(recu.values.single() > 5_000_000)
+        // Ce qui est reçu de t2 n'est plus à venir, et t1 est là.
+        assertTrue(faire { moteur.peser() }!!.aVenir.getValue(compte) in 1L..3_000_000L)
 
         viewModel.retirerTout(compte)
 

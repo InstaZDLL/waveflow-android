@@ -298,9 +298,3 @@ internal fun manqueDePlace(voulu: Long, promis: Long, poids: Poids, limite: Long
     if (voulu <= disponible) return null
     return Manque(voulu, disponible.coerceAtLeast(0L), parLaLimite = disponible == sousLaLimite)
 }
-
-/** Ce que doivent encore recevoir, à ce qu'on en sait, les pistes demandées : [poids] compte déjà le reste. */
-internal fun VueHorsLigne.promis(poids: Poids): Long =
-    (etat as? EtatHorsLigne.Pret)?.pistes.orEmpty()
-        .filter { it.etatLu == EtatDePiste.EN_ATTENTE || it.etatLu == EtatDePiste.EN_COURS }
-        .sumOf { ((it.taille ?: 0L) - (poids.partiels[it.id] ?: 0L)).coerceAtLeast(0L) }

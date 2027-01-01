@@ -142,7 +142,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         garder("t1")
         reprise()
 
-        assertEquals(SuiteDuGeste.FAIT, faire { moteur.continuerSurMobiles(compte) })
+        assertEquals(SuiteDuGeste.FAIT, accorder())
         attendreGardees("t1")
         garder("t2", cible = "a2")
         reprise()
@@ -159,7 +159,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         serveur.poser("t1")
         relancer(sur = Liaison.ABSENTE)
         garder("t1")
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
 
         relancer()
         reprise()
@@ -174,7 +174,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         serveur.avant = { demande ->
             if (demande.path!!.endsWith("/stream-ticket")) MockResponse().setResponseCode(404) else null
         }
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
         repeat(RaisonDEchec.ESSAIS_AU_PLUS) { essai ->
             attendreEnPanne("t1", RaisonDEchec.INTROUVABLE, essais = essai + 1)
             moteur.reveiller()
@@ -188,7 +188,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         assertEquals(setOf(CauseDAttente.RESEAU), causesDites())
 
         // Gardée grâce à un accord, puis perdue : ce n'est plus la même demande.
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
         attendreGardees("t1")
         verifierLaCopie("t1", octets)
         faire { moteur.signalerIllisible(piste("t1").cle!!, contenu = true) }
@@ -203,7 +203,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         serveur.fichiers["t1"] = FichierServi(octets, "h-t1", annoncee = octets.size + 1L)
         relancer(sur = Liaison.FACTUREE)
         garder("t1")
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
         attendreEnPanne("t1", RaisonDEchec.COPIE_INCOMPLETE, essais = 1)
         val demandes = serveur.flux.size
 
@@ -227,7 +227,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
             }
             null
         }
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
         attendre("la version changée") { piste("t1").cause == RaisonDEchec.VERSION_CHANGEE.name }
         reprise()
 
@@ -241,7 +241,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         serveur.poser("t1")
         relancer(sur = Liaison.FACTUREE)
         garder("t1")
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
         attendreGardees("t1")
 
         arreter()
@@ -372,7 +372,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         serveur.surLeFlux = { _, reponse -> reponse.also { reseau = Liaison.ABSENTE } }
         relancer(sur = Liaison.FACTUREE)
         garder("t1")
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
         attendreGardees("t1")
         reprise()
 
@@ -392,13 +392,13 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         assertEquals(Suite(surMobiles = false), moteur.activite.value.suite)
         assertTrue(serveur.complements.isEmpty())
 
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
         attendre("rien ne reste") { moteur.activite.value.suite == null }
         assertTrue(serveur.complements.toString(), "pochette image" in serveur.complements)
 
         // Tout est là : un second accord ne dit plus rien de cette piste.
         sur(baseDesFiches) { execSQL("UPDATE pistes_gardees SET accord_mobile = 0") }
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
         assertFalse(piste("t1").accordMobile)
     }
 
@@ -408,7 +408,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         serveur.pochettes["image"] = ByteArray(1_000) { 1 }
         relancer(sur = Liaison.FACTUREE)
         garder("t1")
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
         attendreGardees("t1")
         attendre("rien ne reste") { moteur.activite.value.suite == null }
         val demandes = serveur.complements.toList()
@@ -433,7 +433,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         serveur.avant = { if (it.path!!.endsWith("/lyrics")) MockResponse().setResponseCode(500) else null }
         relancer(sur = Liaison.FACTUREE)
         garder("t1")
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
         attendre("les paroles en panne") { complements().any { it.sorte == "PAROLES" && it.etat == "A_REPRENDRE" } }
         reprise()
         attendre("la fin des demandes") { !moteur.activite.value.enCours }

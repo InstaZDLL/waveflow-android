@@ -58,16 +58,19 @@ internal data class Avertissement(
 /**
  * « Continuer sur les données mobiles », à confirmer (HO15).
  *
+ * @property pistes celles que l'écran montre : l'accord ne vaut que pour elles.
  * @property octets `null` s'ils ne sont pas connus ; [calcul] dit s'ils se
  *   demandent encore.
  */
 internal data class AccordADonner(
     val compte: String,
     val reseau: ReseauDuMoment,
-    val titres: Int,
+    val pistes: Set<String>,
     val octets: Long? = null,
     val calcul: Boolean = false,
-)
+) {
+    val titres: Int get() = pistes.size
+}
 
 /** Un album ou une playlist que [compte] veut garder, et dont la taille se demande encore. */
 internal data class Preparation(val compte: String, val sorte: SorteDeGeste, val cible: String)
@@ -208,7 +211,7 @@ internal class HorsLigneViewModel(
         val nouvelles = pistes.toSet() - dejaLa.toutes
         val poids = if (nouvelles.isEmpty()) null else moteur.peser()
         val voulu = poids?.let { moteur.peserSurLeServeur(compte, nouvelles) }?.values?.sum() ?: return null
-        return manqueDePlace(voulu, dejaLa.promis(poids), poids, moteur.observerLesCommandes().first().limite)
+        return manqueDePlace(voulu, poids.aVenir[compte] ?: 0L, poids, moteur.observerLesCommandes().first().limite)
     }
 
     fun garderQuandMeme(avertissement: Avertissement) {
@@ -284,7 +287,7 @@ internal class HorsLigneViewModel(
                 val _ = accordDemande.compareAndSet(demande, null)
                 flowOf(null)
             } else {
-                volumeDe(AccordADonner(demande, reseau, attendent.size), attendent)
+                volumeDe(AccordADonner(demande, reseau, attendent.map { it.first }.toSet()), attendent)
             }
         }
     }.tenu(null)
@@ -295,7 +298,9 @@ internal class HorsLigneViewModel(
         if (inconnues.isNotEmpty()) {
             emit(accord.copy(calcul = true))
             val lues = withTimeoutOrNull(ATTENTE_DE_LA_TAILLE) { moteur.peserSurLeServeur(accord.compte, inconnues) }
-            emit(accord.copy(octets = lues?.takeIf { it.isNotEmpty() }?.let { connus + it.values.sum() }))
+            // Une seule taille qui manque, et le total serait trop bas.
+            val toutes = lues?.takeIf { it.keys.containsAll(inconnues) }
+            emit(accord.copy(octets = toutes?.let { connus + it.values.sum() }))
         } else {
             emit(accord.copy(octets = connus))
         }
@@ -309,10 +314,10 @@ internal class HorsLigneViewModel(
         accordDemande.value = null
     }
 
-    /** Vaut pour ce qui attend à ce moment, et rien de plus (HO15). */
+    /** Vaut pour ce que montrait [accord], et rien de plus (HO15). */
     fun donnerLAccord(accord: AccordADonner) {
         accordDemande.value = null
-        faire { moteur.continuerSurMobiles(accord.compte) }
+        faire { moteur.continuerSurMobiles(accord.compte, accord.pistes) }
     }
 
     /** Ce qui ne dépend d'aucun compte : relu au retour de l'écran, sa dernière valeur en attendant. */

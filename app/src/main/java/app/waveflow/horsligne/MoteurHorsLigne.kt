@@ -331,8 +331,8 @@ class MoteurHorsLigne(
                 Poids(
                     place = place,
                     parCompte = recus.entries.groupBy({ it.key.compte }, { it.value }).mapValues { it.value.sum() },
-                    partiels = recus.filter { (piste, recu) -> recu > 0L && piste.etatLu != EtatDePiste.GARDEE }
-                        .mapKeys { it.key.id },
+                    aVenir = recus.entries.groupBy({ it.key.compte }) { (piste, recu) -> piste.aVenir(recu) }
+                        .mapValues { it.value.sum() },
                 )
             }
         } catch (panne: SQLiteException) {
@@ -378,6 +378,10 @@ class MoteurHorsLigne(
         return if (piste.etatLu == EtatDePiste.GARDEE) taille else taille - resteDe(prete, piste).coerceAtMost(taille)
     }
 
+    /** Ce qu'une piste demandée prendra encore, à ce qu'on en sait. */
+    private fun PisteGardeeEntity.aVenir(recu: Long): Long =
+        if (etatLu == EtatDePiste.EN_ATTENTE || etatLu == EtatDePiste.EN_COURS) (taille ?: 0L) - recu else 0L
+
     /** Remet en attente une piste en échec : « Réessayer » (HO22). */
     suspend fun reessayer(compte: String, piste: String): SuiteDuGeste =
         sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
@@ -419,14 +423,14 @@ class MoteurHorsLigne(
         ouverture.flatMapLatest { (it as? Ouverture.Prete)?.commandesSuivies ?: flowOf(Commandes()) }
 
     /**
-     * « Continuer sur les données mobiles » : vaut pour ce que [compte] a en
-     * attente à ce moment, pas pour la suite (HO15).
+     * « Continuer sur les données mobiles » : vaut pour [pistes], celles que
+     * l'écran a montrées, et pas pour ce qui a été gardé depuis (HO15).
      */
-    suspend fun continuerSurMobiles(compte: String): SuiteDuGeste =
+    suspend fun continuerSurMobiles(compte: String, pistes: Collection<String>): SuiteDuGeste =
         sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
             if (session.designee()?.compte != compte) return@sousLeVerrou SuiteDuGeste.AUTRE_COMPTE
             val prete = ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
-            prete.dao.accorderLesMobiles(compte)
+            prete.dao.accorderLesMobiles(compte, pistes)
             reveiller()
             SuiteDuGeste.FAIT
         }
@@ -1183,13 +1187,8 @@ class MoteurHorsLigne(
             attendentUnReveil -= it.id
             versionsChangees -= it.id
         }
-        val tenues = tenues
-        val (jouees, libres) = lignes.partition { it.cle in tenues }
-        jouees.mapNotNullTo(aEffacer) { it.cle }
-        // Quittées depuis qu'on l'a lu : leur annonce a pu passer avant.
-        if (!this.tenues.containsAll(tenues)) nouvelles.trySend(Nouvelle.CopiesQuittees)
         try {
-            effacerLesOctets(prete, libres)
+            effacerSaufTenues(prete, lignes.mapNotNull { it.cle })
         } catch (panne: IOException) {
             Log.w(TAG, "Octets non effacés, laissés au prochain démarrage", panne)
         }
@@ -1203,13 +1202,26 @@ class MoteurHorsLigne(
     private suspend fun effacerLesQuittees(prete: Ouverture.Prete) {
         val quittees = aEffacer - tenues
         aEffacer -= quittees
-        val perdues = quittees.filter { prete.dao.pisteParCle(it) == null }.toMutableList()
-        // Reprises pendant la lecture de la base (« Précédent ») : elles attendent encore.
-        val reprises = tenues
-        perdues.removeAll { cle -> (cle in reprises).also { if (it) aEffacer += cle } }
-        // Quittées aussitôt : leur annonce a pu passer avant.
-        if (!tenues.containsAll(reprises)) nouvelles.trySend(Nouvelle.CopiesQuittees)
-        sansArreter("Octets quittés non effacés, laissés au prochain démarrage") { effacerLesCles(prete, perdues) }
+        val perdues = quittees.filter { prete.dao.pisteParCle(it) == null }
+        sansArreter("Octets quittés non effacés, laissés au prochain démarrage") { effacerSaufTenues(prete, perdues) }
+    }
+
+    /**
+     * Efface [cles], sauf ce que tient le lecteur, qui attend qu'il le quitte.
+     * Le tri se fait sur sa boucle, d'où vient [tenir] : il n'a pas pu reprendre
+     * une copie entre le tri et la demande à Media3. L'annonce d'une copie
+     * quittée depuis se traite après, sous [verrou].
+     */
+    private suspend fun effacerSaufTenues(prete: Ouverture.Prete, cles: List<String>) {
+        val gestionnaire = prete.gestionnaire
+        val (jouees, libres) = withContext(principal) {
+            cles.partition { it in tenues }.also { (_, libres) ->
+                if (gestionnaire != null) libres.forEach(gestionnaire::removeDownload)
+            }
+        }
+        aEffacer += jouees
+        if (gestionnaire == null) withContext(Dispatchers.IO) { libres.forEach(prete.magasin::effacer) }
+        effacements.update { it + 1 }
     }
 
     /** Fait [geste] ; si la base ou le disque refuse, le journalise et continue. */
@@ -1225,10 +1237,8 @@ class MoteurHorsLigne(
      * Efface les octets de [lignes]. Media3 s'en charge s'il tourne : lui seul
      * sait arrêter d'abord un téléchargement en cours.
      */
-    private suspend fun effacerLesOctets(prete: Ouverture.Prete, lignes: List<PisteGardeeEntity>) =
-        effacerLesCles(prete, lignes.mapNotNull { it.cle })
-
-    private suspend fun effacerLesCles(prete: Ouverture.Prete, cles: List<String>) {
+    private suspend fun effacerLesOctets(prete: Ouverture.Prete, lignes: List<PisteGardeeEntity>) {
+        val cles = lignes.mapNotNull { it.cle }
         val gestionnaire = prete.gestionnaire
         if (gestionnaire == null) {
             withContext(Dispatchers.IO) { cles.forEach(prete.magasin::effacer) }

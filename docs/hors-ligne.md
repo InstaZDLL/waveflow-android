@@ -880,6 +880,8 @@ travail ; régler la limite ou le réseau avant d'avoir rien gardé crée la bas
   que le serveur n'a pas répondu, ou s'il ne répond pas. Celle d'une playlist
   vient de la synchronisation ; `hors_ligne.db` y nomme les titres sans fiche, et
   la remplace si elle n'est plus là.
+- Si le serveur échoue, la page de l'album gardé le dit et propose de recharger.
+  Son lien de partage attend les titres du serveur : une copie peut dater.
 - Vide, en vérification et inaccessible sont trois états différents.
 - Chaque confirmation relit ce qu'elle annonce tant qu'elle est ouverte, et se
   ferme si le compte change. Deux limites : un retrait annonce la place des titres
@@ -891,8 +893,11 @@ travail ; régler la limite ou le réseau avant d'avoir rien gardé crée la bas
 - `ReseauDuMoment` nomme ce qui retient : données mobiles, Wi-Fi facturé, VPN
   facturé sur un Wi-Fi, Wi-Fi sans Internet. « Continuer sur les données mobiles »
   ne s'affiche que sur les données mobiles ; ailleurs, « Télécharger quand même ».
-- Le volume vient des fiches déjà lues, sinon du serveur ; s'il ne répond pas,
-  l'écran dit qu'il ne le connaît pas.
+- Le volume vient des fiches déjà lues, sinon du serveur ; s'il ne répond pas, ou
+  s'il manque une seule taille, l'écran dit qu'il ne le connaît pas.
+- **L'accord vaut pour les titres que l'écran a montrés**, et pas pour un titre
+  gardé depuis. Les pochettes et les paroles encore attendues des titres déjà
+  gardés en profitent aussi, sans être comptées.
 - **Avant de garder un album ou une playlist**, leur taille se demande au serveur,
   quatre secondes au plus. Sans réponse, le geste se fait sans avertir : la limite,
   elle, tient toujours.
@@ -903,8 +908,8 @@ travail ; régler la limite ou le réseau avant d'avoir rien gardé crée la bas
   sortent aussi de la file.** *Écart avec HO35*, qui ne parlait que des
   suivantes : « Précédent », la répétition et l'aléatoire les ramèneraient. La
   piste en cours sort à son tour une fois finie, sans se répéter.
-- La file ainsi raccourcie ne part pas au serveur : elle n'est pas celle que le
-  compte a voulue.
+- Dès la déconnexion, la file ne part plus au serveur, même si la piste en cours y
+  était seule : elle n'est plus celle que le compte a voulue.
 - **Le lecteur dit les copies qu'il tient** (`CopiesTenues`), celle qui joue et la
   suivante, qu'il a pu ouvrir d'avance. Retirées, elles quittent les listes tout
   de suite, et leurs fichiers s'effacent quand il les quitte. Le processus mort

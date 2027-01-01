@@ -529,7 +529,7 @@ class EcransHorsLigneTest {
 
     @Test
     fun `l'accord dit le volume, ou qu'il ne se lit pas`() {
-        val accord = mutableStateOf(AccordADonner(ALICE, ReseauDuMoment.MOBILE, titres = 2, octets = 84_000_000))
+        val accord = mutableStateOf(AccordADonner(ALICE, ReseauDuMoment.MOBILE, setOf("t1", "t2"), octets = 84_000_000))
         poser(vue(emptyList())) { ConfirmerLAccord(accord.value, { faits += "oui" }, { faits += "fermé" }) }
         visible("Télécharger sur les données mobiles ?")
         visible("2 titres attendent, soit 84")

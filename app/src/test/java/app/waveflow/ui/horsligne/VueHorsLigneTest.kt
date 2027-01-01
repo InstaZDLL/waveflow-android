@@ -182,20 +182,6 @@ class VueHorsLigneTest {
         )
     }
 
-    @Test
-    fun `ce qui est deja demande reserve ce qu'il lui reste a recevoir`() {
-        val demandees = vue(
-            listOf(jazz),
-            gardee("t1").copy(id = 1, taille = 100),
-            gardee("t2", EtatDePiste.EN_ATTENTE).copy(id = 2, taille = 100),
-            gardee("t3", EtatDePiste.EN_COURS).copy(id = 3, taille = 100),
-            gardee("t4", EtatDePiste.ECHEC).copy(id = 4, taille = 100),
-        )
-
-        assertEquals(200L, demandees.promis(poids(0, 0)))
-        assertEquals(110L, demandees.promis(poids(0, 0).copy(partiels = mapOf(2L to 60L, 3L to 30L))))
-    }
-
     // La déconnexion (HO34)
 
     @Test
