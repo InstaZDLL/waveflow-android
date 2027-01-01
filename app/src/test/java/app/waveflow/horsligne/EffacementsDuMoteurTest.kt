@@ -76,7 +76,7 @@ internal class EffacementsDuMoteurTest : BancHorsLigne() {
         attendreSansLeFilPrincipal { pistes().isEmpty() }
         Thread.sleep(300)
         moteur.tenir(setOf(cle))
-        attendre("le retrait") { retrait.isCompleted }
+        assertEquals(SuiteDuGeste.FAIT, faire { retrait.await() })
         faire { moteur.faireLePoint() }
         assertEquals(setOf(cle), moteur.cache!!.keys)
 
