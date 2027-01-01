@@ -450,6 +450,47 @@ internal class ArrierePlanTest : BancHorsLigne() {
     }
 
     @Test
+    fun `un travail qui trouve le service debout ne redonne pas d'essai a ce qui a echoue`() {
+        serveur.poser("t1")
+        serveur.poser("t2", taille = 400_000)
+        fermerLeRobinet()
+        serveur.avant = { demande ->
+            if (demande.path!!.endsWith("/t1/stream-ticket")) MockResponse().setResponseCode(404) else null
+        }
+        lancer()
+        ouvrirLEcran()
+        garder("t1", "t2")
+        lever()
+        attendreEnPanne("t1", RaisonDEchec.INTROUVABLE, essais = 1)
+        attendreLeFlux()
+
+        assertTrue(finir(travailler()))
+
+        attendreGardees("t2")
+        assertEquals(1, piste("t1").essais)
+    }
+
+    @Test
+    fun `un autre reseau permis retente ce qui avait arrete la file`() {
+        serveur.poser("t1")
+        serveur.avant = { demande ->
+            if (demande.path!!.endsWith("/stream-ticket")) MockResponse().setResponseCode(503) else null
+        }
+        lancer()
+        ouvrirLEcran()
+        garder("t1")
+        lever()
+        attendreLeServiceArrete()
+        attendreEnPanne("t1", RaisonDEchec.SERVEUR_INJOIGNABLE)
+        serveur.avant = { null }
+
+        // D'un Wi-Fi à l'autre : aucune cause ne change, mais ce serveur-ci répond.
+        liaisons.value = EtatDeLiaison(Liaison.LIBRE, 2)
+
+        attendreGardees("t1")
+    }
+
+    @Test
     fun `un travail que WorkManager refuse se redemande, et s'oublie quand il ne reste rien`() {
         serveur.poser("t1")
         lancer(sur = Liaison.ABSENTE)
