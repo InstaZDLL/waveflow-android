@@ -648,6 +648,28 @@ class ReleveDesDonneesTest {
         assertEquals(8L, dao.curseur(compte))
     }
 
+    /** La playlist se relit après toute la page : ce que le serveur rend alors l'emporte sur une suppression passée. */
+    @Test
+    fun `une playlist supprimee puis recreee dans une page reste presente`() = runTest {
+        val musique = FausseMusiqueGardee()
+        val releve = releve(musique = musique)
+        dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compteDe("admin"), 3))
+        val supprimee = """{"entity_type":"playlist","entity_id":"$PLAYLIST",""" +
+            """"action":"delete","payload":{},"changed_at":2}"""
+        repondre = { _, requete ->
+            when (requete.path) {
+                "/api/v2/sync/changes?after=3&limit=500" ->
+                    json(page(suivant = 8, changementDePlaylist(), supprimee, changementDePlaylist()))
+                "/api/v2/playlists/$PLAYLIST" -> json(PLAYLIST_RELUE)
+                else -> null
+            }
+        }
+
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+        assertEquals("playlists [$PLAYLIST], sans []", musique.dits.last())
+    }
+
     @Test
     fun `une liste qui ne se range pas retient le curseur, et la page se relit`() = runTest {
         val musique = FausseMusiqueGardee()
