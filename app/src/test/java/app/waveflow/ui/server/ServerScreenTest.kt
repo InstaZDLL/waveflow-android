@@ -169,7 +169,7 @@ class ServerScreenTest {
             compose.onNodeWithText("Annuler").assertIsDisplayed()
 
             // Un jeton renouvelé n'est pas un autre compte.
-            ouverte.value = ouverte.value.copy(accessToken = "wfa_2")
+            ouverte.value = ouverte.value.copy(accessToken = ouverte.value.accessToken + "2")
             compose.onNodeWithText("Annuler").assertIsDisplayed()
             ouverte.value = ouverte.value.copy(username = ouverte.value.username + "2")
             compose.waitForIdle()

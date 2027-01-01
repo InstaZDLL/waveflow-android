@@ -355,6 +355,17 @@ class EcransHorsLigneTest {
     }
 
     @Test
+    fun `retirer ce qui n'est pas encore arrive ne promet aucune place`() {
+        poser(vue(listOf(jazz), gardee("t1", EtatDePiste.EN_ATTENTE), gardee("t2", EtatDePiste.EN_COURS))) {
+            BandeauHorsLigne(album, null, listOf("t1", "t2"), 20.dp)
+        }
+
+        compose.onNodeWithText("Retirer du téléphone").performClick()
+
+        visible("3 titres quittent ce téléphone. Rien n'est effacé sur le serveur.")
+    }
+
+    @Test
     fun `une panne se dit sur la page, sans geste`() {
         poser(VueHorsLigne(ALICE, EtatHorsLigne.Indisponible)) { BandeauHorsLigne(album, null, listOf("t1"), 20.dp) }
 

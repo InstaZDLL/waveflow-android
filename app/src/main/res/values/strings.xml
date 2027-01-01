@@ -26,6 +26,10 @@
         <item quantity="one">%1$d titre quitte ce téléphone et libère %2$s. Rien n\'est effacé sur le serveur.</item>
         <item quantity="other">%1$d titres quittent ce téléphone et libèrent %2$s. Rien n\'est effacé sur le serveur.</item>
     </plurals>
+    <plurals name="hl_retirer_effet_sans_place">
+        <item quantity="one">%1$d titre quitte ce téléphone. Rien n\'est effacé sur le serveur.</item>
+        <item quantity="other">%1$d titres quittent ce téléphone. Rien n\'est effacé sur le serveur.</item>
+    </plurals>
     <plurals name="hl_retirer_restent">
         <item quantity="one">%1$d titre reste ici, gardé aussi par un autre geste.</item>
         <item quantity="other">%1$d titres restent ici, gardés aussi par un autre geste.</item>

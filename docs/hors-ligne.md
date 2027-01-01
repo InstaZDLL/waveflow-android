@@ -882,7 +882,9 @@ travail ; régler la limite ou le réseau avant d'avoir rien gardé crée la bas
   la remplace si elle n'est plus là.
 - Vide, en vérification et inaccessible sont trois états différents.
 - Chaque confirmation relit ce qu'elle annonce tant qu'elle est ouverte, et se
-  ferme si le compte change.
+  ferme si le compte change. Deux limites : un retrait annonce la place des titres
+  entiers, pas ce qui est reçu des autres, et l'avertissement avant de garder (HO17)
+  dit la place du moment où il s'est ouvert.
 
 **Les accords (HO15, HO17, HO42)**
 
@@ -907,7 +909,8 @@ travail ; régler la limite ou le réseau avant d'avoir rien gardé crée la bas
   suivante, qu'il a pu ouvrir d'avance. Retirées, elles quittent les listes tout
   de suite, et leurs fichiers s'effacent quand il les quitte. Le processus mort
   avant, le contrôle du démarrage les efface (HO11). Gardée de nouveau pendant
-  qu'elle joue, une copie reste.
+  qu'elle joue, une copie reste, une fois sa fiche relue ; sans réseau d'ici à ce
+  que le lecteur la quitte, elle se téléchargera de nouveau.
 - « Autres comptes » pèse la musique reçue de chaque compte, pas les pochettes.
 
 **Ce que les relèves apprennent (HO4, HO32)**

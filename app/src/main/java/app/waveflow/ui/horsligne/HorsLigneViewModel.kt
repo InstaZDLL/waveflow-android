@@ -201,7 +201,7 @@ internal class HorsLigneViewModel(
         val nouvelles = pistes.toSet() - dejaLa.toutes
         val poids = if (nouvelles.isEmpty()) null else moteur.peser()
         val voulu = poids?.let { moteur.peserSurLeServeur(compte, nouvelles) }?.values?.sum() ?: return null
-        return manqueDePlace(voulu, dejaLa.promis(), poids, moteur.observerLesCommandes().first().limite)
+        return manqueDePlace(voulu, dejaLa.promis(poids), poids, moteur.observerLesCommandes().first().limite)
     }
 
     fun garderQuandMeme(avertissement: Avertissement) {

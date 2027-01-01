@@ -387,6 +387,9 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         ouvrirLEcran()
         viewModel.garder(compte, album, listOf("t1", "t2"))
         attendre("le morceau reçu") { (moteur.cache?.cacheSpace ?: 0L) > 5_000_000 }
+        val recu = faire { moteur.peser() }!!.partiels
+        assertEquals(setOf(piste("t2").id), recu.keys)
+        assertTrue(recu.values.single() > 5_000_000)
 
         viewModel.retirerTout(compte)
 

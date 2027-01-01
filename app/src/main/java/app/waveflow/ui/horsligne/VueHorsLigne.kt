@@ -286,7 +286,7 @@ private val ReseauDuMoment.attente: Attente
  */
 internal data class Manque(val voulu: Long, val disponible: Long, val parLaLimite: Boolean)
 
-/** @param promis ce que des pistes déjà demandées, mais pas parties, prendront d'abord. */
+/** @param promis ce que des pistes déjà demandées prendront encore d'abord. */
 internal fun manqueDePlace(voulu: Long, promis: Long, poids: Poids, limite: Long?): Manque? {
     val surLeTelephone = poids.place.libre - LimiteDePlace.LIBRE_AU_MOINS - promis
     val sousLaLimite = limite?.let { it - poids.place.prise - promis }
@@ -295,7 +295,8 @@ internal fun manqueDePlace(voulu: Long, promis: Long, poids: Poids, limite: Long
     return Manque(voulu, disponible.coerceAtLeast(0L), parLaLimite = disponible == sousLaLimite)
 }
 
-/** Ce que pèsent, à ce qu'on en sait, les pistes qui attendent. */
-internal fun VueHorsLigne.promis(): Long =
+/** Ce que doivent encore recevoir, à ce qu'on en sait, les pistes demandées : [poids] compte déjà le reste. */
+internal fun VueHorsLigne.promis(poids: Poids): Long =
     (etat as? EtatHorsLigne.Pret)?.pistes.orEmpty()
-        .filter { it.etatLu == EtatDePiste.EN_ATTENTE }.sumOf { it.taille ?: 0L }
+        .filter { it.etatLu == EtatDePiste.EN_ATTENTE || it.etatLu == EtatDePiste.EN_COURS }
+        .sumOf { ((it.taille ?: 0L) - (poids.partiels[it.id] ?: 0L)).coerceAtLeast(0L) }

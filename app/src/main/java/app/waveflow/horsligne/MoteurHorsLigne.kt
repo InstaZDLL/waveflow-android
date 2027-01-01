@@ -319,8 +319,13 @@ class MoteurHorsLigne(
             val pistes = ouverte.dao.toutes()
             val place = mesurerLaPlace(ouverte)
             withContext(Dispatchers.IO) {
-                val parCompte = pistes.groupBy { it.compte }
-                Poids(place, parCompte.mapValues { (_, siennes) -> siennes.sumOf { recus(ouverte, it) } })
+                val recus = pistes.associateWith { recus(ouverte, it) }
+                Poids(
+                    place = place,
+                    parCompte = recus.entries.groupBy({ it.key.compte }, { it.value }).mapValues { it.value.sum() },
+                    partiels = recus.filter { (piste, recu) -> recu > 0L && piste.etatLu != EtatDePiste.GARDEE }
+                        .mapKeys { it.key.id },
+                )
             }
         } catch (panne: SQLiteException) {
             Log.w(TAG, "Place prise illisible", panne)
@@ -1190,7 +1195,12 @@ class MoteurHorsLigne(
     private suspend fun effacerLesQuittees(prete: Ouverture.Prete) {
         val quittees = aEffacer - tenues
         aEffacer -= quittees
-        val perdues = quittees.filter { prete.dao.pisteParCle(it) == null }
+        val perdues = quittees.filter { prete.dao.pisteParCle(it) == null }.toMutableList()
+        // Reprises pendant la lecture de la base (« Précédent ») : elles attendent encore.
+        val reprises = tenues
+        perdues.removeAll { cle -> (cle in reprises).also { if (it) aEffacer += cle } }
+        // Quittées aussitôt : leur annonce a pu passer avant.
+        if (!tenues.containsAll(reprises)) nouvelles.trySend(Nouvelle.CopiesQuittees)
         sansArreter("Octets quittés non effacés, laissés au prochain démarrage") { effacerLesCles(prete, perdues) }
     }
 

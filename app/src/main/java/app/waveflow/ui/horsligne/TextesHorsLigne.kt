@@ -96,7 +96,13 @@ internal fun gardeAvec(cible: CibleGardee): String = stringResource(
 /** Ce qu'annonce un retrait avant de se faire (HO36). */
 @Composable
 internal fun texteDuRetrait(effet: EffetDuRetrait): String = listOfNotNull(
-    effet.titres.takeIf { it > 0 }
-        ?.let { pluralStringResource(R.plurals.hl_retirer_effet, it, it, taille(effet.octets)) },
+    effet.titres.takeIf { it > 0 }?.let {
+        // Rien d'entier encore : la place ne se promet pas.
+        if (effet.octets == 0L) {
+            pluralStringResource(R.plurals.hl_retirer_effet_sans_place, it, it)
+        } else {
+            pluralStringResource(R.plurals.hl_retirer_effet, it, it, taille(effet.octets))
+        }
+    },
     effet.restent.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.hl_retirer_restent, it, it) },
 ).joinToString(" ")
