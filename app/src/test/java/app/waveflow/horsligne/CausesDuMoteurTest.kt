@@ -425,7 +425,8 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         attendreGardees("t1")
         reprise()
         assertEquals(setOf(CauseDAttente.LIMITE), causesDites())
-        assertNull("seul un geste y change quelque chose", moteur.activite.value.suite)
+        // Les paroles de la première arrivées, seul un geste y change quelque chose.
+        attendre("plus rien à prévoir") { moteur.activite.value.suite == null }
         assertEquals(listOf("t1"), serveur.flux.map { it.piste }.distinct())
 
         // Baisser n'efface rien, monter reprend (HO17).
