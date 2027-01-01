@@ -70,6 +70,7 @@ import app.waveflow.playback.SuiviDeLaFile
 import app.waveflow.playback.liaisonPourTelecharger
 import app.waveflow.playback.liaisonsPourTelecharger
 import app.waveflow.playback.liaisonsSuccessives
+import app.waveflow.playback.reseauxDuMoment
 import app.waveflow.playback.suiviDuReseau
 import app.waveflow.ui.permission.hasAudioPermission
 import coil.ImageLoader
@@ -335,6 +336,9 @@ class AppContainer(app: Application) {
         http = serverHttp,
     )
 
+    /** Le réseau du moment, tel que les écrans de la musique gardée le nomment. */
+    internal val reseauxDuMoment = appContext.reseauxDuMoment()
+
     /** Ce qui fait vivre les téléchargements hors de l'écran (HO20, HO21). */
     val arrierePlan = ArrierePlan(
         context = appContext,
@@ -477,6 +481,11 @@ class AppContainer(app: Application) {
     fun signalerCopieIllisible(cle: String, contenu: Boolean) {
         applicationScope.launch { moteurHorsLigne.signalerIllisible(cle, contenu) }
     }
+
+    /** L'adresse de la pochette [empreinte] sous la session ouverte : [pochetteGardee] la sert sans réseau. */
+    fun adresseDePochette(empreinte: String): Uri? =
+        (serverSessionRepository.session.value as? ServerSession.Connected)
+            ?.let { ArtworkUrls(it.serverUrl, serverHttp).forHash(empreinte) }
 
     /** La pochette que montre [adresse], si le compte ouvert la garde (HO27). Lit le disque. */
     fun pochetteGardee(adresse: Uri): File? {

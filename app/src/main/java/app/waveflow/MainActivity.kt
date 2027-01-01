@@ -50,6 +50,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
+import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.remote.EntiteDuServeur
 import app.waveflow.data.remote.SORTE_PISTE
 import app.waveflow.model.AppPreferences
@@ -64,6 +65,17 @@ import app.waveflow.ui.formatDuration
 import app.waveflow.ui.home.HomeActions
 import app.waveflow.ui.home.HomeScreen
 import app.waveflow.ui.home.HomeViewModel
+import app.waveflow.ui.horsligne.AvecLaMusiqueGardee
+import app.waveflow.ui.horsligne.CibleGardee
+import app.waveflow.ui.horsligne.CollectionGardeeScreen
+import app.waveflow.ui.horsligne.EffetsHorsLigne
+import app.waveflow.ui.horsligne.HorsLigneViewModel
+import app.waveflow.ui.horsligne.MusiqueGardee
+import app.waveflow.ui.horsligne.OuvrirDepuisLesMenus
+import app.waveflow.ui.horsligne.albumGarde
+import app.waveflow.ui.horsligne.avecLesFichesGardees
+import app.waveflow.ui.horsligne.ligneDesReglages
+import app.waveflow.ui.horsligne.musiqueDuCompte
 import app.waveflow.ui.library.LibraryActions
 import app.waveflow.ui.library.LibraryScreen
 import app.waveflow.ui.library.LibraryViewModel
@@ -168,10 +180,12 @@ class MainActivity : ComponentActivity() {
                 // L'appel d'`onCreate` suit le système ; les icônes des barres
                 // suivent ensuite le thème choisi (#109).
                 SystemBarsFollowTheme()
-                WaveFlowRoot(
-                    preferences = preferences,
-                    onThemeChange = settingsViewModel::setTheme,
-                )
+                AvecLaMusiqueGardee {
+                    WaveFlowRoot(
+                        preferences = preferences,
+                        onThemeChange = settingsViewModel::setTheme,
+                    )
+                }
             }
         }
     }
@@ -431,6 +445,7 @@ private fun WaveFlowRoot(
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)
     val persoViewModel: DonneesPersoViewModel = viewModel(factory = DonneesPersoViewModel.Factory)
     val serveurViewModel: PlaylistsDuServeurViewModel = viewModel(factory = PlaylistsDuServeurViewModel.Factory)
+    val horsLigneViewModel: HorsLigneViewModel = viewModel(factory = HorsLigneViewModel.Factory)
 
     val library by libraryViewModel.library.collectAsStateWithLifecycle()
     val playerState by playerViewModel.state.collectAsStateWithLifecycle()
@@ -483,6 +498,7 @@ private fun WaveFlowRoot(
         playlistsViewModel.errors.collect { snackbarHostState.showSnackbar(it) }
     }
     EffetsDuServeur(serveurViewModel, snackbarHostState)
+    EffetsHorsLigne(horsLigneViewModel, snackbarHostState)
 
     // Une lecture qui échoue ne se voit nulle part ailleurs : le lecteur garde
     // la piste affichée, à l'arrêt, sans rien dire de plus.
@@ -692,6 +708,10 @@ private fun WaveFlowRoot(
                 }
                 val gated: @Composable (@Composable () -> Unit) -> Unit = { content -> garde({ it() }, content) }
 
+                val ouvrirLeGarde: (CibleGardee) -> Unit = {
+                    navController.navigate(Routes.keptDetail(it.sorte, it.id)) { launchSingleTop = true }
+                }
+                OuvrirDepuisLesMenus(ouvrirLeGarde)
                 NavHost(
                     navController = navController,
                     startDestination = Routes.HOME,
@@ -845,6 +865,8 @@ private fun WaveFlowRoot(
                     }
 
                     composable(Routes.SETTINGS) {
+                        val vueHorsLigne by horsLigneViewModel.vue.collectAsStateWithLifecycle()
+                        val poids by horsLigneViewModel.poids.collectAsStateWithLifecycle()
                         SettingsScreen(
                             preferences = preferences,
                             isServerConnected = serverState.isConnected,
@@ -859,11 +881,16 @@ private fun WaveFlowRoot(
                             // le même sujet. Le détail selon la session :
                             // [openServerFromSettings].
                             onOpenServer = { navController.openServerFromSettings(serverState.sessionStatus) },
+                            musiqueGardee = ligneDesReglages(vueHorsLigne, poids) {
+                                navController.navigate(Routes.KEPT_MUSIC) { launchSingleTop = true }
+                            },
                         )
                     }
 
                     composable(Routes.SERVER_ACCOUNT) {
                         val qualityState by qualityViewModel.state.collectAsStateWithLifecycle()
+                        val vueHorsLigne by horsLigneViewModel.vue.collectAsStateWithLifecycle()
+                        val poids by horsLigneViewModel.poids.collectAsStateWithLifecycle()
 
                         // La taille bouge à chaque piste lue : elle se relève
                         // à l'ouverture, pas une fois pour toutes.
@@ -887,6 +914,7 @@ private fun WaveFlowRoot(
                             onChooseQualityOn = qualityViewModel::chooseOn,
                             onClearCache = cacheViewModel::clear,
                             onDismissCacheError = cacheViewModel::dismissError,
+                            musiqueGardee = musiqueDuCompte(vueHorsLigne, poids),
                             // D8 bis : l'effacement vise la session que la
                             // déconnexion a fermée, désignée à la demande.
                             onDisconnectAndErase = serverState.connected?.let {
@@ -908,6 +936,10 @@ private fun WaveFlowRoot(
                         val albumId = entry.arguments?.getString(Routes.ARG_ALBUM_ID)
                             ?: return@composable
                         val detail by catalogViewModel.albumDetail.collectAsStateWithLifecycle()
+                        val vueHorsLigne by horsLigneViewModel.vue.collectAsStateWithLifecycle()
+                        val garde = remember(vueHorsLigne, albumId) {
+                            vueHorsLigne.albumGarde(albumId, horsLigneViewModel.pochette)
+                        }
 
                         // La page demande l'album d'elle-même dès qu'il y a
                         // une session : après la mort du processus, celle-ci
@@ -924,6 +956,7 @@ private fun WaveFlowRoot(
                             onShuffle = playerViewModel::playRemoteShuffled,
                             onLoad = { catalogViewModel.openAlbum(albumId) },
                             persoDe = persoDesEntites,
+                            garde = garde,
                         )
                     }
 
@@ -1047,8 +1080,26 @@ private fun WaveFlowRoot(
                     ) { entry ->
                         val id = entry.arguments?.getString(Routes.ARG_PLAYLIST_SERVEUR) ?: return@composable
                         val compte = etatDuServeur.compte
+                        val vueHorsLigne by horsLigneViewModel.vue.collectAsStateWithLifecycle()
+                        val projetee = etatDuServeur.playlists.firstOrNull { it.id == id && !it.enAttente }
+                        if (projetee == null && vueHorsLigne.geste(SorteDeGeste.PLAYLIST, id) != null) {
+                            // Partie du serveur, ou illisible ici : reste ce que garde le téléphone.
+                            CollectionGardeeScreen(
+                                cible = CibleGardee(SorteDeGeste.PLAYLIST, id),
+                                vue = vueHorsLigne,
+                                pochette = horsLigneViewModel.pochette,
+                                nowPlayingMediaId = playerState.track?.mediaId,
+                                onBack = { navController.popBackStack() },
+                                onPlayAt = playerViewModel::playRemoteAt,
+                                onShuffle = playerViewModel::playRemoteShuffled,
+                                persoDe = persoDesEntites,
+                            )
+                            return@composable
+                        }
                         PlaylistDuServeurScreen(
-                            playlist = etatDuServeur.playlists.firstOrNull { it.id == id && !it.enAttente },
+                            playlist = remember(projetee, vueHorsLigne) {
+                                projetee?.avecLesFichesGardees(vueHorsLigne, horsLigneViewModel.pochette)
+                            },
                             nowPlayingMediaId = playerState.track?.mediaId,
                             onBack = { navController.popBackStack() },
                             actions = ActionsDePlaylist(
@@ -1128,6 +1179,39 @@ private fun WaveFlowRoot(
                                 onRetry = libraryViewModel::retry.takeIf { playlistsState.errorMessage == null },
                             )
                         }
+                    }
+
+                    composable(Routes.KEPT_MUSIC) {
+                        MusiqueGardee(
+                            viewModel = horsLigneViewModel,
+                            nowPlayingMediaId = playerState.track?.mediaId,
+                            onBack = { navController.popBackStack() },
+                            onOuvrir = ouvrirLeGarde,
+                            onLire = playerViewModel::playRemoteAt,
+                        )
+                    }
+
+                    composable(
+                        route = Routes.KEPT_DETAIL,
+                        arguments = listOf(
+                            navArgument(Routes.ARG_SORTE_GARDEE) { type = NavType.StringType },
+                            navArgument(Routes.ARG_CIBLE_GARDEE) { type = NavType.StringType },
+                        ),
+                    ) { entry ->
+                        val sorte = entry.arguments?.getString(Routes.ARG_SORTE_GARDEE)
+                            ?.let { nom -> SorteDeGeste.entries.firstOrNull { it.name == nom } } ?: return@composable
+                        val id = entry.arguments?.getString(Routes.ARG_CIBLE_GARDEE) ?: return@composable
+                        val vue by horsLigneViewModel.vue.collectAsStateWithLifecycle()
+                        CollectionGardeeScreen(
+                            cible = CibleGardee(sorte, id),
+                            vue = vue,
+                            pochette = horsLigneViewModel.pochette,
+                            nowPlayingMediaId = playerState.track?.mediaId,
+                            onBack = { navController.popBackStack() },
+                            onPlayAt = playerViewModel::playRemoteAt,
+                            onShuffle = playerViewModel::playRemoteShuffled,
+                            persoDe = persoDesEntites,
+                        )
                     }
                 }
             }

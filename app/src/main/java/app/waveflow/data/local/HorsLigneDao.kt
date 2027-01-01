@@ -445,8 +445,9 @@ interface HorsLigneDao {
     @Query("SELECT EXISTS(SELECT 1 FROM marques WHERE nom = :nom)")
     suspend fun marquee(nom: String): Boolean
 
+    /** @return négatif si elle l'était déjà. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun marquer(marque: MarqueEntity)
+    suspend fun marquer(marque: MarqueEntity): Long
 
     /**
      * Remet les pistes relues de l'index de Media3, gardées une à une, et
@@ -471,7 +472,7 @@ interface HorsLigneDao {
             insererContenu(listOf(ContenuDeGesteEntity(geste, position = 0, pisteId = piste.pisteId)))
             insererPistes(listOf(piste))
         }
-        marquer(MarqueEntity(MarqueEntity.RECONSTRUCTION_FINIE))
+        val _ = marquer(MarqueEntity(MarqueEntity.RECONSTRUCTION_FINIE))
     }
 
     private companion object {

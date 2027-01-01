@@ -70,11 +70,33 @@ class LiaisonPourTelechargerTest {
         assertEquals(Liaison.ABSENTE, liaison())
     }
 
+    private fun nomDuReseau(vararg capacites: Int, transport: Int, vpn: Boolean = false): ReseauDuMoment {
+        val description = capacites(*capacites, vpn = vpn)
+        shadowOf(description).addTransportType(transport)
+        poser(reseau, description)
+        return app.reseauDuMoment()
+    }
+
+    @Test
+    fun `un ecran ne dit donnees mobiles qu'a qui est dessus`() {
+        // Le réseau sous le VPN, sans lequel Android n'en dirait rien.
+        poser(autre, capacites(VALIDE, GRATUIT))
+        val wifi = NetworkCapabilities.TRANSPORT_WIFI
+
+        assertEquals(ReseauDuMoment.LIBRE, nomDuReseau(VALIDE, GRATUIT, transport = wifi))
+        assertEquals(ReseauDuMoment.MOBILE, nomDuReseau(VALIDE, transport = NetworkCapabilities.TRANSPORT_CELLULAR))
+        assertEquals(ReseauDuMoment.WIFI_FACTURE, nomDuReseau(VALIDE, transport = wifi))
+        assertEquals(ReseauDuMoment.VPN_FACTURE, nomDuReseau(VALIDE, transport = wifi, vpn = true))
+        assertEquals(ReseauDuMoment.WIFI_SANS_INTERNET, nomDuReseau(GRATUIT, transport = wifi))
+        assertEquals(ReseauDuMoment.FACTURE, nomDuReseau(VALIDE, transport = NetworkCapabilities.TRANSPORT_ETHERNET))
+    }
+
     @Test
     fun `sans reseau actif, la liaison est absente`() {
         shadowOf(connectivite).setDefaultNetworkActive(false)
         shadowOf(connectivite).setActiveNetworkInfo(null)
         assertEquals(Liaison.ABSENTE, liaison())
+        assertEquals(ReseauDuMoment.ABSENT, app.reseauDuMoment())
     }
 
     @Test

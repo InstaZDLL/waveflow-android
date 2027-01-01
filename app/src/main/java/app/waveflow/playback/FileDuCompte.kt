@@ -104,11 +104,8 @@ internal class CopiesTenues(
         val courante = lecteur.currentMediaItemIndex
         if (timeline.isEmpty || courante >= timeline.windowCount) return dire(emptySet())
         val suivante = timeline.getNextWindowIndex(courante, lecteur.repeatMode, lecteur.shuffleModeEnabled)
-        dire(
-            listOf(courante, suivante).filter {
-                it != C.INDEX_UNSET
-            }.mapNotNullTo(mutableSetOf()) { timeline.copie(it) },
-        )
+        val rangs = setOf(courante, suivante) - C.INDEX_UNSET
+        dire(rangs.mapNotNullTo(mutableSetOf()) { timeline.copie(it) })
     }
 
     /** Le lecteur est relâché : il ne tient plus rien. */

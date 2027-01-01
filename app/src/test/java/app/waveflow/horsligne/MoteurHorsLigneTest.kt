@@ -747,6 +747,14 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
         garder("t1", compte = autreCompte)
         attendre("la copie de bob") { pistes(autreCompte).singleOrNull()?.etatLu == EtatDePiste.GARDEE }
 
+        // La page d'alice, restée ouverte sous bob.
+        assertEquals(SuiteDuGeste.AUTRE_COMPTE, faire { moteur.retirerTout(compte) })
+        assertEquals(SuiteDuGeste.AUTRE_COMPTE, retirer())
+        assertEquals(SuiteDuGeste.AUTRE_COMPTE, faire { moteur.reessayer(compte, "t1") })
+        assertEquals(SuiteDuGeste.AUTRE_COMPTE, faire { moteur.continuerSurMobiles(compte) })
+        assertEquals(2, pistes().size)
+
+        changerDeCompte("alice")
         assertEquals(SuiteDuGeste.FAIT, faire { moteur.retirerTout(compte) })
 
         assertEquals(EtatHorsLigne.Pret(emptyList(), emptyList()), etat())

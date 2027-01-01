@@ -1,0 +1,293 @@
+package app.waveflow.ui.horsligne
+
+import app.waveflow.R
+import app.waveflow.data.local.EtatDePiste
+import app.waveflow.data.local.SorteDeGeste
+import app.waveflow.data.local.etatLu
+import app.waveflow.data.remote.Liaison
+import app.waveflow.horsligne.BancHorsLigne
+import app.waveflow.horsligne.Geste
+import app.waveflow.horsligne.LimiteDePlace
+import app.waveflow.horsligne.reseauPermis
+import app.waveflow.playback.ReseauDuMoment
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Ce que les écrans demandent au moteur, le vrai, et ce qu'ils en lisent (HL3b de `docs/hors-ligne.md`). */
+@RunWith(RobolectricTestRunner::class)
+internal class HorsLigneViewModelTest : BancHorsLigne() {
+
+    private val ouvert = MutableStateFlow<String?>(null)
+    private val reseau = MutableStateFlow(ReseauDuMoment.LIBRE)
+    private val ecran = CoroutineScope(Job() + Dispatchers.Main)
+    private val avis = CopyOnWriteArrayList<Int>()
+    private val demandes = CopyOnWriteArrayList<Unit>()
+    private lateinit var viewModel: HorsLigneViewModel
+
+    /** Un écran qui regarde tout, comme la racine de l'application. */
+    private fun ouvrirLEcran() {
+        ouvert.value = compte
+        viewModel = HorsLigneViewModel(moteur, ouvert, reseau) { null }
+        listOf(viewModel.vue, viewModel.conditions, viewModel.poids, viewModel.accord, viewModel.avertissement)
+            .forEach { etat -> ecran.launch { etat.collect {} } }
+        ecran.launch { viewModel.avis.collect { avis += it } }
+        ecran.launch { viewModel.notificationsADemander.collect { demandes += it } }
+        attendre("la première lecture") { viewModel.vue.value.connue }
+    }
+
+    @After
+    fun fermerLEcran() = ecran.cancel()
+
+    private val album = Geste(SorteDeGeste.ALBUM, "a1", "Jazz", "Aurore")
+    private val vue get() = viewModel.vue.value
+
+    /** Le réseau facturé, pour le moteur comme pour l'écran. */
+    private fun surLesMobiles() {
+        droit.regle = { piste -> moteur.commandes?.let { reseauPermis(piste, it, Liaison.FACTUREE) } == true }
+        reseau.value = ReseauDuMoment.MOBILE
+    }
+
+    // Ouvrir ne coûte rien
+
+    @Test
+    fun `ouvrir les ecrans ne cree aucune base`() {
+        demarrer()
+        ouvrirLEcran()
+        attendre("le poids") { viewModel.poids.value != null }
+
+        assertFalse(baseDesFiches.exists())
+        assertEquals(LimiteDePlace.PAR_DEFAUT, viewModel.conditions.value.commandes.limite)
+    }
+
+    @Test
+    fun `la limite se regle avant d'avoir rien garde`() {
+        demarrer()
+        ouvrirLEcran()
+
+        viewModel.limiter(null)
+
+        attendre("la limite levée") { viewModel.conditions.value.commandes.limite == null }
+        assertTrue(baseDesFiches.exists())
+    }
+
+    // La permission de notifier (HO19)
+
+    @Test
+    fun `la permission se demande apres le premier geste, et une seule fois`() {
+        listOf("t1", "t2").forEach { serveur.poser(it) }
+        demarrer()
+        ouvrirLEcran()
+        assertTrue(demandes.isEmpty())
+
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("la demande") { demandes.size == 1 }
+        viewModel.garder(compte, Geste(SorteDeGeste.PISTE, "t2", "Titre", null), listOf("t2"))
+        attendre("les deux gestes") { vue.gestes.size == 2 }
+        // Le geste suivant ne finit qu'après la demande du précédent.
+        viewModel.mettreEnPause(true)
+        attendre("la pause") { viewModel.conditions.value.commandes.pause }
+
+        assertEquals(1, demandes.size)
+    }
+
+    @Test
+    fun `un geste refuse ne demande pas la permission`() {
+        demarrer()
+        ouvrirLEcran()
+
+        viewModel.garder(autreCompte, Geste(SorteDeGeste.PISTE, "t1", "Titre", null), listOf("t1"))
+        attendre("l'avis") { avis.isNotEmpty() }
+
+        assertEquals(listOf(R.string.hl_autre_compte), avis.toList())
+        assertTrue(demandes.isEmpty())
+        assertFalse(baseDesFiches.exists())
+    }
+
+    // Ce qui ne tient pas (HO17)
+
+    @Test
+    fun `un album qui ne tient pas previent, et ne se garde qu'apres`() {
+        serveur.poser("t1", taille = 50_000)
+        libres = LimiteDePlace.LIBRE_AU_MOINS + 10_000
+        demarrer()
+        ouvrirLEcran()
+
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("l'avertissement") { viewModel.avertissement.value != null }
+
+        val avertissement = viewModel.avertissement.value!!
+        assertEquals(Manque(50_000, 10_000, parLaLimite = false), avertissement.manque)
+        assertFalse(baseDesFiches.exists())
+
+        viewModel.garderQuandMeme(avertissement)
+        attendre("le geste") { vue.geste(SorteDeGeste.ALBUM, "a1") != null }
+        assertNull(viewModel.avertissement.value)
+    }
+
+    @Test
+    fun `renoncer ne garde rien`() {
+        serveur.poser("t1", taille = 50_000)
+        libres = LimiteDePlace.LIBRE_AU_MOINS
+        demarrer()
+        ouvrirLEcran()
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("l'avertissement") { viewModel.avertissement.value != null }
+
+        viewModel.renoncer()
+        attendre("la fermeture") { viewModel.avertissement.value == null }
+
+        assertFalse(baseDesFiches.exists())
+    }
+
+    @Test
+    fun `une taille que le serveur ne donne pas n'empeche pas de garder`() {
+        serveur.poser("t1")
+        serveur.avant = { MockResponse().setResponseCode(500) }
+        demarrer()
+        ouvrirLEcran()
+
+        viewModel.garder(compte, album, listOf("t1"))
+
+        attendre("le geste") { vue.geste(SorteDeGeste.ALBUM, "a1") != null }
+        attendre("la fin du calcul") { viewModel.enPreparation.value.isEmpty() }
+    }
+
+    @Test
+    fun `l'avertissement d'un compte ne se montre pas sous un autre`() {
+        serveur.poser("t1", taille = 50_000)
+        libres = LimiteDePlace.LIBRE_AU_MOINS
+        demarrer()
+        ouvrirLEcran()
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("l'avertissement") { viewModel.avertissement.value != null }
+
+        ouvert.value = autreCompte
+
+        attendre("la fermeture") { viewModel.avertissement.value == null }
+    }
+
+    // Les données mobiles (HO15)
+
+    @Test
+    fun `l'accord dit son volume, et ne vaut que pour ce qui attend`() {
+        serveur.poser("t1", taille = 30_000)
+        serveur.poser("t2", taille = 30_000)
+        demarrer()
+        ouvrirLEcran()
+        surLesMobiles()
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("l'attente") { vue.piste("t1").etat == EtatDePiste.EN_ATTENTE }
+
+        viewModel.demanderLAccord(compte)
+        attendre("le volume") { viewModel.accord.value?.octets != null }
+        val accord = viewModel.accord.value!!
+        assertEquals(AccordADonner(compte, ReseauDuMoment.MOBILE, titres = 1, octets = 30_000), accord)
+
+        viewModel.donnerLAccord(accord)
+        attendre("t1 gardée") { vue.piste("t1").etat == EtatDePiste.GARDEE }
+        viewModel.garder(compte, Geste(SorteDeGeste.PISTE, "t2", "Titre", null), listOf("t2"))
+        attendre("t2 en attente") { vue.piste("t2").etat == EtatDePiste.EN_ATTENTE }
+        faire { moteur.faireLePoint() }
+
+        assertEquals(EtatDePiste.EN_ATTENTE, piste("t2").etatLu)
+        assertFalse(piste("t2").accordMobile)
+    }
+
+    @Test
+    fun `l'accord tombe avec le Wi-Fi revenu, et ne se redemande pas seul`() {
+        serveur.poser("t1")
+        demarrer()
+        ouvrirLEcran()
+        droit.regle = { false }
+        reseau.value = ReseauDuMoment.MOBILE
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("l'attente") { vue.piste("t1").etat == EtatDePiste.EN_ATTENTE }
+        viewModel.demanderLAccord(compte)
+        attendre("la question") { viewModel.accord.value != null }
+
+        reseau.value = ReseauDuMoment.LIBRE
+        attendre("sa fermeture") { viewModel.accord.value == null }
+        reseau.value = ReseauDuMoment.MOBILE
+        attendre("le réseau mobile revenu") { viewModel.conditions.value.reseau == ReseauDuMoment.MOBILE }
+        laisserPasser()
+
+        assertNull(viewModel.accord.value)
+    }
+
+    // Les comptes (HO32, HO35)
+
+    @Test
+    fun `sous un autre compte, rien du premier ne se montre ni ne se retire`() {
+        serveur.poser("t1")
+        demarrer()
+        ouvrirLEcran()
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("t1 gardée") { vue.piste("t1").etat == EtatDePiste.GARDEE }
+
+        changerDeCompte("bob")
+        // La page montrait encore le premier compte quand le second s'est ouvert.
+        viewModel.retirerTout(compte)
+        attendre("le refus") { avis.isNotEmpty() }
+        ouvert.value = autreCompte
+        attendre("l'autre compte") { vue.compte == autreCompte && vue.connue }
+
+        assertEquals(listOf(R.string.hl_autre_compte), avis.toList())
+        assertTrue(vue.gestes.isEmpty())
+        assertEquals(EtatDePiste.GARDEE, piste("t1").etatLu)
+        attendre("sa place") { viewModel.poids.value?.desAutresQue(autreCompte) == 40_000L }
+    }
+
+    @Test
+    fun `l'avis d'un acces retire attend son compte`() {
+        serveur.poser("t1")
+        demarrer()
+        ouvrirLEcran()
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("t1 gardée") { vue.piste("t1").etat == EtatDePiste.GARDEE }
+        faire { moteur.garderLesBibliotheques(compte, emptySet(), mapOf("b1" to "Jazz")) }
+
+        ouvert.value = autreCompte
+        assertNull(faire { viewModel.retraitADire.first() })
+        ouvert.value = compte
+        val retrait = faire { viewModel.retraitADire.first { it != null } }!!
+
+        assertEquals("Jazz" to 1, retrait.bibliotheque to retrait.titres)
+        viewModel.retraitDit(retrait)
+        attendre("l'avis dit") { runBlocking { moteur.retraitsADire(compte).first() }.isEmpty() }
+    }
+
+    // Serveur éteint, application relancée (HO39)
+
+    @Test
+    fun `relancee serveur eteint, la page lit l'album garde, ses titres et sa taille`() {
+        listOf("t1", "t2").forEach { serveur.poser(it) }
+        demarrer()
+        garder("t2", "t1")
+        attendreGardees("t1", "t2")
+        redemarrer { serveur.web.shutdown() }
+
+        ouvrirLEcran()
+
+        val album = vue.albumGarde("a1") { null }!!
+        assertEquals("Album", album.album.title)
+        assertEquals(listOf("Titre t2", "Titre t1"), album.songs.map { it.title })
+        assertEquals(80_000L, vue.bilan(vue.toutes).octets)
+        attendre("le poids") { viewModel.poids.value?.de(compte) == 80_000L }
+    }
+}

@@ -33,6 +33,7 @@ import app.waveflow.ui.perso.PersoDeLEntite
 import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +84,7 @@ class RemoteCollectionScreensTest {
         state: AlbumDetailState,
         nowPlaying: String? = null,
         session: SessionStatus = SessionStatus.Connected,
+        garde: RemoteAlbumDetail? = null,
         onLoad: () -> Unit = {},
     ) {
         WaveFlowTheme(theme = ThemeChoice.Dark) {
@@ -101,6 +103,7 @@ class RemoteCollectionScreensTest {
                     demandes++
                     onLoad()
                 },
+                garde = garde,
             )
         }
     }
@@ -174,6 +177,19 @@ class RemoteCollectionScreensTest {
 
         compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Morceau courant"))
             .assert(hasText("Ciel Bas"))
+    }
+
+    @Test
+    fun `un album garde se montre et se joue quand le serveur ne repond pas`() {
+        compose.setContent {
+            Album("album-1", AlbumDetailState("album-1", errorMessage = "Serveur injoignable."), garde = nuit)
+        }
+
+        assertFalse(contient("Serveur injoignable."))
+        compose.onNodeWithText("Ciel Bas").performClick()
+
+        assertEquals(songs, file)
+        assertEquals("b", lancee?.id)
     }
 
     @Test

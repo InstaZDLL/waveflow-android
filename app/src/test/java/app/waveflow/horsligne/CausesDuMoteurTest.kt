@@ -142,7 +142,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         garder("t1")
         reprise()
 
-        assertTrue(faire { moteur.continuerSurMobiles(compte) })
+        assertEquals(SuiteDuGeste.FAIT, faire { moteur.continuerSurMobiles(compte) })
         attendreGardees("t1")
         garder("t2", cible = "a2")
         reprise()

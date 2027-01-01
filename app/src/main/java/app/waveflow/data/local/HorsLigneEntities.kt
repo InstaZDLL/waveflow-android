@@ -303,6 +303,9 @@ data class MarqueEntity(
          * à relire. Tant qu'elle manque, aucun fichier ne s'efface (HO11).
          */
         const val RECONSTRUCTION_FINIE = "reconstruction_finie"
+
+        /** La permission de notifier a été demandée, au premier geste (HO19). */
+        const val NOTIFICATIONS_DEMANDEES = "notifications_demandees"
     }
 }
 

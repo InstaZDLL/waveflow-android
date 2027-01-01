@@ -24,11 +24,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.R
 import app.waveflow.model.AppPreferences
 import app.waveflow.model.ThemeChoice
 import app.waveflow.ui.theme.WaveFlowTheme
@@ -47,6 +49,8 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * C'est une page de Sonic Editorial : une flèche de retour ([onBack]), puis
  * « Réglages » en grand et les sections. La page porte son en-tête, et la
  * barre de l'application ne s'y dessine pas (`SONIC_PAGE_ROUTES`).
+ *
+ * @param musiqueGardee `null` sans compte ni musique gardée : rien à montrer.
  */
 @Composable
 fun SettingsScreen(
@@ -60,6 +64,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onSonChange: (GesteSon) -> Unit = {},
     bottomPadding: Dp = 0.dp,
+    musiqueGardee: LigneDeLaMusiqueGardee? = null,
 ) {
     Column(modifier.fillMaxSize()) {
         // Le retour reste en haut pendant qu'on fait défiler : c'est la sortie
@@ -98,6 +103,9 @@ fun SettingsScreen(
                 summary = serverSummary ?: "Écouter la bibliothèque d'un serveur WaveFlow",
                 onClick = onOpenServer,
             )
+            musiqueGardee?.let {
+                SettingsRow(title = stringResource(R.string.hl_titre_de_la_page), summary = it.resume, it.onOuvrir)
+            }
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
@@ -106,6 +114,9 @@ fun SettingsScreen(
         }
     }
 }
+
+/** « Musique gardée », sous le serveur : sa taille, et ce qui l'ouvre (HO39 de `docs/hors-ligne.md`). */
+class LigneDeLaMusiqueGardee(val resume: String, val onOuvrir: () -> Unit)
 
 /**
  * La rangée du retour, à la place de la barre de l'application : 48 dp, la

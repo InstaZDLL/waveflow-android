@@ -253,20 +253,17 @@ class MoteurHorsLigne(
      * Défait un geste. Les pistes que plus aucun autre ne demande quittent la
      * base, puis leurs octets s'effacent : un processus tué entre les deux
      * laisse des fichiers sans fiche, que le démarrage suivant efface (HO11).
+     *
+     * Le compte se compare comme dans [garder] : rien ne s'efface d'un compte
+     * qui n'est plus ouvert, hors de ses propres gestes ([effacerLeCompte],
+     * [effacerLesAutresComptes]).
      */
     suspend fun retirer(compte: String, sorte: SorteDeGeste, cible: String): SuiteDuGeste =
-        sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
-            val prete = when (ouverture.value) {
-                Ouverture.Vide -> return@sousLeVerrou SuiteDuGeste.FAIT
-                else -> ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
-            }
-            oublier(prete, prete.dao.retirer(compte, sorte.name, cible))
-            SuiteDuGeste.FAIT
-        }
+        effacerSi({ it == compte }) { oublier(it, it.dao.retirer(compte, sorte.name, cible)) }
 
     /** Défait tous les gestes de [compte], comme [retirer] : « Tout retirer » (HO36). */
     suspend fun retirerTout(compte: String): SuiteDuGeste =
-        effacerSiElleExiste { oublier(it, it.dao.retirerTout(compte)) }
+        effacerSi({ it == compte }) { oublier(it, it.dao.retirerTout(compte)) }
 
     /**
      * Efface ce que gardent les autres comptes que [ouvert] : « Autres comptes »
@@ -275,23 +272,26 @@ class MoteurHorsLigne(
      *
      * @param ouvert le compte que l'écran montrait ; `null` sans session.
      */
-    suspend fun effacerLesAutresComptes(ouvert: String?): SuiteDuGeste {
-        var change = false
-        val suite = effacerSiElleExiste { prete ->
-            change = session.designee()?.compte != ouvert
-            if (change) return@effacerSiElleExiste
-            val autres = prete.dao.toutes().map { it.compte }.distinct() - setOfNotNull(ouvert)
-            oublier(prete, autres.flatMap { prete.dao.effacerLeCompte(it) })
-        }
-        return if (change) SuiteDuGeste.AUTRE_COMPTE else suite
+    suspend fun effacerLesAutresComptes(ouvert: String?): SuiteDuGeste = effacerSi({ it == ouvert }) { prete ->
+        val autres = prete.dao.toutes().map { it.compte }.distinct() - setOfNotNull(ouvert)
+        oublier(prete, autres.flatMap { prete.dao.effacerLeCompte(it) })
     }
 
-    private suspend fun effacerSiElleExiste(geste: suspend (Ouverture.Prete) -> Unit): SuiteDuGeste = try {
-        siElleExiste("Musique gardée non effacée", geste)
-        SuiteDuGeste.FAIT
-    } catch (_: IOException) {
-        // Déjà journalisée.
-        SuiteDuGeste.INDISPONIBLE
+    /** @param bonCompte dit, sous [verrou], si le compte de la session est celui que visait le geste. */
+    private suspend fun effacerSi(
+        bonCompte: (ouvert: String?) -> Boolean,
+        geste: suspend (Ouverture.Prete) -> Unit,
+    ): SuiteDuGeste {
+        var suite = SuiteDuGeste.FAIT
+        try {
+            siElleExiste("Musique gardée non effacée") { prete ->
+                if (bonCompte(session.designee()?.compte)) geste(prete) else suite = SuiteDuGeste.AUTRE_COMPTE
+            }
+        } catch (_: IOException) {
+            // Déjà journalisée.
+            suite = SuiteDuGeste.INDISPONIBLE
+        }
+        return suite
     }
 
     /**
@@ -316,17 +316,40 @@ class MoteurHorsLigne(
             val pistes = ouverte.dao.toutes()
             val place = mesurerLaPlace(ouverte)
             withContext(Dispatchers.IO) {
-                Poids(
-                    place,
-                    pistes.groupBy {
-                        it.compte
-                    }.mapValues { (_, siennes) -> siennes.sumOf { recus(ouverte, it) } },
-                )
+                val parCompte = pistes.groupBy { it.compte }
+                Poids(place, parCompte.mapValues { (_, siennes) -> siennes.sumOf { recus(ouverte, it) } })
             }
         } catch (panne: SQLiteException) {
             Log.w(TAG, "Place prise illisible", panne)
             null
         }
+    }
+
+    /**
+     * Ce que pèse chacune de [pistes] sur le serveur, demandé maintenant ;
+     * celles qu'il ne rend pas y manquent. Ne retient rien.
+     *
+     * @return `null` s'il ne répond pas, ou si [compte] n'est plus ouvert.
+     */
+    suspend fun peserSurLeServeur(compte: String, pistes: Collection<String>): Map<String, Long>? = try {
+        pistes.distinct().chunked(FICHES_PAR_LECTURE).fold(emptyMap()) { poids, lot ->
+            poids + serveur.versions(compte, lot).mapValues { it.value.taille }
+        }
+    } catch (panne: IOException) {
+        Log.w(TAG, "Taille à garder inconnue", panne)
+        null
+    } catch (refus: RefusDeTelechargement) {
+        Log.w(TAG, "Taille à garder inconnue", refus)
+        null
+    }
+
+    /**
+     * Vrai une seule fois, après le premier geste : c'est le moment de demander
+     * la permission de notifier (HO19).
+     */
+    suspend fun notificationsADemander(): Boolean = sousLeVerrou(siImpossible = false) {
+        val prete = ouverture.value as? Ouverture.Prete ?: return@sousLeVerrou false
+        prete.dao.marquer(MarqueEntity(MarqueEntity.NOTIFICATIONS_DEMANDEES)) >= 0
     }
 
     /** Les octets de [piste] déjà sur le téléphone. */
@@ -338,6 +361,7 @@ class MoteurHorsLigne(
     /** Remet en attente une piste en échec : « Réessayer » (HO22). */
     suspend fun reessayer(compte: String, piste: String): SuiteDuGeste =
         sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
+            if (session.designee()?.compte != compte) return@sousLeVerrou SuiteDuGeste.AUTRE_COMPTE
             val prete = ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
             prete.dao.pistesDe(compte, piste).filter { it.etatLu == EtatDePiste.ECHEC }.forEach {
                 prete.dao.modifier(it.copy(etat = EtatDePiste.EN_ATTENTE.name, cause = null, essais = 0))
@@ -378,12 +402,14 @@ class MoteurHorsLigne(
      * « Continuer sur les données mobiles » : vaut pour ce que [compte] a en
      * attente à ce moment, pas pour la suite (HO15).
      */
-    suspend fun continuerSurMobiles(compte: String): Boolean = sousLeVerrou(siImpossible = false) {
-        val prete = ouvrir() ?: return@sousLeVerrou false
-        prete.dao.accorderLesMobiles(compte)
-        reveiller()
-        true
-    }
+    suspend fun continuerSurMobiles(compte: String): SuiteDuGeste =
+        sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
+            if (session.designee()?.compte != compte) return@sousLeVerrou SuiteDuGeste.AUTRE_COMPTE
+            val prete = ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
+            prete.dao.accorderLesMobiles(compte)
+            reveiller()
+            SuiteDuGeste.FAIT
+        }
 
     private suspend fun commander(changer: (Commandes) -> Commandes): Boolean = sousLeVerrou(siImpossible = false) {
         val prete = ouvrir() ?: return@sousLeVerrou false
