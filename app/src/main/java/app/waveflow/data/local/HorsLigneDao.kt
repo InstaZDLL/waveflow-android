@@ -242,6 +242,15 @@ interface HorsLigneDao {
     )
     suspend fun complementsAccordes(compte: String): Int
 
+    /** Retire l'accord des pistes qui ont tout reçu : il ne valait que pour cela (HO15). */
+    @Query(
+        """
+        UPDATE pistes_gardees SET accord_mobile = 0
+        WHERE etat = 'GARDEE' AND accord_mobile = 1 AND NOT $UN_COMPLEMENT_MANQUE
+        """,
+    )
+    suspend fun retirerLesAccordsHonores()
+
     @Query("SELECT * FROM complements WHERE compte = :compte AND sorte = :sorte AND cible = :cible")
     suspend fun complement(compte: String, sorte: String, cible: String): ComplementEntity?
 

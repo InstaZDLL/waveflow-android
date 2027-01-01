@@ -20,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSystemClock
+import java.io.File
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -399,6 +400,30 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         sur(baseDesFiches) { execSQL("UPDATE pistes_gardees SET accord_mobile = 0") }
         faire { moteur.continuerSurMobiles(compte) }
         assertFalse(piste("t1").accordMobile)
+    }
+
+    @Test
+    fun `une pochette perdue au demarrage ne se redemande pas sur les donnees mobiles`() {
+        serveur.poser("t1")
+        serveur.pochettes["image"] = ByteArray(1_000) { 1 }
+        relancer(sur = Liaison.FACTUREE)
+        garder("t1")
+        faire { moteur.continuerSurMobiles(compte) }
+        attendreGardees("t1")
+        attendre("rien ne reste") { moteur.activite.value.suite == null }
+        val demandes = serveur.complements.toList()
+        assertTrue(demandes.toString(), "pochette image" in demandes)
+
+        arreter()
+        enVie = false
+        val images = File(context.noBackupFilesDir, "hors-ligne-pochettes").walkTopDown().filter { it.isFile }.toList()
+        assertEquals(1, images.size)
+        assertTrue(images.single().delete())
+        relancer()
+        reprise()
+
+        assertEquals(Suite(surMobiles = false), moteur.activite.value.suite)
+        assertEquals(demandes, serveur.complements.toList())
     }
 
     @Test
