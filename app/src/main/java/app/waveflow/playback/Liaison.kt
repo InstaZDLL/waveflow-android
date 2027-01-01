@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import app.waveflow.data.remote.EtatDeLiaison
 import app.waveflow.data.remote.Liaison
+import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.SuiviDuReseau
 import app.waveflow.model.StreamNetwork
 import kotlinx.coroutines.channels.awaitClose
@@ -14,6 +15,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.SocketException
 
 /**
  * Vrai si le réseau actif n'est pas facturé au volume : Wi-Fi ou Ethernet
@@ -22,7 +26,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  * Faux quand on ne peut pas le savoir — aucun réseau, ou l'accès à son état
  * refusé : dans le doute, on ne dépense pas le forfait de l'utilisateur.
  *
- * La seule lecture du réseau de l'application : le repli sur l'original (R22 de
+ * La seule lecture de ce que coûte le réseau : le repli sur l'original (R22 de
  * `docs/deplacement-dans-un-transcodage.md`) et la qualité automatique (Q2 de
  * `docs/qualite-automatique.md`) en décident de la même façon.
  */
@@ -36,6 +40,62 @@ internal fun Context.surLiaisonNonFacturee(): Boolean {
         null
     }
     return capacites.nonFacturee()
+}
+
+/**
+ * Vrai si rien ne peut joindre [adresse] parce que le téléphone n'a aucun
+ * réseau, VPN mis à part : l'interface d'un VPN reste debout en mode avion,
+ * Android la dit même vérifiée, et chaque connexion y attend son délai
+ * (HO28 de `docs/hors-ligne.md`).
+ *
+ * Un réseau sans Internet compte : le serveur peut être sur le Wi-Fi de la
+ * maison. Au moindre doute — service absent, droit refusé, réseau dont on ne
+ * lit pas les capacités —, le réseau est là. De même pour un serveur sur le
+ * téléphone lui-même, ou derrière son partage de connexion, qu'Android ne
+ * compte pas parmi ses réseaux.
+ *
+ * @param adresse celle du serveur, telle que la session la garde ; `null` sans
+ *   session, et la demande dira elle-même ce qui manque.
+ */
+internal fun Context.aucunReseauVers(
+    adresse: String?,
+    partage: () -> Boolean = ::unPartageEstOuvert,
+): Boolean = adresse != null && !unReseauPhysique() && !estCeTelephone(adresse) && !partage()
+
+/**
+ * La liste entière, et non un rappel : celui-ci ne dit rien quand il n'y a aucun
+ * réseau, ce qui ne se distingue pas d'une réponse qui tarde.
+ */
+@Suppress("DEPRECATION") // Voir au-dessus : `registerNetworkCallback` ne remplace pas cette lecture.
+private fun Context.unReseauPhysique(): Boolean {
+    val connectivite = getSystemService(ConnectivityManager::class.java) ?: return true
+    return try {
+        connectivite.allNetworks.any { reseau ->
+            val capacites = connectivite.getNetworkCapabilities(reseau) ?: return@any true
+            capacites.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capacites.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        }
+    } catch (_: SecurityException) {
+        true
+    }
+}
+
+private fun estCeTelephone(adresse: String): Boolean {
+    val hote = runCatching { ServerHttp.parseBase(adresse).host }.getOrNull() ?: return true
+    return hote == "localhost" || hote == "::1" || hote.startsWith("127.")
+}
+
+/**
+ * Vrai si le téléphone tient lui-même un réseau local, point d'accès ou partage
+ * USB : une interface debout, ni bouclage ni tunnel, sous une adresse privée.
+ */
+private fun unPartageEstOuvert(): Boolean = try {
+    NetworkInterface.getNetworkInterfaces().asSequence().any { carte ->
+        carte.isUp && !carte.isLoopback && !carte.isPointToPoint &&
+            carte.inetAddresses.asSequence().any { it is Inet4Address && it.isSiteLocalAddress }
+    }
+} catch (_: SocketException) {
+    true
 }
 
 private fun NetworkCapabilities?.nonFacturee(): Boolean =

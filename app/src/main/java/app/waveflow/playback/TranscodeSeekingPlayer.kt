@@ -434,19 +434,12 @@ internal class TranscodeSeekingPlayer(
             ?.let(::renderingOfRemoteUri)
             ?: return false
 
-        // Un saut en attente dit où l'utilisateur veut être : il l'emporte sur
-        // la position du flux refusé.
-        val position = sautEnAttente?.takeIf { it.fenetre == fenetre.uid }?.cibleMs
-            ?: logicalPositionMs(
-                streamPositionMs = player.currentPosition,
-                offsetMs = decalages[fenetre.uid] ?: 0L,
-                durationMs = item.mediaMetadata.durationMs ?: C.TIME_UNSET,
-            )
+        val position = positionDeReprise(fenetre)
         annulerSautEnAttente()
 
         val original = remplacerPar(index, fenetre, item.withRendering(StreamRendering.ORIGINAL))
         rendusAvantRepli[original] = rendu
-        player.seekTo(index, position.coerceAtLeast(0L))
+        player.seekTo(index, position)
         player.prepare()
         return true
     }
@@ -468,12 +461,7 @@ internal class TranscodeSeekingPlayer(
         val fenetre = transcodageCourant() ?: return false
         val item = fenetre.mediaItem
 
-        val position = sautEnAttente?.takeIf { it.fenetre == fenetre.uid }?.cibleMs
-            ?: logicalPositionMs(
-                streamPositionMs = player.currentPosition,
-                offsetMs = decalages[fenetre.uid] ?: 0L,
-                durationMs = item.mediaMetadata.durationMs ?: C.TIME_UNSET,
-            ).coerceAtLeast(0L)
+        val position = positionDeReprise(fenetre)
         if (!compterLaReprise(fenetre, position)) return false
 
         // R28 : le saut est pris en charge par la reprise. Le remplacement
@@ -485,6 +473,61 @@ internal class TranscodeSeekingPlayer(
         player.prepare()
         return true
     }
+
+    /**
+     * Fait reprendre la piste courante depuis [item], la même piste jouée
+     * d'ailleurs : du serveur quand sa copie gardée ne se lit pas, de sa copie
+     * quand le serveur ne répond plus (HO25 et HO28 de `docs/hors-ligne.md`).
+     *
+     * Même identité, même position logique ou cible d'un saut en attente. Un
+     * transcodage repart par un décalage (R7), tout le reste se déplace
+     * nativement. Le lecteur, arrêté sur son erreur, est préparé de nouveau ; il
+     * reprend s'il jouait.
+     */
+    fun changerDeSource(item: MediaItem) {
+        val index = player.currentMediaItemIndex
+        val timeline = player.currentTimeline
+        if (index == C.INDEX_UNSET || index >= timeline.windowCount) return
+        val fenetre = timeline.getWindow(index, Timeline.Window())
+        val position = positionDeReprise(fenetre)
+        annulerSautEnAttente()
+
+        if (item.isRemoteTranscode() && position > 0L) {
+            val decalage = bornerAuMorceau(position, item)
+            remplacerPar(index, fenetre, item.withStreamOffset(decalage))
+            sautAnnonce = SautAnnonce(decalage)
+        } else {
+            remplacerPar(index, fenetre, item)
+            player.seekTo(index, position)
+        }
+        player.prepare()
+    }
+
+    /**
+     * Passe au début de la piste [index] après une panne qui a arrêté le lecteur
+     * (HO28 de `docs/hors-ligne.md`), comme un saut de l'utilisateur : ce qui
+     * attendait dans la piste quittée n'a plus cours.
+     */
+    fun passerA(index: Int) {
+        annulerSautEnAttente()
+        reprises = null
+        allerA(index, C.TIME_UNSET)
+    }
+
+    /**
+     * Où reprendre cette piste, la courante : la position logique, ou la cible
+     * d'un saut en attente, qui dit où l'utilisateur veut être et l'emporte sur
+     * la position du flux arrêté. Hors transcodage, celle du lecteur est la
+     * vraie : la durée du catalogue, parfois fausse, ne la borne pas.
+     */
+    private fun positionDeReprise(fenetre: Timeline.Window): Long =
+        sautEnAttente?.takeIf { it.fenetre == fenetre.uid }?.cibleMs
+            ?: player.currentPosition.takeIf { !fenetre.mediaItem.isRemoteTranscode() }?.coerceAtLeast(0L)
+            ?: logicalPositionMs(
+                streamPositionMs = player.currentPosition,
+                offsetMs = decalages[fenetre.uid] ?: 0L,
+                durationMs = fenetre.mediaItem.mediaMetadata.durationMs ?: C.TIME_UNSET,
+            ).coerceAtLeast(0L)
 
     /** La fenêtre courante du lecteur enveloppé, si c'est un transcodage du serveur (R26). */
     private fun transcodageCourant(): Timeline.Window? {

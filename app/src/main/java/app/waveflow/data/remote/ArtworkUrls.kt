@@ -43,7 +43,11 @@ class ArtworkUrls(private val serverUrl: String, private val http: ServerHttp) {
         }.getOrNull()
     }
 
-    private companion object {
-        const val PATH = "api/v2/artwork"
+    /** L'empreinte que [adresse] désigne, si [forHash] l'a bâtie pour ce serveur ; `null` sinon. */
+    fun empreinteDe(adresse: Uri): String? = adresse.lastPathSegment?.takeIf { forHash(it) == adresse }
+
+    companion object {
+        /** Le chemin des pochettes, sans barre en tête ; l'empreinte le suit. */
+        internal const val PATH = "api/v2/artwork"
     }
 }

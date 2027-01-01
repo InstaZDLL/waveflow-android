@@ -36,12 +36,25 @@ class HorsLigneDatabaseTest {
      */
     @Test
     fun `une base batie sur le schema exporte s'ouvre avec ses lignes`() = runTest {
-        batir(version = 1)
+        batir(version = 2)
 
         val piste = base().horsLigneDao().toutes().single()
 
         assertEquals("t1", piste.pisteId)
         assertEquals(null, piste.fiche)
+    }
+
+    @Test
+    fun `la migration vers les pochettes et les paroles garde les pistes`() = runTest {
+        // Room compare le schéma obtenu à celui qu'il attend, à l'ouverture.
+        batir(version = 1)
+
+        val dao = base().horsLigneDao()
+
+        assertEquals("t1", dao.toutes().single().pisteId)
+        val paroles = ComplementEntity(COMPTE, SorteDeComplement.PAROLES.name, "t1", EtatDeComplement.ABSENT.name)
+        dao.rangerComplement(paroles)
+        assertEquals(paroles, dao.complement(COMPTE, SorteDeComplement.PAROLES.name, "t1"))
     }
 
     @Test

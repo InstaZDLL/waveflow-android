@@ -114,6 +114,51 @@ data class PisteGardeeEntity(
     val fiche: FicheGardee? = null,
 )
 
+/** Une copie entière, réduite à ce que la lecture en demande. */
+data class CopieEntiere(
+    @ColumnInfo(name = "piste_id")
+    val pisteId: String,
+    val cle: String,
+)
+
+/**
+ * Une pochette ou des paroles gardées avec les pistes de [compte] (HO27). Sans
+ * ligne, rien n'a encore été demandé.
+ *
+ * @property sorte le nom d'une [SorteDeComplement].
+ * @property cible l'empreinte de la pochette, qui sert à tout un album, ou
+ *   l'identifiant de la piste pour des paroles.
+ * @property etat le nom d'un [EtatDeComplement].
+ * @property essais les échecs comptés.
+ * @property contenu les paroles ; une pochette est un fichier.
+ */
+@Entity(tableName = "complements", primaryKeys = ["compte", "sorte", "cible"])
+data class ComplementEntity(
+    val compte: String,
+    val sorte: String,
+    val cible: String,
+    val etat: String,
+    val essais: Int = 0,
+    val contenu: String? = null,
+)
+
+/** Ce qui se garde avec une piste. Le nom s'écrit sur le disque : il ne se renomme pas. */
+enum class SorteDeComplement { POCHETTE, PAROLES }
+
+/** Où en est un complément. Le nom s'écrit sur le disque : il ne se renomme pas. */
+enum class EtatDeComplement {
+    GARDE,
+
+    /** Le serveur a répondu qu'il n'y en a pas. */
+    ABSENT,
+
+    /** Un essai a échoué ; un autre suivra, au prochain réveil. */
+    A_REPRENDRE,
+
+    /** Essayé trop de fois : la piste s'en passe. */
+    ABANDONNE,
+}
+
 /** Où en est une piste gardée. Le nom s'écrit sur le disque : il ne se renomme pas. */
 enum class EtatDePiste {
     /** À télécharger, dès que son tour vient et qu'elle en a le droit. */

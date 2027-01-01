@@ -324,6 +324,25 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun `les titres sautes hors ligne se disent une fois, avec leur nombre`() = runTest {
+        // HO28 de `docs/hors-ligne.md`.
+        val viewModel = playerViewModel()
+        val messages = mutableListOf<String>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.errors.collect { messages += it }
+        }
+
+        notices.announce(PlaybackNotice.TitresSautes(2))
+        notices.announce(PlaybackNotice.TitresSautes(1))
+
+        assertEquals(
+            listOf("2 titres sautés : pas gardés hors ligne.", "1 titre sauté : pas gardé hors ligne."),
+            messages,
+        )
+        job.cancel()
+    }
+
+    @Test
     fun `une panne qui dure ne se repete pas`() = runTest {
         // L'état est republié à chaque tic de position : sans quoi le message
         // reviendrait deux fois par seconde tant que la panne dure.

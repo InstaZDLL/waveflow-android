@@ -120,7 +120,7 @@ class TranscodeRefusalChainTest {
     private fun refus() = MockResponse().setResponseCode(429).setHeader("Retry-After", "1")
 
     private fun transcode(id: String = PISTE): MediaItem =
-        remoteSong(id = id, durationMs = DUREE_MS).toMediaItem().withRendering(StreamRendering("opus", 96))
+        remoteSong(id = id, durationMs = DUREE_MS).toMediaItem().depuisLeServeur(COMPTE, StreamRendering("opus", 96))
 
     private fun jouer() {
         lecteur.setMediaItems(listOf(transcode()))
@@ -493,6 +493,7 @@ class TranscodeRefusalChainTest {
     private companion object {
         const val DUREE_MS = 245_000L
         const val PISTE = "c07f8d98"
+        const val COMPTE = "0c0a"
         const val SEMENCE = 57
         const val TIMEOUT_S = 20L
         const val PAS_MS = 50L

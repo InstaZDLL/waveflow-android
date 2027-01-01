@@ -1,14 +1,17 @@
 package app.waveflow.data.remote
 
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -34,6 +37,7 @@ import kotlin.time.toJavaDuration
  */
 class ServerHttp(
     private val client: OkHttpClient = defaultClient(),
+    private val attenteDesEnTetes: Duration? = null,
 ) {
 
     /**
@@ -152,6 +156,25 @@ class ServerHttp(
         accessToken: String? = null,
     ): String = execute(serverUrl, path, accessToken, pathSegment, query) { get() }
 
+    /**
+     * Les octets d'une image, [auPlus] au plus.
+     *
+     * Une réponse qui ne se dit pas une image est refusée : un portail
+     * d'hôtel répond `200` avec sa page, qu'on garderait pour une pochette.
+     */
+    suspend fun image(
+        serverUrl: String,
+        path: String,
+        pathSegment: String,
+        accessToken: String,
+        auPlus: Long,
+    ): ByteArray = recevoir(serverUrl.toApiUrl(path, pathSegment, emptyMap()), serverUrl, accessToken, { get() }) {
+        if (it.body.contentType()?.type != "image") throw ServerException.Unexpected("Réponse sans image.")
+        val source = it.body.source()
+        if (source.request(auPlus + 1)) throw ServerException.Unexpected("Image trop lourde.")
+        source.readByteArray()
+    }
+
     private suspend fun execute(
         serverUrl: String,
         path: String,
@@ -159,9 +182,18 @@ class ServerHttp(
         pathSegment: String? = null,
         query: Map<String, String> = emptyMap(),
         method: Request.Builder.() -> Request.Builder,
-    ): String {
-        val url = serverUrl.toApiUrl(path, pathSegment, query)
+    ): String = recevoir(serverUrl.toApiUrl(path, pathSegment, query), serverUrl, accessToken, method) {
+        it.body.string()
+    }
 
+    /** @param lire lit une réponse réussie ; le corps se ferme après elle. */
+    private suspend fun <T> recevoir(
+        url: HttpUrl,
+        serverUrl: String,
+        accessToken: String?,
+        method: Request.Builder.() -> Request.Builder,
+        lire: (Response) -> T,
+    ): T {
         val request = Request.Builder()
             .url(url)
             .method()
@@ -172,8 +204,8 @@ class ServerHttp(
         // rester sous le dispatcher IO, au même titre que l'appel lui-même.
         return withContext(Dispatchers.IO) {
             try {
-                client.newCall(request).await().use {
-                    if (it.isSuccessful) it.body.string() else throw it.toException(serverUrl)
+                repondre(client.newCall(request)).use {
+                    if (it.isSuccessful) lire(it) else throw it.toException(serverUrl)
                 }
             } catch (broken: IOException) {
                 // Une coupure pendant la lecture du corps lève ici, et non dans
@@ -191,6 +223,24 @@ class ServerHttp(
                 )
             }
         }
+    }
+
+    /**
+     * La réponse de [appel], dès ses en-têtes. Passé [attenteDesEnTetes], l'appel
+     * s'abandonne sans attendre qu'il rende la main. Une réponse arrivée à cet
+     * instant même se prend : la jeter laisserait son corps ouvert.
+     */
+    private suspend fun repondre(appel: Call): Response {
+        if (attenteDesEnTetes == null) return appel.await()
+        var arrivee: Response? = null
+        try {
+            val _ = withTimeoutOrNull(attenteDesEnTetes) { arrivee = appel.await() }
+        } catch (abandon: CancellationException) {
+            // L'appelant est parti juste après la remise : `await` ne la ferme plus.
+            arrivee?.close()
+            throw abandon
+        }
+        return arrivee ?: throw ServerException.Unreachable("Le serveur ne répond pas.")
     }
 
     /**
@@ -365,6 +415,26 @@ class ServerHttp(
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .callTimeout(CALL_TIMEOUT)
             .build()
+
+        /**
+         * [http], pour un appel que quelqu'un attend : [attente] au plus jusqu'aux
+         * en-têtes, puis le même plafond pour l'appel entier.
+         *
+         * Il en faut deux. Le plafond d'OkHttp garde son code à un refus dont le
+         * corps se tait, mais ne court pas tant que l'appel attend sa place, et
+         * ne rend pas la main pendant la recherche d'un nom, qui ne s'interrompt
+         * pas. L'abandon, lui, perdrait ce code. Les deux courent ensemble, sauf
+         * derrière une file pleine : la borne est alors de deux fois [attente].
+         *
+         * Une file à part, parce qu'un appel abandonné garde sa place jusqu'à la
+         * fin de cette recherche. OkHttp n'en a que cinq par hôte : celles des
+         * autres écrans, prises avant le retour du réseau, retiendraient après
+         * lui un appel qui aboutirait. Les connexions restent partagées.
+         */
+        fun presse(http: ServerHttp, attente: Duration): ServerHttp = ServerHttp(
+            http.client.newBuilder().callTimeout(attente.toJavaDuration()).dispatcher(Dispatcher()).build(),
+            attenteDesEnTetes = attente,
+        )
 
         /**
          * Le client des pochettes, muni du même plafond que les appels d'API.

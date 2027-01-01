@@ -42,7 +42,8 @@ import java.util.concurrent.Executor
  * @param libraryRead se termine dès que l'arbre porte une bibliothèque lue ;
  *   une demande vocale l'attend (R11 de `docs/recherche-vocale.md`).
  */
-class BrowseCallback(
+@Suppress("LongParameterList") // Une dépendance par sujet, chacune remplaçable en test.
+class BrowseCallback internal constructor(
     private val tree: BrowseTree,
     private val rendering: () -> ListenableFuture<StreamRendering>,
     private val libraryRead: () -> ListenableFuture<*> = { Futures.immediateVoidFuture() },
@@ -52,6 +53,10 @@ class BrowseCallback(
     private val radios: RadiosDuServeur? = null,
     /** La station dont l'adresse est une liste, rendue jouable (D18). */
     private val resoudreLaListe: (MediaItem) -> ListenableFuture<MediaItem> = { Futures.immediateFuture(it) },
+    /** Le compte ouvert et ses copies gardées, dès qu'ils sont connus ([CopiesDuLecteur.aLEntree]). */
+    private val copies: () -> ListenableFuture<CopiesGardees> = { Futures.immediateFuture(CopiesGardees(null)) },
+    /** Les mêmes, relues sans attendre une fois [copies] terminé ([CopiesDuLecteur.aPresent]). */
+    private val copiesAPresent: () -> CopiesGardees = { Futures.getDone(copies()) },
 ) : MediaLibrarySession.Callback {
 
     /**
@@ -483,7 +488,9 @@ class BrowseCallback(
      *
      * Le rendu est lu **une fois pour toute la file**. Une file ne doit pas se
      * partager entre deux qualités parce que le réglage a changé pendant qu'on
-     * la traduisait.
+     * la traduisait. Le compte ouvert et ses copies gardées aussi (HO25 et HO35
+     * de `docs/hors-ligne.md`), que seule une file avec une piste du serveur
+     * attend.
      *
      * La réponse attend ce rendu s'il n'est pas encore connu — quelques
      * millisecondes au démarrage à froid, le temps de lire le fichier de
@@ -524,14 +531,31 @@ class BrowseCallback(
                 if (cherchee && resolved.isEmpty()) {
                     Futures.immediateFailedFuture(NoSuchElementException("Rien ne correspond à la demande"))
                 } else {
-                    Futures.transform(
-                        rendering(),
-                        { choisi -> resolved.map { it.withRendering(choisi) }.toMutableList() },
-                        MoreExecutors.directExecutor(),
-                    )
+                    pourLaFile(resolved)
                 }
             },
             MoreExecutors.directExecutor(),
+        )
+    }
+
+    /**
+     * Les pistes du serveur de [items], sous le compte ouvert, dans le rendu
+     * choisi ou depuis leur copie. Le rendu se lit une fois les copies connues :
+     * le réseau a pu changer pendant qu'on les attendait (Q4). Elles se relisent
+     * après lui, qui s'attend aussi au démarrage à froid, mais sans attendre une
+     * seconde fois.
+     */
+    private fun pourLaFile(items: List<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
+        val duServeur = items.any { it.estUnePisteDuServeur }
+        val attendues: ListenableFuture<*> = if (duServeur) copies() else Futures.immediateVoidFuture()
+        val direct = MoreExecutors.directExecutor()
+        return Futures.transform(
+            Futures.transformAsync(attendues, { rendering() }, direct),
+            { choisi ->
+                val gardees = if (duServeur) copiesAPresent() else CopiesGardees(null)
+                items.map { it.pourLaFile(choisi, gardees) }.toMutableList()
+            },
+            direct,
         )
     }
 

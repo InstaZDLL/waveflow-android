@@ -13,10 +13,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 
 /**
- * Fait prendre aux pistes pas encore commencées le rendu d'un nouveau réseau.
+ * Fait prendre aux pistes pas encore commencées le rendu d'un nouveau réseau, ou
+ * leur copie gardée quand elle finit d'arriver.
  *
  * Les règles sont dans `docs/qualite-automatique.md` ; les renvois Q5 à Q9
- * ci-dessous y pointent.
+ * ci-dessous y pointent, et HO25 à `docs/hors-ligne.md`.
  *
  * Les pistes se lisent et se remplacent **par l'enveloppe**, qui leur garde une
  * identité logique à travers ses propres relances (R5 de
@@ -66,8 +67,43 @@ internal class PistesAVenir(
      *
      * L'ordre aléatoire ne bouge à aucune étape des remplacements, et revient
      * tel quel après (Q9).
+     *
+     * Une piste qui joue sa copie gardée la garde : [withRendering] la rend
+     * telle quelle (HO25).
      */
-    fun reecrire(rendu: StreamRendering) {
+    fun reecrire(rendu: StreamRendering) = remplacerLesAVenir { it.withRendering(rendu) }
+
+    /**
+     * Accorde aux [copies] les pistes distantes pas encore commencées, sous les
+     * mêmes gardes que [reecrire] : une copie qui vient de finir se jouera, et
+     * une piste dont la copie est partie revient au serveur, dans ce [rendu]
+     * (HO25). Les pistes d'un autre compte ne changent pas.
+     *
+     * Quand aucune d'elles n'est à changer, la suivante ne se protège pas : les copies se
+     * disent aussi quand elles n'apprennent rien à cette file, et la figer la
+     * priverait de la sienne.
+     */
+    fun marquer(copies: CopiesGardees, rendu: StreamRendering) {
+        noterLaCourante()
+        val timeline = enveloppe.currentTimeline
+        val aChanger = (0 until timeline.windowCount).map { timeline.getWindow(it, Timeline.Window()) }
+            .any { it.uid !in commencees && it.mediaItem.marquee(copies, rendu) !== it.mediaItem }
+        if (aChanger) remplacerLesAVenir { it.marquee(copies, rendu) }
+    }
+
+    private fun MediaItem.marquee(copies: CopiesGardees, rendu: StreamRendering): MediaItem {
+        val uri = localConfiguration?.uri
+        val piste = uri?.let(::trackIdOfRemoteUri)
+        val cle = copies.cles[piste]
+        return when {
+            uri == null || piste == null || compteOfRemoteUri(uri) != copies.compte -> this
+            copieOfRemoteUri(uri) == cle -> this
+            cle != null -> depuisLaCopie(copies.compte, cle)
+            else -> depuisLeServeur(copies.compte, rendu)
+        }
+    }
+
+    private fun remplacerLesAVenir(change: (MediaItem) -> MediaItem) {
         noterLaCourante()
         val timeline = enveloppe.currentTimeline
         if (timeline.isEmpty) return
@@ -83,7 +119,7 @@ internal class PistesAVenir(
             presentes += fenetre.uid
             if (index == courante || fenetre.uid in commencees) continue
             val item = fenetre.mediaItem
-            val reecrite = item.withRendering(rendu)
+            val reecrite = change(item)
             if (reecrite.localConfiguration != item.localConfiguration) aReecrire += index to reecrite
         }
         commencees.retainAll(presentes)

@@ -1,6 +1,7 @@
 package app.waveflow.playback
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
@@ -21,15 +22,18 @@ import kotlin.random.Random
  * @param liaisonNonFacturee voir [TranscodeRefusalFallback].
  * @param annoncerRepli voir [TranscodeRefusalFallback].
  * @param hasard la source de la gigue des relances, voir [TranscodeRefusalPolicy].
+ * @param horsLigne ce que le téléphone garde, pour se passer du serveur.
  */
+@Suppress("LongParameterList") // Ce que la chaîne tient du service, dit pièce par pièce.
 internal fun assemblerLeLecteur(
     context: Context,
     dataSourceFactory: DataSource.Factory,
     liaisonNonFacturee: () -> Boolean,
     annoncerRepli: () -> Unit,
     hasard: Random = Random.Default,
+    horsLigne: RessourcesHorsLigne = RessourcesHorsLigne(),
 ): TranscodeSeekingPlayer =
-    assemblerLaLecture(context, dataSourceFactory, liaisonNonFacturee, annoncerRepli, hasard).lecteur
+    assemblerLaLecture(context, dataSourceFactory, liaisonNonFacturee, annoncerRepli, hasard, horsLigne).lecteur
 
 /**
  * Ce que tient [PlaybackService] : le lecteur, et de quoi réécrire les pistes à
@@ -42,15 +46,19 @@ internal class LectureAssemblee(
     val lecteur: TranscodeSeekingPlayer,
     val pistesAVenir: PistesAVenir,
     val chaineAudio: ChaineAudio,
+    /** Le moteur sous l'enveloppe, pour observer l'ordre réel de ses événements. */
+    @get:VisibleForTesting internal val exoPlayer: ExoPlayer,
 )
 
 /** [assemblerLeLecteur], avec la réécriture des pistes à venir branchée sur le même ExoPlayer. */
+@Suppress("LongParameterList") // Ce que la chaîne tient du service, dit pièce par pièce.
 internal fun assemblerLaLecture(
     context: Context,
     dataSourceFactory: DataSource.Factory,
     liaisonNonFacturee: () -> Boolean,
     annoncerRepli: () -> Unit,
     hasard: Random = Random.Default,
+    horsLigne: RessourcesHorsLigne = RessourcesHorsLigne(),
 ): LectureAssemblee {
     // Le ReplayGain et l'égaliseur, dans la sortie audio : tout ce que Media3
     // décode y passe, piste locale ou flux du serveur. Voir
@@ -63,7 +71,7 @@ internal fun assemblerLaLecture(
             // des pistes du serveur (`docs/radios.md`, D6 et D24).
             SourcesParElement(
                 radios = DefaultMediaSourceFactory(fluxDesRadios()),
-                autres = DefaultMediaSourceFactory(dataSourceFactory),
+                donnees = dataSourceFactory,
             )
                 // Un transcodage refusé se retente quand le serveur le dit, et
                 // pas avant. Voir `docs/deplacement-dans-un-transcodage.md`, R17.
@@ -103,10 +111,16 @@ internal fun assemblerLaLecture(
     // Une radio ne se répète pas ; la répétition revient avec la piste
     // suivante (D12 de `docs/radios.md`).
     exoPlayer.addListener(RepetitionHorsDuDirect(exoPlayer))
+    // Une copie gardée illisible repasse au serveur, et l'inverse ; puis, sans
+    // réseau, la file passe ce qui ne se joue pas. En dernier : ils ne prennent
+    // que l'erreur que les autres ont laissée (HO25 et HO28 de
+    // `docs/hors-ligne.md`).
+    exoPlayer.addListener(SecoursDesCopies(exoPlayer, enveloppe, horsLigne))
+    exoPlayer.addListener(SautHorsLigne(exoPlayer, enveloppe, horsLigne))
     // Le compte des coupures d'une radio appartient à une lecture (D15).
     exoPlayer.addListener(politique.lectures)
     // L'écoute d'un disque en entier, pour le mode Automatique (G7).
     chaineAudio.suivreLEcoute(exoPlayer)
 
-    return LectureAssemblee(enveloppe, PistesAVenir(exoPlayer, enveloppe), chaineAudio)
+    return LectureAssemblee(enveloppe, PistesAVenir(exoPlayer, enveloppe), chaineAudio, exoPlayer)
 }

@@ -3,13 +3,23 @@ package app.waveflow.playback
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Looper
+import androidx.media3.datasource.ByteArrayDataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.session.MediaSessionService
 import androidx.test.core.app.ApplicationProvider
 import app.waveflow.WaveFlowApp
+import app.waveflow.data.local.EtatDePiste
+import app.waveflow.data.local.HorsLigneDatabase
+import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.data.remote.EnvoiDesEcoutes
+import app.waveflow.horsligne.Geste
+import app.waveflow.horsligne.SuiteDuGeste
 import app.waveflow.testing.remoteSong
 import app.waveflow.testing.song
 import kotlinx.coroutines.flow.first
@@ -18,6 +28,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.json.JSONObject
 import org.junit.After
@@ -39,6 +50,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * L'écoute d'une piste du serveur, de la lecture jusqu'au serveur, sur la
@@ -71,6 +83,12 @@ class PlaybackServiceEcoutesTest {
     private val signauxRecus: MutableList<Recue> = CopyOnWriteArrayList()
     private val fluxOuverts: MutableList<RecordedRequest> = CopyOnWriteArrayList()
 
+    /** Le serveur ne répond plus : chaque connexion se ferme sans réponse. */
+    @Volatile
+    private var horsLigne = false
+    private val ecoutesRefusees = AtomicInteger()
+    private val ticketsDemandes = AtomicInteger()
+
     private var service: ServiceController<PlaybackService>? = null
 
     /**
@@ -89,6 +107,15 @@ class PlaybackServiceEcoutesTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val chemin = request.requestUrl!!.encodedPath
+                if (horsLigne) {
+                    if (chemin == "/api/v2/scrobbles" &&
+                        JSONObject(request.body.readUtf8()).getBoolean("submission")
+                    ) {
+                        ecoutesRefusees.incrementAndGet()
+                    }
+                    if (chemin.endsWith("/stream-ticket")) ticketsDemandes.incrementAndGet()
+                    return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                }
                 return when {
                     chemin == "/api/v2/auth/login" -> {
                         // Un jeton par compte : le test voit sous quel compte part
@@ -155,6 +182,70 @@ class PlaybackServiceEcoutesTest {
         assertEquals(PISTE, corps.getString("track_id"))
         assertEquals(true, corps.getBoolean("submission"))
         assertEquals("la date de l'historique", notee.lastPlayedAtMs, corps.getLong("played_at"))
+    }
+
+    @Test
+    fun `une ecoute faite hors ligne sur une copie gardee part au retour du reseau`() {
+        // HO29 de `docs/hors-ligne.md` : rien n'est construit pour elle, une
+        // copie se note comme une piste diffusée, sous le même compte.
+        planterUneCopie()
+        horsLigne = true
+        val controleur = controleurConnecte()
+
+        controleur.playRemote(listOf(remoteSong(id = PISTE, durationMs = DUREE_S * 1_000L)), startIndex = 0)
+        attendre("l'écoute en file", avancerHorloge = true) {
+            runBlocking { fileDEnvoi.ecoutesEnAttenteDao().toutes().isNotEmpty() }
+        }
+        val enFile = runBlocking { fileDEnvoi.ecoutesEnAttenteDao().toutes().single() }
+        assertEquals(PISTE, enFile.trackId)
+        assertTrue("la copie n'a rien demandé", fluxOuverts.isEmpty() && ticketsDemandes.get() == 0)
+        attendre("un essai sans réseau", avancerHorloge = true) { ecoutesRefusees.get() > 0 }
+
+        horsLigne = false
+        leReseauRevient()
+        attendre("l'écoute reçue par le serveur") { ecoutesRecues.isNotEmpty() }
+
+        attendre("la file vidée") { runBlocking { fileDEnvoi.ecoutesEnAttenteDao().toutes().isEmpty() } }
+
+        assertEquals(enFile.playedAtMs, ecoutesRecues.single().corps.getLong("played_at"))
+        assertEquals("Bearer wfa_alice", ecoutesRecues.single().autorisation)
+        assertTrue(fluxOuverts.isEmpty())
+    }
+
+    /**
+     * Pose la copie de [PISTE] dans le vrai magasin de l'application. Rien n'y
+     * a encore le droit de télécharger (`RienNePart`) : le geste passe par le
+     * moteur, et ses octets sont écrits à sa place.
+     */
+    private fun planterUneCopie() = runBlocking {
+        val moteur = container.moteurHorsLigne
+        val compte = checkNotNull(container.serverSessionRepository.designee()).compte
+        val fait = moteur.garder(compte, Geste(SorteDeGeste.PISTE, PISTE), listOf(PISTE))
+        assertEquals(SuiteDuGeste.FAIT, fait)
+
+        val cache = checkNotNull(moteur.cache)
+        CacheWriter(
+            CacheDataSource(cache, ByteArrayDataSource(WAV)),
+            DataSpec.Builder().setUri("waveflow://copie").setKey(CLE).build(),
+            /* temporaryBuffer = */ null,
+            /* progressListener = */ null,
+        ).cache()
+        val base = HorsLigneDatabase.build(app)
+        val dao = base.horsLigneDao()
+        val ligne = dao.pistesDe(compte, PISTE).single()
+        dao.modifier(ligne.copy(etat = EtatDePiste.GARDEE.name, cle = CLE, taille = WAV.size.toLong()))
+        base.close()
+    }
+
+    /** Ce qu'Android dit à l'application quand le réseau est perdu, puis revenu. */
+    private fun leReseauRevient() {
+        val connectivite = app.getSystemService(ConnectivityManager::class.java)
+        val reseau = connectivite.activeNetwork!!
+        shadowOf(connectivite).networkCallbacks.toList().forEach {
+            it.onLost(reseau)
+            it.onAvailable(reseau)
+            it.onBlockedStatusChanged(reseau, false)
+        }
     }
 
     @Test
@@ -303,6 +394,7 @@ class PlaybackServiceEcoutesTest {
 
     private companion object {
         const val PISTE = "0b6f2c1e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
+        const val CLE = "copie-plantee"
         const val LIMITE = 10
 
         /** Dix minutes : voir `PlaybackServiceHistoryTest.lancerDeuxPistes`. */

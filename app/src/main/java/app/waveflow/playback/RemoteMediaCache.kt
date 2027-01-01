@@ -6,8 +6,10 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheKeyFactory
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import kotlinx.coroutines.Dispatchers
@@ -53,15 +55,26 @@ class RemoteMediaCache(context: Context) : PlaybackCache {
      *   `file://` partent vers les sources locales sans jamais toucher au cache ;
      * - au-dessus du cache, [IncompleteTranscodeEviction] retire le début d'un
      *   transcodage quitté en route, que le serveur ne laisserait pas compléter ;
-     * - au-dessus encore, [SegmentCacheBypass] envoie un segment droit au
-     *   résolveur : ses octets ne sont pas ceux du morceau, et le cache les
-     *   confondrait.
+     * - au-dessus encore, [AiguillageDesPistes] envoie un segment droit au
+     *   résolveur, dont les octets ne sont pas ceux du morceau ; lit une copie
+     *   gardée dans son magasin à elle ; et refuse la piste d'un autre compte.
      *
      * Une station n'y passe pas : le lecteur lui donne sa propre source
      * ([SourcesParElement], `docs/radios.md`, D6 et D24).
+     *
+     * @param copies les octets gardés hors ligne, `null` tant qu'ils ne sont pas
+     *   ouverts.
+     * @param compteOuvert le compte de la session, haché ; `null` sans session.
      */
-    fun dataSourceFactory(resolver: ResolvingDataSource.Resolver): DataSource.Factory {
-        val resolving = ResolvingDataSource.Factory(DefaultHttpDataSource.Factory(), resolver)
+    fun dataSourceFactory(
+        resolver: ResolvingDataSource.Resolver,
+        copies: () -> Cache? = { null },
+        compteOuvert: () -> String? = { null },
+    ): DataSource.Factory {
+        val http = DefaultHttpDataSource.Factory()
+        val resolving = DataSource.Factory {
+            ResolvingDataSource(http.createDataSource(), ResolveurAuMarqueur(resolver))
+        }
         // Une seule fabrique de clés pour les deux : l'éviction doit viser
         // l'entrée même que le cache vient d'écrire.
         val cles = CacheKeyFactory.DEFAULT
@@ -78,14 +91,25 @@ class RemoteMediaCache(context: Context) : PlaybackCache {
             IncompleteTranscodeEviction(cached.createDataSource(), cache, cles)
         }
 
-        val segmentsHorsCache = DataSource.Factory {
-            SegmentCacheBypass(
+        val aiguillage = DataSource.Factory {
+            AiguillageDesPistes(
+                copie = SourceDesCopies(copies),
                 cached = sansDebutOrphelin.createDataSource(),
                 direct = resolving.createDataSource(),
+                compteOuvert = compteOuvert,
             )
         }
 
-        return DefaultDataSource.Factory(appContext, segmentsHorsCache)
+        return DefaultDataSource.Factory(appContext, aiguillage)
+    }
+
+    /**
+     * Vrai si la piste rangée sous [cle] est entière : elle se joue alors sans
+     * réseau (HO28 de `docs/hors-ligne.md`). Lu dans l'index en mémoire.
+     */
+    fun estEntiere(cle: String): Boolean {
+        val longueur = ContentMetadata.getContentLength(cache.getContentMetadata(cle))
+        return longueur > 0L && cache.isCached(cle, 0L, longueur)
     }
 
     override val maxBytes: Long = MAX_BYTES

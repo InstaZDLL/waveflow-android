@@ -25,6 +25,7 @@ internal class ReconciliationTest : BancHorsLigne() {
     @Test
     fun `apres un redemarrage, ce qui est garde le reste sans rien demander`() {
         val octets = garderEtAttendre("t1", "t2")
+        attendre("la pochette et les paroles demandées") { complements().size == 3 }
         val avant = serveur.web.requestCount
 
         redemarrer()
@@ -63,19 +64,66 @@ internal class ReconciliationTest : BancHorsLigne() {
     }
 
     @Test
+    fun `une copie a refaire se redemande si la base a d'abord refuse de le noter, puis plus jamais`() {
+        val octets = serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        val cle = piste("t1").cle!!
+        sur(baseDesFiches) {
+            execSQL("CREATE TRIGGER pleine BEFORE UPDATE ON pistes_gardees BEGIN SELECT RAISE(ABORT, 'plein'); END")
+        }
+        faire { moteur.signalerIllisible(cle, contenu = true) }
+        assertEquals("rien n'a changé", 1, serveur.flux.size)
+        sur(baseDesFiches) { execSQL("DROP TRIGGER pleine") }
+
+        faire { moteur.signalerIllisible(cle, contenu = true) }
+
+        attendre("la copie redemandée") { serveur.flux.size == 2 }
+        attendreGardees("t1")
+        verifierLaCopie("t1", octets)
+
+        // Un téléphone qui ne sait pas la relire la retéléchargerait à chaque écoute.
+        faire { moteur.signalerIllisible(cle, contenu = true) }
+        assertEquals(EtatDePiste.GARDEE, piste("t1").etatLu)
+    }
+
+    @Test
+    fun `une copie completee entre les deux signalements d'une meme panne n'est pas effacee`() {
+        val octets = serveur.poser("t1")
+        demarrer()
+        garder("t1")
+        attendreGardees("t1")
+        val cle = piste("t1").cle!!
+        assertTrue(fichiersDeMusique().single().delete())
+        faire { moteur.signalerIllisible(cle, contenu = false) }
+        attendre("la copie redemandée") { serveur.flux.size == 2 }
+        attendreGardees("t1")
+
+        // Le serveur se lit enfin : l'accusation vise la copie d'avant.
+        faire { moteur.signalerIllisible(cle, contenu = true) }
+
+        assertEquals(EtatDePiste.GARDEE, piste("t1").etatLu)
+        verifierLaCopie("t1", octets)
+    }
+
+    @Test
     fun `une base perdue se reconstruit depuis Media3, piste par piste`() {
         val octets = garderEtAttendre("t1", "t2")
         val fiches = pistes().associate { it.pisteId to it.fiche }
+        attendre("la pochette et les paroles demandées") { complements().size == 3 }
         val avant = serveur.web.requestCount
 
         redemarrer { supprimer(baseDesFiches) }
+        // Leur absence du serveur était dans la base : elles seules se redemandent.
+        attendre("la pochette et les paroles redemandées") { complements().size == 3 }
 
         octets.forEach { (id, attendus) -> verifierLaCopie(id, attendus) }
         assertEquals(fiches, pistes().associate { it.pisteId to it.fiche })
         val gestes = (etat() as EtatHorsLigne.Pret).gestes
         assertEquals(setOf(SorteDeGeste.PISTE.name), gestes.map { it.geste.sorte }.toSet())
         assertEquals(setOf("t1", "t2"), gestes.map { it.geste.cibleId }.toSet())
-        assertEquals(avant, serveur.web.requestCount)
+        assertEquals(avant + 3, serveur.web.requestCount)
     }
 
     @Test

@@ -2,6 +2,7 @@ package app.waveflow.data.lyrics
 
 import android.net.Uri
 import app.waveflow.data.remote.ServerException
+import app.waveflow.horsligne.ParolesGardees
 import app.waveflow.model.Lyrics
 import app.waveflow.model.SyncedLine
 import kotlinx.coroutines.test.runTest
@@ -29,6 +30,8 @@ class LyricsRepositoryTest {
     private var voisin: Lyrics? = null
     private var serveur: suspend (String) -> Lyrics? = { duServeur }
 
+    private var gardees: suspend (String) -> ParolesGardees? = { null }
+
     private val depot = LyricsRepository(
         embedded = { uri: Uri ->
             appels += "tags:${uri.lastPathSegment}"
@@ -42,6 +45,7 @@ class LyricsRepositoryTest {
             appels += "serveur:$id"
             serveur(id)
         },
+        gardees = { gardees(it) },
     )
 
     @Test
@@ -94,6 +98,52 @@ class LyricsRepositoryTest {
         serveur = { duServeur }
         assertEquals(LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-7"))
         assertEquals(listOf("serveur:uuid-7", "serveur:uuid-7"), appels)
+    }
+
+    @Test
+    fun `les paroles gardees avec la piste se lisent sans demander le serveur`() = runTest {
+        // HO27 de `docs/hors-ligne.md`.
+        gardees = { ParolesGardees(duServeur).takeIf { _ -> it == "uuid-7" } }
+
+        assertEquals(LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-7"))
+        assertTrue(appels.isEmpty())
+    }
+
+    @Test
+    fun `les paroles gardees depuis passent devant une absence retenue`() = runTest {
+        serveur = { null }
+        assertEquals(LyricsResult.None, depot.lyricsFor("remote:uuid-7"))
+
+        gardees = { ParolesGardees(simples) }
+
+        assertEquals(LyricsResult.Found(simples), depot.lyricsFor("remote:uuid-7"))
+    }
+
+    @Test
+    fun `les paroles gardees d'un compte ne se rendent pas sous un autre`() = runTest {
+        gardees = { ParolesGardees(duServeur) }
+        assertEquals(LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-7"))
+
+        // Un autre compte s'ouvre : il n'a pas gardé cette piste, et rien ne répond.
+        gardees = { null }
+        serveur = { throw ServerException.Unreachable("Hors réseau.") }
+
+        assertEquals(LyricsResult.Unavailable, depot.lyricsFor("remote:uuid-7"))
+    }
+
+    @Test
+    fun `savoir qu'il n'y a pas de paroles ne sert que si le serveur ne repond pas`() = runTest {
+        gardees = { ParolesGardees(paroles = null) }
+        assertEquals("elles ont pu arriver depuis", LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-7"))
+
+        serveur = { throw ServerException.Unreachable("Connexion interrompue.") }
+        assertEquals(LyricsResult.None, depot.lyricsFor("remote:uuid-8"))
+
+        serveur = { throw ServerException.Rejected("Trop de demandes.", 429) }
+        assertEquals("un refus n'est pas une absence", LyricsResult.Unavailable, depot.lyricsFor("remote:uuid-8"))
+
+        serveur = { duServeur }
+        assertEquals("la panne ne se retient pas", LyricsResult.Found(duServeur), depot.lyricsFor("remote:uuid-8"))
     }
 
     @Test

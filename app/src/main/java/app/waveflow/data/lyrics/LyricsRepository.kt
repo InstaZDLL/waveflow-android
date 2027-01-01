@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.net.Uri
 import android.provider.MediaStore
 import app.waveflow.data.remote.ServerException
+import app.waveflow.horsligne.ParolesGardees
 import app.waveflow.model.Lyrics
 import app.waveflow.playback.REMOTE_PREFIX
 import app.waveflow.playback.localSongIdOf
@@ -36,16 +37,20 @@ sealed interface LyricsResult {
  * @param sidecar celles du `.lrc` voisin de ce même fichier.
  * @param server celles que le serveur connaît pour cet identifiant de piste ;
  *   lève [ServerException] quand il ne répond pas.
+ * @param gardees ce que le téléphone en sait déjà pour une piste gardée hors
+ *   ligne (HO27 de `docs/hors-ligne.md`) ; `null` s'il n'en sait rien.
  */
 class LyricsRepository(
     private val embedded: suspend (Uri) -> Lyrics?,
     private val sidecar: suspend (Uri) -> Lyrics?,
     private val server: suspend (String) -> Lyrics?,
+    private val gardees: suspend (String) -> ParolesGardees? = { null },
 ) {
 
     /**
      * Ce qui a été trouvé, et ce qui n'a pas été trouvé, pour les derniers
      * morceaux (P7). Les pannes n'y entrent pas : la prochaine demande réessaie.
+     * Les paroles gardées hors ligne non plus.
      */
     private val gardes = object : LinkedHashMap<String, LyricsResult>(CACHE_SIZE, LOAD_FACTOR, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LyricsResult>): Boolean =
@@ -60,29 +65,46 @@ class LyricsRepository(
      * dans le cache par une valeur égale.
      */
     suspend fun lyricsFor(mediaId: String): LyricsResult {
+        // D'abord, et sans les retenir : la piste a pu être gardée depuis la
+        // dernière demande, et elles sont celles d'un compte, que ce cache ne
+        // connaît pas.
+        val horsLigne = pisteDuServeur(mediaId)?.let { gardees(it) }
+        horsLigne?.paroles?.let { return LyricsResult.Found(it) }
         synchronized(gardes) { gardes[mediaId] }?.let { return it }
 
-        val resultat = chercher(mediaId)
-        if (resultat != LyricsResult.Unavailable) {
-            synchronized(gardes) { gardes[mediaId] = resultat }
-        }
+        val (resultat, sur) = chercher(mediaId, horsLigne)
+        if (sur) synchronized(gardes) { gardes[mediaId] = resultat }
         return resultat
     }
 
-    private suspend fun chercher(mediaId: String): LyricsResult {
+    /** @property sur faux quand une panne en est la cause : une autre demande dira mieux. */
+    private data class Trouvaille(val resultat: LyricsResult, val sur: Boolean = true)
+
+    private fun pisteDuServeur(mediaId: String): String? =
+        mediaId.takeIf { it.startsWith(REMOTE_PREFIX) }?.removePrefix(REMOTE_PREFIX)?.takeIf { it.isNotEmpty() }
+
+    private suspend fun chercher(mediaId: String, horsLigne: ParolesGardees?): Trouvaille {
         localSongIdOf(mediaId)?.let { songId ->
             val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
-            return (embedded(uri) ?: sidecar(uri)).trouve()
+            return Trouvaille((embedded(uri) ?: sidecar(uri)).trouve())
         }
 
-        val trackId = mediaId.takeIf { it.startsWith(REMOTE_PREFIX) }?.removePrefix(REMOTE_PREFIX)
-            ?.takeIf { it.isNotEmpty() }
-            ?: return LyricsResult.None
-        return try {
-            server(trackId).trouve()
-        } catch (_: ServerException) {
-            LyricsResult.Unavailable
-        }
+        val trackId = pisteDuServeur(mediaId) ?: return Trouvaille(LyricsResult.None)
+        return duServeur(trackId, horsLigne)
+    }
+
+    /**
+     * @param horsLigne non nul si la piste est gardée sans paroles. « Aucune » a
+     *   pu changer depuis : le serveur se redemande, et cela ne sert que s'il ne
+     *   répond pas.
+     */
+    private suspend fun duServeur(trackId: String, horsLigne: ParolesGardees?): Trouvaille = try {
+        Trouvaille(server(trackId).trouve())
+    } catch (_: ServerException.Unreachable) {
+        Trouvaille(if (horsLigne != null) LyricsResult.None else LyricsResult.Unavailable, sur = false)
+    } catch (_: ServerException) {
+        // Un refus est une réponse, et dit « pas maintenant » (P4).
+        Trouvaille(LyricsResult.Unavailable, sur = false)
     }
 
     private fun Lyrics?.trouve(): LyricsResult = this?.let(LyricsResult::Found) ?: LyricsResult.None

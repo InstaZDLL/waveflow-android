@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -53,6 +54,18 @@ data class SessionDesignee(val compte: String, val ouvertures: Int)
  * suggestion du jour, les écoutes à envoyer — prend cette clé-ci.
  */
 internal fun cleDuCompte(serverUrl: String, username: String): String = "${adresseDuCompte(serverUrl)}#$username"
+
+/**
+ * [compte] haché, pour les clés des deux caches et le marqueur des pistes : il
+ * contient l'adresse du serveur, et Media3 écrit clés et marqueurs dans le
+ * journal (HO9 et HO35 de `docs/hors-ligne.md`).
+ */
+internal fun compteHache(compte: String): String = hacher(compte)
+
+/** [texte] en SHA-256, en hexadécimal : de quoi en faire une clé ou un nom de fichier. */
+internal fun hacher(texte: String): String =
+    MessageDigest.getInstance("SHA-256").digest(texte.encodeToByteArray())
+        .joinToString("") { "%02x".format(it) }
 
 /**
  * Une clé de compte relue du disque, sous la forme que [cleDuCompte] lui

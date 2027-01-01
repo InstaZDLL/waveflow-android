@@ -10,15 +10,22 @@ import app.waveflow.model.RemoteSearchResults
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.StreamRendering
 import kotlinx.serialization.SerializationException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Catalogue distant, par-dessus [ServerHttp].
  *
  * Une fonction par point d'API, comme [CatalogApi].
+ *
+ * @param tickets le tuyau des seuls tickets de diffusion, voir [pourLaLecture].
  */
-class HttpCatalogApi(
-    private val http: ServerHttp = ServerHttp(),
+class HttpCatalogApi private constructor(
+    private val http: ServerHttp,
+    private val tickets: ServerHttp,
 ) : CatalogApi {
+
+    constructor(http: ServerHttp = ServerHttp()) : this(http, tickets = http)
 
     override suspend fun album(
         serverUrl: String,
@@ -88,7 +95,7 @@ class HttpCatalogApi(
         rendering: StreamRendering,
         offsetMs: Long,
     ): String {
-        val ticket = http.post(
+        val ticket = tickets.post(
             serverUrl = serverUrl,
             path = "$TRACKS/$trackId/stream-ticket",
             body = "{}",
@@ -210,21 +217,35 @@ class HttpCatalogApi(
         throw ServerException.Unexpected("Catalogue illisible : ${error.message}", error)
     }
 
-    private companion object {
-        const val ALBUMS = "api/v2/albums"
-        const val ARTISTS = "api/v2/artists"
-        const val TRACKS = "api/v2/tracks"
-        const val SEARCH = "api/v2/search"
-        const val MIXES = "api/v2/mixes"
-        const val SIMILAR_SONGS = "api/v2/similar-songs"
-        const val RADIO_STATIONS = "api/v2/radio-stations"
-        const val HTTP_NOT_FOUND = 404
+    companion object {
+        /**
+         * Le catalogue du lecteur : un ticket s'y attend [attente] au plus, corps
+         * compris ([ServerHttp.presse]). Un réseau muet ne refuse rien, et la piste resterait en suspens
+         * (HO28 de `docs/hors-ligne.md`). C'est une panne du réseau ; un refus
+         * dont le corps se tait garde son code.
+         *
+         * Rien d'autre n'est écourté, et surtout pas le renouvellement du jeton,
+         * qui passe par un autre client : coupé en vol, il fermerait la session.
+         */
+        fun pourLaLecture(http: ServerHttp, attente: Duration = ATTENTE_DU_TICKET) =
+            HttpCatalogApi(http, tickets = ServerHttp.presse(http, attente))
+
+        private val ATTENTE_DU_TICKET = 7.seconds
+
+        private const val ALBUMS = "api/v2/albums"
+        private const val ARTISTS = "api/v2/artists"
+        private const val TRACKS = "api/v2/tracks"
+        private const val SEARCH = "api/v2/search"
+        private const val MIXES = "api/v2/mixes"
+        private const val SIMILAR_SONGS = "api/v2/similar-songs"
+        private const val RADIO_STATIONS = "api/v2/radio-stations"
+        private const val HTTP_NOT_FOUND = 404
 
         /** Un UUID, ou tout identifiant fait de lettres, chiffres et tirets. */
-        val IDENTIFIANT_DE_PISTE = Regex("[A-Za-z0-9-]+")
+        private val IDENTIFIANT_DE_PISTE = Regex("[A-Za-z0-9-]+")
 
         /** Sans numéro de piste, on retombe sur le titre plutôt que sur rien. */
-        val BY_TRACK_THEN_TITLE = compareBy<app.waveflow.model.RemoteSong>(
+        private val BY_TRACK_THEN_TITLE = compareBy<app.waveflow.model.RemoteSong>(
             { it.trackNumber ?: Int.MAX_VALUE },
             { it.title },
         )

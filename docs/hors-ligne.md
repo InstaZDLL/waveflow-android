@@ -1,9 +1,9 @@
 # L'écoute hors ligne : garder de la musique du serveur sur le téléphone
 
 Règles arrêtées **avant le code**, comme celles de
-`docs/bibliotheque-unifiee.md`. **HL1 est construit** (le magasin et le moteur,
-sans rien à l'écran) ; les autres lots ne le sont pas. Voir « Ce que HL1 a
-construit ». Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver,
+`docs/bibliotheque-unifiee.md`. **HL1 et HL2 sont construits** : le magasin et
+le moteur, puis la lecture ; les autres lots ne le sont pas. Voir « Ce que HL1
+a construit » et « Ce que HL2 a construit ». Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver,
 et donne sa raison quand elle ne va pas de soi. Une règle qui change se change
 ici d'abord.
 
@@ -29,6 +29,8 @@ miroir complet de la bibliothèque du serveur.
 ## Ce qui existe
 
 ### Sur Android
+
+Relevé avant HL1 ; ce que les lots ont changé depuis est dans leurs sections.
 
 - **Le cache de lecture n'est pas une garde.** `RemoteMediaCache` tient
   200 Mo dans `cacheDir/media-serveur` et évince le moins récent. Android peut
@@ -222,9 +224,9 @@ retire.
 
 ### Où, et sous quelle clé
 
-**HO6. Les fichiers vont dans l'espace privé**, sous
+**HO6. La musique va dans l'espace privé**, sous
 `noBackupFilesDir/hors-ligne/`, dans un `SimpleCache` à part avec
-`NoOpCacheEvictor`. Ni Android ni l'application ne les évincent. Ils partent
+`NoOpCacheEvictor`. Ni Android ni l'application ne l'évincent. Elle part
 avec la désinstallation ou « Effacer les données ». La carte SD attend : elle
 peut se retirer en pleine lecture.
 
@@ -536,7 +538,7 @@ un test JVM qui échoue sans le code.
 | Lot | Contenu | Règles | Dépend de | Prouvé par |
 |---|---|---|---|---|
 | **HL1** Le magasin et le moteur (**construit**) | `hors_ligne.db`, second cache, téléchargement d'un original, résolveur à part, contrôle, causes d'échec, réconciliation, sauvegarde. Sans interface : livrable, mais invisible | HO2, HO6 à HO9, HO10 pour l'original, HO11, HO12, HO18, HO22, HO24, HO30 | rien | `MockWebServer` : coupure puis reprise, ticket renouvelé, empreinte changée, compte changé, taille fausse ; Robolectric : redémarrage, base recréée, reconstruction interrompue |
-| **HL2** La lecture | Marqueur, lecture sans amont, pochettes, paroles, titres sautés, écoutes | HO25 à HO29, HO35 pour la clé du cache de lecture | HL1 | Vraie chaîne Media3, serveur éteint : aucune requête ; deux comptes, un même identifiant, deux sons différents : le second ne reçoit jamais les octets du premier |
+| **HL2** La lecture (**construit**) | Marqueur, lecture sans amont, pochettes, paroles, titres sautés, écoutes | HO25 à HO29, HO35 pour la clé du cache de lecture | HL1 | Vraie chaîne Media3, serveur éteint : aucune requête ; deux comptes, un même identifiant, deux sons différents : le second ne reçoit jamais les octets du premier |
 | **HL3a** Le moteur en arrière-plan | Service, notification et sa pause, réveil, réseau, limite de place, causes d'arrêt. Sans geste ni écran : livrable, mais invisible | HO15 à HO17 et HO19 pour le moteur, HO20, HO21, HO23 | HL1 | Règles pures (causes, limite) ; Robolectric : le service s'arrête quand le réseau manque, la pause survit au redémarrage, un processus relancé en réseau facturé ne télécharge rien, service et travail ensemble ; durées et quotas sur l'appareil |
 | **HL3b** Les écrans et les comptes | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; à la déconnexion, les pistes du serveur qui suivent quittent la file ; `MockWebServer` : bibliothèque retirée, réponse en échec |
 | **HL4** Le filtre | « Hors ligne », lignes grisées | HO40 à HO42 | HL3b | Règles pures et ViewModel |
@@ -616,6 +618,126 @@ et appeler `reveiller()`. Le moteur ne lit ni le réseau ni la place, et ne se
 réveille seul qu'au démarrage et quand la session change. **Ce qui attend
 HL3b** : `effacerLeCompte` est prêt et éprouvé, mais « Se déconnecter et effacer
 ses données » ne l'appelle pas encore (HO34).
+
+## Ce que HL2 a construit
+
+Une piste gardée se joue depuis le téléphone, avec sa pochette et ses paroles,
+et un titre injouable sans réseau est sauté. Le geste « Garder » n'existe
+toujours pas : dans l'application livrée, seuls changent le saut (HO28) et la clé
+du cache de lecture (HO35). Ce que le code a tranché :
+
+**La copie (HO25, HO26)**
+
+- **Le marqueur porte le compte et la copie** :
+  `waveflow://track/<id>?compte=<haché>&copie=<clé>`, ou le rendu à la place de
+  la copie. `BrowseCallback` les pose à l'entrée en file et écrase ce que
+  l'appelant aurait écrit. `AiguillageDesPistes` choisit la source à
+  l'ouverture : une copie se lit dans le magasin du moteur, sans rien derrière.
+- **Une copie n'a ni rendu ni décalage.** Le nouveau rendu d'un changement de
+  réseau, la répétition et la boucle A-B la laissent telle quelle ; un saut est
+  celui de Media3.
+- **Le contrôle du démarrage peut ne pas être fini** quand une file se pose. Elle
+  l'attend trois secondes au plus, sans bloquer le fil principal ; une file de
+  l'appareil n'attend rien. Au-delà, ses pistes partent du serveur, et celles qui
+  n'ont pas commencé prennent leur copie quand le contrôle finit.
+- **Une copie qui finit pendant l'écoute** vaut pour les pistes à venir, sous
+  les gardes de Q6 à Q9. La piste en cours reste en flux ; si le réseau tombe,
+  elle continue depuis sa copie, à la même position.
+- **Une copie retirée pendant qu'elle joue** : ce qui est ouvert ou déjà lu
+  d'avance s'entend encore. Dès qu'il faut rouvrir le fichier, la piste repasse
+  au serveur à la même position, ou se saute sans réseau.
+- **Une copie illisible repasse au serveur**, et le moteur l'apprend
+  (`signalerIllisible`). Il remet « à télécharger » celle à qui il manque des
+  octets. Si tous les octets sont là, c'est peut-être le fichier du serveur qui
+  ne se lit pas : la copie n'est refaite que si ce même original vient de se lire
+  depuis le serveur, et une fois par processus au plus, complétée ou refaite.
+
+**Le compte (HO35)**
+
+- La clé du cache de lecture commence par le compte haché, comme celle des
+  copies. **Celle des épisodes aussi** : ils passent par la même fonction et le
+  même cache, et la raison vaut pour eux. Une piste entrée en file
+  sans session n'y lit ni n'y écrit ; entrée sous un compte, elle s'y lit encore
+  une fois la session fermée, et la piste en cours finit. Les radios n'y passent pas.
+- Une piste ne s'ouvre pas quand un autre compte est ouvert, copie, cache ou
+  flux. Sortir les pistes de la file à la déconnexion attend HL3b.
+- Le cache de lecture rend le marqueur comme adresse : les deux caches font de
+  même.
+
+**Le saut (HO28)**
+
+- Il vient après les relances de Media3 : **3,7 s** mesurées sous Robolectric, à
+  l'horloge du lecteur, quand la connexion se ferme aussitôt. Trois relances
+  espacées de 0, 1 et 2 s en font l'essentiel.
+- **Sans aucun réseau, rien ne se tente** : l'ouverture échoue aussitôt, et le
+  saut garde ce délai. Un VPN seul n'est pas un réseau : son interface reste
+  debout en mode avion, Android la dit vérifiée, et chaque connexion y attendait
+  dix secondes, soit 30 à 40 s avant le saut sur un Z Flip 8. Au moindre doute, le
+  réseau est là : service absent, droit refusé, réseau sans Internet (le serveur
+  peut être sur le Wi-Fi de la maison), serveur sur le téléphone, partage de
+  connexion ouvert.
+- **Un réseau présent mais muet** : un ticket s'attend 7 s au plus, nom du
+  serveur et corps compris (le double au pire, si cinq tickets abandonnés
+  occupent encore les places d'OkHttp), et passé 10 s sans rien recevoir,
+  l'échec suivant suffit au lieu du quatrième. Cela fait deux essais, environ 14
+  s ; c'est un calcul, non une mesure sur l'appareil. Quatre cas durent plus :
+  un jeton à renouveler garde les délais des autres appels, parce qu'une coupure
+  en vol fermerait la session ; un serveur qui donne le ticket puis se tait
+  garde les 8 s de Media3 par essai, soit 16 s ; un titre dont le début vient du
+  cache demande un essai de plus, soit 22 s environ ; un flux coupé net pendant
+  qu'il arrivait aussi, soit 15 s après la coupure. Des octets reçus du réseau
+  sont une réponse, et l'attente repart de là : un essai qui en rend
+  quelques-uns puis se tait attend ses 8 s de lecture, puis deux tickets de 7 s,
+  soit 25 s environ, moins ce que le tampon joue pendant ce temps. Un serveur
+  qui en rendrait un peu à chaque essai garde les relances de Media3, sans borne
+  de temps.
+- **Une panne n'est jamais définitive**, sauf celle d'un transcodage coupé en
+  route, que le serveur ne sait pas reprendre à l'octet : elle garde sa propre
+  reprise (R25 de `docs/deplacement-dans-un-transcodage.md`). Pour le reste,
+  Media3 redemande sans fin une piste préparée d'avance, toutes les 5 s au plus.
+  Le réseau revenu avant son tour, elle se joue. Seul un retour juste avant peut
+  encore la faire sauter : dans les 5 dernières secondes, ou les 12 si le réseau
+  était muet et qu'un essai attendait.
+- **Panne de réseau** : pas de connexion, ou aucune réponse. Tout code HTTP est
+  une réponse et garde son erreur, `503` compris. Un serveur éteint alors que le
+  réseau va bien fait donc sauter aussi : le téléphone ne voit pas la différence.
+- La suivante est celle de l'ordre réel, aléatoire et répétition compris. Un
+  tour sans rien de jouable laisse l'erreur. **Répéter un titre fait un tour de
+  ce seul titre** : la lecture s'arrête.
+- **« Précédent » vers un titre injouable** repart vers le prochain jouable, qui
+  peut être celui qu'on quittait.
+- **En pause, rien ne se saute** : l'erreur reste, et la reprise réessaie.
+- L'annonce se dit quand la piste atteinte est prête, une fois pour tous les
+  titres passés. Écran fermé, elle se perd, comme celle du repli sur l'original.
+
+**Les pochettes et les paroles (HO27)**
+
+- Elles se demandent **après** « gardée », une à la fois, si `DroitDePartir`
+  accorde la piste. Une panne de réseau, de compte ou de place attend le réveil ;
+  les autres échecs se comptent, et la piste s'en passe au quatrième. Rien de
+  cela n'arrête la file de la musique.
+- **Les images sont à côté du dossier de la musique**, dans
+  `noBackupFilesDir/hors-ligne-pochettes/`, et non dedans comme le disait HO6 :
+  `SimpleCache` supprime de son dossier ce qu'il ne reconnaît pas. Une par compte
+  et par empreinte ; elles partent avec la dernière piste qui les montre.
+- Une réponse qui n'est pas une image lisible ne se garde pas : un portail Wi-Fi
+  répond `200` avec sa page, et une image vide passerait devant la bonne.
+- **`hors_ligne.db` passe en version 2** par une vraie migration, qui ajoute la
+  table `complements` : les paroles, et ce qui reste à demander.
+- Des paroles gardées se lisent sans demander le serveur : corrigées là-bas,
+  elles ne changent pas ici avant HL5. « Pas de paroles » ne sert que s'il ne
+  répond pas.
+
+**Les écoutes (HO29)** : rien n'a été construit. Une copie se note, entre en
+file et part au retour du réseau comme une piste diffusée.
+
+**Ce qui attend HL3a** : `DroitDePartir` est aussi demandé pour une piste déjà
+gardée, avant ses pochettes et ses paroles ; leur poids n'est dans aucune taille
+annoncée. **Ce qui attend HL3b** : pour effacer en deux temps (HO36), savoir
+quelle copie joue (`copieOfRemoteUri` sur la piste courante) et attendre qu'elle
+la quitte ; à la déconnexion, sortir de la file les pistes dont
+`compteOfRemoteUri` est ce compte ; pour jouer un album gardé sans serveur,
+bâtir les pistes depuis `FicheGardee`, gains compris.
 
 ## Ce qui reste à essayer
 

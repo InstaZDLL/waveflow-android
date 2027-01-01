@@ -1,9 +1,11 @@
 package app.waveflow.playback
 
+import android.net.Uri
 import androidx.core.net.toUri
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.ResolvingDataSource
 import app.waveflow.data.remote.CatalogRepository
+import app.waveflow.data.remote.ServerException
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 
@@ -28,9 +30,18 @@ import java.io.IOException
  * Le décalage d'un segment se lit au même endroit, pour la même raison : c'est
  * sur ce marqueur que la chaîne a décidé de ne pas passer par le cache. Voir
  * [withStreamOffset].
+ *
+ * Le compte aussi : le ticket ne se demande que sous celui de la piste, haché
+ * sur le marqueur. Une session qui a changé depuis l'entrée en file ne prête pas
+ * la sienne (HO35 de `docs/hors-ligne.md`).
+ *
+ * @param sansReseau vrai si rien ne peut sortir du téléphone ([aucunReseauVers]).
+ *   Aucune connexion ne se tente alors : l'échec est immédiat, et reste une panne
+ *   du réseau, que Media3 retente comme les autres.
  */
 class RemoteStreamResolver(
     private val catalogRepository: CatalogRepository,
+    private val sansReseau: () -> Boolean = { false },
 ) : ResolvingDataSource.Resolver {
 
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
@@ -39,7 +50,8 @@ class RemoteStreamResolver(
         val offsetMs = streamOffsetOfRemoteUri(dataSpec.uri)
 
         val url = try {
-            runBlocking { catalogRepository.streamUrl(trackId, rendering, offsetMs) }
+            if (sansReseau()) throw ServerException.Unreachable("Aucun réseau.")
+            runBlocking { catalogRepository.streamUrl(trackId, rendering, offsetMs, compteOfRemoteUri(dataSpec.uri)) }
         } catch (error: Exception) {
             // Media3 n'attend que des IOException ici : toute autre remonterait
             // brute jusqu'au lecteur et ferait tomber le service au lieu de
@@ -49,4 +61,24 @@ class RemoteStreamResolver(
 
         return dataSpec.withUri(url.toUri())
     }
+}
+
+/**
+ * [resolveur], qui rend le marqueur comme adresse de ce qu'il a ouvert : les
+ * deux caches font de même, voir `SourceDesTelechargements`. Media3 le demande
+ * par [resolveReportedUri], sans dire de quelle ouverture il s'agit : il en faut
+ * donc un par source.
+ */
+internal class ResolveurAuMarqueur(
+    private val resolveur: ResolvingDataSource.Resolver,
+) : ResolvingDataSource.Resolver {
+
+    private var marqueur: Uri? = null
+
+    override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
+        marqueur = dataSpec.uri.takeIf { trackIdOfRemoteUri(it) != null }
+        return resolveur.resolveDataSpec(dataSpec)
+    }
+
+    override fun resolveReportedUri(uri: Uri): Uri = marqueur ?: uri
 }

@@ -1,7 +1,9 @@
 package app.waveflow.horsligne
 
+import android.graphics.BitmapFactory
 import app.waveflow.data.local.FicheGardee
 import app.waveflow.data.local.PisteGardeeEntity
+import app.waveflow.data.remote.ArtworkUrls
 import app.waveflow.data.remote.AuthorizedCall
 import app.waveflow.data.remote.ClientDuCatalogue
 import app.waveflow.data.remote.FichesDemandees
@@ -13,6 +15,7 @@ import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.TitreRecu
 import app.waveflow.data.remote.Transfert
+import app.waveflow.model.Lyrics
 import app.waveflow.model.StreamRendering
 import java.io.IOException
 
@@ -20,7 +23,7 @@ import java.io.IOException
 internal data class VersionDuServeur(val empreinte: String, val taille: Long, val fiche: FicheGardee)
 
 /**
- * Ce que les téléchargements demandent au serveur, toujours sous le compte de
+ * Ce que le moteur demande au serveur, toujours sous le compte de
  * la piste (HO30 de `docs/hors-ligne.md`).
  *
  * Chaque échec sort en [PanneDeTelechargement] ou en [RefusDeTelechargement],
@@ -31,7 +34,9 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
     private val client = ClientDuCatalogue(http)
 
     /** Une redirection n'est pas suivie : elle mènerait le jeton ailleurs. */
-    private val catalogue = HttpCatalogApi(http.sansRedirection())
+    private val sansRedirection = http.sansRedirection()
+
+    private val catalogue = HttpCatalogApi(sansRedirection)
 
     /** Les versions de [pistes], par piste ; celles que le serveur ne rend pas y manquent. */
     suspend fun versions(compte: String, pistes: List<String>): Map<String, VersionDuServeur> =
@@ -61,6 +66,37 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
             offsetMs = 0L,
         )
     }
+
+    /**
+     * La pochette [empreinte] ; `null` si le serveur n'en a pas. Une image que
+     * le téléphone ne sait pas lire est un échec : gardée, elle passerait devant
+     * la bonne et ne montrerait rien.
+     */
+    suspend fun pochette(compte: String, empreinte: String): ByteArray? = sousLeCompte(compte) { appel ->
+        try {
+            sansRedirection.image(
+                appel.serverUrl,
+                ArtworkUrls.PATH,
+                pathSegment = empreinte,
+                accessToken = appel.accessToken,
+                auPlus = POCHETTE_AU_PLUS,
+            ).also { if (!seLit(it)) throw ServerException.Unexpected("Image illisible.") }
+        } catch (refus: ServerException.Rejected) {
+            if (refus.httpCode != ABSENT) throw refus
+            null
+        }
+    }
+
+    /** Lit l'en-tête de l'image seulement, sans la décoder. */
+    private fun seLit(image: ByteArray): Boolean {
+        val mesure = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val _ = BitmapFactory.decodeByteArray(image, 0, image.size, mesure)
+        return mesure.outWidth > 0 && mesure.outHeight > 0
+    }
+
+    /** Les paroles de [piste] ; `null` si le serveur n'en connaît pas. */
+    suspend fun paroles(compte: String, piste: String): Lyrics? =
+        sousLeCompte(compte) { catalogue.lyrics(it.serverUrl, it.accessToken, piste) }
 
     private suspend fun lire(appel: AuthorizedCall, pistes: List<String>): Map<String, VersionDuServeur> {
         // Rien ici ne se compte ni ne se coupe : quelques fiches pèsent peu à
@@ -125,4 +161,9 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
         bibliotheque = bibliotheque,
         pochette = artworkHash,
     )
+
+    private companion object {
+        /** Bien plus qu'une pochette ne pèse ; elle se lit d'un bloc en mémoire. */
+        const val POCHETTE_AU_PLUS = 16L * 1024 * 1024
+    }
 }

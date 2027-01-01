@@ -11,6 +11,10 @@ import kotlinx.coroutines.flow.emptyFlow
  * [MoteurHorsLigne] le demande avant chaque remise à Media3, puis pour chaque
  * piste en cours à chaque [changements] : une piste qui perd son droit s'arrête
  * à l'octet atteint, et le retrouve plus tard.
+ *
+ * Il le demande aussi, pour une piste déjà gardée, avant d'aller chercher sa
+ * pochette ou ses paroles (HO27). Celles-là pèsent peu : commencées, elles vont
+ * au bout.
  */
 interface DroitDePartir {
     /**

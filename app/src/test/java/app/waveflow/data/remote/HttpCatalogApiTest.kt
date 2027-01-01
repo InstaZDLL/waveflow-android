@@ -3,9 +3,25 @@ package app.waveflow.data.remote
 import android.net.Uri
 import app.waveflow.model.StreamRendering
 import app.waveflow.playback.estUnFluxDeRadio
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -14,6 +30,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Le client du catalogue face à un serveur de test.
@@ -31,6 +50,7 @@ class HttpCatalogApiTest {
 
     private lateinit var server: MockWebServer
     private lateinit var api: CatalogApi
+    private val deLaLecture = HttpCatalogApi.pourLaLecture(ServerHttp(), attente = 2.seconds)
 
     @Before
     fun setUp() {
@@ -49,6 +69,127 @@ class HttpCatalogApiTest {
     private suspend fun echecDe(bloc: suspend () -> Unit): Throwable =
         runCatching { bloc() }.exceptionOrNull()
             ?: throw AssertionError("aucune exception levée")
+
+    /** Les en-têtes arrivent, et le corps se tait bien plus longtemps que l'attente permise. */
+    private fun corpsMuet(code: Int, corps: String = TICKET) =
+        MockResponse().setResponseCode(code).setBody(corps).setBodyDelay(6, TimeUnit.SECONDS)
+
+    @Test
+    fun `un ticket dont le corps se tait est une panne du reseau, sans attendre davantage`() = runBlocking {
+        server.enqueue(corpsMuet(200))
+        val depart = System.nanoTime()
+
+        val panne = echecDe { deLaLecture.streamTicket(url(), "wfa_1", "t", StreamRendering.ORIGINAL) }
+
+        val dureeMs = (System.nanoTime() - depart) / 1_000_000
+        assertTrue("$panne", panne is ServerException.Unreachable)
+        assertTrue("$dureeMs ms", dureeMs in 1_900L..5_000L)
+    }
+
+    @Test
+    fun `un refus dont le corps se tait reste ce refus`() = runBlocking {
+        listOf(404, 429).forEach { code ->
+            server.enqueue(corpsMuet(code))
+
+            val refus = echecDe { deLaLecture.streamTicket(url(), "wfa_1", "t", StreamRendering.ORIGINAL) }
+
+            assertEquals("$refus", code, (refus as? ServerException.Rejected)?.httpCode)
+        }
+    }
+
+    @Test
+    fun `l'attente du ticket n'ecourte ni les autres appels, ni les tickets des telechargements`() = runBlocking {
+        val lent = { corps: String -> MockResponse().setBody(corps).setBodyDelay(3, TimeUnit.SECONDS) }
+        server.enqueue(lent("""{"songs":[],"albums":[],"artists":[]}"""))
+        server.enqueue(lent(TICKET))
+
+        val _ = deLaLecture.search(url(), "wfa_1", PageDeRecherche("nuit", 50))
+        val ticket = api.streamTicket(url(), "wfa_1", "t", StreamRendering.ORIGINAL)
+
+        assertTrue(ticket, "/api/v2/stream/t1" in ticket)
+    }
+
+    @Test
+    fun `un nom qui ne se resout pas ne retient aucun ticket, meme ceux qui attendent leur place`() = runBlocking {
+        // `getAllByName` ne s'interrompt pas : l'appel annulé garde son fil.
+        val muet = ServerHttp(
+            ServerHttp.defaultClient().newBuilder().dns { nom ->
+                Thread.sleep(6_000L)
+                throw UnknownHostException(nom)
+            }.build(),
+        )
+        val lecture = HttpCatalogApi.pourLaLecture(muet, attente = 2.seconds)
+        val depart = System.nanoTime()
+
+        // Une de plus que les places d'OkHttp vers un même hôte.
+        val pannes = List(6) {
+            async(Dispatchers.Default) {
+                echecDe { lecture.streamTicket("http://musique.test", "wfa_1", "t", StreamRendering.ORIGINAL) }
+            }
+        }.awaitAll()
+
+        val dureeMs = (System.nanoTime() - depart) / 1_000_000
+        assertTrue("$pannes", pannes.all { it is ServerException.Unreachable })
+        assertTrue("$dureeMs ms", dureeMs in 1_900L..5_000L)
+    }
+
+    @Test
+    fun `un ticket n'attend pas derriere les autres appels qu'un reseau muet retient`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                if ("stream-ticket" in request.path!!) {
+                    MockResponse().setBody(TICKET)
+                } else {
+                    MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+                }
+        }
+        val http = ServerHttp()
+        // Cinq : ce qu'OkHttp laisse partir à la fois vers un même hôte.
+        val retenus = List(5) {
+            launch(Dispatchers.Default) { echecDe { HttpCatalogApi(http).album(url(), "wfa_1", "a") } }
+        }
+        repeat(retenus.size) { val _ = server.takeRequest() }
+
+        val ticket = withTimeoutOrNull(5.seconds) {
+            HttpCatalogApi.pourLaLecture(http).streamTicket(url(), "wfa_1", "t", StreamRendering.ORIGINAL)
+        }
+        retenus.forEach { it.cancelAndJoin() }
+
+        assertTrue("$ticket", ticket != null)
+    }
+
+    @Test
+    fun `un ticket abandonne par l'appelant est une annulation, et non une panne`() = runBlocking {
+        listOf(200, 404).forEach { code ->
+            server.enqueue(corpsMuet(code))
+            // Le corps se lit : le code est arrivé, et l'appel n'attend plus que lui.
+            val corpsAttendu = CompletableDeferred<Unit>()
+            val lecture = HttpCatalogApi.pourLaLecture(
+                ServerHttp().observePar { chaine ->
+                    val reponse = chaine.proceed(chaine.request())
+                    val source = object : ForwardingSource(reponse.body.source()) {
+                        override fun read(sink: Buffer, byteCount: Long): Long {
+                            corpsAttendu.complete(Unit)
+                            return super.read(sink, byteCount)
+                        }
+                    }
+                    val corps = source.buffer().asResponseBody(reponse.body.contentType(), reponse.body.contentLength())
+                    reponse.newBuilder().body(corps).build()
+                },
+                attente = 2.seconds,
+            )
+            var issue: Throwable? = null
+            val demande = launch(Dispatchers.Default) {
+                issue = echecDe { lecture.streamTicket(url(), "wfa_1", "t", StreamRendering.ORIGINAL) }
+            }
+            val lu = withTimeoutOrNull(5.seconds) { corpsAttendu.await() }
+            demande.cancelAndJoin()
+
+            assertTrue("$code : le corps se lit", lu != null)
+
+            assertTrue("$code : $issue", issue is CancellationException)
+        }
+    }
 
     @Test
     fun `la recherche porte un decalage par sorte, et sa bibliotheque s'il y en a une`() = runTest {
@@ -411,6 +552,8 @@ class HttpCatalogApiTest {
     }
 
     private companion object {
+        const val TICKET = """{"url":"/api/v2/stream/t1","expires_at":0}"""
+
         val ALBUMS_BODY = """
             [
               {

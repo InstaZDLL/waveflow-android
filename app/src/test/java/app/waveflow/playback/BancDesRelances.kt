@@ -98,9 +98,10 @@ internal abstract class BancDesRelances {
     }
 
     protected fun transcode(id: String = PISTE): MediaItem =
-        remoteSong(id = id, durationMs = DUREE_MS).toMediaItem().withRendering(StreamRendering("opus", 96))
+        remoteSong(id = id, durationMs = DUREE_MS).toMediaItem().depuisLeServeur(COMPTE, StreamRendering("opus", 96))
 
-    protected fun original(id: String = PISTE): MediaItem = remoteSong(id = id, durationMs = DUREE_MS).toMediaItem()
+    protected fun original(id: String = PISTE): MediaItem =
+        remoteSong(id = id, durationMs = DUREE_MS).toMediaItem().depuisLeServeur(COMPTE, StreamRendering.ORIGINAL)
 
     protected val transcodees get() = demandes.toList().filter { it.format != null }
 
@@ -171,6 +172,9 @@ internal abstract class BancDesRelances {
     protected companion object {
         const val DUREE_MS = 245_000L
         const val PISTE = "c07f8d98"
+
+        /** Le compte, haché, sous lequel ces pistes entrent en file. */
+        const val COMPTE = "0c0a"
         const val SEMENCE = 60
         const val TIMEOUT_S = 20L
         const val PAS_MS = 50L

@@ -6,6 +6,7 @@ import app.waveflow.model.StreamRendering
 import app.waveflow.testing.remoteSong
 import app.waveflow.testing.song
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -101,23 +102,66 @@ class MediaItemMapperTest {
         // Zéro n'est pas un rendu : le laisser dans la clé ouvrirait une
         // seconde entrée de cache pour ce que le serveur sert déjà sous
         // l'absence de débit.
-        val sansDebit = cacheKeyOf("piste", "raw")
+        val sansDebit = cacheKeyOf(COMPTE, "piste", "raw")
 
-        assertEquals(sansDebit, cacheKeyOf("piste", "raw", bitrate = 0))
-        assertEquals(sansDebit, cacheKeyOf("piste", "raw", bitrate = -1))
-        assertNotEquals(sansDebit, cacheKeyOf("piste", "raw", bitrate = 128))
+        assertEquals(sansDebit, cacheKeyOf(COMPTE, "piste", "raw", bitrate = 0))
+        assertEquals(sansDebit, cacheKeyOf(COMPTE, "piste", "raw", bitrate = -1))
+        assertNotEquals(sansDebit, cacheKeyOf(COMPTE, "piste", "raw", bitrate = 128))
     }
 
     @Test
-    fun `l'original garde le marqueur et la cle d'avant le reglage`() {
-        // Le cache constitué avant que la qualité ne se choisisse est rangé
-        // sous le marqueur nu : le retrouver à l'identique est ce qui le garde
-        // valable pour qui ne touche pas au réglage.
-        val avant = remoteSong(id = "c07f8d98").toMediaItem()
-        val apres = avant.withRendering(StreamRendering.ORIGINAL)
+    fun `sans compte ouvert une piste n'a pas de cle, et ne se range nulle part`() {
+        val item = remoteSong(id = "c07f8d98").toMediaItem().pourLaFile(StreamRendering.ORIGINAL, CopiesGardees(null))
 
-        assertEquals(avant.localConfiguration?.uri, apres.localConfiguration?.uri)
-        assertEquals(avant.localConfiguration?.customCacheKey, apres.localConfiguration?.customCacheKey)
+        assertNull(compteOfRemoteUri(item.localConfiguration!!.uri))
+        assertNull(item.localConfiguration?.customCacheKey)
+    }
+
+    @Test
+    fun `une piste entre en file sous le compte ouvert, et non sous celui qu'elle portait`() {
+        // Un contrôleur peut renvoyer une piste lue dans la file d'un autre compte.
+        val item = remoteSong(id = "a").toMediaItem()
+            .pourLaFile(StreamRendering.ORIGINAL, CopiesGardees("autre", mapOf("a" to "autre:a:raw:e1")))
+            .pourLaFile(StreamRendering.ORIGINAL, CopiesGardees(COMPTE))
+        val config = item.localConfiguration!!
+
+        assertEquals(COMPTE, compteOfRemoteUri(config.uri))
+        assertNull(copieOfRemoteUri(config.uri))
+        assertEquals("remote:$COMPTE:a:raw", config.customCacheKey)
+    }
+
+    @Test
+    fun `une piste dont la copie est gardee la joue, sans rendu ni decalage`() {
+        // HO25 et HO26 : ni la qualité choisie, ni un saut, n'en font un flux.
+        val cle = "$COMPTE:a:raw:e1"
+        val gardee = remoteSong(id = "a").toMediaItem()
+            .pourLaFile(StreamRendering("opus", 96), CopiesGardees(COMPTE, mapOf("a" to cle)))
+
+        for (item in listOf(
+            gardee,
+            gardee.withRendering(StreamRendering("opus", 160)),
+            gardee.withStreamOffset(30_000L),
+        )) {
+            val config = item.localConfiguration!!
+            assertEquals(cle, copieOfRemoteUri(config.uri))
+            assertEquals(cle, config.customCacheKey)
+            assertEquals(COMPTE, compteOfRemoteUri(config.uri))
+            assertEquals(StreamRendering.ORIGINAL, renderingOfRemoteUri(config.uri))
+            assertEquals(0L, streamOffsetOfRemoteUri(config.uri))
+            assertFalse(item.isRemoteTranscode())
+        }
+    }
+
+    @Test
+    fun `le compte reste sur le marqueur quand le rendu ou le decalage change`() {
+        val item = remoteSong(id = "a").toMediaItem()
+            .pourLaFile(StreamRendering.ORIGINAL, CopiesGardees(COMPTE))
+            .withRendering(StreamRendering("opus", 96))
+            .withStreamOffset(30_000L)
+
+        assertEquals(COMPTE, compteOfRemoteUri(item.localConfiguration!!.uri))
+        assertEquals(30_000L, streamOffsetOfRemoteUri(item.localConfiguration!!.uri))
+        assertEquals("remote:$COMPTE:a:opus:96", item.localConfiguration?.customCacheKey)
     }
 
     @Test
@@ -127,11 +171,15 @@ class MediaItemMapperTest {
         // pas le même rendu, une version se range sous le nom d'une autre.
         StreamQuality.entries.forEach { qualite ->
             val rendu = qualite.rendering
-            val item = remoteSong(id = "c07f8d98").toMediaItem().withRendering(rendu)
+            val item = remoteSong(id = "c07f8d98").toMediaItem().depuisLeServeur(COMPTE, rendu)
             val config = item.localConfiguration!!
 
             assertEquals(qualite.name, rendu, renderingOfRemoteUri(config.uri))
-            assertEquals(qualite.name, cacheKeyOf("c07f8d98", rendu.format, rendu.bitrate), config.customCacheKey)
+            assertEquals(
+                qualite.name,
+                cacheKeyOf(COMPTE, "c07f8d98", rendu.format, rendu.bitrate),
+                config.customCacheKey,
+            )
             assertEquals(qualite.name, "c07f8d98", trackIdOfRemoteUri(config.uri))
         }
     }
@@ -142,11 +190,11 @@ class MediaItemMapperTest {
         // ne doit pas cumuler deux formats, dont le résolveur ne lirait que le
         // premier pendant que la clé dirait le second.
         val item = remoteSong(id = "a").toMediaItem()
-            .withRendering(StreamRendering("opus", 96))
+            .depuisLeServeur(COMPTE, StreamRendering("opus", 96))
             .withRendering(StreamRendering("opus", 160))
 
         assertEquals(StreamRendering("opus", 160), renderingOfRemoteUri(item.localConfiguration!!.uri))
-        assertEquals(cacheKeyOf("a", "opus", 160), item.localConfiguration?.customCacheKey)
+        assertEquals(cacheKeyOf(COMPTE, "a", "opus", 160), item.localConfiguration?.customCacheKey)
     }
 
     @Test
@@ -271,5 +319,6 @@ class MediaItemMapperTest {
 
     private companion object {
         val ARTWORK = "https://serveur.test/api/v2/artwork/1f2e3d".toUri()
+        const val COMPTE = "0c0a"
     }
 }

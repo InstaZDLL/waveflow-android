@@ -4,9 +4,12 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * La musique gardée sur le téléphone : les gestes, les pistes et leurs fiches
+ * La musique gardée sur le téléphone : les gestes, les pistes, leurs fiches et
+ * leurs paroles
  * (HO7 de `docs/hors-ligne.md`).
  *
  * À l'inverse de [CatalogueDatabase], elle **ne se recrée jamais pour changer
@@ -23,8 +26,9 @@ import androidx.room.RoomDatabase
         ContenuDeGesteEntity::class,
         PisteGardeeEntity::class,
         MarqueEntity::class,
+        ComplementEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class HorsLigneDatabase : RoomDatabase() {
@@ -36,6 +40,20 @@ abstract class HorsLigneDatabase : RoomDatabase() {
         const val NAME = "hors_ligne.db"
 
         fun build(context: Context): HorsLigneDatabase =
-            Room.databaseBuilder(context.applicationContext, HorsLigneDatabase::class.java, NAME).build()
+            Room.databaseBuilder(context.applicationContext, HorsLigneDatabase::class.java, NAME)
+                .addMigrations(MIGRATION_1_2)
+                .build()
+
+        /** Ajoute les pochettes et les paroles gardées avec les pistes (HO27). */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `complements` (" +
+                        "`compte` TEXT NOT NULL, `sorte` TEXT NOT NULL, `cible` TEXT NOT NULL, " +
+                        "`etat` TEXT NOT NULL, `essais` INTEGER NOT NULL, `contenu` TEXT, " +
+                        "PRIMARY KEY(`compte`, `sorte`, `cible`))",
+                )
+            }
+        }
     }
 }

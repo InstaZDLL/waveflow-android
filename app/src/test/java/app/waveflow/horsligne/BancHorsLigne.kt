@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import app.waveflow.data.local.ComplementEntity
 import app.waveflow.data.local.EtatDePiste
 import app.waveflow.data.local.HorsLigneDatabase
 import app.waveflow.data.local.PisteGardeeEntity
@@ -224,6 +225,26 @@ internal abstract class BancHorsLigne {
 
     protected fun <T> sur(base: File, geste: SQLiteDatabase.() -> T): T =
         SQLiteDatabase.openDatabase(base.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.geste() }
+
+    /** Ce que la base dit des pochettes et des paroles, tous comptes confondus. */
+    protected fun complements(): List<ComplementEntity> = sur(baseDesFiches) {
+        rawQuery("SELECT compte, sorte, cible, etat, essais, contenu FROM complements", null).use {
+            buildList {
+                while (it.moveToNext()) {
+                    add(
+                        ComplementEntity(
+                            it.getString(0),
+                            it.getString(1),
+                            it.getString(2),
+                            it.getString(3),
+                            it.getInt(4),
+                            it.getString(5),
+                        ),
+                    )
+                }
+            }
+        }
+    }
 
     private companion object {
         const val PATIENCE_NS = 30_000_000_000L

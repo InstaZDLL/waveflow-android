@@ -82,6 +82,9 @@ simples. Une liste vide vaut absence ; une piste inconnue (`404`) aussi. Tout
 autre refus — un `429` d'abord — dit « pas maintenant », pas « pas de paroles » :
 c'est une panne au sens de P7.
 
+Une piste gardée hors ligne les prend d'abord sur le téléphone (HO27 de
+`docs/hors-ligne.md`).
+
 **P5. Pas de source prioritaire entre l'appareil et le serveur.** La RFC-003
 interdit de dire qu'une piste locale et une piste du serveur sont le même
 enregistrement : chaque piste n'a qu'une source de paroles, la sienne.
@@ -106,7 +109,8 @@ Le décodage des paroles embarquées ne se fait jamais sur le fil de l'écran.
 **P7. Le dépôt garde ce qu'il a trouvé, et ce qu'il n'a pas trouvé.** Par
 `mediaId`, pour les 32 derniers morceaux. Une panne — serveur injoignable,
 réponse illisible, session fermée — n'est **pas** gardée : la prochaine demande
-réessaie.
+réessaie. Les paroles gardées avec une piste hors ligne ne le sont pas non plus :
+elles se relisent, sous le compte ouvert.
 
 **P8. Des paroles appartiennent à leur morceau.** L'état porte le `mediaId` du
 morceau pour lequel elles ont été cherchées. Une réponse qui arrive après un

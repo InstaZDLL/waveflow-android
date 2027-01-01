@@ -60,9 +60,19 @@ class CatalogRepository(
      * morceaux.
      *
      * @param offsetMs voir [CatalogApi.streamTicket].
+     * @param compte le seul compte sous lequel demander, haché ([compteHache]) ;
+     *   `null` pour celui du moment. La piste est celle du compte sous lequel
+     *   elle est entrée en file, et la session a pu changer depuis (HO35 de
+     *   `docs/hors-ligne.md`).
      */
-    suspend fun streamUrl(trackId: String, rendering: StreamRendering, offsetMs: Long = 0L): String =
-        authorized { url, token -> api.streamTicket(url, token, trackId, rendering, offsetMs) }
+    suspend fun streamUrl(
+        trackId: String,
+        rendering: StreamRendering,
+        offsetMs: Long = 0L,
+        compte: String? = null,
+    ): String = authorizedDuCompte(accepte = { compte == null || compteHache(it.compte) == compte }) { url, token ->
+        api.streamTicket(url, token, trackId, rendering, offsetMs)
+    }.first
 
     /** Les paroles d'une piste du serveur, `null` s'il n'en connaît pas. */
     suspend fun lyrics(trackId: String): Lyrics? =
@@ -117,16 +127,22 @@ class CatalogRepository(
         fiches: ((T, String) -> List<FicheEntity>)? = null,
         attendue: SessionDesignee? = null,
         call: suspend (String, String) -> T,
-    ): T = authorizedDuCompte(fiches, attendue, call).first
+    ): T = authorizedDuCompte(fiches, attendue, call = call).first
 
-    /** [authorized], et le compte de la session qui a répondu. */
+    /**
+     * [authorized], et le compte de la session qui a répondu.
+     *
+     * @param accepte dit si l'appel peut partir sous ce compte ; demandé avant
+     *   chaque envoi, sur l'appel même qui partira.
+     */
     private suspend fun <T> authorizedDuCompte(
         fiches: ((T, String) -> List<FicheEntity>)? = null,
         attendue: SessionDesignee? = null,
+        accepte: (AuthorizedCall) -> Boolean = { true },
         call: suspend (String, String) -> T,
     ): Pair<T, String> {
         val first = sessionRepository.authorize()
-            ?.takeIf { estOuverte(attendue) }
+            ?.takeIf { estOuverte(attendue) && accepte(it) }
             ?: throw ServerException.Unauthorized(SESSION_CLOSED)
         // Avant la requête : sa réponse ne range rien sous un compte effacé
         // pendant qu'elle était en vol (D8 bis).
@@ -144,7 +160,7 @@ class CatalogRepository(
             // pour celui qui les a émis — rejouer ailleurs rendrait une erreur,
             // ou pire une ressource étrangère portant le même identifiant.
             val renewed = sessionRepository.authorize()
-                ?.takeIf { it.serverUrl == first.serverUrl && estOuverte(attendue) }
+                ?.takeIf { it.serverUrl == first.serverUrl && estOuverte(attendue) && accepte(it) }
                 ?: throw refused
             call(renewed.serverUrl, renewed.accessToken) to renewed
         }

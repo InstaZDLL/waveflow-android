@@ -4,11 +4,11 @@ import android.net.Uri
 import androidx.media3.exoplayer.offline.DownloadRequest
 import app.waveflow.data.local.FicheGardee
 import app.waveflow.data.local.PisteGardeeEntity
+import app.waveflow.data.remote.compteHache
 import app.waveflow.playback.REMOTE_SCHEME
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import java.security.MessageDigest
 
 /**
  * Ce que chaque demande confiée à Media3 porte avec elle, dans
@@ -60,11 +60,12 @@ internal data class DemandeDeTelechargement(
  * Le compte y est haché : il contient l'adresse du serveur, et Media3 écrit
  * cette clé dans le journal quand un téléchargement échoue.
  */
-internal fun cleDeLaCopie(compte: String, piste: String, rendu: String, empreinte: String): String {
-    val hache = MessageDigest.getInstance("SHA-256").digest(compte.encodeToByteArray())
-        .joinToString("") { "%02x".format(it) }
-    return "$hache:$piste:$rendu:$empreinte"
-}
+internal fun cleDeLaCopie(
+    compte: String,
+    piste: String,
+    rendu: String,
+    empreinte: String,
+): String = "${compteHache(compte)}:$piste:$rendu:$empreinte"
 
 /** Cette ligne, pour le fichier que le serveur rend à présent. */
 internal fun PisteGardeeEntity.avec(version: VersionDuServeur) = copy(

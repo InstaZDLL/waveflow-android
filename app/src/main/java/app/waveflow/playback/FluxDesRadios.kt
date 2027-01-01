@@ -6,6 +6,7 @@ import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 
@@ -46,8 +47,13 @@ internal fun fluxDesRadios(): DataSource.Factory =
  */
 internal class SourcesParElement(
     private val radios: MediaSource.Factory,
-    private val autres: MediaSource.Factory,
+    private val donnees: DataSource.Factory,
 ) : MediaSource.Factory {
+
+    private val autres = DefaultMediaSourceFactory(donnees)
+
+    /** Celle de tous ; chaque piste en reçoit une à elle, voir [PatienceDUnePiste]. */
+    private var politique: LoadErrorHandlingPolicy? = null
 
     override fun setDrmSessionManagerProvider(drmSessionManagerProvider: DrmSessionManagerProvider) = apply {
         radios.setDrmSessionManagerProvider(drmSessionManagerProvider)
@@ -57,13 +63,18 @@ internal class SourcesParElement(
     override fun setLoadErrorHandlingPolicy(loadErrorHandlingPolicy: LoadErrorHandlingPolicy) = apply {
         radios.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
         autres.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+        politique = loadErrorHandlingPolicy
     }
 
     override fun getSupportedTypes(): IntArray = (autres.supportedTypes + radios.supportedTypes).distinct().toIntArray()
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-        val fabrique = if (seLitCommeUneStation(mediaItem)) radios else autres
-        return fabrique.createMediaSource(mediaItem)
+        if (seLitCommeUneStation(mediaItem)) return radios.createMediaSource(mediaItem)
+        politique?.let {
+            val patience = PatienceDUnePiste(it)
+            autres.setDataSourceFactory(patience.ecouter(donnees)).setLoadErrorHandlingPolicy(patience)
+        }
+        return autres.createMediaSource(mediaItem)
     }
 
     private fun seLitCommeUneStation(item: MediaItem): Boolean {
