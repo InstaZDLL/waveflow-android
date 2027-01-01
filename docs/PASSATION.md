@@ -779,9 +779,12 @@ Voir « Ce que le Z Flip 8 a montré » dans `docs/hors-ligne.md`.
 de l'écoute hors ligne. Garder, retirer et suivre un titre, un album ou une
 playlist du serveur ; la page « Musique gardée » ; les accords et la limite.
 Voir `docs/hors-ligne.md`.
-- **Pas encore essayé sur un vrai téléphone à la fusion** : seulement
-  l'émulateur et un faux serveur. Parcours de douze gestes à faire sur le
-  Z Flip 8. TalkBack n'a été vérifié que par l'arbre d'accessibilité.
+- **Validé sur le Z Flip 8 le 01/01**, après la fusion, sur `c09fc12` et le vrai
+  serveur : mode avion après relance, accord de données mobiles, retrait pendant
+  la lecture, déconnexion puis retour au même compte, « Tout retirer » (cache à
+  zéro octet, relu sur l'appareil).
+- **Pas vérifié** : TalkBack à l'oreille, des milliers de titres gardés, une
+  bibliothèque retirée par le serveur (tests seuls).
 - **Écart avec HO35, accepté** : à la déconnexion, toutes les pistes du serveur
   quittent la file, pas seulement les suivantes ; celle qui joue va au bout.
 - **Une copie gardée ne suit pas encore** les ajouts ni les retraits : l'écran le
