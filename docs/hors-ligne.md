@@ -1,11 +1,12 @@
 # L'écoute hors ligne : garder de la musique du serveur sur le téléphone
 
 Règles arrêtées **avant le code**, comme celles de
-`docs/bibliotheque-unifiee.md`. **HL1 et HL2 sont construits** : le magasin et
-le moteur, puis la lecture ; les autres lots ne le sont pas. Voir « Ce que HL1
-a construit » et « Ce que HL2 a construit ». Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver,
-et donne sa raison quand elle ne va pas de soi. Une règle qui change se change
-ici d'abord.
+`docs/bibliotheque-unifiee.md`. **HL1, HL2 et HL3a sont construits** : le
+magasin et le moteur, la lecture, puis les téléchargements en arrière-plan ; les
+autres lots ne le sont pas. Voir « Ce que HL1 a construit », « Ce que HL2 a
+construit » et « Ce que HL3a a construit ». Chaque règle dit ce qu'on doit
+observer, pour pouvoir s'éprouver, et donne sa raison quand elle ne va pas de
+soi. Une règle qui change se change ici d'abord.
 
 Les choix de produit ont été tranchés le 31/12/2026 : huit par le mainteneur,
 un retenu par défaut (Q4). Ils sont dans « Les décisions du 31/12 », et les
@@ -346,16 +347,14 @@ démarrer depuis l'arrière-plan.
 **Un seul objet, porté par l'application, décide de reprendre et de suspendre**
 le `DownloadManager` ; le service et le travail ne font que tenir le processus
 en vie. Le travail ne suspend, à la fin de son temps, que si le service ne
-tourne pas. *Raison* : si le service a déjà vécu dans ce processus, Media3
-tente de le relancer dès qu'un téléchargement avance sans lui
-(`DownloadManagerHelper.onDownloadChanged`). Les deux peuvent donc tourner
-ensemble.
+tourne pas. *Raison* : les deux peuvent tourner ensemble, quand l'application se
+rouvre pendant un travail.
 
 **HO21. Une limite de temps suspend, elle n'échoue pas.** Android 15 et plus
 donnent au type `dataSync` six heures par vingt-quatre heures en arrière-plan ;
 un travail WorkManager a une dizaine de minutes par passage, avec un quota.
-`DownloadService.onTimeout` se contente de s'arrêter : le nôtre suspend
-d'abord les téléchargements et planifie la suite. Rouvrir l'application
+Le `DownloadService` de Media3 se contente de s'arrêter : notre service suspend
+d'abord les téléchargements, et la suite est planifiée. Rouvrir l'application
 reprend tout de suite. L'écran ne promet donc aucune heure de fin.
 
 **HO22. Un échec garde sa cause.** Media3 ne la garde pas ; nous oui. Réseau
@@ -366,14 +365,15 @@ autres.
 
 **HO23. La pause est durable, et ne lève qu'elle-même.** Elle survit à la mort
 du processus et au redémarrage. Une piste peut attendre pour plusieurs causes
-à la fois : pause, réseau, place, temps, compte. Elles sont tenues dans
-`hors_ligne.db` ; ce que Media3 a le droit de télécharger en est déduit, piste
+à la fois : pause, réseau, place, temps, compte. Ce que l'utilisateur a décidé
+est tenu dans `hors_ligne.db`, le reste se remesure (voir « Ce que HL3a a
+construit ») ; ce que Media3 a le droit de télécharger en est déduit, piste
 par piste, à chaque changement, à chaque ajout, **et au démarrage du processus,
 avant toute reprise**. *Raison* : Media3 ne retient qu'une raison d'arrêt, et
 reprendre après une pause ferait partir sur les données mobiles des pistes qui
-attendaient le Wi-Fi. De même, le service redémarre seul après la mort du
-processus (`START_STICKY`) et remet en route ce qui était en cours, quel que
-soit le réseau. `pauseDownloads()` ne convient pas : il ne vit qu'en mémoire.
+attendaient le Wi-Fi. De même, le service de Media3 redémarrerait seul après la
+mort du processus (`START_STICKY`) et remettrait en route ce qui était en cours,
+quel que soit le réseau. `pauseDownloads()` ne convient pas : il ne vit qu'en mémoire.
 
 **HO24. Chaque ouverture vérifie la version.** Le résolveur des téléchargements
 relit `full_hash` avant chaque ticket, relances de Media3 comprises. S'il a
@@ -539,7 +539,7 @@ un test JVM qui échoue sans le code.
 |---|---|---|---|---|
 | **HL1** Le magasin et le moteur (**construit**) | `hors_ligne.db`, second cache, téléchargement d'un original, résolveur à part, contrôle, causes d'échec, réconciliation, sauvegarde. Sans interface : livrable, mais invisible | HO2, HO6 à HO9, HO10 pour l'original, HO11, HO12, HO18, HO22, HO24, HO30 | rien | `MockWebServer` : coupure puis reprise, ticket renouvelé, empreinte changée, compte changé, taille fausse ; Robolectric : redémarrage, base recréée, reconstruction interrompue |
 | **HL2** La lecture (**construit**) | Marqueur, lecture sans amont, pochettes, paroles, titres sautés, écoutes | HO25 à HO29, HO35 pour la clé du cache de lecture | HL1 | Vraie chaîne Media3, serveur éteint : aucune requête ; deux comptes, un même identifiant, deux sons différents : le second ne reçoit jamais les octets du premier |
-| **HL3a** Le moteur en arrière-plan | Service, notification et sa pause, réveil, réseau, limite de place, causes d'arrêt. Sans geste ni écran : livrable, mais invisible | HO15 à HO17 et HO19 pour le moteur, HO20, HO21, HO23 | HL1 | Règles pures (causes, limite) ; Robolectric : le service s'arrête quand le réseau manque, la pause survit au redémarrage, un processus relancé en réseau facturé ne télécharge rien, service et travail ensemble ; durées et quotas sur l'appareil |
+| **HL3a** Le moteur en arrière-plan (**construit**) | Service, notification et sa pause, réveil, réseau, limite de place, causes d'arrêt. Sans geste ni écran : livrable, mais invisible | HO15 à HO17 et HO19 pour le moteur, HO20, HO21, HO23 | HL1 | Règles pures (causes, limite) ; Robolectric : le service s'arrête quand le réseau manque, la pause survit au redémarrage, un processus relancé en réseau facturé ne télécharge rien, service et travail ensemble ; durées et quotas sur l'appareil |
 | **HL3b** Les écrans et les comptes | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; à la déconnexion, les pistes du serveur qui suivent quittent la file ; `MockWebServer` : bibliothèque retirée, réponse en échec |
 | **HL4** Le filtre | « Hors ligne », lignes grisées | HO40 à HO42 | HL3b | Règles pures et ViewModel |
 | **HL5** Le suivi | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3b | `MockWebServer` : disque démonté puis remonté, purge, piste purgée puis revenue (avec et sans copie de la bibliothèque), album réétiqueté, copie recréée vide, `lookup` en erreur |
@@ -558,8 +558,8 @@ Ensuite, chacun dans son lot : favoris, artiste, podcasts, carte SD.
 Le code est dans `app/src/main/java/app/waveflow/horsligne`, la base dans
 `HorsLigneDatabase.kt`, à côté des autres (`data/local`). `MoteurHorsLigne` est la seule porte : garder,
 retirer, réessayer, réveiller, observer, effacer un compte. **Dans
-l'application livrée, rien ne se télécharge** : aucun écran n'appelle le moteur,
-et son droit de partir (`RienNePart`) refuse tout. Tant que rien n'a été gardé,
+l'application livrée, rien ne se télécharge** : aucun écran n'appelle encore le
+moteur. Tant que rien n'a été gardé,
 le démarrage regarde si la base et le dossier existent, et s'arrête là : ni
 fichier, ni requête.
 
@@ -613,9 +613,7 @@ sources :
   elle diffère de celle demandée : le ticket et l'adresse du serveur. La source
   des téléchargements lui rend donc le marqueur.
 
-**Ce qui attend HL3a** : donner un vrai `DroitDePartir`, décidé piste par piste,
-et appeler `reveiller()`. Le moteur ne lit ni le réseau ni la place, et ne se
-réveille seul qu'au démarrage et quand la session change. **Ce qui attend
+**Ce qui attend
 HL3b** : `effacerLeCompte` est prêt et éprouvé, mais « Se déconnecter et effacer
 ses données » ne l'appelle pas encore (HO34).
 
@@ -731,13 +729,123 @@ du cache de lecture (HO35). Ce que le code a tranché :
 **Les écoutes (HO29)** : rien n'a été construit. Une copie se note, entre en
 file et part au retour du réseau comme une piste diffusée.
 
-**Ce qui attend HL3a** : `DroitDePartir` est aussi demandé pour une piste déjà
-gardée, avant ses pochettes et ses paroles ; leur poids n'est dans aucune taille
-annoncée. **Ce qui attend HL3b** : pour effacer en deux temps (HO36), savoir
+**Ce qui attend HL3b** : pour effacer en deux temps (HO36), savoir
 quelle copie joue (`copieOfRemoteUri` sur la piste courante) et attendre qu'elle
 la quitte ; à la déconnexion, sortir de la file les pistes dont
 `compteOfRemoteUri` est ce compte ; pour jouer un album gardé sans serveur,
 bâtir les pistes depuis `FicheGardee`, gains compris.
+
+## Ce que HL3a a construit
+
+Les pistes gardées se téléchargent, application ouverte, fermée ou processus
+mort. Aucun écran ne commande encore rien (HL3b) : dans l'application livrée,
+rien ne change à l'écran. Tant que rien n'a été gardé, il n'y a ni service, ni
+travail, ni canal de notification, ni suivi du réseau, et WorkManager ne
+s'initialise même pas (`WaveFlowApp.workManagerConfiguration`).
+
+**Les causes d'attente (HO15 à HO17, HO23)**
+
+- **`causesDAttente` les calcule toutes, piste par piste**, à chaque décision du
+  moteur ; une piste part quand il n'en reste aucune. Le moteur donne à Media3 une
+  seule raison d'arrêt, et n'en lit aucune : en lever une ne lève donc jamais les
+  autres.
+- **Seul ce que l'utilisateur a demandé est écrit** dans `hors_ligne.db`, en
+  version 3 : la pause, le réglage des données mobiles, la limite, et l'accord de
+  chaque piste (`accord_mobile`). *Écart avec HO23*, qui les voulait toutes dans
+  la base : le réseau, la place, le temps et le compte d'un processus mort ne
+  disent rien du suivant. Ils se remesurent, et retiennent tout tant qu'ils ne
+  l'ont pas été.
+- **Le temps est une cause comme les autres** : il manque quand ni l'écran, ni le
+  service, ni un travail de fond ne tient l'application (`Tenant`).
+- **L'accord tombe** quand la piste est gardée puis perdue, ou passe en
+  « Échec » : « Réessayer » n'est pas accepter les données mobiles.
+
+**Le réseau (HO15, HO42)**
+
+- **Il se lit deux fois** : suivi par `liaisonsPourTelecharger`, puis relu juste
+  avant chaque demande, entre le ticket et le flux compris. Media3 rouvre une
+  connexion coupée sans prévenir, et l'annonce d'Android peut tarder.
+- **Media3 n'en juge plus** (`Requirements(0)`) : en désaccord avec nous, il
+  garderait « en file » une piste que le moteur croit partie, et le service
+  attendrait avec elle.
+- **Un réseau qu'Android n'a pas vérifié compte pour absent** : un Wi-Fi sans
+  Internet, un portail. Un serveur du réseau local attend donc aussi (HO42).
+- **Un VPN compte pour ce qu'Android en dit**, s'il a un réseau sous lui :
+
+| Cas | `surLiaisonNonFacturee` | WorkManager | `Requirements` de Media3 | Téléchargements |
+|---|---|---|---|---|
+| VPN sans réseau dessous, dit vérifié | Faux d'ordinaire : Android le suppose facturé | `CONNECTED` satisfait (déduit) | Réseau présent | **Absent**, accord ou non |
+| VPN non facturé sur un Wi-Fi | Vrai | `UNMETERED` satisfait | Non facturé | Partent |
+| VPN facturé sur un Wi-Fi | Faux | `UNMETERED` refusé | Facturé | Attendent un accord |
+
+  La première ligne explique le second rappel réseau, sur les réseaux physiques :
+  la perte du Wi-Fi sous un VPN n'est pas celle du VPN. La dernière : une
+  application de VPN qui vise Android 10 ou plus sans `setMetered(false)` est
+  facturée, même sur un Wi-Fi qui ne l'est pas. L'écran de HL3b devra offrir
+  « Continuer sur les données mobiles » dans ce cas aussi.
+
+- **Un réseau muet n'est pas un réseau coupé**, et ne s'annonce pas : après 45 s
+  sans un octet, la piste n'est plus retentée et la file s'arrête jusqu'au réveil
+  suivant. Mesuré sur l'émulateur : le service descend en 51 s.
+
+**La place (HO16, HO17)**
+
+- **Prise** : le cache, début de pistes compris, plus les pochettes, tous comptes
+  confondus. Les deux totaux se tiennent en mémoire, sans relire le disque.
+  **Réservé** : ce qui manque aux pistes parties. Deux pistes ne comptent donc
+  jamais sur les mêmes octets, et une piste ne reçoit pas plus que la taille
+  annoncée.
+- **Les pochettes et les paroles** : leur poids n'est annoncé nulle part. La
+  limite ne les retient pas, pour qu'un album gardé ait son image, mais le poids
+  des pochettes compte ensuite contre les pistes suivantes. La limite peut donc
+  être dépassée de quelques images. Les paroles, dans la base, ne se comptent pas.
+  Le gigaoctet libre, lui, retient aussi les pochettes.
+- **La file s'arrête à la première piste qui ne tient pas** : une plus courte ne
+  passe pas devant.
+- **1 Go vaut un milliard d'octets**, comme dans les réglages d'Android.
+
+**Le service et le travail (HO20, HO21)**
+
+- **Le service est à nous, pas le `DownloadService` de Media3.** Trois raisons,
+  lues dans la source 1.11.1 : il appelle `startForeground` depuis un message à
+  lui, où un refus d'Android ferait tomber l'application sans qu'on puisse
+  l'attraper ; il s'arrête dès que `DownloadManager` est inactif, donc entre deux
+  pistes dont on lit les fiches, et ne peut plus se relever en arrière-plan ;
+  depuis Android 12, il attend le réseau au premier plan. Le `DownloadManager`
+  reste celui de Media3, et reste unique.
+- **Il démarre par `startService`, application visible** : `startForegroundService`
+  promet un premier plan qu'Android peut ensuite refuser, et fait tomber
+  l'application pour l'avoir manqué. Un refus est retenu jusqu'à la prochaine
+  ouverture de l'application, et le travail prend la suite.
+- **Il ne revient pas seul** (`START_NOT_STICKY`, *écart avec HO23*, qui décrivait
+  celui de Media3) : le travail est prévu dès qu'il reste quelque chose, et non à
+  l'arrêt seulement. Un processus tué n'a pas le temps d'en prévoir un.
+- **Le travail cède la main au service** s'il est debout ou se lève, sans couper
+  le transfert : Android compterait à l'un le temps de l'autre. Il repasse plus
+  tard, et s'oublie s'il ne reste rien.
+- **`ArrierePlan` est l'objet unique de HO20.** Il ne commande pas Media3 : il dit
+  au droit le réseau et ce qui tient l'application, et déduit de
+  `MoteurHorsLigne.activite` s'il faut un service, une notification, un travail.
+
+**La notification (HO19)** : « 3 sur 12 · 340 Mo sur 1,2 Go » et « Mettre en
+pause ». Ni titre, ni serveur, ni compte. Le compte repart de zéro quand la file
+s'est vidée, ou avec un processus neuf. Celle d'un travail s'efface d'elle-même
+en une minute si Android le tue.
+
+**WorkManager 2.12.0** est la seule dépendance ajoutée (Apache 2.0, sans service
+Google). Elle ajoute au manifeste une seule permission,
+`RECEIVE_BOOT_COMPLETED`, et 250 Ko à l'application publiée, avec notre code.
+
+**Ce que l'émulateur a montré** (Android 17, faux serveur) : un processus tué
+sans réseau est relancé 37 s après le retour du Wi-Fi, et reprend à l'octet
+atteint ; un temps épuisé, abrégé à dix secondes, passe au travail dans la
+seconde ; un redémarrage en pleine file reprend une minute après, application
+fermée.
+
+**Ce qui attend HL3b** : `mettreEnPause`, `continuerSurMobiles`,
+`toujoursSurMobiles`, `limiter` et `activite` sont prêts. `commandes` est nul
+tant que rien n'a été gardé : ses défauts sont ceux de `Commandes()`. Régler la
+limite avant de rien garder crée la base.
 
 ## Ce qui reste à essayer
 
@@ -745,13 +853,14 @@ Aucun test JVM ne peut le montrer. À faire sur le Z Flip 8 (One UI) et le
 Pocophone F1 (Android 10, MIUI 12) :
 
 1. un album de 1 Go, écran éteint : le service tient-il jusqu'au bout ? Rien
-   ne doit être promis sur One UI ni MIUI avant cette mesure ;
+   ne doit être promis sur One UI ni MIUI avant cette mesure. Le service ne
+   tient aucun `WakeLock`, et Media3 non plus : si le transfert s'endort, c'est
+   la première chose à ajouter ;
 2. le Wi-Fi qui revient, application fermée : délai réel du réveil ;
 3. le quota de six heures épuisé, abrégé par
    `adb shell device_config put activity_manager data_sync_fgs_timeout_duration` :
-   `startForeground` peut alors lever, et Media3 relance l'exception
-   (`Util.Api29.startForeground`) ; le service ne doit pas planter ;
-4. la suspension laisse-t-elle vraiment `DownloadService` s'arrêter (HO20) ;
+   le service s'arrête et le travail prend la suite, sans plantage ;
+4. le réseau permis qui manque fait-il vraiment descendre le service (HO20) ;
 5. un redémarrage du téléphone au milieu d'un transfert ;
 6. un stockage réellement plein ;
 7. le temps avant qu'une piste non gardée soit sautée (HO28) : les relances de
