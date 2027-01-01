@@ -33,6 +33,7 @@ import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamNetwork
 import app.waveflow.model.StreamQuality
 import app.waveflow.ui.cache.CacheUiState
+import app.waveflow.ui.horsligne.MusiqueDuCompte
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.quality.StreamQualityUiState
 import org.junit.Assert.assertEquals
@@ -110,6 +111,7 @@ class ServerScreenTest {
         onChooseQuality: (StreamQuality) -> Unit = {},
         onChooseAutomaticQuality: () -> Unit = {},
         onChooseQualityOn: (StreamNetwork, StreamQuality) -> Unit = { _, _ -> },
+        musiqueGardee: MusiqueDuCompte = MusiqueDuCompte.Aucune,
     ) {
         compose.setContent {
             ServerAccountScreen(
@@ -123,8 +125,77 @@ class ServerScreenTest {
                 onChooseQualityOn = onChooseQualityOn,
                 onClearCache = { vidages++ },
                 onDismissCacheError = {},
+                onDisconnectAndErase = { gestes += "effacer" },
+                musiqueGardee = musiqueGardee,
             )
         }
+    }
+
+    // Ce qui reste sur le téléphone (HO34 de `docs/hors-ligne.md`)
+
+    @Test
+    fun `se deconnecter dit la musique qui reste, et attend l'accord`() {
+        afficherCompte(musiqueGardee = MusiqueDuCompte.Gardee(3_200_000_000))
+
+        compose.onNodeWithText("Se déconnecter").performClick()
+        compose.onNodeWithText("de musique gardée resteront sur ce téléphone", substring = true).assertIsDisplayed()
+        assertEquals(0, deconnexions)
+        compose.onAllNodesWithText("Se déconnecter").onLast().performClick()
+
+        assertEquals(1, deconnexions)
+    }
+
+    @Test
+    fun `un autre compte ouvert ferme les questions du premier`() {
+        val ouverte = mutableStateOf(session)
+        compose.setContent {
+            ServerAccountScreen(
+                session = ouverte.value,
+                quality = StreamQualityUiState(),
+                cache = CacheUiState(usedBytes = 0L),
+                onBack = {},
+                onDisconnect = { deconnexions++ },
+                onChooseQuality = {},
+                onChooseAutomaticQuality = {},
+                onChooseQualityOn = { _, _ -> },
+                onClearCache = {},
+                onDismissCacheError = {},
+                onDisconnectAndErase = { gestes += "effacer" },
+                musiqueGardee = MusiqueDuCompte.Gardee(3_200_000_000),
+            )
+        }
+        for (sortie in listOf("Se déconnecter", "Se déconnecter et effacer ses données")) {
+            compose.onNodeWithText(sortie).performClick()
+            compose.onNodeWithText("Annuler").assertIsDisplayed()
+
+            // Un jeton renouvelé n'est pas un autre compte.
+            ouverte.value = ouverte.value.copy(accessToken = ouverte.value.accessToken + "2")
+            compose.onNodeWithText("Annuler").assertIsDisplayed()
+            ouverte.value = ouverte.value.copy(username = ouverte.value.username + "2")
+            compose.waitForIdle()
+
+            assertEquals(0, compose.onAllNodesWithText("Annuler").fetchSemanticsNodes().size)
+        }
+    }
+
+    @Test
+    fun `une taille illisible se dit sans chiffre`() {
+        afficherCompte(musiqueGardee = MusiqueDuCompte.Illisible)
+
+        compose.onNodeWithText("Se déconnecter").performClick()
+
+        compose.onNodeWithText("Ce qui est gardé restera sur ce téléphone.", substring = true).assertIsDisplayed()
+        assertEquals(0, deconnexions)
+    }
+
+    @Test
+    fun `effacer ses donnees dit la musique qui part avec`() {
+        afficherCompte(musiqueGardee = MusiqueDuCompte.Gardee(3_200_000_000))
+
+        compose.onNodeWithText("Se déconnecter et effacer", substring = true).performClick()
+
+        compose.onNodeWithText("de musique gardée quittent aussi ce téléphone", substring = true).assertIsDisplayed()
+        assertTrue(gestes.isEmpty())
     }
 
     @Test

@@ -123,8 +123,12 @@ internal abstract class BancHorsLigne {
         }
     }
 
+    /** Ce qui lit encore le moteur s'arrête avant lui. */
+    protected open fun avantDArreter() = Unit
+
     /** Ce que laisse la mort du processus : les fichiers, et rien d'autre. */
     protected fun arreter() {
+        avantDArreter()
         portee.cancel()
         faire { moteur.fermer() }
         boucle = null
@@ -182,6 +186,10 @@ internal abstract class BancHorsLigne {
 
     protected fun retirer(sorte: SorteDeGeste = SorteDeGeste.ALBUM, cible: String = "a1") =
         faire { moteur.retirer(compte, sorte, cible) }
+
+    /** « Continuer sur les données mobiles », pour tout ce que montre la page. */
+    protected fun accorder(): SuiteDuGeste =
+        faire { moteur.continuerSurMobiles(compte, pistes().map { it.pisteId }) }
 
     protected fun changerDeCompte(utilisateur: String) = faire {
         session.disconnect()

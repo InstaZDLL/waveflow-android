@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.ui.library.showsAppBar
 
 /** Routes de navigation. Les détails portent leur identifiant dans le chemin. */
@@ -80,6 +81,12 @@ object Routes {
      */
     const val SERVER_ACCOUNT = "$SETTINGS/serveur"
 
+    /** « Musique gardée », sous le serveur (HO39 de `docs/hors-ligne.md`), et ce qu'un geste y garde. */
+    const val KEPT_MUSIC = "$SERVER_ACCOUNT/musique-gardee"
+    const val ARG_SORTE_GARDEE = "sorteGardee"
+    const val ARG_CIBLE_GARDEE = "cibleGardee"
+    const val KEPT_DETAIL = "$KEPT_MUSIC/{$ARG_SORTE_GARDEE}/{$ARG_CIBLE_GARDEE}"
+
     fun albumDetail(albumId: Long): String = "$ALBUMS/$albumId"
 
     fun artistDetail(artistId: Long): String = "$ARTISTS/$artistId"
@@ -97,6 +104,8 @@ object Routes {
     fun serverArtistDetail(artistId: String): String = "$SERVER_ARTISTS/${Uri.encode(artistId)}"
 
     fun serverPlaylistDetail(id: String): String = "$PLAYLISTS_DU_SERVEUR/${Uri.encode(id)}"
+
+    fun keptDetail(sorte: SorteDeGeste, cible: String): String = "$KEPT_MUSIC/${sorte.name}/${Uri.encode(cible)}"
 
     fun smartPlaylistDetail(id: String): String = "$PLAYLISTS_INTELLIGENTES/${Uri.encode(id)}"
 

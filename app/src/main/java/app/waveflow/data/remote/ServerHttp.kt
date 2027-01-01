@@ -204,8 +204,9 @@ class ServerHttp(
         // rester sous le dispatcher IO, au même titre que l'appel lui-même.
         return withContext(Dispatchers.IO) {
             try {
-                repondre(client.newCall(request)).use {
-                    if (it.isSuccessful) lire(it) else throw it.toException(serverUrl)
+                val appel = client.newCall(request)
+                repondre(appel).use {
+                    if (it.isSuccessful) appel.pendant { lire(it) } else throw it.toException(serverUrl, appel)
                 }
             } catch (broken: IOException) {
                 // Une coupure pendant la lecture du corps lève ici, et non dans
@@ -298,7 +299,7 @@ class ServerHttp(
     }
 
     /** @param serverUrl l'adresse saisie, d'où part [adresseHttps]. */
-    private suspend fun Response.toException(serverUrl: String): ServerException {
+    private suspend fun Response.toException(serverUrl: String, appel: Call): ServerException {
         // Le serveur répond `{code, message}` sur ses erreurs métier, mais un
         // corps mal formé lui fait renvoyer du texte brut : lire le message
         // sans supposer du JSON.
@@ -309,7 +310,7 @@ class ServerHttp(
         // qu'OkHttp signale aussi par une IOException, repart telle quelle.
         var coupure: IOException? = null
         val raw = try {
-            body.string()
+            appel.pendant { body.string() }
         } catch (coupe: IOException) {
             currentCoroutineContext().ensureActive()
             coupure = coupe
@@ -489,6 +490,16 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { conti
         }
     })
     continuation.invokeOnCancellation { cancel() }
+}
+
+/**
+ * Fait [lecture], qui bloque ce fil sur le corps d'une réponse. Annulée ou à
+ * bout de délai, la coroutine coupe l'appel : la lecture échoue aussitôt, au
+ * lieu d'attendre un corps qui tarde.
+ */
+private suspend fun <T> Call.pendant(lecture: () -> T): T = suspendCancellableCoroutine { suite ->
+    suite.invokeOnCancellation { cancel() }
+    suite.resumeWith(runCatching(lecture))
 }
 
 /**

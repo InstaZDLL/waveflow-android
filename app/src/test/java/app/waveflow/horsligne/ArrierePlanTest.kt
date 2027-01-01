@@ -6,7 +6,6 @@ import android.app.Application
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationManager
-import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.Looper
@@ -563,7 +562,7 @@ internal class ArrierePlanTest : BancHorsLigne() {
         garder("t1")
         attendre("un travail en Wi-Fi") { reveils.prevus.lastOrNull()?.first == false }
 
-        faire { moteur.continuerSurMobiles(compte) }
+        accorder()
 
         attendre("un travail sur tout réseau") { reveils.prevus.last().first }
     }

@@ -70,6 +70,7 @@ import app.waveflow.playback.SuiviDeLaFile
 import app.waveflow.playback.liaisonPourTelecharger
 import app.waveflow.playback.liaisonsPourTelecharger
 import app.waveflow.playback.liaisonsSuccessives
+import app.waveflow.playback.reseauxDuMoment
 import app.waveflow.playback.suiviDuReseau
 import app.waveflow.ui.permission.hasAudioPermission
 import coil.ImageLoader
@@ -285,6 +286,20 @@ class AppContainer(app: Application) {
 
     private val synchroApi = HttpSynchroApi(serverHttp)
 
+    private val droitDeTelecharger = DroitSelonLesCauses(appContext::liaisonPourTelecharger)
+
+    /**
+     * La musique gardée sur le téléphone (`docs/hors-ligne.md`). Les
+     * relèves lui disent ce qu'elles apprennent, et l'effacement d'un compte
+     * passe par elles.
+     */
+    val moteurHorsLigne = MoteurHorsLigne(
+        context = appContext,
+        http = serverHttp,
+        session = serverSessionRepository,
+        droit = droitDeTelecharger,
+    )
+
     /**
      * La relève des données personnelles (`docs/donnees-personnelles.md`, D1 à
      * D13) : portée par l'application, comme l'envoi des écoutes, et sans
@@ -296,6 +311,7 @@ class AppContainer(app: Application) {
         session = serverSessionRepository,
         effacerLaCopie = catalogueDatabase.catalogueDao()::effacerLeCompte,
         effacerLesReglages = preferencesStore::oublierLeFiltre,
+        musique = moteurHorsLigne,
     )
 
     /**
@@ -320,18 +336,8 @@ class AppContainer(app: Application) {
         http = serverHttp,
     )
 
-    private val droitDeTelecharger = DroitSelonLesCauses(appContext::liaisonPourTelecharger)
-
-    /**
-     * La musique gardée sur le téléphone (`docs/hors-ligne.md`). Aucun écran ne
-     * la commande encore (HL3b).
-     */
-    val moteurHorsLigne = MoteurHorsLigne(
-        context = appContext,
-        http = serverHttp,
-        session = serverSessionRepository,
-        droit = droitDeTelecharger,
-    )
+    /** Le réseau du moment, tel que les écrans de la musique gardée le nomment. */
+    internal val reseauxDuMoment = appContext.reseauxDuMoment()
 
     /** Ce qui fait vivre les téléchargements hors de l'écran (HO20, HO21). */
     val arrierePlan = ArrierePlan(
@@ -475,6 +481,11 @@ class AppContainer(app: Application) {
     fun signalerCopieIllisible(cle: String, contenu: Boolean) {
         applicationScope.launch { moteurHorsLigne.signalerIllisible(cle, contenu) }
     }
+
+    /** L'adresse de la pochette [empreinte] sous la session ouverte : [pochetteGardee] la sert sans réseau. */
+    fun adresseDePochette(empreinte: String): Uri? =
+        (serverSessionRepository.session.value as? ServerSession.Connected)
+            ?.let { ArtworkUrls(it.serverUrl, serverHttp).forHash(empreinte) }
 
     /** La pochette que montre [adresse], si le compte ouvert la garde (HO27). Lit le disque. */
     fun pochetteGardee(adresse: Uri): File? {

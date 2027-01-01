@@ -15,6 +15,7 @@ import app.waveflow.playback.mediaId
 import app.waveflow.ui.components.AlbumTile
 import app.waveflow.ui.components.ArtistRow
 import app.waveflow.ui.components.TrackRow
+import app.waveflow.ui.horsligne.ligneHorsLigne
 
 /*
  * Un élément de l'une ou l'autre source, tel que le montrent la Bibliothèque
@@ -113,18 +114,22 @@ internal fun LigneDuServeur(
     actions: LibraryActions,
     horizontalPadding: Dp,
     marque: Boolean = false,
-) = TrackRow(
-    title = song.title,
-    subtitle = song.artist.orUnknownArtist(),
-    durationMs = song.durationMs,
-    current = song.mediaId == nowPlayingMediaId,
-    artworkUri = song.artworkUri,
-    coverSeed = song.album ?: song.title,
-    onClick = { actions.onPlayRemote(file(), song) },
-    menu = actions.menuDuServeur(song),
-    horizontalPadding = horizontalPadding,
-    surLeServeur = marque,
-)
+) {
+    val horsLigne = ligneHorsLigne(song)
+    TrackRow(
+        title = song.title,
+        subtitle = song.artist.orUnknownArtist(),
+        durationMs = song.durationMs,
+        current = song.mediaId == nowPlayingMediaId,
+        artworkUri = song.artworkUri,
+        coverSeed = song.album ?: song.title,
+        onClick = { actions.onPlayRemote(file(), song) },
+        menu = actions.menuDuServeur(song) + horsLigne.menu,
+        horizontalPadding = horizontalPadding,
+        surLeServeur = marque,
+        horsLigne = horsLigne.etat,
+    )
+}
 
 internal fun cleDeTitre(titre: ElementDeListe<Song, TitreDeLaCopie>) = titre.cle("titre", { it.id }, { it.titre.id })
 

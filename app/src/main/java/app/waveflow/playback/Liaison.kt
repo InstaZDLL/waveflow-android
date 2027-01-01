@@ -217,7 +217,62 @@ internal fun Context.liaisonPourTelecharger(): EtatDeLiaison {
  * n'est pas celle du VPN. Chaque annonce fait relire l'état entier, hors du fil
  * du système.
  */
-internal fun Context.liaisonsPourTelecharger(): Flow<EtatDeLiaison> = callbackFlow {
+internal fun Context.liaisonsPourTelecharger(): Flow<EtatDeLiaison> =
+    annoncesDuReseau().map { liaisonPourTelecharger() }.distinctUntilChanged()
+
+/**
+ * Le réseau du moment tel qu'un écran le nomme, quand il retient un
+ * téléchargement : dire « données mobiles » à quelqu'un qui est sur un Wi-Fi
+ * serait faux.
+ */
+internal enum class ReseauDuMoment(val liaison: Liaison) {
+    LIBRE(Liaison.LIBRE),
+    MOBILE(Liaison.FACTUREE),
+    WIFI_FACTURE(Liaison.FACTUREE),
+
+    /** Un VPN posé sur un Wi-Fi, et qu'Android dit facturé. */
+    VPN_FACTURE(Liaison.FACTUREE),
+
+    /** Facturé, sans qu'on sache par quoi il passe. */
+    FACTURE(Liaison.FACTUREE),
+
+    /** Un Wi-Fi qu'Android n'a pas vérifié : sans Internet, ou derrière un portail (HO42). */
+    WIFI_SANS_INTERNET(Liaison.ABSENTE),
+    ABSENT(Liaison.ABSENTE),
+}
+
+/** Le même réseau que [liaisonPourTelecharger], avec de quoi le nommer. */
+internal fun Context.reseauDuMoment(): ReseauDuMoment {
+    val capacites = try {
+        getSystemService(ConnectivityManager::class.java)?.let { it.getNetworkCapabilities(it.activeNetwork) }
+    } catch (_: SecurityException) {
+        null
+    }
+    fun passePar(transport: Int) = capacites?.hasTransport(transport) == true
+    val wifi = passePar(NetworkCapabilities.TRANSPORT_WIFI)
+    return when (liaisonPourTelecharger().liaison) {
+        Liaison.LIBRE -> ReseauDuMoment.LIBRE
+        Liaison.FACTUREE -> when {
+            passePar(NetworkCapabilities.TRANSPORT_CELLULAR) -> ReseauDuMoment.MOBILE
+            wifi && passePar(NetworkCapabilities.TRANSPORT_VPN) -> ReseauDuMoment.VPN_FACTURE
+            wifi -> ReseauDuMoment.WIFI_FACTURE
+            else -> ReseauDuMoment.FACTURE
+        }
+        Liaison.ABSENTE -> if (
+            wifi && capacites?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == false
+        ) {
+            ReseauDuMoment.WIFI_SANS_INTERNET
+        } else {
+            ReseauDuMoment.ABSENT
+        }
+    }
+}
+
+/** [reseauDuMoment], puis chacun de ses changements. */
+internal fun Context.reseauxDuMoment(): Flow<ReseauDuMoment> =
+    annoncesDuReseau().map { reseauDuMoment() }.distinctUntilChanged()
+
+private fun Context.annoncesDuReseau(): Flow<Unit> = callbackFlow {
     val connectivite: ConnectivityManager? = getSystemService(ConnectivityManager::class.java)
     fun rappel() = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) = dire()
@@ -248,7 +303,7 @@ internal fun Context.liaisonsPourTelecharger(): Flow<EtatDeLiaison> = callbackFl
     // Après l'inscription : perdu entre les deux, le réseau ne s'annoncerait pas.
     val _ = trySend(Unit)
     awaitClose { inscrits.forEach { connectivite?.unregisterNetworkCallback(it) } }
-}.conflate().map { liaisonPourTelecharger() }.distinctUntilChanged()
+}.conflate()
 
 /**
  * Traduit les annonces du réseau par défaut. Android les fait sur un seul fil,

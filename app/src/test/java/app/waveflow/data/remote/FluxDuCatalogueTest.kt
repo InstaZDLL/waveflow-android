@@ -1,45 +1,19 @@
 package app.waveflow.data.remote
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import app.waveflow.data.local.CatalogueDao
-import app.waveflow.data.local.CatalogueDatabase
-import app.waveflow.data.local.LignesDuCatalogue
-import app.waveflow.data.local.WaveFlowDatabase
-import app.waveflow.model.ServerSession
 import app.waveflow.testing.AlbumServi
 import app.waveflow.testing.ArtisteServi
-import app.waveflow.testing.FakeServerApi
-import app.waveflow.testing.FakeSessionStore
 import app.waveflow.testing.FauxServeurDuCatalogue
 import app.waveflow.testing.TitreServi
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.SocketPolicy
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.shadows.ShadowLog
-import java.util.concurrent.TimeUnit
-import kotlin.random.Random
+import java.io.IOException
 
 /** La relève par le flux d'événements (U14, C2, C4 et C6 de `docs/bibliotheque-unifiee.md`). */
 @RunWith(RobolectricTestRunner::class)
@@ -70,6 +44,73 @@ internal class FluxDuCatalogueTest : BancDuCatalogue() {
             listOf("/api/v2/libraries", "/api/v2/libraries/b1/events?after=10&limit=500", "/api/v2/catalog/lookup"),
             demandes,
         )
+    }
+
+    /** Un titre parti puis revenu a pu sortir d'une playlist entre les deux (HO4 de `docs/hors-ligne.md`). */
+    @Test
+    fun `une piste disparue se note avant le curseur, meme revenue depuis`() = eprouver {
+        copierPuis {
+            serveur.annoncer("track", "b1-t00000", "delete")
+            serveur.annoncer("track", "b1-t00000")
+            serveur.annoncer("album", "a-b1", "delete")
+            serveur.annoncer("track", "b1-t00001")
+        }
+        musique.dits.clear()
+        val curseurs = mutableListOf<Long?>()
+        musique.avant = { curseurs += bibliotheque().curseur }
+
+        releverParLeFlux()
+
+        assertEquals(listOf("disparues [b1-t00000]"), musique.dits.filter { "disparues" in it })
+        assertEquals(setOf(compte()), musique.comptes)
+        assertEquals(listOf<Long?>(10), curseurs.distinct())
+        assertEquals(14L, bibliotheque().curseur)
+    }
+
+    @Test
+    fun `une disparition qui ne se note pas retient le curseur, et la page se relit`() = eprouver {
+        copierPuis { serveur.annoncer("track", "b1-t00000", "delete") }
+        musique.avantUneDisparition = { if (!reparee) throw IOException("base pleine") }
+
+        val _ = runCatching { releverParLeFlux() }
+        assertEquals(10L, bibliotheque().curseur)
+
+        reparee = true
+        releverParLeFlux()
+        assertEquals(11L, bibliotheque().curseur)
+        assertTrue("disparues [b1-t00000]" in musique.dits)
+        assertEquals(setOf(compte()), musique.comptes)
+    }
+
+    private var reparee = false
+
+    /** HO32 de `docs/hors-ligne.md` : ce qui n'est plus dans la liste, avec le nom connu avant elle. */
+    @Test
+    fun `seule une liste de bibliotheques reussie le dit a la musique gardee`() = eprouver {
+        // Ouverte ici, la session garde son compte quand un 403 renouvelle son jeton.
+        rouvrir()
+        serveur.bibliotheques["b2"] = 1L
+        serveur.remplir(1, bibliotheque = "b2")
+        copierPuis { serveur.bibliotheques.remove("b2") }
+        val noms = dao.bibliotheques(compte()).associate { it.id to it.nom }
+        assertEquals(setOf("b1", "b2"), noms.keys)
+        musique.dits.clear()
+
+        for (statut in listOf(500, 403, 404)) {
+            serveur.avant = { if (it.path == "/api/v2/libraries") MockResponse().setResponseCode(statut) else null }
+            releverParLeFlux()
+        }
+        serveur.avant = {
+            MockResponse().takeIf { _ -> it.path == "/api/v2/libraries" }
+                ?.setHeader("Content-Type", "application/json")?.setBody("{pas une liste")
+        }
+        releverParLeFlux()
+        assertEquals(emptyList<String>(), musique.dits)
+
+        serveur.avant = { null }
+        releverParLeFlux()
+        assertEquals("bibliothèques [b1], connues $noms", musique.dits.first())
+        assertEquals(setOf(compte()), musique.comptes)
     }
 
     @Test

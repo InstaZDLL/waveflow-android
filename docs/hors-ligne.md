@@ -1,11 +1,10 @@
 # L'écoute hors ligne : garder de la musique du serveur sur le téléphone
 
 Règles arrêtées **avant le code**, comme celles de
-`docs/bibliotheque-unifiee.md`. **HL1, HL2 et HL3a sont construits** : le
-magasin et le moteur, la lecture, puis les téléchargements en arrière-plan ; les
-autres lots ne le sont pas. Voir « Ce que HL1 a construit », « Ce que HL2 a
-construit » et « Ce que HL3a a construit ». Chaque règle dit ce qu'on doit
-observer, pour pouvoir s'éprouver, et donne sa raison quand elle ne va pas de
+`docs/bibliotheque-unifiee.md`. **HL1, HL2, HL3a et HL3b sont
+construits** : le magasin et le moteur, la lecture, les téléchargements en
+arrière-plan, puis les écrans et les comptes ; les autres lots ne le sont pas. Voir
+les sections « Ce que … a construit ». Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver, et donne sa raison quand elle ne va pas de
 soi. Une règle qui change se change ici d'abord.
 
 Les choix de produit ont été tranchés le 31/12/2026 : huit par le mainteneur,
@@ -540,7 +539,7 @@ un test JVM qui échoue sans le code.
 | **HL1** Le magasin et le moteur (**construit**) | `hors_ligne.db`, second cache, téléchargement d'un original, résolveur à part, contrôle, causes d'échec, réconciliation, sauvegarde. Sans interface : livrable, mais invisible | HO2, HO6 à HO9, HO10 pour l'original, HO11, HO12, HO18, HO22, HO24, HO30 | rien | `MockWebServer` : coupure puis reprise, ticket renouvelé, empreinte changée, compte changé, taille fausse ; Robolectric : redémarrage, base recréée, reconstruction interrompue |
 | **HL2** La lecture (**construit**) | Marqueur, lecture sans amont, pochettes, paroles, titres sautés, écoutes | HO25 à HO29, HO35 pour la clé du cache de lecture | HL1 | Vraie chaîne Media3, serveur éteint : aucune requête ; deux comptes, un même identifiant, deux sons différents : le second ne reçoit jamais les octets du premier |
 | **HL3a** Le moteur en arrière-plan (**construit**) | Service, notification et sa pause, réveil, réseau, limite de place, causes d'arrêt. Sans geste ni écran : livrable, mais invisible | HO15 à HO17 et HO19 pour le moteur, HO20, HO21, HO23 | HL1 | Règles pures (causes, limite) ; Robolectric : le service s'arrête quand le réseau manque, la pause survit au redémarrage, un processus relancé en réseau facturé ne télécharge rien, service et travail ensemble ; durées et quotas sur l'appareil |
-| **HL3b** Les écrans et les comptes | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; à la déconnexion, les pistes du serveur qui suivent quittent la file ; `MockWebServer` : bibliothèque retirée, réponse en échec |
+| **HL3b** Les écrans et les comptes (**construit**) | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; à la déconnexion, les pistes du serveur qui suivent quittent la file ; `MockWebServer` : bibliothèque retirée, réponse en échec |
 | **HL4** Le filtre | « Hors ligne », lignes grisées | HO40 à HO42 | HL3b | Règles pures et ViewModel |
 | **HL5** Le suivi | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3b | `MockWebServer` : disque démonté puis remonté, purge, piste purgée puis revenue (avec et sans copie de la bibliothèque), album réétiqueté, copie recréée vide, `lookup` en erreur |
 | **HL6** La qualité transcodée | Réglage, téléchargeur maison, contrôle de fin | HO10 pour le transcodé, HO13, HO14, HO18, HO26 | HL3b | Flux coupé, flux tronqué terminé proprement |
@@ -851,6 +850,92 @@ fermée.
 tant que rien n'a été gardé : ses défauts sont ceux de `Commandes()`. Régler la
 limite avant de rien garder crée la base.
 
+## Ce que HL3b a construit
+
+La fonction est visible. Les écrans sont dans `ui/horsligne`, et ne parlent
+qu'à `MoteurHorsLigne`. Ouvrir un écran ne crée ni base, ni service, ni
+travail ; régler la limite ou le réseau avant d'avoir rien gardé crée la base.
+
+**Les gestes et l'état (HO1, HO37, HO38)**
+
+- **Chaque geste porte le compte que l'écran montrait**, et le moteur le compare
+  à la session sous son verrou : garder, retirer, réessayer, accepter les données
+  mobiles, effacer les autres comptes. Le compte changé entre-temps, rien ne se
+  fait et l'application le dit.
+- **L'état d'une ligne** se lit dans `VueHorsLigne`, rangée une fois par
+  changement de la base et non par ligne. Une ligne ne se recompose que si son
+  état à elle change. Les octets reçus ne sont lus que par la ligne qui les montre.
+- **Une playlist intelligente** n'a pas le geste, mais les lignes de ses pistes
+  l'ont. De même pour les favoris et les listes mêlées.
+- **La cause d'une attente est une seule phrase** (`attenteDe`) : pause, puis
+  réseau, puis place, puis serveur. C'est celle que l'utilisateur peut lever
+  d'abord.
+- La page d'un album ou d'une playlist gardés dit qu'ils sont ceux du jour du
+  geste, jusqu'à HL5.
+
+**« Musique gardée » (HO39)**
+
+- Un album ou une playlist s'y ouvre dans sa propre page, lue dans
+  `hors_ligne.db` seule. La page d'un album ouverte ailleurs montre la copie tant
+  que le serveur n'a pas répondu, ou s'il ne répond pas. Celle d'une playlist
+  vient de la synchronisation ; `hors_ligne.db` y nomme les titres sans fiche, et
+  la remplace si elle n'est plus là.
+- Si le serveur échoue, la page de l'album gardé le dit et propose de recharger.
+  Son lien de partage attend les titres du serveur : une copie peut dater.
+- Vide, en vérification et inaccessible sont trois états différents.
+- Chaque confirmation relit ce qu'elle annonce tant qu'elle est ouverte, et se
+  ferme si le compte change. Deux limites : un retrait annonce la place des titres
+  entiers, pas ce qui est reçu des autres, et l'avertissement avant de garder (HO17)
+  dit la place du moment où il s'est ouvert.
+
+**Les accords (HO15, HO17, HO42)**
+
+- `ReseauDuMoment` nomme ce qui retient : données mobiles, Wi-Fi facturé, VPN
+  facturé sur un Wi-Fi, Wi-Fi sans Internet. « Continuer sur les données mobiles »
+  ne s'affiche que sur les données mobiles ; ailleurs, « Télécharger quand même ».
+- Le volume vient des fiches déjà lues, sinon du serveur ; s'il ne répond pas, ou
+  s'il manque une seule taille, l'écran dit qu'il ne le connaît pas.
+- **L'accord vaut pour les titres que l'écran a montrés**, et pas pour un titre
+  gardé depuis. Les pochettes et les paroles encore attendues des titres déjà
+  gardés en profitent aussi, sans être comptées.
+- **Avant de garder un album ou une playlist**, leur taille se demande au serveur,
+  quatre secondes au plus. Sans réponse, le geste se fait sans avertir : la limite,
+  elle, tient toujours.
+
+**Les comptes (HO34 à HO36)**
+
+- **À la déconnexion, les pistes du serveur qui précèdent la piste en cours
+  sortent aussi de la file.** *Écart avec HO35*, qui ne parlait que des
+  suivantes : « Précédent », la répétition et l'aléatoire les ramèneraient. La
+  piste en cours sort à son tour une fois finie, sans se répéter.
+- Dès la déconnexion, la file ne part plus au serveur, même si la piste en cours y
+  était seule : elle n'est plus celle que le compte a voulue.
+- **Le lecteur dit les copies qu'il tient** (`CopiesTenues`), celle qui joue et la
+  suivante, qu'il a pu ouvrir d'avance. Retirées, elles quittent les listes tout
+  de suite, et leurs fichiers s'effacent quand il les quitte. Le processus mort
+  avant, le contrôle du démarrage les efface (HO11). Gardée de nouveau pendant
+  qu'elle joue, une copie reste, une fois sa fiche relue ; sans réseau d'ici à ce
+  que le lecteur la quitte, elle se téléchargera de nouveau.
+- « Autres comptes » pèse la musique reçue de chaque compte, pas les pochettes.
+- **Avant que la session soit relue, au démarrage, aucune musique n'est celle
+  d'un « autre compte ».** La session se dit alors fermée sans l'être : les écrans
+  disent qu'ils vérifient, et le moteur refuse d'effacer.
+
+**Ce que les relèves apprennent (HO4, HO32)**
+
+- `hors_ligne.db` passe en **version 4** : la liste reçue du journal pour chaque
+  playlist gardée, les pistes disparues, les retraits à annoncer, et ce qui s'est
+  fait une fois pour toutes.
+- **Le `track_ids` et les disparitions se rangent avant le curseur.** Une écriture
+  refusée arrête la relève, qui relit la même page. Un instantané, ou une copie de
+  bibliothèque refaite, efface ce qu'on avait vu : la preuve repart de là.
+- L'avis d'un accès retiré attend dans la base que son compte soit ouvert et
+  l'application visible.
+
+**Ce que HL4 et HL5 trouvent prêt** : `VueHorsLigne.piste(id).etat` pour le filtre
+et les lignes grisées ; `listes_du_journal` (la dernière liste, et toutes les pistes
+vues) et `disparitions` pour le suivi. Rien ne s'efface encore d'après elles.
+
 ## Ce que le Z Flip 8 a montré
 
 Essayé le 01/01/2027 (One UI, Wi-Fi rapide, VPN actif), sur des fichiers
@@ -888,7 +973,9 @@ Aucun test JVM ne peut le montrer.
    Media3 passent d'abord ;
 5. le saut dans une copie Opus gardée (HL6) ;
 6. un serveur en réseau local sans Internet (HO42) ;
-7. la consommation de batterie d'un long transfert.
+7. la consommation de batterie d'un long transfert ;
+8. TalkBack lui-même sur les pages de HL3b, et la fluidité d'une page de plusieurs
+   milliers de titres gardés.
 
 ## Les décisions du 31/12
 

@@ -167,6 +167,23 @@ class SuiviDeLaFileTest {
         assertEquals(1, envois.size)
     }
 
+    /** HO35 de `docs/hors-ligne.md` : se déconnecter ne vide pas la file gardée sur le serveur. */
+    @Test
+    fun `une file que la deconnexion raccourcit ou vide ne part pas`() {
+        player.setMediaItems(listOf(distante(PISTE_A), distante(PISTE_B)))
+        suivi.onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        compteOuvert = EnvoiDesEcoutes.SANS_COMPTE
+
+        suivi.oublierLeCompte()
+        player.removeMediaItem(1)
+        suivi.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        player.clearMediaItems()
+        suivi.onMediaItemTransition(null, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        suivi.arreter()
+
+        assertEquals(1, envois.size)
+    }
+
     @Test
     fun `un vidage refuse se reessaie a l'arret du service`() {
         player.setMediaItems(listOf(distante(PISTE_A)))

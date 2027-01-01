@@ -42,7 +42,7 @@ enum class CauseDAttente {
 
 /** Les limites de place que propose l'application, en octets ; `null` pour aucune (HO16). */
 object LimiteDePlace {
-    private const val GO = 1_000_000_000L
+    const val GO = 1_000_000_000L
 
     val CHOIX: List<Long?> = listOf(5 * GO, 10 * GO, 20 * GO, 50 * GO, null)
 
@@ -97,6 +97,20 @@ data class Commandes(
  */
 data class Place(val prise: Long, val libre: Long) {
     fun reserver(reste: Long) = Place(prise + reste, libre - reste)
+}
+
+/**
+ * Ce que pèse la musique gardée.
+ *
+ * @property place celle de tous les comptes, pochettes comprises.
+ * @property parCompte la musique reçue de chaque compte, pistes en route comprises.
+ * @property aVenir ce que les pistes demandées par chaque compte prendront encore,
+ *   lu avec le reste : une piste qui finit ne se compte pas des deux côtés.
+ */
+data class Poids(val place: Place, val parCompte: Map<String, Long>, val aVenir: Map<String, Long> = emptyMap()) {
+    fun de(compte: String?): Long = parCompte[compte] ?: 0L
+
+    fun desAutresQue(compte: String?): Long = (parCompte - setOfNotNull(compte)).values.sum()
 }
 
 /** Ce que le moteur sait de lui-même au moment de décider. */

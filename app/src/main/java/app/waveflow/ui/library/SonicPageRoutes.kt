@@ -28,6 +28,8 @@ val SONIC_PAGE_ROUTES: Set<String> = setOf(
     // les pages de son catalogue.
     Routes.SERVER,
     Routes.SERVER_ACCOUNT,
+    Routes.KEPT_MUSIC,
+    Routes.KEPT_DETAIL,
     Routes.SERVER_ALBUM_DETAIL,
     Routes.SERVER_ARTIST_DETAIL,
     // Les playlists du serveur et les intelligentes, depuis le lot 20.

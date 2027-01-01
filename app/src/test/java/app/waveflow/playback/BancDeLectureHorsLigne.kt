@@ -61,6 +61,11 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
     /** Ce que le lecteur croit entier dans le cache de lecture ; dit vrai par défaut. */
     protected var entiereEnCache: (String) -> Boolean = { cacheDeLecture.estEntiere(it) }
 
+    /** Faux pour éprouver ce qui retient une piste quand la file, elle, la porte encore. */
+    protected var fileTenueAuCompte = true
+
+    protected val estAssemble: Boolean get() = ::lecture.isInitialized
+
     /** Le téléphone n'a aucun réseau, et le sait. */
     @Volatile
     protected var sansReseau = false
@@ -131,6 +136,12 @@ internal abstract class BancDeLectureHorsLigne : BancHorsLigne() {
         )
         portee.launch { copies.tourner() }
         portee.launch { copies.copies.filterNotNull().collect { lecture.pistesAVenir.marquer(it, rendu) } }
+        lecteur.addListener(CopiesTenues(lecteur, moteur::tenir))
+        if (fileTenueAuCompte) {
+            val file = FileDuCompte(lecteur, compteOuvert = { session.designee()?.compte?.let(::compteHache) })
+            lecteur.addListener(file)
+            portee.launch { session.session.collect { file.sessionChangee() } }
+        }
         entree = BrowseCallback(
             BrowseTree { BrowseSnapshot() },
             { Futures.immediateFuture(rendu) },

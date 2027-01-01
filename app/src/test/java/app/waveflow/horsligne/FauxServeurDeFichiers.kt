@@ -44,6 +44,9 @@ class FauxServeurDeFichiers {
     val pochettes = ConcurrentHashMap<String, ByteArray>()
     val paroles = ConcurrentHashMap<String, String>()
 
+    /** La bibliothèque d'une piste, `b1` sinon. */
+    val bibliotheques = ConcurrentHashMap<String, String>()
+
     /** La pochette de l'album commun, que montrent les fiches relues. */
     @Volatile
     var pochetteDeLAlbum = "image"
@@ -109,7 +112,7 @@ class FauxServeurDeFichiers {
             val fichier = fichiers[id] ?: continue
             rendues.put(
                 JSONObject()
-                    .put("id", id).put("library_id", "b1").put("title", "Titre $id")
+                    .put("id", id).put("library_id", bibliotheques[id] ?: "b1").put("title", "Titre $id")
                     .put("album", "Album").put("album_id", "a1").put("artist", "Artiste").put("artist_id", "p1")
                     .put("track", 3).put("disc", 2).put("duration_ms", 180_000)
                     .put("artwork_hash", pochetteDeLAlbum).put("replay_gain_track_gain", -6.5)

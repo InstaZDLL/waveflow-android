@@ -75,6 +75,16 @@ internal class SuiviDeLaFile(
         if (!playWhenReady) envoyerLaFile()
     }
 
+    /**
+     * Le compte de la file s'est fermé, et ses titres en sortent, celui qui joue
+     * une fois fini (HO35 de `docs/hors-ligne.md`) : ni ce qui en reste, ni son
+     * vidage, ne remplacent la file qu'il garde sur le serveur.
+     */
+    fun oublierLeCompte() {
+        compte = null
+        enchainer { envoiNonVide = null }
+    }
+
     /** Le service s'arrête : la file part une dernière fois, avec sa position. */
     fun arreter() {
         envoyerLaFile()

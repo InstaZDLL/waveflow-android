@@ -33,6 +33,7 @@ import app.waveflow.ui.perso.PersoDeLEntite
 import app.waveflow.ui.server.SessionStatus
 import app.waveflow.ui.theme.WaveFlowTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +84,7 @@ class RemoteCollectionScreensTest {
         state: AlbumDetailState,
         nowPlaying: String? = null,
         session: SessionStatus = SessionStatus.Connected,
+        garde: RemoteAlbumDetail? = null,
         onLoad: () -> Unit = {},
     ) {
         WaveFlowTheme(theme = ThemeChoice.Dark) {
@@ -101,6 +103,7 @@ class RemoteCollectionScreensTest {
                     demandes++
                     onLoad()
                 },
+                garde = garde,
             )
         }
     }
@@ -177,6 +180,30 @@ class RemoteCollectionScreensTest {
     }
 
     @Test
+    fun `un album garde se montre et se joue quand le serveur ne repond pas`() {
+        compose.setContent {
+            Album("album-1", AlbumDetailState("album-1", errorMessage = "Serveur injoignable."), garde = nuit)
+        }
+
+        assertFalse(contient("Serveur injoignable."))
+        val avant = demandes
+        compose.onNodeWithText("Recharger depuis le serveur").performClick()
+        assertEquals(avant + 1, demandes)
+        compose.onNodeWithText("Ciel Bas").performClick()
+
+        assertEquals(songs, file)
+        assertEquals("b", lancee?.id)
+    }
+
+    @Test
+    fun `un album garde se montre encore quand le serveur n'en a plus aucun titre`() {
+        val vide = nuit.copy(songs = emptyList())
+        compose.setContent { Album("album-1", AlbumDetailState("album-1", value = vide), garde = nuit) }
+
+        compose.onNodeWithText("Ciel Bas").assertIsDisplayed()
+    }
+
+    @Test
     fun `un album vide ne propose ni Lire ni Aleatoire, et le dit`() {
         poserAlbum("album-1", AlbumDetailState(id = "album-1", value = nuit.copy(songs = emptyList())))
 
@@ -187,6 +214,7 @@ class RemoteCollectionScreensTest {
     @Test
     fun `le partage d'un album attend ses titres`() {
         var etat by mutableStateOf(AlbumDetailState(id = "album-1", isLoading = true))
+        var garde by mutableStateOf<RemoteAlbumDetail?>(null)
         val perso = PersoDeLEntite(false, 0, {}, {}, compte = "compte", onPartager = {})
         compose.setContent {
             WaveFlowTheme(theme = ThemeChoice.Dark) {
@@ -200,6 +228,7 @@ class RemoteCollectionScreensTest {
                     onShuffle = {},
                     onLoad = {},
                     persoDe = { perso },
+                    garde = garde,
                 )
             }
         }
@@ -208,6 +237,13 @@ class RemoteCollectionScreensTest {
 
         etat = AlbumDetailState(id = "album-1", value = nuit.copy(songs = emptyList()))
         compose.waitForIdle()
+        assertEquals(0, partage())
+
+        // La copie du téléphone se montre, mais le lien se fait des titres du serveur.
+        garde = nuit
+        etat = AlbumDetailState(id = "album-1", errorMessage = "Serveur injoignable.")
+        compose.waitForIdle()
+        compose.onNodeWithText("Ciel Bas").assertIsDisplayed()
         assertEquals(0, partage())
 
         etat = AlbumDetailState(id = "album-1", value = nuit)

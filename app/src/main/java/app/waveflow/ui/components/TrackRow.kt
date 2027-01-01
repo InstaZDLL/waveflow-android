@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.data.local.EtatDePiste
 import app.waveflow.ui.formatDuration
 import app.waveflow.ui.theme.WaveFlowTheme
 
@@ -60,6 +61,8 @@ private val TRACK_ROW_THUMB = 44.dp
  *   titre par défaut.
  * @param surLeServeur fait suivre la seconde ligne du nuage du serveur
  *   ([MarqueDuServeur]).
+ * @param horsLigne où en est la copie gardée sur le téléphone ; `null` si rien
+ *   ne la garde.
  */
 @Composable
 fun TrackRow(
@@ -76,6 +79,7 @@ fun TrackRow(
     showDuration: Boolean = true,
     coverSeed: String? = null,
     surLeServeur: Boolean = false,
+    horsLigne: EtatDePiste? = null,
 ) {
     val colors = WaveFlowTheme.colors
     Row(
@@ -112,6 +116,10 @@ fun TrackRow(
                 SousTitre(it, style = MaterialTheme.typography.bodyMedium, surLeServeur = surLeServeur)
             }
         }
+        horsLigne?.let {
+            Spacer(Modifier.width(12.dp))
+            MarqueHorsLigne(it)
+        }
         Spacer(Modifier.width(12.dp))
         if (current) {
             WaveMark(modifier = Modifier.size(24.dp, 6.dp), color = colors.accent)
@@ -143,7 +151,20 @@ private fun RowMenu(title: String, actions: List<RowAction>) {
             actions.forEach { action ->
                 DropdownMenuItem(
                     text = {
-                        Text(action.label, style = MaterialTheme.typography.bodyLarge, color = WaveFlowTheme.colors.ink)
+                        Column {
+                            Text(
+                                action.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = WaveFlowTheme.colors.ink,
+                            )
+                            action.detail?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = WaveFlowTheme.colors.ink2,
+                                )
+                            }
+                        }
                     },
                     onClick = {
                         ouvert = false

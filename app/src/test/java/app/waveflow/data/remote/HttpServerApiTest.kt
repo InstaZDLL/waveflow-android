@@ -1,7 +1,9 @@
 package app.waveflow.data.remote
 
 import app.waveflow.model.ServerSession
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -15,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 /**
  * Le client HTTP face à un serveur de test.
@@ -74,6 +77,20 @@ class HttpServerApiTest {
         assertEquals("admin", tokens.username)
         assertEquals("da5adeb0-2eb7-4904-94fd-97c1e5534be2", tokens.deviceId)
         assertEquals(900L, tokens.expiresInSeconds)
+    }
+
+    @Test
+    fun `un corps qui tarde ne retient pas un appel abandonne`() {
+        for (code in listOf(200, 500)) {
+            server.enqueue(MockResponse().setResponseCode(code).setBody("{}").setBodyDelay(5, TimeUnit.SECONDS))
+            val debut = System.nanoTime()
+
+            val rendu = runBlocking { withTimeoutOrNull(500) { ServerHttp().get(url(), "api/v2/albums") } }
+
+            assertNull(rendu)
+            val attendu = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - debut)
+            assertTrue("$code : $attendu ms", attendu < 3_000)
+        }
     }
 
     @Test

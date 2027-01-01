@@ -12,6 +12,7 @@ import app.waveflow.data.local.WaveFlowDatabase
 import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
+import app.waveflow.testing.FausseMusiqueGardee
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -30,6 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.io.IOException
 import java.util.Collections
 
 /**
@@ -614,6 +616,99 @@ class ReleveDesDonneesTest {
 
         assertEquals(3L, dao.curseur(compte))
     }
+
+    // La musique gardée (HO4 de `docs/hors-ligne.md`)
+
+    @Test
+    fun `la derniere liste d'une playlist se range avant le curseur`() = runTest {
+        val musique = FausseMusiqueGardee()
+        val releve = releve(musique = musique)
+        val compte = compteDe("admin")
+        dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+        val curseurs = mutableListOf<Long?>()
+        musique.avant = { curseurs += dao.curseur(compte) }
+        repondre = { _, requete ->
+            when (requete.path) {
+                "/api/v2/sync/changes?after=3&limit=500" ->
+                    json(page(suivant = 8, changementDePlaylist(), changementDePlaylist(ALBUM, PISTE)))
+                "/api/v2/playlists/$PLAYLIST" -> json(PLAYLIST_RELUE)
+                else -> null
+            }
+        }
+
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+        assertEquals(listOf("listes {$PLAYLIST=[$PISTE], $PLAYLIST=[$ALBUM, $PISTE]}"), musique.dits)
+        assertEquals(setOf(compte), musique.comptes)
+        assertEquals(listOf<Long?>(3), curseurs)
+        assertEquals(8L, dao.curseur(compte))
+    }
+
+    @Test
+    fun `une liste qui ne se range pas retient le curseur, et la page se relit`() = runTest {
+        val musique = FausseMusiqueGardee()
+        val releve = releve(musique = musique)
+        val compte = compteDe("admin")
+        dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+        musique.avant = { throw IOException("base pleine") }
+        repondre = { _, requete ->
+            when (requete.path) {
+                "/api/v2/sync/changes?after=3&limit=500" -> json(page(suivant = 8, changementDePlaylist()))
+                "/api/v2/playlists/$PLAYLIST" -> json(PLAYLIST_RELUE)
+                else -> null
+            }
+        }
+
+        assertTrue(runCatching { releve.releve() }.isFailure)
+        assertEquals(3L, dao.curseur(compte))
+
+        musique.avant = {}
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+        assertEquals(8L, dao.curseur(compte))
+        assertEquals(listOf("listes {$PLAYLIST=[$PISTE]}"), musique.dits)
+        assertEquals(setOf(compte), musique.comptes)
+    }
+
+    @Test
+    fun `une playlist sans track_ids lisibles se relit, et sa liste se dit inconnue`() = runTest {
+        val musique = FausseMusiqueGardee()
+        val releve = releve(musique = musique)
+        val compte = compteDe("admin")
+        for ((rang, liste) in listOf("null", "{}", "[1]", """["$PISTE",null]""").withIndex()) {
+            dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+            val changement = changementDePlaylist().replace("""["$PISTE"]""", liste)
+            repondre = { _, requete ->
+                when (requete.path) {
+                    "/api/v2/sync/changes?after=3&limit=500" -> json(page(suivant = 8, changement))
+                    "/api/v2/playlists/$PLAYLIST" -> json(PLAYLIST_RELUE)
+                    else -> null
+                }
+            }
+
+            assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+            assertEquals(List(rang + 1) { "listes {$PLAYLIST=null}" }, musique.dits)
+            assertEquals(setOf(compte), musique.comptes)
+        }
+        assertTrue("Le journal reste lisible", recues.none { it.path!!.contains("snapshot") })
+    }
+
+    @Test
+    fun `un instantane rompt la suite du journal, avant de poser son curseur`() = runTest {
+        val musique = FausseMusiqueGardee()
+        val releve = releve(musique = musique)
+        val compte = compteDe("admin")
+        val curseurs = mutableListOf<Long?>()
+        musique.avant = { curseurs += dao.curseur(compte) }
+        repondre = { _, requete -> if (requete.path!!.contains("snapshot")) json(INSTANTANE_COMPLET) else null }
+
+        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+        assertEquals(listOf("trou du journal"), musique.dits)
+        assertEquals(setOf(compte), musique.comptes)
+        assertEquals(listOf<Long?>(null), curseurs)
+    }
+
     private fun jetonsDesInstantanes(): List<String> = recues
         .filter { it.path!!.contains("snapshot") }
         .map { it.getHeader("Authorization").orEmpty().removePrefix("Bearer ") }
@@ -632,10 +727,14 @@ class ReleveDesDonneesTest {
         signets = dao.observerSignets(compte).first(),
     )
 
-    private suspend fun releve(session: ServerSessionRepository? = null) = ReleveDesDonnees(
+    private suspend fun releve(
+        session: ServerSessionRepository? = null,
+        musique: MusiqueGardee = SansMusiqueGardee,
+    ) = ReleveDesDonnees(
         dao = dao,
         api = HttpSynchroApi(),
         session = session ?: sessionOuverte(),
+        musique = musique,
     )
 
     private fun compteDe(username: String) = cleDuCompte(server.url("/").toString().trimEnd('/'), username)
@@ -697,10 +796,13 @@ class ReleveDesDonneesTest {
             """{"cursor":$curseur,"favorites":[],"ratings":[],"history":[],"bookmarks":[],""" +
                 """"playlists":[$PLAYLIST_RELUE],"shares":[],"queue":null}"""
 
-        /** Le journal d'une playlist : ses `track_ids` stockés, masqués compris, qu'on ne lit pas (PL5). */
-        fun changementDePlaylist(): String =
+        /** Le journal d'une playlist : ses `track_ids` stockés, masqués compris, qu'on ne montre pas (PL5). */
+        fun changementDePlaylist(vararg pistes: String = arrayOf(PISTE)): String =
             """{"entity_type":"playlist","entity_id":"$PLAYLIST","action":"upsert",""" +
-                """"payload":{"id":"$PLAYLIST","name":"Route","track_ids":["$PISTE"]},"changed_at":1}"""
+                """"payload":{"id":"$PLAYLIST","name":"Route","track_ids":[${pistes.joinToString(",") {
+                    "\"$it\""
+                }}]},""" +
+                """"changed_at":1}"""
 
         fun json(corps: String): MockResponse =
             MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody(corps)

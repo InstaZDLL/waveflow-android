@@ -10,10 +10,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -655,25 +653,6 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
         assertEquals(SuiteDuGeste.AUTRE_COMPTE, garder("t1"))
 
         assertFalse(baseDesFiches.exists())
-    }
-
-    @Test
-    fun `effacer un compte emporte ses copies, et laisse celles de l'autre`() {
-        val octets = serveur.poser("t1")
-        demarrer()
-        garder("t1")
-        attendreGardees("t1")
-        changerDeCompte("bob")
-        garder("t1", compte = autreCompte)
-        attendre("la copie de bob") { pistes(autreCompte).singleOrNull()?.etatLu == EtatDePiste.GARDEE }
-        val deBob = pistes(autreCompte).single().cle!!
-        assertNotEquals(piste("t1").cle, deBob)
-
-        faire { moteur.effacerLeCompte(compte) }
-
-        assertEquals(EtatHorsLigne.Pret(emptyList(), emptyList()), etat())
-        attendre("les octets d'alice effacés") { moteur.cache!!.keys == setOf(deBob) }
-        assertArrayEquals(octets, octetsGardes(deBob))
     }
 
     // Ce qui ne doit pas s'écrire

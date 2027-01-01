@@ -106,6 +106,7 @@ internal class LectureDesCopiesTest : BancDeLectureHorsLigne() {
 
     @Test
     fun `la copie d'un compte ne s'ouvre pas quand un autre s'est ouvert pendant l'ecoute`() {
+        fileTenueAuCompte = false
         // Plus que ce que le lecteur lit d'avance : « b » n'est pas ouverte.
         listOf("a", "b").forEach { son(it, secondes = 150) }
         assembler()
@@ -247,26 +248,6 @@ internal class LectureDesCopiesTest : BancDeLectureHorsLigne() {
 
         assertFalse(joueSaCopie)
         assertTrue(erreurs.isEmpty())
-    }
-
-    @Test
-    fun `une copie retiree pendant qu'elle joue repasse au serveur`() {
-        // Plus que ce que le lecteur lit d'avance, pour que le saut rouvre la copie.
-        son("a", secondes = 200)
-        assembler()
-        garderEtConnaitre("a")
-        jouer(distante("a"), enPause = true)
-        tourner("« a » prête") { lecteur.playbackState == Player.STATE_READY }
-        assertTrue(joueSaCopie)
-
-        retirer()
-        attendre("les octets partis") { moteur.cache!!.keys.isEmpty() }
-        lecteur.seekTo(150_000L)
-        tourner("le flux") { !joueSaCopie && lecteur.playbackState == Player.STATE_READY }
-
-        assertEquals(150_000L, lecteur.currentPosition)
-        assertTrue(erreurs.isEmpty())
-        assertTrue(pistes().isEmpty())
     }
 
     @Test

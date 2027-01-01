@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
@@ -36,7 +37,7 @@ class HorsLigneDatabaseTest {
      */
     @Test
     fun `une base batie sur le schema exporte s'ouvre avec ses lignes`() = runTest {
-        batir(version = 3)
+        batir(version = 4)
 
         val piste = base().horsLigneDao().toutes().single()
 
@@ -70,14 +71,130 @@ class HorsLigneDatabaseTest {
     }
 
     @Test
+    fun `la migration vers le journal des playlists garde les pistes`() = runTest {
+        batir(version = 3)
+
+        val dao = base().horsLigneDao()
+
+        assertEquals("t1", dao.toutes().single().pisteId)
+        dao.garder(playlist("p1"), listOf("t1"), "raw")
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1")))
+        assertEquals("t1", dao.liste(dao.playlistsGardees(COMPTE).single().id)?.pistes)
+        assertEquals(emptyList<RetraitADireEntity>(), dao.observerLesRetraits(COMPTE).first())
+    }
+
+    // Ce que disent les relèves (HO4, HO32)
+
+    @Test
+    fun `le journal d'une playlist gardee se suit depuis le contenu de son geste`() = runTest {
+        val dao = base().horsLigneDao()
+        dao.garder(playlist("p1"), listOf("t1", "t2"), "raw")
+        dao.garder(playlist("p1", compte = "autre"), listOf("t1"), "raw")
+        dao.garder(geste("p2"), listOf("t3"), "raw")
+        val suivie = dao.playlistsGardees(COMPTE).single().id
+
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t2", "t4"), "p2" to listOf("t9"), "p9" to listOf("t1")))
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t4", "t4")))
+
+        assertEquals(ListeDuJournalEntity(suivie, "t4 t4", "t1 t2 t4"), dao.liste(suivie))
+        assertEquals(null, dao.liste(dao.playlistsGardees("autre").single().id))
+    }
+
+    @Test
+    fun `les listes d'une meme page se rangent toutes, une illisible rompant ce qui la precede`() = runTest {
+        val dao = base().horsLigneDao()
+        dao.garder(playlist("p1"), listOf("t1"), "raw")
+        val suivie = dao.playlistsGardees(COMPTE).single().id
+
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1", "t2"), "p1" to listOf("t1")))
+        assertEquals(ListeDuJournalEntity(suivie, "t1", "t1 t2"), dao.liste(suivie))
+
+        dao.noterLesListes(COMPTE, listOf("p1" to null, "p1" to listOf("t3")))
+        assertEquals(ListeDuJournalEntity(suivie, "t3", "t3"), dao.liste(suivie))
+    }
+
+    @Test
+    fun `un trou du journal oublie ce qu'on y avait vu, et la suite en repart`() = runTest {
+        val dao = base().horsLigneDao()
+        dao.garder(playlist("p1"), listOf("t1"), "raw")
+        val suivie = dao.playlistsGardees(COMPTE).single().id
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1", "t2")))
+
+        dao.rompreLeJournal(COMPTE)
+        assertEquals(ListeDuJournalEntity(suivie, pistes = null, vues = ""), dao.liste(suivie))
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t2")))
+        // Rien ne dit que t1 a été retirée : elle a pu partir pendant le trou.
+        assertEquals(ListeDuJournalEntity(suivie, "t2", "t2"), dao.liste(suivie))
+
+        dao.noterLesListes(COMPTE, listOf("p1" to null))
+        assertEquals(ListeDuJournalEntity(suivie, pistes = null, vues = ""), dao.liste(suivie))
+    }
+
+    @Test
+    fun `une disparition ne se note que d'une piste gardee, et part avec elle`() = runTest {
+        val dao = base().horsLigneDao()
+        dao.garder(geste("a1"), listOf("t1", "t2"), "raw")
+        dao.garder(geste("a1", compte = "autre"), listOf("t1"), "raw")
+        dao.ficher("t1", "b1")
+        dao.ficher("t2", "b2")
+
+        dao.noterLesDisparitions(COMPTE, setOf("t1", "t8"))
+        assertEquals(listOf("t1"), dao.disparitions(COMPTE))
+        dao.rompreLeFlux(COMPTE, "b2")
+        assertEquals(setOf("t1", "t2"), dao.disparitions(COMPTE).toSet())
+        assertEquals(emptyList<String>(), dao.disparitions("autre"))
+
+        dao.retirer(COMPTE, SorteDeGeste.ALBUM.name, "a1")
+        assertEquals(emptyList<String>(), dao.disparitions(COMPTE))
+    }
+
+    @Test
+    fun `une bibliotheque retiree emporte ses pistes, et laisse le reste des gestes`() = runTest {
+        val dao = base().horsLigneDao()
+        dao.garder(playlist("melee"), listOf("t1", "t2", "t3"), "raw")
+        dao.garder(geste("jazz"), listOf("t1", "t2"), "raw")
+        dao.garder(geste("jazz", compte = "autre"), listOf("t1"), "raw")
+        listOf("t1" to "b2", "t2" to "b2").forEach { (piste, bibliotheque) -> dao.ficher(piste, bibliotheque) }
+
+        // La fiche de t3 n'est pas encore lue : rien ne dit d'où elle vient.
+        val perdues = dao.garderLesBibliotheques(COMPTE, setOf("b1"), mapOf("b2" to "Jazz"))
+
+        assertEquals(setOf("t1", "t2"), perdues.map { it.pisteId }.toSet())
+        assertEquals(listOf("t3"), dao.pistesDe(COMPTE).map { it.pisteId })
+        assertEquals(listOf("t1"), dao.pistesDe("autre").map { it.pisteId })
+        assertEquals(listOf("melee"), dao.observerGestes(COMPTE).first().map { it.cibleId })
+        val annonce = dao.observerLesRetraits(COMPTE).first().single()
+        assertEquals("Jazz" to 2, annonce.bibliotheque to annonce.titres)
+        assertEquals(emptyList<RetraitADireEntity>(), dao.observerLesRetraits("autre").first())
+
+        assertEquals(emptyList<PisteGardeeEntity>(), dao.garderLesBibliotheques(COMPTE, setOf("b1"), emptyMap()))
+        dao.oublierLeRetrait(annonce.id)
+        assertEquals(emptyList<RetraitADireEntity>(), dao.observerLesRetraits(COMPTE).first())
+    }
+
+    @Test
+    fun `un acces perdu a des milliers de pistes tient dans les requetes de SQLite`() = runTest {
+        val dao = base().horsLigneDao()
+        val ids = List(2_500) { "t$it" }
+        dao.garder(playlist("longue"), ids, "raw")
+        dao.pistesDe(COMPTE).forEach { dao.modifier(it.copy(fiche = FICHE.copy(bibliotheque = "b2"))) }
+
+        assertEquals(2_500, dao.garderLesBibliotheques(COMPTE, emptySet(), emptyMap()).size)
+
+        assertEquals(emptyList<PisteGardeeEntity>(), dao.toutes())
+        assertEquals(emptyList<GesteEntity>(), dao.observerGestes(COMPTE).first())
+    }
+
+    @Test
     fun `l'accord sur les donnees mobiles ne vaut que pour ce qui attend`() = runTest {
         val dao = base().horsLigneDao()
         dao.garder(geste("a1"), listOf("t1", "t2"), "raw")
         dao.garder(geste("a1", compte = "autre"), listOf("t9"), "raw")
         dao.modifier(dao.pistesDe(COMPTE, "t2").single().copy(etat = EtatDePiste.ECHEC.name))
 
-        dao.accorderLesMobiles(COMPTE)
+        // « t3 » s'est ajoutée pendant que l'écran montrait les deux autres.
         dao.garder(geste("a2"), listOf("t3"), "raw")
+        dao.accorderLesMobiles(COMPTE, listOf("t1", "t2"))
 
         assertEquals(listOf("t1"), dao.toutes().filter { it.accordMobile }.map { it.pisteId })
     }
@@ -126,6 +243,12 @@ class HorsLigneDatabaseTest {
 
     private fun base() = HorsLigneDatabase.build(context).also { ouverte = it }
 
+    private suspend fun HorsLigneDao.ficher(piste: String, bibliotheque: String) =
+        modifier(pistesDe(COMPTE, piste).single().copy(fiche = FICHE.copy(bibliotheque = bibliotheque)))
+
+    private fun playlist(cible: String, compte: String = COMPTE) =
+        GesteEntity(compte = compte, sorte = SorteDeGeste.PLAYLIST.name, cibleId = cible, faitLeMs = 1)
+
     private fun geste(cible: String, compte: String = COMPTE) =
         GesteEntity(compte = compte, sorte = SorteDeGeste.ALBUM.name, cibleId = cible, faitLeMs = 1)
 
@@ -160,5 +283,6 @@ class HorsLigneDatabaseTest {
 
     private companion object {
         const val COMPTE = "https://musique.test#alice"
+        val FICHE = FicheGardee(titre = "Titre", dureeMs = 180_000, bibliotheque = "b1")
     }
 }

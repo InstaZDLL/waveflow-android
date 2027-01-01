@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.remote.EntiteDuServeur
 import app.waveflow.data.remote.SORTE_ALBUM
 import app.waveflow.data.remote.SORTE_ARTISTE
@@ -45,6 +46,10 @@ import app.waveflow.ui.components.AlbumTile
 import app.waveflow.ui.components.CAROUSEL_SPACING
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.TrackRow
+import app.waveflow.ui.horsligne.BandeauHorsLigne
+import app.waveflow.ui.horsligne.BandeauSansServeur
+import app.waveflow.ui.horsligne.CibleGardee
+import app.waveflow.ui.horsligne.ligneHorsLigne
 import app.waveflow.ui.perso.BoutonFavori
 import app.waveflow.ui.perso.FeuilleDeNote
 import app.waveflow.ui.perso.PersoDe
@@ -75,6 +80,8 @@ import app.waveflow.ui.theme.WaveFlowTheme
  * @param persoDe le favori et la note de l'album et de ses pistes : le cœur
  *   et « Noter… » dans la barre, et le menu ⋮ de chaque piste
  *   (`docs/donnees-personnelles.md`, D24 et D25).
+ * @param garde l'album gardé sur le téléphone : la page le montre tant que le
+ *   serveur n'a pas répondu, ou s'il ne répond pas (HO39 de `docs/hors-ligne.md`).
  */
 @Composable
 fun RemoteAlbumScreen(
@@ -89,9 +96,11 @@ fun RemoteAlbumScreen(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
     persoDe: PersoDe = SANS_PERSO,
+    garde: RemoteAlbumDetail? = null,
 ) {
     LoadOnSession(albumId, session, onLoad)
-    val page = remotePageOf(state, albumId, session)
+    val duServeur = remotePageOf(state, albumId, session)
+    val page = duServeur.ouGarde(garde) { it.songs.isEmpty() }
     val detail = (page as? RemotePage.Ready<RemoteAlbumDetail>)?.value
     val songs = detail?.songs.orEmpty()
     val artiste = detail?.album?.artist.orUnknownArtist()
@@ -110,8 +119,9 @@ fun RemoteAlbumScreen(
         bottomPadding = bottomPadding,
         barActions = {
             // Le partage attend les titres de l'album : chargé et non vide (PL21).
+            // Ceux du serveur : une copie du téléphone peut dater.
             val perso = persoDe(EntiteDuServeur(SORTE_ALBUM, albumId))
-                ?.let { if (songs.isEmpty()) it.copy(onPartager = null) else it }
+                ?.let { if (duServeur.aDesTitres()) it else it.copy(onPartager = null) }
             ActionsPerso(detail?.album?.title.orEmpty(), perso)
         },
     ) { gouttiere, _ ->
@@ -127,7 +137,19 @@ fun RemoteAlbumScreen(
                     )
                 }
             } else {
+                if (duServeur is RemotePage.Failed && duServeur.canRetry) {
+                    item(key = "sans-serveur") { BandeauSansServeur(onLoad, gouttiere) }
+                }
+                item(key = "hors-ligne") {
+                    BandeauHorsLigne(
+                        CibleGardee(SorteDeGeste.ALBUM, albumId, detail?.album?.title),
+                        detail?.album?.artist,
+                        songs.map { it.id },
+                        gouttiere,
+                    )
+                }
                 items(songs, key = { it.id }) { song ->
+                    val horsLigne = ligneHorsLigne(song)
                     TrackRow(
                         title = song.title,
                         // L'artiste seulement s'il n'est pas celui de l'album.
@@ -139,7 +161,8 @@ fun RemoteAlbumScreen(
                         horizontalPadding = gouttiere,
                         menu = menuDePiste(persoDe(EntiteDuServeur(SORTE_PISTE, song.id))) { compte ->
                             notation.ouvrir(compte, song.id, song.title)
-                        },
+                        } + horsLigne.menu,
+                        horsLigne = horsLigne.etat,
                     )
                 }
             }
@@ -236,6 +259,15 @@ private fun ActionsPerso(titre: String, perso: PersoDeLEntite?) {
     }
     if (noter) FeuilleDeNote(titre = titre, note = perso.note, onNoter = perso.onNoter, onDismiss = { noter = false })
 }
+
+/** La réponse du serveur d'abord ; à défaut, ou s'il n'a plus rien, ce que garde le téléphone. */
+private fun <T> RemotePage<T>.ouGarde(garde: T?, vide: (T) -> Boolean): RemotePage<T> = when {
+    garde == null -> this
+    this is RemotePage.Ready && !vide(value) -> this
+    else -> RemotePage.Ready(garde)
+}
+
+private fun RemotePage<RemoteAlbumDetail>.aDesTitres() = this is RemotePage.Ready && value.songs.isNotEmpty()
 
 /**
  * Demande le détail de [id] dès qu'il y a une session : à l'ouverture de la

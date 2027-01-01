@@ -12,6 +12,7 @@ import app.waveflow.model.ServerSession
 import app.waveflow.testing.FakePreferencesStore
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
+import app.waveflow.testing.FausseMusiqueGardee
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -244,6 +245,44 @@ class DonneesPersonnellesTest {
         assertEquals(listOf(COMPTE), oublies)
     }
 
+    /** HO34 de `docs/hors-ligne.md` : la même époque et la même reprise que le reste. */
+    @Test
+    fun `une musique gardee qui refuse de s'effacer laisse partir le reste, et se reprend au demarrage`() = runTest {
+        val magasin = magasin()
+        val session = sessionSur(magasin).also { it.restore() }
+        session.connect(URL_DU_SERVEUR, "admin", "secret")
+        val musique = FausseMusiqueGardee()
+        musique.avant = { throw IOException("disque plein") }
+        val donnees = donnees(session, musique = musique)
+        assertTrue(donnees.basculerFavori(COMPTE, EntiteDuServeur(SORTE_PISTE, PISTE)))
+        assertTrue(session.disconnect(session.designee(), pourEffacer = true))
+
+        assertTrue(runCatching { donnees.effacerLesDonnees(COMPTE, donnees.ouvertures(COMPTE)) }.isFailure)
+        assertTrue(base.ecrituresEnAttenteDao().toutes().isEmpty())
+        assertEquals(setOf(COMPTE), magasin.fermeesPourEffacer())
+
+        musique.avant = {}
+        val relue = sessionSur(magasin)
+        relue.restore(reprendre = donnees(relue, musique = musique)::reprendreLesEffacements)
+        assertEquals(listOf("effacer"), musique.dits)
+        assertEquals(setOf(COMPTE), musique.comptes)
+        assertEquals(emptySet<String>(), magasin.fermeesPourEffacer())
+    }
+
+    @Test
+    fun `un compte rouvert avant l'effacement garde sa musique`() = runTest {
+        val session = sessionOuverte()
+        val musique = FausseMusiqueGardee()
+        val donnees = donnees(session, musique = musique)
+        val ouvertures = donnees.ouvertures(COMPTE)
+        session.disconnect()
+        session.connect(URL_DU_SERVEUR, "admin", "secret")
+
+        assertFalse(donnees.effacerLesDonnees(COMPTE, ouvertures))
+
+        assertEquals(emptyList<String>(), musique.dits)
+    }
+
     @Test
     fun `un filtre choisi avant l'effacement et ecrit apres ne revient pas`() = runTest {
         val session = sessionOuverte()
@@ -396,6 +435,7 @@ class DonneesPersonnellesTest {
         dao: DonneesPersoDao = base.donneesPersoDao(),
         effacerLaCopie: suspend (String) -> Unit = {},
         effacerLesReglages: suspend (String) -> Unit = {},
+        musique: MusiqueGardee = SansMusiqueGardee,
     ) = DonneesPersonnelles(
         dao = dao,
         file = FileDesEcritures(
@@ -413,6 +453,7 @@ class DonneesPersonnellesTest {
             session,
             effacerLaCopie,
             effacerLesReglages,
+            musique,
         ),
         session = session,
     )

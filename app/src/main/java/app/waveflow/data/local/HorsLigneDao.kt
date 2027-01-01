@@ -59,7 +59,7 @@ interface HorsLigneDao {
     @Transaction
     suspend fun retirer(compte: String, sorte: String, cible: String): List<PisteGardeeEntity> {
         retirerGeste(compte, sorte, cible)
-        return pistesSansGeste(compte).also { retirerPistes(it) }
+        return pistesSansGeste(compte).also { oublierLesPistes(it) }
     }
 
     /**
@@ -69,9 +69,82 @@ interface HorsLigneDao {
      */
     @Transaction
     suspend fun effacerLeCompte(compte: String): List<PisteGardeeEntity> {
-        retirerGestes(compte)
-        return pistesDe(compte).also { retirerPistes(it) }
+        oublierLesRetraits(compte)
+        return retirerTout(compte)
     }
+
+    /**
+     * Défait tous les gestes de [compte].
+     *
+     * @return ses pistes, oubliées : leurs octets restent à effacer.
+     */
+    @Transaction
+    suspend fun retirerTout(compte: String): List<PisteGardeeEntity> {
+        retirerGestes(compte)
+        return pistesDe(compte).also { oublierLesPistes(it) }
+    }
+
+    /**
+     * Oublie les pistes de [compte] qui ne sont dans aucune des bibliothèques
+     * [presentes], et les gestes qu'elles vident ; ce qui reste d'un geste
+     * demeure (HO32). Une piste dont la fiche n'est pas lue reste : on ne sait
+     * pas d'où elle vient.
+     *
+     * Le nombre de titres à dire s'écrit dans la même transaction : un
+     * processus tué ensuite ne l'oublie pas.
+     *
+     * @param noms le nom de chaque bibliothèque, s'il est connu.
+     * @return les pistes oubliées : leurs octets restent à effacer.
+     */
+    @Transaction
+    suspend fun garderLesBibliotheques(
+        compte: String,
+        presentes: Set<String>,
+        noms: Map<String, String>,
+    ): List<PisteGardeeEntity> {
+        val perdues = pistesDe(compte).filter { piste -> piste.fiche?.let { it.bibliotheque !in presentes } == true }
+        if (perdues.isEmpty()) return emptyList()
+        for (pistes in perdues.map { it.pisteId }.distinct().chunked(PAR_REQUETE)) {
+            val touches = gestesAvec(compte, pistes)
+            // Chaque titre peut avoir son geste : ensemble, ils passeraient la borne d'une requête.
+            touches.chunked(PAR_REQUETE).forEach { gestes ->
+                retirerDesGestes(gestes, pistes)
+                retirerLesGestesVides(gestes)
+            }
+        }
+        oublierLesPistes(perdues)
+        perdues.groupBy { it.fiche?.bibliotheque }.forEach { (bibliotheque, pistes) ->
+            annoncer(
+                RetraitADireEntity(
+                    compte = compte,
+                    bibliotheque = noms[bibliotheque],
+                    titres = pistes.distinctBy { it.pisteId }.size,
+                ),
+            )
+        }
+        return perdues
+    }
+
+    private suspend fun oublierLesPistes(pistes: List<PisteGardeeEntity>) {
+        retirerPistes(pistes)
+        oublierLesDisparitionsOrphelines()
+    }
+
+    @Query(
+        """
+        SELECT DISTINCT g.id FROM gestes g JOIN contenus_des_gestes c ON c.geste_id = g.id
+        WHERE g.compte = :compte AND c.piste_id IN (:pistes)
+        """,
+    )
+    suspend fun gestesAvec(compte: String, pistes: List<String>): List<Long>
+
+    @Query("DELETE FROM contenus_des_gestes WHERE geste_id IN (:gestes) AND piste_id IN (:pistes)")
+    suspend fun retirerDesGestes(gestes: List<Long>, pistes: List<String>)
+
+    @Query(
+        "DELETE FROM gestes WHERE id IN (:gestes) AND id NOT IN (SELECT geste_id FROM contenus_des_gestes)",
+    )
+    suspend fun retirerLesGestesVides(gestes: List<Long>)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insererGeste(geste: GesteEntity): Long
@@ -156,19 +229,31 @@ interface HorsLigneDao {
     suspend fun resumeDeLAttente(compte: String): ResumeDeLAttente
 
     /**
-     * Accepte un réseau facturé pour ce qui attend à ce moment, et pour rien
-     * d'autre (HO15) : les pistes, et celles déjà gardées dont la pochette ou les
-     * paroles attendent encore.
+     * Accepte un réseau facturé pour celles de [pistes] qui attendent, et pour
+     * rien d'autre (HO15), sauf les pochettes et les paroles des pistes déjà
+     * gardées.
      */
+    @Transaction
+    suspend fun accorderLesMobiles(compte: String, pistes: Collection<String>) {
+        pistes.distinct().chunked(PAR_REQUETE).forEach { accorderLesPistes(compte, it) }
+        accorderLesComplements(compte)
+    }
+
     @Query(
         """
         UPDATE pistes_gardees SET accord_mobile = 1
-        WHERE compte = :compte AND (
-            etat IN ('EN_ATTENTE', 'EN_COURS') OR (etat = 'GARDEE' AND $UN_COMPLEMENT_MANQUE)
-        )
+        WHERE compte = :compte AND piste_id IN (:pistes) AND etat IN ('EN_ATTENTE', 'EN_COURS')
         """,
     )
-    suspend fun accorderLesMobiles(compte: String)
+    suspend fun accorderLesPistes(compte: String, pistes: List<String>)
+
+    @Query(
+        """
+        UPDATE pistes_gardees SET accord_mobile = 1
+        WHERE compte = :compte AND etat = 'GARDEE' AND $UN_COMPLEMENT_MANQUE
+        """,
+    )
+    suspend fun accorderLesComplements(compte: String)
 
     // Les commandes
 
@@ -202,6 +287,92 @@ interface HorsLigneDao {
         """,
     )
     fun observerCopies(compte: String): Flow<List<CopieEntiere>>
+
+    /** Les titres retirés avec leur bibliothèque, que l'application n'a pas encore dits (HO32). */
+    @Query("SELECT * FROM retraits_a_dire WHERE compte = :compte ORDER BY id")
+    fun observerLesRetraits(compte: String): Flow<List<RetraitADireEntity>>
+
+    @Insert
+    suspend fun annoncer(retrait: RetraitADireEntity)
+
+    @Query("DELETE FROM retraits_a_dire WHERE id = :id")
+    suspend fun oublierLeRetrait(id: Long)
+
+    @Query("DELETE FROM retraits_a_dire WHERE compte = :compte")
+    suspend fun oublierLesRetraits(compte: String)
+
+    // Ce que disent les relèves (HO4)
+
+    /**
+     * Range le dernier `track_ids` de chaque playlist gardée de [compte]. Une
+     * liste qui ne se lit pas (`null`) rompt la suite, comme un trou.
+     */
+    @Transaction
+    suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) {
+        val gestes = playlistsGardees(compte).associateBy { it.cibleId }
+        for ((playlist, recue) in listes) {
+            val geste = gestes[playlist] ?: continue
+            val avant = liste(geste.id)?.vues?.pistes() ?: contenuDe(geste.id)
+            rangerLaListe(
+                ListeDuJournalEntity(
+                    gesteId = geste.id,
+                    pistes = recue?.joinToString(" "),
+                    vues = recue?.let { (avant + it).toSet().joinToString(" ") }.orEmpty(),
+                ),
+            )
+        }
+    }
+
+    /** Le journal de [compte] a un trou : aucune de ses playlists gardées n'a plus rien de sûr. */
+    @Transaction
+    suspend fun rompreLeJournal(compte: String) = playlistsGardees(compte).forEach {
+        rangerLaListe(ListeDuJournalEntity(it.id, pistes = null, vues = ""))
+    }
+
+    private fun String.pistes(): List<String> = split(' ').filter { it.isNotEmpty() }
+
+    /** Note celles de [pistes] que [compte] garde. */
+    @Transaction
+    suspend fun noterLesDisparitions(compte: String, pistes: Set<String>) =
+        rangerLesDisparitions(pistesConnues(compte).filter { it in pistes }.map { DisparitionEntity(compte, it) })
+
+    /** Toute piste gardée de [bibliotheque] a pu disparaître ; une fiche pas encore lue ne dit pas la sienne. */
+    @Query(
+        """
+        INSERT OR IGNORE INTO disparitions (compte, piste_id)
+        SELECT DISTINCT compte, piste_id FROM pistes_gardees
+        WHERE compte = :compte AND (fiche_bibliotheque IS NULL OR fiche_bibliotheque = :bibliotheque)
+        """,
+    )
+    suspend fun rompreLeFlux(compte: String, bibliotheque: String)
+
+    @Query("SELECT * FROM gestes WHERE compte = :compte AND sorte = 'PLAYLIST'")
+    suspend fun playlistsGardees(compte: String): List<GesteEntity>
+
+    @Query("SELECT piste_id FROM contenus_des_gestes WHERE geste_id = :geste ORDER BY position")
+    suspend fun contenuDe(geste: Long): List<String>
+
+    @Query("SELECT * FROM listes_du_journal WHERE geste_id = :geste")
+    suspend fun liste(geste: Long): ListeDuJournalEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun rangerLaListe(liste: ListeDuJournalEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun rangerLesDisparitions(disparitions: List<DisparitionEntity>)
+
+    @Query("SELECT piste_id FROM disparitions WHERE compte = :compte")
+    suspend fun disparitions(compte: String): List<String>
+
+    @Query(
+        """
+        DELETE FROM disparitions WHERE NOT EXISTS (
+            SELECT 1 FROM pistes_gardees p
+            WHERE p.compte = disparitions.compte AND p.piste_id = disparitions.piste_id
+        )
+        """,
+    )
+    suspend fun oublierLesDisparitionsOrphelines()
 
     // Les pochettes et les paroles (HO27)
 
@@ -289,8 +460,9 @@ interface HorsLigneDao {
     @Query("SELECT EXISTS(SELECT 1 FROM marques WHERE nom = :nom)")
     suspend fun marquee(nom: String): Boolean
 
+    /** @return négatif si elle l'était déjà. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun marquer(marque: MarqueEntity)
+    suspend fun marquer(marque: MarqueEntity): Long
 
     /**
      * Remet les pistes relues de l'index de Media3, gardées une à une, et
@@ -315,11 +487,14 @@ interface HorsLigneDao {
             insererContenu(listOf(ContenuDeGesteEntity(geste, position = 0, pisteId = piste.pisteId)))
             insererPistes(listOf(piste))
         }
-        marquer(MarqueEntity(MarqueEntity.RECONSTRUCTION_FINIE))
+        val _ = marquer(MarqueEntity(MarqueEntity.RECONSTRUCTION_FINIE))
     }
 
     private companion object {
         /** Ce que Room rend d'une insertion ignorée. */
         const val DEJA_LA = -1L
+
+        /** SQLite borne le nombre de valeurs d'une requête, à 999 sur les anciens Android. */
+        const val PAR_REQUETE = 400
     }
 }

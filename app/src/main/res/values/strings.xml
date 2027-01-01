@@ -1,3 +1,171 @@
 <resources>
     <string name="app_name">WaveFlow</string>
+
+    <!-- La musique gardée sur le téléphone (docs/hors-ligne.md) -->
+    <string name="hl_titre_de_la_page">Musique gardée</string>
+    <string name="hl_resume_reglages_rien">Rien n\'est gardé sur ce téléphone</string>
+    <string name="hl_resume_reglages">%1$s sur ce téléphone</string>
+    <string name="hl_resume_reglages_illisible">Inaccessible pour l\'instant</string>
+    <string name="hl_retour">Retour</string>
+
+    <!-- Les gestes (HO1, HO36, HO37) -->
+    <string name="hl_garder">Garder hors ligne</string>
+    <string name="hl_garde">Gardé hors ligne</string>
+    <string name="hl_retirer">Retirer du téléphone</string>
+    <string name="hl_garde_avec_album">Gardé avec l\'album « %1$s »</string>
+    <string name="hl_garde_avec_playlist">Gardé avec la playlist « %1$s »</string>
+    <string name="hl_preparation">Calcul de la taille…</string>
+    <string name="hl_reessayer">Réessayer</string>
+    <string name="hl_reessayer_piste">Réessayer le téléchargement</string>
+    <string name="hl_retirer_titre">Retirer « %1$s » ?</string>
+    <string name="hl_retirer_tout">Tout retirer</string>
+    <string name="hl_retirer_tout_titre">Retirer toute la musique gardée ?</string>
+    <string name="hl_annuler">Annuler</string>
+    <string name="hl_retirer_action">Retirer</string>
+    <plurals name="hl_retirer_effet">
+        <item quantity="one">%1$d titre quitte ce téléphone et libère %2$s. Rien n\'est effacé sur le serveur.</item>
+        <item quantity="other">%1$d titres quittent ce téléphone et libèrent %2$s. Rien n\'est effacé sur le serveur.</item>
+    </plurals>
+    <plurals name="hl_retirer_effet_sans_place">
+        <item quantity="one">%1$d titre quitte ce téléphone. Rien n\'est effacé sur le serveur.</item>
+        <item quantity="other">%1$d titres quittent ce téléphone. Rien n\'est effacé sur le serveur.</item>
+    </plurals>
+    <plurals name="hl_retirer_restent">
+        <item quantity="one">%1$d titre reste ici, gardé aussi par un autre geste.</item>
+        <item quantity="other">%1$d titres restent ici, gardés aussi par un autre geste.</item>
+    </plurals>
+
+    <!-- Les états (HO38) -->
+    <string name="hl_etat_attente">En attente de téléchargement</string>
+    <string name="hl_etat_en_cours">Téléchargement en cours</string>
+    <string name="hl_etat_garde">Gardé hors ligne</string>
+    <string name="hl_etat_echec">Échec du téléchargement</string>
+    <plurals name="hl_titres_sur">
+        <item quantity="one">%1$d titre sur %2$d</item>
+        <item quantity="other">%1$d titres sur %2$d</item>
+    </plurals>
+    <plurals name="hl_titres_gardes_sur">
+        <item quantity="one">%1$d titre sur %2$d gardé hors ligne</item>
+        <item quantity="other">%1$d titres sur %2$d gardés hors ligne</item>
+    </plurals>
+    <plurals name="hl_echecs">
+        <item quantity="one">%1$d titre en échec</item>
+        <item quantity="other">%1$d titres en échec</item>
+    </plurals>
+    <string name="hl_photo">Copie du moment du geste : les ajouts et les retraits faits depuis ne suivent pas encore.</string>
+    <string name="hl_sans_serveur">Le serveur n\'a pas rendu cet album : voici ce que garde le téléphone.</string>
+    <string name="hl_recharger">Recharger depuis le serveur</string>
+    <string name="hl_titre_inconnu">Titre pas encore reçu</string>
+
+    <!-- Ce qui retient (HO15 à HO17, HO22, HO23, HO42) -->
+    <string name="hl_attente_pause">En pause</string>
+    <string name="hl_attente_wifi">En attente du Wi-Fi</string>
+    <string name="hl_attente_non_facture">En attente d\'un réseau non facturé</string>
+    <string name="hl_attente_reseau">En attente du réseau</string>
+    <string name="hl_attente_limite">Limite de place atteinte</string>
+    <string name="hl_attente_stockage">Plus de place sur le téléphone</string>
+    <string name="hl_attente_serveur">En attente du serveur</string>
+    <string name="hl_attente_tour">En attente</string>
+    <string name="hl_detail_mobile">Le téléphone est sur les données mobiles.</string>
+    <string name="hl_detail_wifi_facture">Ce Wi-Fi est déclaré facturé à l\'usage.</string>
+    <string name="hl_detail_vpn">Le téléphone est sur un Wi-Fi, mais son VPN passe pour un réseau facturé.</string>
+    <string name="hl_detail_facture">Ce réseau est facturé à l\'usage.</string>
+    <string name="hl_detail_wifi_sans_internet">Ce Wi-Fi n\'a pas accès à Internet : Android fait attendre les téléchargements, même si votre serveur y répond.</string>
+    <string name="hl_detail_sans_reseau">Le téléphone n\'a pas de réseau. La suite partira à son retour.</string>
+    <string name="hl_detail_limite">Montez la limite ou retirez de la musique pour que la suite parte.</string>
+    <string name="hl_detail_stockage">WaveFlow laisse toujours 1 Go libre. Faites de la place pour que la suite parte.</string>
+    <string name="hl_detail_injoignable">Le serveur ne répond pas. Un nouvel essai se fera tout seul.</string>
+    <string name="hl_detail_muet">Le serveur répond, mais ses fichiers n\'arrivent pas. Un nouvel essai se fera tout seul.</string>
+    <string name="hl_detail_occupe">Le serveur est trop occupé. Un nouvel essai se fera tout seul.</string>
+
+    <!-- La cause d\'un échec (HO22) -->
+    <string name="hl_echec_incomplete">La copie reçue était incomplète.</string>
+    <string name="hl_echec_serveur">Erreur du serveur.</string>
+    <string name="hl_echec_introuvable">Le serveur ne rend plus ce titre.</string>
+    <string name="hl_echec_stockage">Le téléphone n\'a pas pu l\'enregistrer.</string>
+    <string name="hl_echec_reseau">Le réseau ou le serveur n\'a pas répondu.</string>
+    <string name="hl_echec_inattendu">Erreur inattendue.</string>
+
+    <!-- Les accords (HO15, HO17) -->
+    <string name="hl_continuer_mobiles">Continuer sur les données mobiles</string>
+    <string name="hl_continuer_facture">Télécharger quand même</string>
+    <string name="hl_accord_titre_mobiles">Télécharger sur les données mobiles ?</string>
+    <string name="hl_accord_titre_facture">Télécharger sur ce réseau ?</string>
+    <plurals name="hl_accord_volume">
+        <item quantity="one">%1$d titre attend, soit %2$s.</item>
+        <item quantity="other">%1$d titres attendent, soit %2$s.</item>
+    </plurals>
+    <plurals name="hl_accord_calcul">
+        <item quantity="one">%1$d titre attend. Calcul du volume…</item>
+        <item quantity="other">%1$d titres attendent. Calcul du volume…</item>
+    </plurals>
+    <plurals name="hl_accord_inconnu">
+        <item quantity="one">%1$d titre attend. Son volume n\'a pas pu être lu.</item>
+        <item quantity="other">%1$d titres attendent. Leur volume n\'a pas pu être lu.</item>
+    </plurals>
+    <string name="hl_accord_portee">Cet accord ne vaut que pour eux : ce que vous garderez ensuite attendra un réseau non facturé.</string>
+    <string name="hl_accord_action">Télécharger</string>
+    <string name="hl_manque_titre">« %1$s » ne tient pas en entier</string>
+    <string name="hl_manque_limite">Il pèse %1$s, et il reste %2$s sous votre limite de place. Les premiers titres seront gardés, les autres attendront.</string>
+    <string name="hl_manque_telephone">Il pèse %1$s, et il reste %2$s à utiliser sur ce téléphone. Les premiers titres seront gardés, les autres attendront.</string>
+    <string name="hl_garder_quand_meme">Garder quand même</string>
+
+    <!-- La page « Musique gardée » (HO39) -->
+    <string name="hl_place_sur">%1$s sur %2$s</string>
+    <string name="hl_place_sans_limite">%1$s, sans limite</string>
+    <string name="hl_place_inconnue">Place occupée inconnue pour l\'instant.</string>
+    <string name="hl_place_libre">%1$s libres sur le téléphone</string>
+    <string name="hl_place_depassee">La limite est dépassée : rien ne s\'efface, mais plus rien ne se télécharge.</string>
+    <string name="hl_distincte">Ce que vous avez choisi de garder. Le cache de lecture, lui, se remplit et se vide tout seul.</string>
+    <string name="hl_section_telechargements">Téléchargements</string>
+    <string name="hl_section_reglages">Réglages</string>
+    <string name="hl_section_albums">Albums</string>
+    <string name="hl_section_playlists">Playlists</string>
+    <string name="hl_section_titres">Titres</string>
+    <string name="hl_section_autres">Autres comptes</string>
+    <string name="hl_pause">Mettre en pause</string>
+    <string name="hl_reprendre">Reprendre</string>
+    <string name="hl_reglage_mobiles">Toujours autoriser les réseaux facturés</string>
+    <string name="hl_reglage_mobiles_detail">Données mobiles comprises. Éteint, les téléchargements attendent un réseau non facturé.</string>
+    <string name="hl_reglage_limite">Limite de place</string>
+    <string name="hl_zero">0 Mo</string>
+    <string name="hl_go">%1$d Go</string>
+    <string name="hl_sans_limite">Sans limite</string>
+    <string name="hl_reglage_limite_detail">Tous comptes compris. La baisser n\'efface rien.</string>
+    <string name="hl_autres_comptes">Autres comptes : %1$s</string>
+    <string name="hl_autres_comptes_detail">Cette place compte dans la limite. Cette musique ne se voit qu\'en rouvrant son compte.</string>
+    <string name="hl_effacer">Effacer</string>
+    <string name="hl_effacer_autres_titre">Effacer la musique des autres comptes ?</string>
+    <string name="hl_effacer_autres">%1$s de musique gardée par d\'autres comptes quittent ce téléphone. Rien n\'est effacé sur leurs serveurs.</string>
+    <string name="hl_vide_titre">Rien n\'est gardé.</string>
+    <string name="hl_vide_detail">Choisissez « Garder hors ligne » sur un album, une playlist ou un titre du serveur pour l\'écouter sans réseau.</string>
+    <string name="hl_verification_titre">Vérification de la musique gardée…</string>
+    <string name="hl_verification_detail">Un instant : WaveFlow contrôle les fichiers du téléphone.</string>
+    <string name="hl_indisponible_titre">La musique gardée est inaccessible.</string>
+    <string name="hl_indisponible_detail">Ses fichiers ne s\'ouvrent pas pour l\'instant. Rien n\'a été effacé. Relancez l\'application, et vérifiez la place libre du téléphone.</string>
+    <string name="hl_sans_session_titre">Aucune session ouverte.</string>
+    <string name="hl_sans_session_detail">La musique gardée d\'un compte se retrouve en rouvrant sa session.</string>
+    <string name="hl_plus_garde_titre">Ce n\'est plus gardé.</string>
+    <string name="hl_plus_garde_detail">Cette musique a été retirée du téléphone.</string>
+
+    <!-- La déconnexion (HO34) -->
+    <string name="hl_deconnexion_titre">Se déconnecter ?</string>
+    <string name="hl_deconnexion_reste">%1$s de musique gardée resteront sur ce téléphone. Vous les retrouverez en rouvrant ce compte.</string>
+    <string name="hl_deconnexion_illisible">La taille de la musique gardée ne se lit pas pour l\'instant. Ce qui est gardé restera sur ce téléphone.</string>
+    <string name="hl_deconnexion_action">Se déconnecter</string>
+    <string name="hl_effacement_taille">%1$s de musique gardée quittent aussi ce téléphone.</string>
+    <string name="hl_effacement_illisible">La musique gardée de ce compte quitte aussi ce téléphone.</string>
+
+    <!-- Ce qui se dit en passant -->
+    <string name="hl_autre_compte">Le compte a changé entre-temps : rien n\'a été fait.</string>
+    <string name="hl_geste_impossible">La musique gardée ne s\'ouvre pas : rien n\'a été fait.</string>
+    <string name="hl_reglage_impossible">Le réglage n\'a pas pu être enregistré.</string>
+    <plurals name="hl_acces_retire">
+        <item quantity="one">%1$d titre retiré : vous n\'avez plus accès à « %2$s »</item>
+        <item quantity="other">%1$d titres retirés : vous n\'avez plus accès à « %2$s »</item>
+    </plurals>
+    <plurals name="hl_acces_retire_sans_nom">
+        <item quantity="one">%1$d titre retiré : vous n\'avez plus accès à sa bibliothèque</item>
+        <item quantity="other">%1$d titres retirés : vous n\'avez plus accès à leur bibliothèque</item>
+    </plurals>
 </resources>

@@ -28,10 +28,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.R
 import app.waveflow.model.ServerSession
 import app.waveflow.model.StreamNetwork
 import app.waveflow.model.StreamQuality
@@ -39,6 +41,9 @@ import app.waveflow.ui.cache.CacheSection
 import app.waveflow.ui.cache.CacheUiState
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.SonicPill
+import app.waveflow.ui.horsligne.Confirmation
+import app.waveflow.ui.horsligne.MusiqueDuCompte
+import app.waveflow.ui.horsligne.taille
 import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.quality.StreamQualitySection
@@ -114,6 +119,7 @@ fun ServerAccountScreen(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 0.dp,
     onDisconnectAndErase: (() -> Unit)? = null,
+    musiqueGardee: MusiqueDuCompte = MusiqueDuCompte.Aucune,
 ) {
     val colors = WaveFlowTheme.colors
     Column(modifier.fillMaxSize()) {
@@ -147,6 +153,7 @@ fun ServerAccountScreen(
                     session = session,
                     onDisconnect = onDisconnect,
                     onDisconnectAndErase = onDisconnectAndErase,
+                    musiqueGardee = musiqueGardee,
                     modifier = Modifier.padding(horizontal = ACCOUNT_GUTTER),
                 )
 
@@ -180,15 +187,21 @@ fun ServerAccountScreen(
  * données personnelles du compte pour la prochaine connexion, ou se
  * déconnecter en les effaçant du téléphone, après confirmation
  * (`docs/donnees-personnelles.md`, D8 bis).
+ *
+ * @param musiqueGardee ce qui en reste sur le téléphone, ou en part : les deux
+ *   sorties le disent avant de se faire (HO34 de `docs/hors-ligne.md`).
  */
 @Composable
 private fun ConnectedAccount(
     session: ServerSession.Connected,
     onDisconnect: () -> Unit,
     onDisconnectAndErase: (() -> Unit)?,
+    musiqueGardee: MusiqueDuCompte,
     modifier: Modifier = Modifier,
 ) {
-    var confirmer by rememberSaveable { mutableStateOf(false) }
+    // Un autre compte ouvert entre-temps ne se ferme pas sur la question du premier.
+    var partir by rememberSaveable(session.serverUrl, session.username) { mutableStateOf(false) }
+    var confirmer by rememberSaveable(session.serverUrl, session.username) { mutableStateOf(false) }
     val colors = WaveFlowTheme.colors
     Column(modifier) {
         Text(session.username, style = MaterialTheme.typography.titleLarge, color = colors.ink)
@@ -201,7 +214,9 @@ private fun ConnectedAccount(
             color = colors.ink3,
         )
         Spacer(Modifier.height(16.dp))
-        SonicPill(text = "Se déconnecter", icon = Icons.AutoMirrored.Rounded.Logout, onClick = onDisconnect)
+        SonicPill(text = "Se déconnecter", icon = Icons.AutoMirrored.Rounded.Logout, onClick = {
+            if (musiqueGardee == MusiqueDuCompte.Aucune) onDisconnect() else partir = true
+        })
         if (onDisconnectAndErase != null) {
             Spacer(Modifier.height(8.dp))
             SonicPill(
@@ -211,15 +226,40 @@ private fun ConnectedAccount(
             )
         }
     }
+    if (partir) {
+        Confirmation(
+            titre = stringResource(R.string.hl_deconnexion_titre),
+            textes = listOfNotNull(
+                when (musiqueGardee) {
+                    MusiqueDuCompte.Aucune -> null
+                    MusiqueDuCompte.Illisible -> stringResource(R.string.hl_deconnexion_illisible)
+                    is MusiqueDuCompte.Gardee ->
+                        stringResource(R.string.hl_deconnexion_reste, taille(musiqueGardee.octets))
+                },
+            ),
+            action = stringResource(R.string.hl_deconnexion_action),
+            onConfirmer = onDisconnect,
+            onFermer = { partir = false },
+        )
+    }
     if (confirmer && onDisconnectAndErase != null) {
         AlertDialog(
             onDismissRequest = { confirmer = false },
             title = { Text("Effacer les données du compte") },
             text = {
+                val musique = when (musiqueGardee) {
+                    MusiqueDuCompte.Aucune -> null
+                    MusiqueDuCompte.Illisible -> stringResource(R.string.hl_effacement_illisible)
+                    is MusiqueDuCompte.Gardee ->
+                        stringResource(R.string.hl_effacement_taille, taille(musiqueGardee.octets))
+                }
                 Text(
-                    "Les favoris, les notes, l'historique et les signets de ${session.username} quittent " +
-                        "le téléphone, avec les changements pas encore envoyés, qui sont perdus. " +
-                        "Ce que le serveur a déjà reçu y reste.",
+                    listOfNotNull(
+                        "Les favoris, les notes, l'historique et les signets de ${session.username} quittent " +
+                            "le téléphone, avec les changements pas encore envoyés, qui sont perdus. " +
+                            "Ce que le serveur a déjà reçu y reste.",
+                        musique,
+                    ).joinToString("\n\n"),
                 )
             },
             confirmButton = {
