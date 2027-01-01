@@ -34,7 +34,7 @@ import java.io.InterruptedIOException
  * réseau présent mais muet, chaque essai attend son délai entier, et le service
  * resterait au premier plan à attendre (HO20).
  *
- * @param convient voir [DroitDePartir.reseauConvient].
+ * @param convient le réseau de cet instant convient à la piste ([DroitDePartir.reseau]).
  */
 internal class SourceDesTelechargements(
     private val dao: HorsLigneDao,
@@ -48,6 +48,13 @@ internal class SourceDesTelechargements(
     /** Les octets que la réponse doit encore ; `C.LENGTH_UNSET` si elle ne le dit pas. */
     private var dus = C.LENGTH_UNSET.toLong()
 
+    /**
+     * Ce que la piste peut encore recevoir. C'est sur la taille de sa fiche que
+     * la place a été comptée (HO16) : un serveur qui enverrait plus remplirait
+     * le téléphone au-delà de la limite.
+     */
+    private var admis = 0L
+
     /** Le dernier octet reçu, ou le premier essai. */
     private var dernierSigneMs: Long? = null
 
@@ -57,11 +64,11 @@ internal class SourceDesTelechargements(
     }
 
     private fun ouvrir(dataSpec: DataSpec): Long {
+        val piste: PisteGardeeEntity
         val adresse = try {
             runBlocking {
-                val piste = piste(dataSpec.key)
-                // Le moteur l'apprendra aussi, mais Media3 a pu rouvrir avant.
-                if (!convient(piste)) throw RefusDeTelechargement(RaisonDEchec.RESEAU_NON_PERMIS)
+                piste = piste(dataSpec.key)
+                exigerUnReseauPermis(piste)
                 serveur.adresse(piste)
             }
         } catch (_: InterruptedException) {
@@ -69,8 +76,12 @@ internal class SourceDesTelechargements(
             Thread.currentThread().interrupt()
             throw InterruptedIOException()
         }
+        // Le ticket a pu se faire attendre.
+        exigerUnReseauPermis(piste)
         marqueur = dataSpec.uri
         dus = sansAdresse { reseau.open(dataSpec.withUri(adresse.toUri())) }
+        admis = (piste.taille ?: 0L) - dataSpec.position
+        if (dus > admis) throw RefusDeTelechargement(RaisonDEchec.COPIE_INCOMPLETE)
         return dus
     }
 
@@ -86,6 +97,8 @@ internal class SourceDesTelechargements(
         } else {
             dernierSigneMs = SystemClock.elapsedRealtime()
             if (dus != C.LENGTH_UNSET.toLong()) dus -= lus
+            admis -= lus
+            if (admis < 0L) throw RefusDeTelechargement(RaisonDEchec.COPIE_INCOMPLETE)
         }
         lus
     }
@@ -100,13 +113,19 @@ internal class SourceDesTelechargements(
     override fun addTransferListener(transferListener: TransferListener) = reseau.addTransferListener(transferListener)
 
     /** Après un long silence, une panne que Media3 retenterait devient un refus. */
-    @Suppress("SwallowedException") // Le refus reprend sa raison, qui est tout ce qu'elle dit.
+    @Suppress("SwallowedException") // Elle ne dit que sa raison, et le refus en tient compte.
     private inline fun <T> sansInsister(essai: () -> T): T = try {
         essai()
     } catch (panne: PanneDeTelechargement) {
         val silence = SystemClock.elapsedRealtime() - (dernierSigneMs ?: throw panne)
         if (silence < SILENCE_AU_PLUS) throw panne
-        throw RefusDeTelechargement(panne.raison)
+        val muet = panne.raison == RaisonDEchec.RESEAU_PERDU
+        throw RefusDeTelechargement(if (muet) RaisonDEchec.SERVEUR_MUET else panne.raison)
+    }
+
+    /** Le moteur l'apprendra aussi, mais Media3 a pu rouvrir avant. */
+    private fun exigerUnReseauPermis(piste: PisteGardeeEntity) {
+        if (!convient(piste)) throw RefusDeTelechargement(RaisonDEchec.RESEAU_NON_PERMIS)
     }
 
     /** La ligne de cette copie : absente, plus rien ne la demande. */

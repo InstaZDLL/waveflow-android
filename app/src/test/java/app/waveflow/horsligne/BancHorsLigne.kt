@@ -14,6 +14,7 @@ import app.waveflow.data.local.HorsLigneDatabase
 import app.waveflow.data.local.PisteGardeeEntity
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
+import app.waveflow.data.remote.Liaison
 import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.data.remote.cleDuCompte
@@ -77,7 +78,7 @@ internal abstract class BancHorsLigne {
         override fun causes(piste: PisteGardeeEntity, reste: Long, etat: EtatDuMoteur) =
             if (regle(piste)) emptySet() else setOf(CauseDAttente.RESEAU)
 
-        override fun reseauConvient(piste: PisteGardeeEntity, commandes: Commandes) = true
+        override fun reseau() = Liaison.LIBRE
     }
 
     @Before

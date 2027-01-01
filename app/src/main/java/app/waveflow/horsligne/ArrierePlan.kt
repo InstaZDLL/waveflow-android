@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -44,8 +43,12 @@ interface Reveils {
      *
      * @param surMobiles un réseau facturé suffit.
      * @param aNeuf oublie l'attente que les essais précédents ont allongée.
+     * @return faux si rien n'est prévu : c'est à redemander.
      */
-    suspend fun prevoir(surMobiles: Boolean, aNeuf: Boolean)
+    suspend fun prevoir(surMobiles: Boolean, aNeuf: Boolean): Boolean
+
+    /** Il ne reste rien : inutile de relancer l'application pour l'apprendre. */
+    suspend fun oublier()
 }
 
 /**
@@ -240,10 +243,11 @@ class ArrierePlan(
         // Le travail en cours dira lui-même s'il faut recommencer.
         if (Tenant.TRAVAIL in tenants) return
         if (suite == null) {
+            if (prevue != null) withContext(Dispatchers.IO) { reveils.oublier() }
             prevue = null
             aNeuf = false
         } else if (suite != prevue || aNeuf) {
-            withContext(Dispatchers.IO) { reveils.prevoir(suite.surMobiles, aNeuf) }
+            while (!withContext(Dispatchers.IO) { reveils.prevoir(suite.surMobiles, aNeuf) }) delay(NOUVEL_ESSAI)
             prevue = suite
             aNeuf = false
         }
@@ -256,17 +260,21 @@ class ArrierePlan(
      * Le service debout fait déjà ce travail : Android compterait ici un temps
      * qui sert à l'autre.
      *
+     * Un seul réveil par travail, et avant que lui ne fasse rien partir : un
+     * second, tombé pendant un essai, compterait deux fois son échec (HO22).
+     *
      * @return vrai s'il faudra recommencer plus tard.
      */
     suspend fun travailler(): Boolean {
         val _ = relue.first { it }
+        if (Tenant.SERVICE in droit.tenants.value) return true
+        // Le réseau qui a fait partir ce travail n'est peut-être pas encore annoncé.
+        withContext(Dispatchers.IO) { droit.remesurer() }
         moteur.reveillerEtAttendre()
         if (moteur.activite.value.suite == null) return moteur.inaccessible
-        val _ = droit.liaison.filterNotNull().first()
-        if (Tenant.SERVICE in droit.tenants.value) return true
         droit.tenir(Tenant.TRAVAIL)
         try {
-            moteur.reveillerEtAttendre()
+            moteur.faireLePoint()
             val _ = combine(moteur.activite, droit.tenants) { activite, tenants ->
                 !activite.enCours || Tenant.SERVICE in tenants
             }.first { it }
@@ -312,5 +320,8 @@ class ArrierePlan(
         const val TAG = "ArrierePlan"
 
         val CADENCE = 1.seconds
+
+        /** Avant de redemander un travail que WorkManager n'a pas pu enregistrer. */
+        val NOUVEL_ESSAI = 30.seconds
     }
 }

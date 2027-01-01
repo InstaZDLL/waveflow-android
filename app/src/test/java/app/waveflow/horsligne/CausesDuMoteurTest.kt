@@ -6,6 +6,8 @@ import app.waveflow.data.local.etatLu
 import app.waveflow.data.remote.EtatDeLiaison
 import app.waveflow.data.remote.Liaison
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,12 +34,18 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
     @Volatile
     private var reseau = Liaison.LIBRE
 
-    private var causes = nouveauDroit()
+    /** Combien de lectures du réseau le trouvent encore coupé. */
+    private val lecturesCoupees = AtomicInteger()
 
-    private fun nouveauDroit() = DroitSelonLesCauses { EtatDeLiaison(reseau) }.also {
+    private fun lireLeReseau() =
+        EtatDeLiaison(if (lecturesCoupees.getAndUpdate { maxOf(it - 1, 0) } > 0) Liaison.ABSENTE else reseau)
+
+    private fun nouveauDroit() = DroitSelonLesCauses(::lireLeReseau).also {
         it.liaison.value = EtatDeLiaison(reseau)
         it.tenir(Tenant.ECRAN)
     }
+
+    private var causes = nouveauDroit()
 
     /** Un processus neuf : ce qui n'est pas sur le disque est perdu. */
     private fun relancer(sur: Liaison = reseau) {
@@ -235,19 +243,97 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
     }
 
     @Test
-    fun `une connexion rouverte sur un reseau facture n'y demande rien`() {
-        serveur.poser("t1")
+    fun `une connexion rouverte par Media3 sur un reseau facture n'y demande rien`() {
+        val octets = serveur.poser("t1")
+        serveur.surLeFlux = { _, reponse ->
+            // Le Wi-Fi tombe en plein transfert, et rien ne l'a encore annoncé.
+            reseau = Liaison.FACTUREE
+            reponse.setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        }
         relancer()
-        // Le système ne l'a pas encore annoncé.
-        reseau = Liaison.FACTUREE
+        garder("t1")
+
+        attendreEnPanne("t1", RaisonDEchec.RESEAU_NON_PERMIS, essais = 0)
+        val appels = serveur.appels.toList()
+        reprise()
+
+        assertEquals(appels, serveur.appels.toList())
+        assertEquals(1, serveur.flux.size)
+        serveur.surLeFlux = { _, reponse -> reponse }
+        annoncer(Liaison.LIBRE)
+        attendreGardees("t1")
+        verifierLaCopie("t1", octets)
+    }
+
+    @Test
+    fun `le reseau se relit apres le ticket, qui a pu se faire attendre`() {
+        serveur.poser("t1")
+        serveur.avant = { demande ->
+            if (demande.path!!.endsWith("/stream-ticket")) reseau = Liaison.FACTUREE
+            null
+        }
+        relancer()
         garder("t1")
 
         attendreEnPanne("t1", RaisonDEchec.RESEAU_NON_PERMIS, essais = 0)
 
-        assertTrue(serveur.appels.none { it.startsWith("ticket") })
         assertTrue(serveur.flux.isEmpty())
+    }
+
+    @Test
+    fun `ni fiche ni pochette ne se demande sur un reseau facture pas encore annonce`() {
+        serveur.poser("t1")
+        serveur.poser("t2")
+        serveur.pochettes["image"] = ByteArray(1_000) { 1 }
+        relancer()
+        reseau = Liaison.FACTUREE
+        garder("t1")
+        reprise()
+        assertTrue(serveur.appels.isEmpty())
+
+        // La pochette, à son tour : le réseau change à la fin de la piste.
+        serveur.surLeFlux = { _, reponse -> reponse.also { reseau = Liaison.FACTUREE } }
         annoncer(Liaison.LIBRE)
         attendreGardees("t1")
+        reprise()
+        assertTrue(serveur.complements.isEmpty())
+        annoncer(Liaison.LIBRE)
+        attendre("la pochette") { moteur.pochette(compte, "image") != null }
+    }
+
+    @Test
+    fun `une coupure trop breve pour s'annoncer n'arrete pas la file`() {
+        serveur.poser("t1")
+        serveur.avant = { demande ->
+            if (demande.path!!.endsWith("/stream-ticket") && serveur.appels.count { "ticket" in it } == 1) {
+                // Le flux la voit ; déjà revenu quand le moteur regarde.
+                lecturesCoupees.set(1)
+            }
+            null
+        }
+        relancer()
+        garder("t1")
+        attendreGardees("t1")
+        assertEquals(2, serveur.appels.count { "ticket" in it })
+    }
+
+    @Test
+    fun `un serveur qui repond mais n'envoie aucun fichier arrete la file`() {
+        listOf("t1", "t2", "t3", "t4").forEach { serveur.poser(it) }
+        relances = 5
+        serveur.surLeFlux = { _, reponse ->
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(25))
+            reponse.setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        }
+        relancer()
+        garder("t1", "t2", "t3", "t4")
+
+        attendre("la file arrêtée") {
+            moteur.activite.value.run { !enCours && suite != null } && pistes().any { it.cause != null }
+        }
+
+        assertTrue(pistes().any { it.cause == RaisonDEchec.SERVEUR_MUET.name })
+        assertTrue("la file continue : ${serveur.flux}", serveur.flux.none { it.piste == "t4" })
     }
 
     @Test
@@ -264,6 +350,8 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         garder("t1", "t2", "t3")
         attendre("la limite dite") { causesDites() == setOf(CauseDAttente.LIMITE) }
 
+        // Redemandé pendant le transfert, c'est toujours non.
+        reprise()
         assertEquals(EtatDePiste.EN_COURS, piste("t1").etatLu)
         assertEquals(EtatDePiste.EN_ATTENTE, piste("t2").etatLu)
         relache.countDown()
@@ -295,6 +383,29 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         retirer(cible = "a1")
 
         attendreGardees("t2")
+    }
+
+    @Test
+    fun `un serveur qui envoie plus qu'annonce ne remplit pas le telephone`() {
+        val octets = serveur.poser("t1", taille = 12_000_000)
+        serveur.fichiers["t1"] = FichierServi(octets, "h-t1", annoncee = 1_000)
+        var longueurDite = false
+        serveur.surLeFlux = { _, reponse ->
+            // Une réponse découpée ne dit pas sa longueur.
+            if (!longueurDite) reponse.setChunkedBody(Buffer().write(octets), 65_536)
+            // Entière, elle prendrait un quart d'heure : seul un refus l'arrête.
+            reponse.throttleBody(65_536, 5, TimeUnit.SECONDS)
+        }
+        relancer()
+
+        garder("t1")
+        attendreEnPanne("t1", RaisonDEchec.COPIE_INCOMPLETE, essais = 1)
+        attendre("les octets effacés") { moteur.cache!!.cacheSpace == 0L }
+
+        longueurDite = true
+        moteur.reveiller()
+        attendreEnPanne("t1", RaisonDEchec.COPIE_INCOMPLETE, essais = 2)
+        attendre("les octets effacés") { moteur.cache!!.cacheSpace == 0L }
     }
 
     @Test

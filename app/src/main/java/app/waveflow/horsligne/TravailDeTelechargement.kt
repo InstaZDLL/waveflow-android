@@ -12,6 +12,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.await
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
 /** Le travail de fond qui finit les téléchargements. [ArrierePlan.travailler] fait tout. */
@@ -29,35 +30,45 @@ class TravailDeTelechargement(context: Context, parametres: WorkerParameters) : 
  */
 class ReveilsParWorkManager(private val context: Context) : Reveils {
 
-    override suspend fun prevoir(surMobiles: Boolean, aNeuf: Boolean) {
-        try {
-            val travaux = WorkManager.getInstance(context)
-            // Un travail sur le point de finir se laisse finir : le remplacer le
-            // couperait, et le tenir pour prévu laisserait la suite à personne.
-            val prevu = travaux.getWorkInfosForUniqueWorkFlow(NOM)
-                .first { infos -> infos.none { it.state == WorkInfo.State.RUNNING } }
-                .firstOrNull { !it.state.isFinished }
-            val reseau = if (surMobiles) NetworkType.CONNECTED else NetworkType.UNMETERED
-            if (!aNeuf && prevu?.constraints?.requiredNetworkType == reseau) return
-            val travail = OneTimeWorkRequestBuilder<TravailDeTelechargement>()
-                .setConstraints(
-                    Constraints.Builder()
-                        .setRequiredNetworkType(reseau)
-                        .setRequiresStorageNotLow(true)
-                        .build(),
-                )
-                .build()
-            val _ = travaux.enqueueUniqueWork(NOM, ExistingWorkPolicy.REPLACE, travail).await()
-        } catch (refus: IllegalStateException) {
-            renoncer(refus)
-        } catch (refus: SQLiteException) {
-            renoncer(refus)
+    override suspend fun prevoir(surMobiles: Boolean, aNeuf: Boolean): Boolean = sansTomber {
+        val travaux = WorkManager.getInstance(context)
+        // Un travail sur le point de finir se laisse finir : le remplacer le
+        // couperait, et le tenir pour prévu laisserait la suite à personne.
+        val prevu = travaux.getWorkInfosForUniqueWorkFlow(NOM)
+            .first { infos -> infos.none { it.state == WorkInfo.State.RUNNING } }
+            .firstOrNull { !it.state.isFinished }
+        val reseau = if (surMobiles) NetworkType.CONNECTED else NetworkType.UNMETERED
+        if (!aNeuf && prevu?.constraints?.requiredNetworkType == reseau) return@sansTomber
+        val travail = OneTimeWorkRequestBuilder<TravailDeTelechargement>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(reseau)
+                    .setRequiresStorageNotLow(true)
+                    .build(),
+            )
+            .build()
+        val _ = travaux.enqueueUniqueWork(NOM, ExistingWorkPolicy.REPLACE, travail).await()
+    }
+
+    override suspend fun oublier() {
+        val _ = sansTomber {
+            val _ = WorkManager.getInstance(context).cancelUniqueWork(NOM).await()
         }
     }
 
-    /** Sa base ne s'ouvre pas. L'écran et le service suffisent encore. */
-    private fun renoncer(refus: RuntimeException) {
-        Log.w(TAG, "Travail de téléchargement non prévu", refus)
+    /** Fait [geste] ; faux si la base de WorkManager ne s'ouvre ou ne s'écrit pas. */
+    private suspend fun sansTomber(geste: suspend () -> Unit): Boolean = try {
+        geste()
+        true
+    } catch (annule: CancellationException) {
+        // Une `IllegalStateException` aussi, mais celle-ci n'est pas une panne.
+        throw annule
+    } catch (panne: IllegalStateException) {
+        Log.w(TAG, "WorkManager indisponible", panne)
+        false
+    } catch (panne: SQLiteException) {
+        Log.w(TAG, "WorkManager indisponible", panne)
+        false
     }
 
     internal companion object {

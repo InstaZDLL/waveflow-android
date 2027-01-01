@@ -2,6 +2,7 @@ package app.waveflow.horsligne
 
 import app.waveflow.data.local.PisteGardeeEntity
 import app.waveflow.data.remote.EtatDeLiaison
+import app.waveflow.data.remote.Liaison
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -36,11 +37,12 @@ interface DroitDePartir {
     fun causes(piste: PisteGardeeEntity, reste: Long, etat: EtatDuMoteur): Set<CauseDAttente>
 
     /**
-     * Le réseau de cet instant convient-il à [piste] ? Media3 rouvre une
-     * connexion coupée sans nous prévenir, et le téléphone a pu passer entre
-     * deux du Wi-Fi aux données mobiles.
+     * Le réseau de cet instant, lu juste avant de s'en servir : les [causes] ne
+     * savent que le dernier annoncé, et Media3 rouvre une connexion coupée sans
+     * nous prévenir. Le téléphone a pu passer entre deux du Wi-Fi aux données
+     * mobiles.
      */
-    fun reseauConvient(piste: PisteGardeeEntity, commandes: Commandes): Boolean
+    fun reseau(): Liaison
 }
 
 /** Rien ne part : les gestes se retiennent, sans télécharger. */
@@ -49,7 +51,7 @@ object RienNePart : DroitDePartir {
 
     override fun causes(piste: PisteGardeeEntity, reste: Long, etat: EtatDuMoteur) = setOf(CauseDAttente.TEMPS)
 
-    override fun reseauConvient(piste: PisteGardeeEntity, commandes: Commandes): Boolean = false
+    override fun reseau() = Liaison.ABSENTE
 }
 
 /** Ce qui tient l'application en vie pendant qu'elle télécharge (HO20). */
@@ -78,6 +80,10 @@ class DroitSelonLesCauses(private val mesurer: () -> EtatDeLiaison) : DroitDePar
     override fun causes(piste: PisteGardeeEntity, reste: Long, etat: EtatDuMoteur): Set<CauseDAttente> =
         causesDAttente(piste, reste, etat, liaison.value?.liaison, tenu = tenants.value.isNotEmpty())
 
-    override fun reseauConvient(piste: PisteGardeeEntity, commandes: Commandes): Boolean =
-        reseauPermis(piste, commandes, mesurer().liaison)
+    override fun reseau(): Liaison = mesurer().liaison
+
+    /** Reprend le réseau de cet instant, sans attendre qu'Android l'annonce. */
+    fun remesurer() {
+        liaison.value = mesurer()
+    }
 }

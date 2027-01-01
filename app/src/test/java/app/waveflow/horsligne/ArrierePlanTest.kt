@@ -47,6 +47,7 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 
 /** L'application de ces essais : elle ne porte que l'arrière-plan. */
@@ -67,8 +68,22 @@ internal class ArrierePlanTest : BancHorsLigne() {
     private class FauxReveils : Reveils {
         val prevus: MutableList<Pair<Boolean, Boolean>> = CopyOnWriteArrayList()
 
-        override suspend fun prevoir(surMobiles: Boolean, aNeuf: Boolean) {
+        @Volatile
+        var enPanne = false
+        val refus = AtomicInteger()
+        val oublis = AtomicInteger()
+
+        override suspend fun prevoir(surMobiles: Boolean, aNeuf: Boolean): Boolean {
+            if (enPanne) {
+                refus.incrementAndGet()
+                return false
+            }
             prevus += surMobiles to aNeuf
+            return true
+        }
+
+        override suspend fun oublier() {
+            val _ = oublis.incrementAndGet()
         }
     }
 
@@ -79,9 +94,9 @@ internal class ArrierePlanTest : BancHorsLigne() {
     private val inscriptions: Int get() = liaisons.subscriptionCount.value
     private var reveils = FauxReveils()
 
-    /** La session est relue, et le réseau a répondu : ce qu'un processus neuf attend. */
+    /** La session est relue, et Android annonce le réseau. */
     private val relue = MutableStateFlow(true)
-    private val mesure = MutableStateFlow(true)
+    private val annonce = MutableStateFlow(true)
     private lateinit var causes: DroitSelonLesCauses
     private lateinit var autour: CoroutineScope
     private val arrierePlan get() = application.arrierePlan
@@ -102,7 +117,7 @@ internal class ArrierePlanTest : BancHorsLigne() {
             reveils = reveils,
             relue = relue,
             liaisons = flow {
-                val _ = mesure.first { it }
+                val _ = annonce.first { it }
                 emitAll(liaisons)
             },
             portee = autour,
@@ -394,7 +409,7 @@ internal class ArrierePlanTest : BancHorsLigne() {
     }
 
     @Test
-    fun `un processus relance par un travail attend la session et le reseau avant de conclure`() {
+    fun `un processus relance par un travail attend la session, et lit le reseau sans attendre son annonce`() {
         serveur.poser("t1")
         lancer(sur = Liaison.ABSENTE)
         garder("t1")
@@ -403,17 +418,54 @@ internal class ArrierePlanTest : BancHorsLigne() {
 
         faire { session.disconnect() }
         relue.value = false
-        mesure.value = false
+        annonce.value = false
         lancer()
         val travail = travailler()
         laisserPasser()
         faire { session.connect(serveur.adresse, "alice", "secret") }
         relue.value = true
-        laisserPasser()
-        mesure.value = true
 
         assertFalse("tout est fait", finir(travail))
         assertEquals(EtatDePiste.GARDEE, piste("t1").etatLu)
+    }
+
+    @Test
+    fun `un travail ne donne qu'un essai a une piste en echec, meme ecran ouvert`() {
+        serveur.poser("t1")
+        serveur.avant = { demande ->
+            if (demande.path!!.endsWith("/stream-ticket")) MockResponse().setResponseCode(404) else null
+        }
+        lancer()
+        ouvrirLEcran()
+        garder("t1")
+        lever()
+        attendreEnPanne("t1", RaisonDEchec.INTROUVABLE, essais = 1)
+        attendreLeServiceArrete()
+
+        assertTrue(finir(travailler()))
+
+        attendreEnPanne("t1", RaisonDEchec.INTROUVABLE, essais = 2)
+        laisserPasser()
+        assertEquals(2, piste("t1").essais)
+    }
+
+    @Test
+    fun `un travail que WorkManager refuse se redemande, et s'oublie quand il ne reste rien`() {
+        serveur.poser("t1")
+        lancer(sur = Liaison.ABSENTE)
+        reveils.enPanne = true
+        garder("t1")
+        attendre("un refus") { reveils.refus.get() > 0 }
+
+        reveils.enPanne = false
+        attendre("le travail prévu") {
+            shadowOf(Looper.getMainLooper()).idleFor(10, TimeUnit.SECONDS)
+            reveils.prevus.isNotEmpty()
+        }
+        assertEquals(0, reveils.oublis.get())
+
+        retirer()
+        attendre("le travail oublié") { reveils.oublis.get() == 1 }
     }
 
     @Test

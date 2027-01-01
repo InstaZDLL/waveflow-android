@@ -11,8 +11,6 @@ import app.waveflow.horsligne.CauseDAttente.RESEAU
 import app.waveflow.horsligne.CauseDAttente.STOCKAGE
 import app.waveflow.horsligne.CauseDAttente.TEMPS
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Ce qui retient une piste, règle par règle (HO15 à HO17 et HO23 de `docs/hors-ligne.md`). */
@@ -153,14 +151,16 @@ class CausesDAttenteTest {
     }
 
     @Test
-    fun `une ouverture se juge sur le reseau de cet instant, pas sur le dernier annonce`() {
+    fun `le reseau de cet instant ne se confond pas avec le dernier annonce`() {
         var reseau = Liaison.LIBRE
         val droit = DroitSelonLesCauses { EtatDeLiaison(reseau) }
         droit.liaison.value = EtatDeLiaison(Liaison.LIBRE)
-        assertTrue(droit.reseauConvient(piste, Commandes()))
 
         reseau = Liaison.FACTUREE
-        assertFalse(droit.reseauConvient(piste, Commandes()))
-        assertTrue(droit.reseauConvient(piste.copy(accordMobile = true), Commandes()))
+        assertEquals(Liaison.FACTUREE, droit.reseau())
+        assertEquals(Liaison.LIBRE, droit.liaison.value?.liaison)
+
+        droit.remesurer()
+        assertEquals(Liaison.FACTUREE, droit.liaison.value?.liaison)
     }
 }

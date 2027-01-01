@@ -14,13 +14,16 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -133,10 +136,26 @@ class ReveilsParWorkManagerTest {
         }
         assertEquals(WorkInfo.State.RUNNING, prevu().state)
 
+        // Une suite qui change annule cette demande : ce n'est pas une panne.
+        var rendu: Boolean? = null
+        val annulee = CoroutineScope(Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            rendu = reveils.prevoir(surMobiles = true, aNeuf = false)
+        }
+        annulee.cancel()
+        attendre("l'annulation") { annulee.isCompleted }
+        assertNull(rendu)
+
         relache.complete(Unit)
         attendre("la demande") { demande.isCompleted }
         assertNotEquals(enRoute.id, prevu().id)
         assertEquals(WorkInfo.State.ENQUEUED, prevu().state)
+    }
+
+    @Test
+    fun `un travail devenu inutile s'oublie`() {
+        prevoir()
+        runBlocking { reveils.oublier() }
+        assertTrue(travaux().all { it.state.isFinished })
     }
 
     private companion object {

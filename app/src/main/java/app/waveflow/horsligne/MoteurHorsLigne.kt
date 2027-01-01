@@ -80,7 +80,9 @@ import kotlin.time.Duration.Companion.seconds
  * @param octetsLibres la place libre là où est un fichier.
  */
 @Suppress(
-    "TooManyFunctions", // Une fonction par geste et par nouvelle, toutes sous le même verrou.
+    // Une fonction par geste et par nouvelle, toutes sous le même verrou.
+    "TooManyFunctions",
+    "LargeClass",
     "LongParameterList", // Les trois derniers ne servent qu'aux tests.
 )
 class MoteurHorsLigne(
@@ -164,10 +166,12 @@ class MoteurHorsLigne(
 
     /** Ce qui arrive au moteur du dehors, traité dans l'ordre par [tourner]. */
     private sealed interface Nouvelle {
-        /** [traite] se complète une fois la file reprise. */
-        class Reveil(val traite: CompletableDeferred<Unit>? = null) : Nouvelle
+        /** Se complète une fois la nouvelle traitée, si quelqu'un l'attend. */
+        val traitee: CompletableDeferred<Unit>? get() = null
 
-        data object DroitChange : Nouvelle
+        class Reveil(override val traitee: CompletableDeferred<Unit>? = null) : Nouvelle
+
+        class DroitChange(override val traitee: CompletableDeferred<Unit>? = null) : Nouvelle
 
         /** Media3 a fini d'effacer des octets. */
         data object PlaceLiberee : Nouvelle
@@ -336,10 +340,15 @@ class MoteurHorsLigne(
      * Le même réveil, mais revient quand la file a été reprise : [activite] en
      * dit alors le résultat. Attend aussi le contrôle du démarrage.
      */
-    suspend fun reveillerEtAttendre() {
-        val traite = CompletableDeferred<Unit>()
-        nouvelles.send(Nouvelle.Reveil(traite))
-        traite.await()
+    suspend fun reveillerEtAttendre() = attendreLaFin(Nouvelle::Reveil)
+
+    /** Revient quand [activite] tient compte du droit de cet instant. Ne retente rien. */
+    suspend fun faireLePoint() = attendreLaFin(Nouvelle::DroitChange)
+
+    private suspend fun attendreLaFin(nouvelle: (CompletableDeferred<Unit>) -> Nouvelle) {
+        val traitee = CompletableDeferred<Unit>()
+        nouvelles.send(nouvelle(traitee))
+        traitee.await()
     }
 
     /** Revient quand quelque chose a déjà été gardé, ou l'est : avant, rien n'a à être surveillé. */
@@ -491,7 +500,7 @@ class MoteurHorsLigne(
         launch {
             session.session.map { session.designee() }.distinctUntilChanged().collect { reveiller() }
         }
-        launch { droit.changements.collect { nouvelles.trySend(Nouvelle.DroitChange) } }
+        launch { droit.changements.collect { nouvelles.trySend(Nouvelle.DroitChange()) } }
         for (nouvelle in nouvelles) {
             val traitee = sousLeVerrou(siImpossible = false) {
                 traiter(nouvelle, portee = this@coroutineScope)
@@ -500,7 +509,7 @@ class MoteurHorsLigne(
             // La base n'a rien voulu dire : une file crue en cours tiendrait le
             // service debout pour rien. On la reprendra plus tard. Non éprouvé.
             if (!traitee) _activite.update { it.copy(enCours = false, suite = it.suite ?: Suite(surMobiles = false)) }
-            if (nouvelle is Nouvelle.Reveil) nouvelle.traite?.complete(Unit)
+            val _ = nouvelle.traitee?.complete(Unit)
         }
     }
 
@@ -556,7 +565,7 @@ class MoteurHorsLigne(
             else -> ouvrir() ?: return
         }
         when (nouvelle) {
-            Nouvelle.DroitChange -> Unit
+            is Nouvelle.DroitChange -> Unit
             is Nouvelle.Reveil -> reprendreLaFile(prete)
             // Faute de place, la file attendait un réveil : en voilà un (HO17).
             Nouvelle.PlaceLiberee -> if (arretDeLaFile == RaisonDEchec.STOCKAGE) reprendreLaFile(prete)
@@ -585,7 +594,7 @@ class MoteurHorsLigne(
 
     /** Laisse [tourner] reprendre la file : le geste qui l'appelle est écrit, et n'attend pas Media3. */
     private fun replanifier() {
-        val _ = nouvelles.trySend(Nouvelle.DroitChange)
+        val _ = nouvelles.trySend(Nouvelle.DroitChange())
     }
 
     /**
@@ -633,7 +642,9 @@ class MoteurHorsLigne(
             val part = libres > 0 && droit.causes(piste, reste, restant).isEmpty()
             // L'ordre des gestes tient : on attend sa fiche plutôt que de
             // laisser passer les suivantes.
-            if (part && piste.cle == null) demanderLesFiches(compte, partantes.filter { it.cle == null }, portee)
+            if (part && piste.cle == null) {
+                demanderLesFiches(compte, etat.commandes, partantes.filter { it.cle == null }, portee)
+            }
             if (!part || piste.cle == null) break
             if (remettre(prete, piste)) {
                 libres--
@@ -736,11 +747,19 @@ class MoteurHorsLigne(
     }
 
     /**
-     * Lit les fiches de [lignes], hors du verrou : un geste ou un retrait
-     * n'attend pas le serveur. La réponse revient par [nouvelles].
+     * Lit les fiches de [demandees], hors du verrou : un geste ou un retrait
+     * n'attend pas le serveur. La réponse revient par [nouvelles]. Si le réseau
+     * vient de changer, son annonce fera redemander.
      */
-    private fun demanderLesFiches(compte: String, lignes: List<PisteGardeeEntity>, portee: CoroutineScope) {
+    private fun demanderLesFiches(
+        compte: String,
+        commandes: Commandes,
+        demandees: List<PisteGardeeEntity>,
+        portee: CoroutineScope,
+    ) {
         if (lectureEnRoute) return
+        val reseau = droit.reseau()
+        val lignes = demandees.filter { reseauPermis(it, commandes, reseau) }.ifEmpty { return }
         lectureEnRoute = true
         val reveil = reveils
         portee.launch {
@@ -788,7 +807,10 @@ class MoteurHorsLigne(
         portee: CoroutineScope,
     ) {
         if (complementEnRoute) return
-        val demande = prete.complements.prochain(compte) { droit.causes(it, reste = 0L, etat).isEmpty() } ?: return
+        val reseau = droit.reseau()
+        val demande = prete.complements.prochain(compte) {
+            droit.causes(it, reste = 0L, etat).isEmpty() && reseauPermis(it, etat.commandes, reseau)
+        } ?: return
         complementEnRoute = true
         val reveil = reveils
         portee.launch {
@@ -838,8 +860,14 @@ class MoteurHorsLigne(
             val refus = fin.echec as? RefusDeTelechargement
             if (refus?.version != null) {
                 changerDeVersion(prete, ligne, refus.version)
+            } else if (refus?.raison == RaisonDEchec.COPIE_INCOMPLETE) {
+                refaire(prete, ligne)
             } else {
-                noter(prete, ligne, raisonDe(fin.echec), perime = fin.remise !in remisesDuReveil)
+                val raison = raisonDe(fin.echec)
+                // Une coupure si brève que son retour ne s'annoncera pas.
+                val revenu = raison == RaisonDEchec.RESEAU_NON_PERMIS &&
+                    reseauPermis(ligne, prete.commandes, droit.reseau())
+                noter(prete, ligne, raison, perime = revenu || fin.remise !in remisesDuReveil)
             }
         }
     }
@@ -855,12 +883,18 @@ class MoteurHorsLigne(
             prete.dao.modifier(ligne.copy(etat = EtatDePiste.GARDEE.name, cause = null, essais = 0))
             if (serie.compte == ligne.compte) serie = serie.plus(ligne.taille ?: 0L)
         } else {
-            effacerLesOctets(prete, listOf(ligne))
-            // La fiche se relit avant l'essai suivant : c'est peut-être sa
-            // taille qui était fausse.
-            val aRelire = ligne.copy(empreinte = null, taille = null, cle = null)
-            noter(prete, aRelire, RaisonDEchec.COPIE_INCOMPLETE, perime = ligne.remise !in remisesDuReveil)
+            refaire(prete, ligne)
         }
+    }
+
+    /**
+     * Efface une copie qui n'a pas la taille annoncée, et relit la fiche avant
+     * l'essai suivant : c'est peut-être cette taille qui était fausse.
+     */
+    private suspend fun refaire(prete: Ouverture.Prete, ligne: PisteGardeeEntity) {
+        effacerLesOctets(prete, listOf(ligne))
+        val aRelire = ligne.copy(empreinte = null, taille = null, cle = null)
+        noter(prete, aRelire, RaisonDEchec.COPIE_INCOMPLETE, perime = ligne.remise !in remisesDuReveil)
     }
 
     /**
@@ -988,7 +1022,7 @@ class MoteurHorsLigne(
             .setUpstreamDataSourceFactory(
                 DataSource.Factory {
                     SourceDesTelechargements(prete.dao, serveur, reseau.createDataSource()) { piste ->
-                        droit.reseauConvient(piste, prete.commandes)
+                        reseauPermis(piste, prete.commandes, droit.reseau())
                     }
                 },
             )
