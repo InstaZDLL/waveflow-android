@@ -241,6 +241,14 @@ internal abstract class BancHorsLigne {
     protected fun <T> sur(base: File, geste: SQLiteDatabase.() -> T): T =
         SQLiteDatabase.openDatabase(base.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.geste() }
 
+    /** L'état que Media3 a noté pour le premier téléchargement. */
+    protected fun etatDansMedia3(): String = sur(baseDeMedia3) {
+        rawQuery("SELECT state FROM ExoPlayerDownloads", null).use {
+            it.moveToFirst()
+            it.getString(0)
+        }
+    }
+
     /** Ce que la base dit des pochettes et des paroles, tous comptes confondus. */
     protected fun complements(): List<ComplementEntity> = sur(baseDesFiches) {
         rawQuery("SELECT compte, sorte, cible, etat, essais, contenu FROM complements", null).use {

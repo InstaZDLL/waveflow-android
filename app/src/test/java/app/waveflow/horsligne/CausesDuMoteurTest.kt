@@ -1,6 +1,7 @@
 package app.waveflow.horsligne
 
 import android.net.ConnectivityManager
+import androidx.media3.exoplayer.offline.Download
 import app.waveflow.data.local.EtatDePiste
 import app.waveflow.data.local.etatLu
 import app.waveflow.data.remote.EtatDeLiaison
@@ -320,7 +321,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
         lecture = { if (lus.getAndIncrement() % 2 == 0) Liaison.LIBRE else Liaison.FACTUREE }
         reprise()
 
-        assertTrue(lus.get() > 0)
+        assertTrue("lu ${lus.get()} fois", lus.get() >= 2)
         assertTrue(serveur.complements.isEmpty())
     }
 
@@ -357,6 +358,7 @@ internal class CausesDuMoteurTest : BancHorsLigne() {
 
         causes.lacher(Tenant.ECRAN)
         attendre("la panne") { !moteur.activite.value.enCours }
+        attendre("l'arrêt") { "${Download.STATE_STOPPED}" == etatDansMedia3() }
         assertEquals(EtatDePiste.EN_COURS, piste("t1").etatLu)
 
         sur(baseDesFiches) { execSQL("DROP TRIGGER pleine") }
