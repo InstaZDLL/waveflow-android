@@ -6,9 +6,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -34,6 +36,7 @@ import kotlin.time.toJavaDuration
  */
 class ServerHttp(
     private val client: OkHttpClient = defaultClient(),
+    private val attenteDesEnTetes: Duration? = null,
 ) {
 
     /**
@@ -200,7 +203,7 @@ class ServerHttp(
         // rester sous le dispatcher IO, au même titre que l'appel lui-même.
         return withContext(Dispatchers.IO) {
             try {
-                client.newCall(request).await().use {
+                repondre(client.newCall(request)).use {
                     if (it.isSuccessful) lire(it) else throw it.toException(serverUrl)
                 }
             } catch (broken: IOException) {
@@ -219,6 +222,18 @@ class ServerHttp(
                 )
             }
         }
+    }
+
+    /**
+     * La réponse de [appel], dès ses en-têtes. Passé [attenteDesEnTetes], l'appel
+     * s'abandonne sans attendre qu'il rende la main. Une réponse arrivée à cet
+     * instant même se prend : la jeter laisserait son corps ouvert.
+     */
+    private suspend fun repondre(appel: Call): Response {
+        if (attenteDesEnTetes == null) return appel.await()
+        var arrivee: Response? = null
+        val _ = withTimeoutOrNull(attenteDesEnTetes) { arrivee = appel.await() }
+        return arrivee ?: throw ServerException.Unreachable("Le serveur ne répond pas.")
     }
 
     /**
@@ -393,6 +408,26 @@ class ServerHttp(
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .callTimeout(CALL_TIMEOUT)
             .build()
+
+        /**
+         * [http], pour un appel que quelqu'un attend : [attente] au plus jusqu'aux
+         * en-têtes, puis le même plafond pour l'appel entier.
+         *
+         * Il en faut deux. Le plafond d'OkHttp garde son code à un refus dont le
+         * corps se tait, mais ne court pas tant que l'appel attend sa place, et
+         * ne rend pas la main pendant la recherche d'un nom, qui ne s'interrompt
+         * pas. L'abandon, lui, perdrait ce code. Les deux courent ensemble, sauf
+         * derrière une file pleine : la borne est alors de deux fois [attente].
+         *
+         * Une file à part, parce qu'un appel abandonné garde sa place jusqu'à la
+         * fin de cette recherche. OkHttp n'en a que cinq par hôte : celles des
+         * autres écrans, prises avant le retour du réseau, retiendraient après
+         * lui un appel qui aboutirait. Les connexions restent partagées.
+         */
+        fun presse(http: ServerHttp, attente: Duration): ServerHttp = ServerHttp(
+            http.client.newBuilder().callTimeout(attente.toJavaDuration()).dispatcher(Dispatcher()).build(),
+            attenteDesEnTetes = attente,
+        )
 
         /**
          * Le client des pochettes, muni du même plafond que les appels d'API.

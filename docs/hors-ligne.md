@@ -676,8 +676,9 @@ du cache de lecture (HO35). Ce que le code a tranché :
   réseau est là : service absent, droit refusé, réseau sans Internet (le serveur
   peut être sur le Wi-Fi de la maison), serveur sur le téléphone, partage de
   connexion ouvert.
-- **Un réseau présent mais muet** : un ticket s'attend 7 s au plus, corps
-  compris, et passé 10 s sans rien recevoir, l'échec suivant suffit au lieu du
+- **Un réseau présent mais muet** : un ticket s'attend 7 s au plus, nom du
+  serveur et corps compris (le double au pire, si cinq tickets abandonnés
+  occupent encore les places d'OkHttp), et passé 10 s sans rien recevoir, l'échec suivant suffit au lieu du
   quatrième. Cela fait deux essais, environ 14 s ; c'est un calcul, non une
   mesure sur l'appareil. Quatre cas durent plus : un jeton à renouveler garde
   les délais des autres appels, parce qu'une coupure en vol fermerait la

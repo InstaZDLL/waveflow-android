@@ -220,7 +220,7 @@ class HttpCatalogApi private constructor(
     companion object {
         /**
          * Le catalogue du lecteur : un ticket s'y attend [attente] au plus, corps
-         * compris. Un réseau muet ne refuse rien, et la piste resterait en suspens
+         * compris ([ServerHttp.presse]). Un réseau muet ne refuse rien, et la piste resterait en suspens
          * (HO28 de `docs/hors-ligne.md`). C'est une panne du réseau ; un refus
          * dont le corps se tait garde son code.
          *
@@ -228,7 +228,7 @@ class HttpCatalogApi private constructor(
          * qui passe par un autre client : coupé en vol, il fermerait la session.
          */
         fun pourLaLecture(http: ServerHttp, attente: Duration = ATTENTE_DU_TICKET) =
-            HttpCatalogApi(http, tickets = http.avecUnPlafondDe(attente))
+            HttpCatalogApi(http, tickets = ServerHttp.presse(http, attente))
 
         private val ATTENTE_DU_TICKET = 7.seconds
 
