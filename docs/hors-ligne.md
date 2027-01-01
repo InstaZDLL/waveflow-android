@@ -851,27 +851,44 @@ fermée.
 tant que rien n'a été gardé : ses défauts sont ceux de `Commandes()`. Régler la
 limite avant de rien garder crée la base.
 
+## Ce que le Z Flip 8 a montré
+
+Essayé le 01/01/2027 (One UI, Wi-Fi rapide, VPN actif), sur des fichiers
+d'origine :
+
+- **Écran éteint, débranché, service au premier plan** : 13 Go environ en
+  8 min 17 s, jusqu'au bout de la file. Android est entré en veille légère après
+  deux minutes ; les six minutes suivantes ont gardé le même débit. Aucun
+  `WakeLock` n'a donc été ajouté. Un Wi-Fi lent, où le processeur aurait le
+  temps de s'endormir entre deux paquets, n'a pas été essayé.
+- **Le travail WorkManager, lui, s'arrête à la veille légère**, deux minutes
+  environ après l'extinction de l'écran : Android lui retire le réseau. Il est
+  reparti seul une fois le téléphone rebranché. C'est le cas d'une file reprise
+  après un redémarrage, sans rouvrir l'application : l'écran de HL3b ne doit pas
+  promettre qu'elle finira téléphone en veille.
+- Wi-Fi coupé : le service descend en moins de trois secondes, et rien ne part
+  sur les données mobiles sans accord.
+- Wi-Fi revenu, processus tué : reprise seule en quatre secondes.
+- Temps du service épuisé, abrégé à dix secondes : pas de plantage, le travail
+  prend la suite.
+- Redémarrage en pleine file : reprise seule huit secondes après le
+  déverrouillage, sans retélécharger ce qui était gardé.
+- Le VPN essayé se déclare non facturé : il ne bloque pas les téléchargements.
+
 ## Ce qui reste à essayer
 
-Aucun test JVM ne peut le montrer. À faire sur le Z Flip 8 (One UI) et le
-Pocophone F1 (Android 10, MIUI 12) :
+Aucun test JVM ne peut le montrer.
 
-1. un album de 1 Go, écran éteint : le service tient-il jusqu'au bout ? Rien
-   ne doit être promis sur One UI ni MIUI avant cette mesure. Le service ne
-   tient aucun `WakeLock`, et Media3 non plus : si le transfert s'endort, c'est
-   la première chose à ajouter ;
-2. le Wi-Fi qui revient, application fermée : délai réel du réveil ;
-3. le quota de six heures épuisé, abrégé par
-   `adb shell device_config put activity_manager data_sync_fgs_timeout_duration` :
-   le service s'arrête et le travail prend la suite, sans plantage ;
-4. le réseau permis qui manque fait-il vraiment descendre le service (HO20) ;
-5. un redémarrage du téléphone au milieu d'un transfert ;
-6. un stockage réellement plein ;
-7. le temps avant qu'une piste non gardée soit sautée (HO28) : les relances de
+1. sur le Pocophone F1 (Android 10, MIUI 12), tous les cas ci-dessus : rien ne
+   doit être promis sur MIUI avant ;
+2. un long transfert écran éteint sur un Wi-Fi lent : s'il s'endort, un
+   `WakeLock` est la première chose à ajouter ;
+3. un stockage réellement plein ;
+4. le temps avant qu'une piste non gardée soit sautée (HO28) : les relances de
    Media3 passent d'abord ;
-8. le saut dans une copie Opus gardée (HL6) ;
-9. un serveur en réseau local sans Internet (HO42) ;
-10. la consommation de batterie d'un long transfert.
+5. le saut dans une copie Opus gardée (HL6) ;
+6. un serveur en réseau local sans Internet (HO42) ;
+7. la consommation de batterie d'un long transfert.
 
 ## Les décisions du 31/12
 
