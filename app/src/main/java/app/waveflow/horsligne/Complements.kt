@@ -103,13 +103,15 @@ internal class Complements(private val dao: HorsLigneDao, private val pochettes:
         }
         attendentUnReveil += demande
         if (!voulu(demande)) return
-        val essais = (dao.complement(demande.compte, demande.sorte.name, demande.cible)?.essais ?: 0) + 1
+        val avant = dao.complement(demande.compte, demande.sorte.name, demande.cible)
+        val essais = (avant?.essais ?: 0) + 1
         val etat = if (essais >= RaisonDEchec.ESSAIS_AU_PLUS) {
             EtatDeComplement.ABANDONNE
         } else {
             EtatDeComplement.A_REPRENDRE
         }
-        noter(demande, etat, essais)
+        // Celles d'avant un fichier modifié servent encore (HO33).
+        noter(demande, etat, essais, avant?.contenu)
     }
 
     /** Efface ce que plus aucune piste ne demande. */
@@ -151,9 +153,9 @@ internal class Complements(private val dao: HorsLigneDao, private val pochettes:
     suspend fun paroles(compte: String, piste: String): ParolesGardees? {
         val ligne = dao.complement(compte, SorteDeComplement.PAROLES.name, piste) ?: return null
         return when (ligne.etat) {
-            EtatDeComplement.GARDE.name -> ligne.contenu?.let(::parolesDe)?.let(::ParolesGardees)
             EtatDeComplement.ABSENT.name -> ParolesGardees(paroles = null)
-            else -> null
+            // À redemander, celles d'avant servent encore.
+            else -> ligne.contenu?.let(::parolesDe)?.let(::ParolesGardees)
         }
     }
 

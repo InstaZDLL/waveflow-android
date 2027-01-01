@@ -43,6 +43,30 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
         sousLeCompte(compte) { lire(it, pistes) }
 
     /**
+     * Ce que le serveur dit de [lot], en une réponse entière. Il la lit dans une
+     * seule transaction : ce qu'elle dit d'une piste et de son album vaut au
+     * même instant (HO4).
+     */
+    suspend fun relire(compte: String, lot: LotDuSuivi): LotRelu = sousLeCompte(compte) { appel ->
+        val recu = client.fichesEntieres(appel, FichesDemandees(titres = lot.titres, albums = lot.albums), mesure())
+        LotRelu(
+            demande = lot,
+            titres = recu.titres.associate { titre ->
+                titre.id to FicheDuSuivi(titre.albumId, titre.versionDe, titre.disc, titre.track, titre.version())
+            },
+            albums = recu.albums.associate { it.id to it.nombreDeTitres },
+        )
+    }
+
+    /** Les pistes de l'album [id], dans l'ordre de sa page ; `null` s'il n'est plus au compte. */
+    suspend fun album(compte: String, id: String): List<String>? =
+        sousLeCompte(compte) { client.titresDeLAlbum(it, id, mesure()) }
+
+    /** Les pistes que le serveur montre de la playlist [id] ; `null` si elle n'est plus au compte. */
+    suspend fun playlist(compte: String, id: String): List<String>? =
+        sousLeCompte(compte) { client.titresDeLaPlaylist(it, id, mesure()) }
+
+    /**
      * L'adresse d'où lire l'original de [ligne], avec un ticket neuf.
      *
      * La version se relit et le ticket se demande par le **même** appel
@@ -104,14 +128,16 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
     suspend fun paroles(compte: String, piste: String): Lyrics? =
         sousLeCompte(compte) { catalogue.lyrics(it.serverUrl, it.accessToken, piste) }
 
-    private suspend fun lire(appel: AuthorizedCall, pistes: List<String>): Map<String, VersionDuServeur> {
-        // Rien ici ne se compte ni ne se coupe : quelques fiches pèsent peu à
-        // côté du morceau, et le droit de partir se décide avant.
-        val mesure = MesureDeRequete(Transfert(), liaison = { Liaison.LIBRE })
-        return client.fiches(appel, FichesDemandees(titres = pistes), mesure).titres
+    private suspend fun lire(appel: AuthorizedCall, pistes: List<String>): Map<String, VersionDuServeur> =
+        client.fiches(appel, FichesDemandees(titres = pistes), mesure()).titres
             .mapNotNull { titre -> titre.version()?.let { titre.id to it } }
             .toMap()
-    }
+
+    /**
+     * Rien ici ne se compte ni ne se coupe : quelques fiches pèsent peu à côté
+     * du morceau, et le droit de partir se décide avant.
+     */
+    private fun mesure() = MesureDeRequete(Transfert(), liaison = { Liaison.LIBRE })
 
     /**
      * Fait [requete] sous [compte], avec un second jeton si le premier est

@@ -47,7 +47,9 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -81,12 +83,14 @@ import kotlin.time.Duration.Companion.seconds
  * @param relances combien de fois Media3 retente tout de suite une panne avant
  *   de nous la rendre, en une dizaine de secondes ; un test n'attend pas autant.
  * @param octetsLibres la place libre là où est un fichier.
+ * @param horloge l'heure, en millisecondes : deux relèves du suivi se comparent
+ *   d'un processus à l'autre.
  */
 @Suppress(
     // Une fonction par geste et par nouvelle, toutes sous le même verrou.
     "TooManyFunctions",
     "LargeClass",
-    "LongParameterList", // Les trois derniers ne servent qu'aux tests.
+    "LongParameterList", // Les quatre derniers ne servent qu'aux tests.
 )
 class MoteurHorsLigne(
     context: Context,
@@ -96,6 +100,7 @@ class MoteurHorsLigne(
     private val principal: CoroutineDispatcher = Dispatchers.Main,
     private val relances: Int = DownloadManager.DEFAULT_MIN_RETRY_COUNT,
     private val octetsLibres: (File) -> Long = File::getUsableSpace,
+    private val horloge: () -> Long = System::currentTimeMillis,
 ) : MusiqueGardee {
     private val context = context.applicationContext
     private val serveur = ServeurHorsLigne(http, session)
@@ -104,6 +109,18 @@ class MoteurHorsLigne(
     private val ouverture = MutableStateFlow<Ouverture>(Ouverture.EnCours)
     private val nouvelles = Channel<Nouvelle>(Channel.UNLIMITED)
     private val _activite = MutableStateFlow(Activite())
+
+    private val suivi = Suivi(serveur, horloge, ::ecrireLeSuivi)
+
+    /** Le passage du suivi que les relèves demandent ; `null` quand il est pris. */
+    private val passageVoulu = MutableStateFlow<PassageDuSuivi?>(null)
+
+    /** Sonne à chaque passage voulu : le même, redemandé pendant qu'il se fait, se refait. */
+    private val sonnetteDuSuivi = Channel<Unit>(Channel.CONFLATED)
+
+    /** Les passages du suivi finis, menés au bout ou non : un test d'absence les attend. */
+    @VisibleForTesting
+    internal val passages = MutableStateFlow(0)
 
     /** Change quand des octets sont partis : [activite] n'en dit rien. */
     private val effacements = MutableStateFlow(0)
@@ -180,6 +197,14 @@ class MoteurHorsLigne(
         }
     }
 
+    /**
+     * Un passage du suivi pour [compte].
+     *
+     * @property tetes celles de la dernière relève du catalogue ; `null` si seul
+     *   le journal a été relevé.
+     */
+    private data class PassageDuSuivi(val compte: String, val tetes: Map<String, Long>?)
+
     /** Ce qui arrive au moteur du dehors, traité dans l'ordre par [tourner]. */
     private sealed interface Nouvelle {
         /** Se complète une fois la nouvelle traitée, si quelqu'un l'attend. */
@@ -230,8 +255,15 @@ class MoteurHorsLigne(
      *
      * @param pistes les pistes du serveur, dans l'ordre de l'album ou de la
      *   playlist, doublons compris.
+     * @param tailles celles que [peserSurLeServeur] vient de dire : le geste
+     *   suivant compte ainsi ce que celui-ci prendra.
      */
-    suspend fun garder(compte: String, geste: Geste, pistes: List<String>): SuiteDuGeste =
+    suspend fun garder(
+        compte: String,
+        geste: Geste,
+        pistes: List<String>,
+        tailles: Map<String, Long> = emptyMap(),
+    ): SuiteDuGeste =
         sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
             if (session.designee()?.compte != compte) return@sousLeVerrou SuiteDuGeste.AUTRE_COMPTE
             val prete = ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
@@ -247,6 +279,7 @@ class MoteurHorsLigne(
                 ),
                 pistes,
                 rendu = StreamRendering.FORMAT_ORIGINAL,
+                tailles = tailles,
             )
             replanifier()
             SuiteDuGeste.FAIT
@@ -374,7 +407,8 @@ class MoteurHorsLigne(
 
     /** Les octets de [piste] déjà sur le téléphone. */
     private fun recus(prete: Ouverture.Prete, piste: PisteGardeeEntity): Long {
-        val taille = piste.taille ?: return 0L
+        // Sa taille se connaît parfois avant sa fiche : rien n'est encore reçu.
+        val taille = piste.taille?.takeIf { piste.cle != null } ?: return 0L
         return if (piste.etatLu == EtatDePiste.GARDEE) taille else taille - resteDe(prete, piste).coerceAtMost(taille)
     }
 
@@ -387,15 +421,19 @@ class MoteurHorsLigne(
         sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
             if (session.designee()?.compte != compte) return@sousLeVerrou SuiteDuGeste.AUTRE_COMPTE
             val prete = ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
-            prete.dao.pistesDe(compte, piste).filter { it.etatLu == EtatDePiste.ECHEC }.forEach {
-                prete.dao.modifier(it.copy(etat = EtatDePiste.EN_ATTENTE.name, cause = null, essais = 0))
-                attendentUnReveil -= it.id
-                versionsChangees -= it.id
-            }
+            prete.dao.pistesDe(compte, piste).filter { it.etatLu == EtatDePiste.ECHEC }
+                .forEach { remettreEnFile(prete, it) }
             arretDeLaFile = null
             replanifier()
             SuiteDuGeste.FAIT
         }
+
+    /** Fait repartir de zéro une piste laissée en échec. Sous [verrou]. */
+    private suspend fun remettreEnFile(prete: Ouverture.Prete, ligne: PisteGardeeEntity) {
+        prete.dao.modifier(ligne.copy(etat = EtatDePiste.EN_ATTENTE.name, cause = null, essais = 0))
+        attendentUnReveil -= ligne.id
+        versionsChangees -= ligne.id
+    }
 
     /**
      * Met les téléchargements en pause, ou la lève (HO23). Durable : elle
@@ -466,14 +504,64 @@ class MoteurHorsLigne(
     override suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) =
         siElleExiste("Playlists gardées non suivies") { it.dao.noterLesListes(compte, listes) }
 
-    override suspend fun rompreLeJournal(compte: String) =
-        siElleExiste("Trou du journal non noté") { it.dao.rompreLeJournal(compte) }
+    override suspend fun noterLInstantane(compte: String, playlists: Set<String>) =
+        siElleExiste("Trou du journal non noté") { it.dao.noterLInstantane(compte, playlists) }
 
-    override suspend fun noterLesDisparitions(compte: String, pistes: Set<String>) =
-        siElleExiste("Disparitions non notées") { it.dao.noterLesDisparitions(compte, pistes) }
+    override suspend fun noterLesPlaylists(compte: String, presentes: Set<String>, disparues: Set<String>) =
+        siElleExiste("Playlists disparues non notées") { it.dao.noterLesPlaylists(compte, presentes, disparues) }
 
-    override suspend fun rompreLeFlux(compte: String, bibliotheque: String) =
-        siElleExiste("Trou du flux non noté") { it.dao.rompreLeFlux(compte, bibliotheque) }
+    override fun journalReleve(compte: String) = vouloirUnPassage(PassageDuSuivi(compte, tetes = null))
+
+    override fun catalogueReleve(compte: String, tetes: Map<String, Long>) =
+        vouloirUnPassage(PassageDuSuivi(compte, tetes))
+
+    /** Deux relèves rapprochées ne font qu'un passage, le plus complet des deux. */
+    private fun vouloirUnPassage(voulu: PassageDuSuivi) {
+        passageVoulu.update { deja ->
+            if (deja?.compte == voulu.compte) voulu.copy(tetes = voulu.tetes ?: deja.tetes) else voulu
+        }
+        val _ = sonnetteDuSuivi.trySend(Unit)
+    }
+
+    /** Fait les passages du suivi, un à la fois, au fil des relèves (HO3). */
+    private suspend fun suivre() = sonnetteDuSuivi.receiveAsFlow().collect {
+        val passage = passageVoulu.getAndUpdate { null }
+        // Rien de gardé, ou pas lisible : rien ne se demande au serveur.
+        if (passage == null) return@collect
+        try {
+            if (ouverture.value !is Ouverture.Prete) return@collect
+            val depasse = suivi.passer(passage.compte, passage.tetes)
+            replanifier()
+            if (depasse) vouloirUnPassage(passage)
+        } catch (annule: CancellationException) {
+            throw annule
+        } catch (panne: Exception) {
+            // La relève suivante recommence ; d'ici là, tout reste.
+            Log.i(TAG, "Suivi sans suite : ${raisonDe(panne)}")
+        } finally {
+            passages.update { it + 1 }
+        }
+    }
+
+    /**
+     * Fait une écriture du suivi sous [verrou], si le compte qui a lu est
+     * toujours celui de la session relue.
+     *
+     * @return faux si rien n'a été écrit.
+     */
+    private suspend fun ecrireLeSuivi(compte: String, ecriture: suspend AccesDuSuivi.() -> Unit): Boolean =
+        sousLeVerrou(siImpossible = false) {
+            val prete = ouverture.value as? Ouverture.Prete ?: return@sousLeVerrou false
+            if (!session.restored.value || session.designee()?.compte != compte) return@sousLeVerrou false
+            AccesDuSuivi(
+                dao = prete.dao,
+                magasin = prete.magasin,
+                oublier = { lignes -> if (lignes.isNotEmpty()) oublier(prete, lignes) },
+                changerDeVersion = { ligne, version -> changerDeVersion(prete, ligne, version) },
+                remettreEnFile = { remettreEnFile(prete, it) },
+            ).ecriture()
+            true
+        }
 
     override suspend fun garderLesBibliotheques(
         compte: String,
@@ -697,6 +785,7 @@ class MoteurHorsLigne(
             session.session.map { session.designee() }.distinctUntilChanged().collect { reveiller() }
         }
         launch { droit.changements.collect { nouvelles.trySend(Nouvelle.DroitChange()) } }
+        launch { suivre() }
         for (nouvelle in nouvelles) {
             val traitee = sousLeVerrou(siImpossible = false) {
                 traiter(nouvelle, portee = this@coroutineScope)
@@ -1010,10 +1099,10 @@ class MoteurHorsLigne(
         for (lue in fiches.lignes) {
             val ligne = prete.dao.piste(lue.id)?.takeIf { it.cle == null } ?: continue
             val version = fiches.versions[ligne.pisteId]
-            if (version == null) {
-                noter(prete, ligne, fiches.panne ?: RaisonDEchec.INTROUVABLE)
-            } else {
-                prete.dao.modifier(ligne.avec(version).copy(cause = null))
+            when {
+                version == null -> noter(prete, ligne, fiches.panne ?: RaisonDEchec.INTROUVABLE)
+                dejaPortee(prete, ligne, version) -> oublierLaDoublure(prete, ligne)
+                else -> prete.dao.modifier(ligne.avec(version).copy(cause = null))
             }
         }
     }
@@ -1107,7 +1196,11 @@ class MoteurHorsLigne(
             cle != null && taille != null && prete.magasin.estEntiere(cle, taille)
         }
         if (entiere) {
-            prete.dao.modifier(ligne.copy(etat = EtatDePiste.GARDEE.name, cause = null, essais = 0))
+            // Remplacée, l'ancienne copie s'efface, ou attend que le lecteur la quitte (HO33).
+            val remplacees = prete.dao.remplacer(
+                ligne.copy(etat = EtatDePiste.GARDEE.name, cause = null, essais = 0),
+            )
+            if (remplacees.isNotEmpty()) oublier(prete, remplacees)
             if (serie.compte == ligne.compte) serie = serie.plus(ligne.taille ?: 0L)
         } else {
             refaire(prete, ligne)
@@ -1132,6 +1225,10 @@ class MoteurHorsLigne(
      * fin. L'accord sur les données mobiles tombe, comme dans [refaire].
      */
     private suspend fun changerDeVersion(prete: Ouverture.Prete, ligne: PisteGardeeEntity, version: VersionDuServeur) {
+        if (dejaPortee(prete, ligne, version)) {
+            oublierLaDoublure(prete, ligne)
+            return
+        }
         prete.dao.modifier(
             ligne.avec(version).copy(
                 etat = EtatDePiste.EN_ATTENTE.name,
@@ -1142,6 +1239,21 @@ class MoteurHorsLigne(
         )
         effacerLesOctets(prete, listOf(ligne))
         if (!versionsChangees.add(ligne.id)) attendentUnReveil += ligne.id
+    }
+
+    /**
+     * Vrai si une autre ligne de la piste a déjà cette version : l'ancienne
+     * copie et la nouvelle ont chacune la leur, et l'une a rejoint l'autre (HO33).
+     */
+    private suspend fun dejaPortee(
+        prete: Ouverture.Prete,
+        ligne: PisteGardeeEntity,
+        version: VersionDuServeur,
+    ): Boolean = ligne.avec(version).cle?.let { prete.dao.pisteParCle(it) }?.let { it.id != ligne.id } == true
+
+    private suspend fun oublierLaDoublure(prete: Ouverture.Prete, ligne: PisteGardeeEntity) {
+        prete.dao.retirerPistes(listOf(ligne))
+        oublier(prete, listOf(ligne))
     }
 
     /**

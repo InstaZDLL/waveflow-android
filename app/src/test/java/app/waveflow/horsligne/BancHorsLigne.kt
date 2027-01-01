@@ -65,6 +65,10 @@ internal abstract class BancHorsLigne {
     /** Ce que le téléphone a de libre. */
     @Volatile
     protected var libres = 100_000_000_000L
+
+    /** L'heure du suivi, qu'un test avance. */
+    @Volatile
+    protected var heure = 1_800_000_000_000L
     private var boucle: Job? = null
 
     protected val compte: String get() = cleDuCompte(serveur.adresse, "alice")
@@ -114,6 +118,7 @@ internal abstract class BancHorsLigne {
             principal = Handler(Looper.getMainLooper()).asCoroutineDispatcher(),
             relances = relances,
             octetsLibres = { libres },
+            horloge = { heure },
         )
         portee = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         boucle = portee.launch { moteur.tourner() }
@@ -183,6 +188,31 @@ internal abstract class BancHorsLigne {
         cible: String = "a1",
         compte: String = this.compte,
     ): SuiteDuGeste = faire { moteur.garder(compte, Geste(sorte, cible, titre = "Album"), pistes.toList()) }
+
+    /** Une relève du catalogue vient de finir, et le suivi après elle. */
+    protected fun releverLeCatalogue(tete: Long, compte: String = this.compte) {
+        val avant = moteur.passages.value
+        moteur.catalogueReleve(compte, mapOf("b1" to tete))
+        attendre("la fin du suivi") { moteur.passages.value > avant }
+    }
+
+    /** Le journal vient de dire [listes] de la playlist [cible], et le suivi est passé. */
+    protected fun releverLeJournal(cible: String, vararg listes: List<String>?) {
+        faire { moteur.noterLesListes(compte, listes.map { cible to it }) }
+        suivreLeJournal()
+    }
+
+    protected fun suivreLeJournal() {
+        val avant = moteur.passages.value
+        moteur.journalReleve(compte)
+        attendre("la fin du suivi") { moteur.passages.value > avant }
+    }
+
+    /** Les pistes du geste sur [cible], dans l'ordre. */
+    protected fun contenu(cible: String): List<String> = geste(cible).pistes
+
+    protected fun geste(cible: String): GesteGarde =
+        (etat() as EtatHorsLigne.Pret).gestes.single { it.geste.cibleId == cible }
 
     protected fun retirer(sorte: SorteDeGeste = SorteDeGeste.ALBUM, cible: String = "a1") =
         faire { moteur.retirer(compte, sorte, cible) }

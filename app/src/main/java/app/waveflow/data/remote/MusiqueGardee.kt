@@ -6,9 +6,10 @@ import java.io.IOException
  * Ce que les relèves disent à la musique gardée sur le téléphone
  * (`docs/hors-ligne.md`), sans connaître son moteur.
  *
- * Chaque fonction s'appelle sous le verrou de l'effacement d'un compte
- * ([ReleveDesDonnees.ecrire]) : ce qu'une relève a lu avant un effacement ne
- * s'écrit pas après lui. Aucune ne demande donc rien à la session.
+ * Chaque fonction qui suspend s'appelle sous le verrou de l'effacement d'un
+ * compte ([ReleveDesDonnees.ecrire]) : ce qu'une relève a lu avant un effacement
+ * ne s'écrit pas après lui. Aucune ne demande donc rien à la session. Les deux
+ * autres ne font que réveiller le suivi, et n'attendent rien.
  *
  * Ce qui prouve un retrait ne se redemande pas au serveur : ces notes-là se
  * rangent **avant** que le curseur avance, et leur échec arrête la relève, qui
@@ -32,28 +33,21 @@ interface MusiqueGardee {
     suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>)
 
     /**
-     * Le journal des playlists de [compte] a un trou : ce qu'on y avait vu ne
-     * prouve plus rien.
+     * Un instantané remplace le journal de [compte], et n'a que [playlists] :
+     * ce qu'on y avait vu ne prouve plus rien (HO4), et les autres playlists
+     * ne sont plus sur le serveur (HO5).
      *
      * @throws IOException si la base ne s'écrit pas.
      */
-    suspend fun rompreLeJournal(compte: String)
+    suspend fun noterLInstantane(compte: String, playlists: Set<String>)
 
     /**
-     * Le serveur a annoncé la disparition de [pistes], même revenues depuis.
+     * Le journal dit les playlists [presentes], et que le serveur n'a plus
+     * [disparues] (HO5).
      *
      * @throws IOException si la base ne s'écrit pas.
      */
-    suspend fun noterLesDisparitions(compte: String, pistes: Set<String>)
-
-    /**
-     * La copie de [bibliotheque] vient d'être relevée en entier : le flux n'a
-     * rien dit de ce qui a précédé, et n'importe quelle piste a pu disparaître
-     * puis revenir.
-     *
-     * @throws IOException si la base ne s'écrit pas.
-     */
-    suspend fun rompreLeFlux(compte: String, bibliotheque: String)
+    suspend fun noterLesPlaylists(compte: String, presentes: Set<String>, disparues: Set<String>)
 
     /**
      * Efface les pistes des bibliothèques où [compte] n'a plus accès (HO32).
@@ -63,6 +57,16 @@ interface MusiqueGardee {
      * @param noms ceux que le téléphone connaissait avant elle.
      */
     suspend fun garderLesBibliotheques(compte: String, presentes: Set<String>, noms: Map<String, String>)
+
+    /** La relève des données personnelles de [compte] est au bout du journal : le suivi peut passer (HO3). */
+    fun journalReleve(compte: String)
+
+    /**
+     * La relève du catalogue de [compte] a abouti : le suivi peut passer (HO3).
+     *
+     * @param tetes la tête du flux de chaque bibliothèque, lue au début.
+     */
+    fun catalogueReleve(compte: String, tetes: Map<String, Long>)
 }
 
 /** Aucune musique gardée : ce que voient les tests des relèves qui n'en parlent pas. */
@@ -71,11 +75,13 @@ object SansMusiqueGardee : MusiqueGardee {
 
     override suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) = Unit
 
-    override suspend fun rompreLeJournal(compte: String) = Unit
+    override suspend fun noterLInstantane(compte: String, playlists: Set<String>) = Unit
 
-    override suspend fun noterLesDisparitions(compte: String, pistes: Set<String>) = Unit
+    override suspend fun noterLesPlaylists(compte: String, presentes: Set<String>, disparues: Set<String>) = Unit
 
-    override suspend fun rompreLeFlux(compte: String, bibliotheque: String) = Unit
+    override fun journalReleve(compte: String) = Unit
+
+    override fun catalogueReleve(compte: String, tetes: Map<String, Long>) = Unit
 
     override suspend fun garderLesBibliotheques(
         compte: String,

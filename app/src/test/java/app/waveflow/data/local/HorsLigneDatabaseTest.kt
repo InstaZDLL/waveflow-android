@@ -37,7 +37,7 @@ class HorsLigneDatabaseTest {
      */
     @Test
     fun `une base batie sur le schema exporte s'ouvre avec ses lignes`() = runTest {
-        batir(version = 4)
+        batir(version = 5)
 
         val piste = base().horsLigneDao().toutes().single()
 
@@ -86,7 +86,7 @@ class HorsLigneDatabaseTest {
     // Ce que disent les relèves (HO4, HO32)
 
     @Test
-    fun `le journal d'une playlist gardee se suit depuis le contenu de son geste`() = runTest {
+    fun `une piste d'une playlist gardee n'est vue que par son journal`() = runTest {
         val dao = base().horsLigneDao()
         dao.garder(playlist("p1"), listOf("t1", "t2"), "raw")
         dao.garder(playlist("p1", compte = "autre"), listOf("t1"), "raw")
@@ -96,7 +96,7 @@ class HorsLigneDatabaseTest {
         dao.noterLesListes(COMPTE, listOf("p1" to listOf("t2", "t4"), "p2" to listOf("t9"), "p9" to listOf("t1")))
         dao.noterLesListes(COMPTE, listOf("p1" to listOf("t4", "t4")))
 
-        assertEquals(ListeDuJournalEntity(suivie, "t4 t4", "t1 t2 t4"), dao.liste(suivie))
+        assertEquals(ListeDuJournalEntity(suivie, "t4 t4", "t2 t4"), dao.liste(suivie))
         assertEquals(null, dao.liste(dao.playlistsGardees("autre").single().id))
     }
 
@@ -131,21 +131,42 @@ class HorsLigneDatabaseTest {
     }
 
     @Test
-    fun `une disparition ne se note que d'une piste gardee, et part avec elle`() = runTest {
+    fun `une playlist disparue se dit, et sa mention part si elle revient`() = runTest {
         val dao = base().horsLigneDao()
-        dao.garder(geste("a1"), listOf("t1", "t2"), "raw")
-        dao.garder(geste("a1", compte = "autre"), listOf("t1"), "raw")
-        dao.ficher("t1", "b1")
-        dao.ficher("t2", "b2")
+        listOf("p1", "p2").forEach { dao.garder(playlist(it), listOf("t1"), "raw") }
+        dao.garder(playlist("p1", compte = "autre"), listOf("t1"), "raw")
+        suspend fun introuvables(compte: String = COMPTE) =
+            dao.gestesDe(compte).filter { it.introuvable }.map { it.cibleId }
 
-        dao.noterLesDisparitions(COMPTE, setOf("t1", "t8"))
-        assertEquals(listOf("t1"), dao.disparitions(COMPTE))
-        dao.rompreLeFlux(COMPTE, "b2")
-        assertEquals(setOf("t1", "t2"), dao.disparitions(COMPTE).toSet())
-        assertEquals(emptyList<String>(), dao.disparitions("autre"))
+        dao.noterLesPlaylists(COMPTE, presentes = emptySet(), disparues = setOf("p1", "p9"))
+        assertEquals(listOf("p1"), introuvables())
+        dao.noterLesPlaylists(COMPTE, presentes = setOf("p1"), disparues = emptySet())
+        assertEquals(emptyList<String>(), introuvables())
 
-        dao.retirer(COMPTE, SorteDeGeste.ALBUM.name, "a1")
-        assertEquals(emptyList<String>(), dao.disparitions(COMPTE))
+        dao.noterLInstantane(COMPTE, setOf("p1"))
+        assertEquals(listOf("p2"), introuvables())
+        assertEquals(emptyList<String>(), introuvables("autre"))
+        assertEquals("Rien ne part avec elle", listOf("t1"), dao.pistesDe(COMPTE).map { it.pisteId })
+    }
+
+    @Test
+    fun `la migration vers le suivi garde les gestes, et ne croit vu que ce que dit la derniere liste`() = runTest {
+        batir(version = 4) {
+            execSQL(
+                "INSERT INTO gestes (id, compte, sorte, cible_id, fait_le) VALUES (7, '$COMPTE', 'PLAYLIST', 'p1', 1)",
+            )
+            execSQL("INSERT INTO contenus_des_gestes (geste_id, position, piste_id) VALUES (7, 0, 't1')")
+            execSQL("INSERT INTO listes_du_journal (geste_id, pistes, vues) VALUES (7, 't2', 't1 t2')")
+            execSQL("INSERT INTO disparitions (compte, piste_id) VALUES ('$COMPTE', 't1')")
+        }
+
+        val photo = base().horsLigneDao().photo(COMPTE)!!
+
+        assertEquals(listOf("p1" to false), photo.gestes.map { it.cibleId to it.introuvable })
+        assertEquals(mapOf(7L to listOf("t1")), photo.contenus)
+        assertEquals(mapOf(7L to ListeDuJournalEntity(7, "t2", "t2", jugee = false)), photo.listes)
+        assertEquals(listOf("t1" to false), photo.pistes.map { it.pisteId to it.introuvable })
+        assertEquals(emptyMap<String, SuiviEntity>(), photo.suivis)
     }
 
     @Test
@@ -253,7 +274,7 @@ class HorsLigneDatabaseTest {
         GesteEntity(compte = compte, sorte = SorteDeGeste.ALBUM.name, cibleId = cible, faitLeMs = 1)
 
     /** Une base remplie, bâtie comme l'aurait laissée la [version] installée. */
-    private fun batir(version: Int) {
+    private fun batir(version: Int, remplir: SQLiteDatabase.() -> Unit = {}) {
         val dossier = File(System.getProperty("waveflow.schemas")!!, HorsLigneDatabase::class.java.name)
         val schema = JSONObject(File(dossier, "$version.json").readText()).getJSONObject("database")
         val entites = schema.getJSONArray("entities")
@@ -274,6 +295,7 @@ class HorsLigneDatabaseTest {
                 "INSERT INTO pistes_gardees (compte, piste_id, rendu, etat, essais) " +
                     "VALUES ('$COMPTE', 't1', 'raw', 'EN_ATTENTE', 0)",
             )
+            base.remplir()
             base.version = version
         }
     }

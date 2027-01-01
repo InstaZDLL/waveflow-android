@@ -1,0 +1,137 @@
+package app.waveflow.horsligne
+
+import app.waveflow.data.local.EtatDePiste
+import app.waveflow.data.local.GesteEntity
+import app.waveflow.data.local.PhotoDesGestes
+import app.waveflow.data.local.SorteDeGeste
+import app.waveflow.data.local.SuiviEntity
+import app.waveflow.data.local.enPistes
+import app.waveflow.data.local.etatLu
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.hours
+
+/** Ce qu'une requête de `catalog/lookup` demande : 500 au plus de chaque sorte. */
+internal data class LotDuSuivi(val titres: List<String>, val albums: List<String>)
+
+/**
+ * Ce qu'une relève donne à relire de la musique gardée (HO3 de
+ * `docs/hors-ligne.md`).
+ *
+ * @property lots chaque piste d'un album gardé y est avec son album : un
+ *   retrait se lit dans une seule réponse (HO4).
+ * @property albums les albums gardés qu'ils demandent.
+ * @property playlists les playlists gardées dont la dernière liste n'est pas le
+ *   contenu.
+ * @property suivis ce qu'il faudra retenir une fois tout relu.
+ */
+internal class PlanDuSuivi(
+    val lots: List<LotDuSuivi>,
+    val albums: List<GesteEntity>,
+    val playlists: List<GesteEntity>,
+    val suivis: List<SuiviEntity>,
+) {
+    val vide: Boolean get() = lots.isEmpty() && playlists.isEmpty() && suivis.isEmpty()
+}
+
+/** Une tête plus basse que celle déjà suivie : le serveur vient d'une sauvegarde restaurée (HO4). */
+internal fun PhotoDesGestes.aRecule(tetes: Map<String, Long>): Boolean =
+    suivis.values.any { suivi -> tetes[suivi.bibliotheque]?.let { it < suivi.tete } == true }
+
+/**
+ * Ce qu'il faut relire.
+ *
+ * Une bibliothèque dont la tête n'a pas bougé depuis le dernier passage n'a
+ * rien de neuf : ses pistes ne se redemandent pas, sauf au bout d'un jour. Une
+ * preuve vient toujours d'une lecture neuve : sauter une relecture ne fait que
+ * la retarder. Ce qui est en suspens se redemande à chaque relève du catalogue.
+ *
+ * @param tetes la tête de chaque bibliothèque, lue avant ce plan ; `null` après
+ *   la seule relève du journal, qui ne parle que des playlists.
+ */
+internal fun PhotoDesGestes.aRelire(tetes: Map<String, Long>?, maintenant: Long): PlanDuSuivi {
+    val playlists = gestes.filter { it.sorte == SorteDeGeste.PLAYLIST.name }.filter { geste ->
+        val liste = listes[geste.id]
+        val derniere = liste?.pistes?.enPistes()
+        derniere != null && (tetes != null || !liste.jugee) && derniere != contenus[geste.id].orEmpty()
+    }
+    val suspendues = playlists.flatMapTo(mutableSetOf()) { geste ->
+        val contenu = contenus[geste.id].orEmpty().toSet()
+        val derniere = listes.getValue(geste.id).pistes.orEmpty().enPistes().toSet()
+        val vues = listes.getValue(geste.id).vues.enPistes().toSet()
+        // Jamais vue dans une liste, une piste absente n'en prouvera rien.
+        ((contenu - derniere) intersect vues) + (derniere - contenu)
+    }
+    if (tetes == null) return PlanDuSuivi(enLots(suspendues, emptyMap()), emptyList(), playlists, emptyList())
+
+    val neuves = tetes.filter { (bibliotheque, tete) ->
+        val suivi = suivis[bibliotheque]
+        suivi == null || suivi.tete != tete || abs(maintenant - suivi.faitLeMs) >= UN_JOUR_MS
+    }
+    val aRelire = pistes.filter { piste ->
+        piste.introuvable || piste.fiche?.bibliotheque in neuves ||
+            (piste.etatLu == EtatDePiste.ECHEC && piste.cause == RaisonDEchec.INTROUVABLE.name)
+    }.mapTo(mutableSetOf()) { it.pisteId }
+    val quittes = departs.mapTo(mutableSetOf()) { it.gesteId }
+    val albums = gestes.filter { it.sorte == SorteDeGeste.ALBUM.name }.filter { geste ->
+        geste.introuvable || geste.id in quittes || contenus[geste.id].orEmpty().any { it in aRelire }
+    }
+    val parAlbum = albums.associate { it.cibleId to contenus[it.id].orEmpty().toSet() }
+    return PlanDuSuivi(
+        lots = enLots(aRelire + suspendues, parAlbum),
+        albums = albums,
+        playlists = playlists,
+        suivis = neuves.filterKeys { bibliotheque -> pistes.any { it.fiche?.bibliotheque == bibliotheque } }
+            .map { (bibliotheque, tete) -> SuiviEntity(compte, bibliotheque, tete, maintenant) },
+    )
+}
+
+/**
+ * Range [titres] et les pistes de [albums] en lots, chaque piste dans le même
+ * que les albums qui la gardent. Un album trop long pour un lot se redemande
+ * avec chacune de ses parties.
+ */
+internal fun enLots(titres: Set<String>, albums: Map<String, Set<String>>): List<LotDuSuivi> {
+    val albumsDe = mutableMapOf<String, MutableSet<String>>()
+    albums.forEach { (album, pistes) -> pistes.forEach { albumsDe.getOrPut(it) { mutableSetOf() } += album } }
+    val lots = mutableListOf<LotDuSuivi>()
+    var lotDeTitres = mutableListOf<String>()
+    var lotDAlbums = mutableSetOf<String>()
+    fun fermer() {
+        if (lotDeTitres.isEmpty() && lotDAlbums.isEmpty()) return
+        lots += LotDuSuivi(lotDeTitres, lotDAlbums.toList())
+        lotDeTitres = mutableListOf()
+        lotDAlbums = mutableSetOf()
+    }
+    fun ajouter(titre: String?, avec: Set<String>) {
+        if (lotDeTitres.size >= PAR_LOT || (lotDAlbums + avec).size > PAR_LOT) fermer()
+        if (titre != null) lotDeTitres += titre
+        lotDAlbums += avec
+    }
+    // Les pistes d'un album se suivent, pour qu'il tienne dans le moins de lots possible.
+    (albums.values.flatten().toSet() + titres).forEach { ajouter(it, albumsDe[it].orEmpty()) }
+    albums.filterValues { it.isEmpty() }.keys.forEach { ajouter(titre = null, setOf(it)) }
+    fermer()
+    return lots
+}
+
+/**
+ * Le contenu d'un geste après sa relecture : celui du serveur, dans son ordre,
+ * et chaque piste de [avant] qui n'y est plus sans être [parties], derrière
+ * celle qui la précédait.
+ */
+internal fun fusionner(avant: List<String>, serveur: List<String>, parties: Set<String>): List<String> {
+    val fusion = serveur.toMutableList()
+    val presentes = serveur.toMutableSet()
+    var precedente: String? = null
+    for (piste in avant) {
+        if (piste in parties && piste !in serveur) continue
+        if (presentes.add(piste)) fusion.add(fusion.lastIndexOf(precedente) + 1, piste)
+        precedente = piste
+    }
+    return fusion
+}
+
+/** Le plus que `catalog/lookup` accepte d'une sorte. */
+private const val PAR_LOT = 500
+
+private val UN_JOUR_MS = 24.hours.inWholeMilliseconds

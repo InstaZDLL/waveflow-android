@@ -32,10 +32,7 @@ internal class RelevesComplets(private val lecture: LectureDuCatalogue) {
             val lue = lire(id, tete)
             tete = if (lue == null) null else tete(id)
             if (lue != null && tete == lue.tete) {
-                lecture.ecrire {
-                    lecture.musique.rompreLeFlux(lecture.compte, id)
-                    dao.publier(lue)
-                }
+                lecture.ecrire { dao.publier(lue) }
                 // La demande aussi : elle ne propose plus que ce qui reste dû.
                 val dues = dao.bibliotheques(lecture.compte).filter { it.releveDu }
                 lecture.noter { it.limiteeA(dues).copy(essais = it.essais - id) }

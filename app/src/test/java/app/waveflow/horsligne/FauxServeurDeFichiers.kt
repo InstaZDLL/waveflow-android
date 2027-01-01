@@ -47,6 +47,21 @@ class FauxServeurDeFichiers {
     /** La bibliothèque d'une piste, `b1` sinon. */
     val bibliotheques = ConcurrentHashMap<String, String>()
 
+    /** L'album d'une piste, `a1` sinon. */
+    val albums = ConcurrentHashMap<String, String>()
+
+    /** Le titre dont une piste est une autre version. */
+    val versions = ConcurrentHashMap<String, String>()
+
+    /** Le titre d'une piste, « Titre <piste> » sinon. */
+    val titres = ConcurrentHashMap<String, String>()
+
+    /** Les pistes de chaque playlist ; `404` pour les autres. */
+    val playlists = ConcurrentHashMap<String, List<String>>()
+
+    /** Les pistes que chaque relecture a demandées. */
+    val relectures: MutableList<List<String>> = Collections.synchronizedList(mutableListOf())
+
     /** La pochette de l'album commun, que montrent les fiches relues. */
     @Volatile
     var pochetteDeLAlbum = "image"
@@ -77,10 +92,14 @@ class FauxServeurDeFichiers {
                     chemin.endsWith("/stream-ticket") -> appels += "ticket ${chemin.split('/')[1]} $jeton"
                     chemin.startsWith("artwork/") -> complements += "pochette ${chemin.removePrefix("artwork/")}"
                     chemin.endsWith("/lyrics") -> complements += "paroles ${chemin.split('/')[1]}"
+                    chemin.startsWith("albums/") || chemin.startsWith("playlists/") -> appels += chemin
                 }
                 return avant(request) ?: when {
                     chemin == "catalog/lookup" -> relire(JSONObject(request.body.readUtf8()))
                     chemin.endsWith("/stream-ticket") -> ticket(chemin.split('/')[1])
+                    chemin.startsWith("albums/") -> contenu(chemin, pageDe(chemin.removePrefix("albums/")))
+                    chemin.startsWith("playlists/") ->
+                        contenu(chemin, playlists[chemin.removePrefix("playlists/")]?.filter(fichiers::containsKey))
                     chemin.startsWith("stream/") -> servir(
                         chemin.removePrefix("stream/"),
                         request.getHeader("Range"),
@@ -104,22 +123,48 @@ class FauxServeurDeFichiers {
         return octets
     }
 
+    /** Les titres de la page de [album] : les versions préférées ; `null` s'il n'en reste aucun. */
+    private fun pageDe(album: String): List<String>? = fichiers.keys
+        .filter { (albums[it] ?: "a1") == album && !versions.containsKey(it) }.sorted().ifEmpty { null }
+
+    private fun contenu(chemin: String, pistes: List<String>?): MockResponse {
+        if (pistes == null) return MockResponse().setResponseCode(404)
+        val lignes = JSONArray(pistes.map { JSONObject().put("id", it) })
+        return json(JSONObject().put("id", chemin.substringAfter('/')).put("songs", lignes))
+    }
+
     private fun relire(demande: JSONObject): MockResponse {
+        val demandes = demande.optJSONArray("albums") ?: JSONArray()
+        val rendus = JSONArray()
+        for (rang in 0 until demandes.length()) {
+            val id = demandes.getString(rang)
+            // Un album dont il ne reste que d'autres versions existe encore, sans titre à montrer.
+            if (fichiers.keys.none { (albums[it] ?: "a1") == id }) continue
+            rendus.put(
+                JSONObject().put("id", id).put("library_id", "b1").put("title", "Album")
+                    .put("song_count", pageDe(id).orEmpty().size),
+            )
+        }
         val pistes = demande.getJSONArray("tracks")
+        relectures += List(pistes.length()) { pistes.getString(it) }
         val rendues = JSONArray()
         for (rang in 0 until pistes.length()) {
             val id = pistes.getString(rang)
             val fichier = fichiers[id] ?: continue
             rendues.put(
                 JSONObject()
-                    .put("id", id).put("library_id", bibliotheques[id] ?: "b1").put("title", "Titre $id")
-                    .put("album", "Album").put("album_id", "a1").put("artist", "Artiste").put("artist_id", "p1")
+                    .put("id", id).put("library_id", bibliotheques[id] ?: "b1").put("title", titres[id] ?: "Titre $id")
+                    .put(
+                        "album",
+                        "Album",
+                    ).put("album_id", albums[id] ?: "a1").put("artist", "Artiste").put("artist_id", "p1")
                     .put("track", 3).put("disc", 2).put("duration_ms", 180_000)
                     .put("artwork_hash", pochetteDeLAlbum).put("replay_gain_track_gain", -6.5)
-                    .put("size", fichier.annoncee).put("full_hash", fichier.empreinte),
+                    .put("size", fichier.annoncee).put("full_hash", fichier.empreinte)
+                    .put("version_of", versions[id] ?: JSONObject.NULL),
             )
         }
-        return json(JSONObject().put("tracks", rendues).put("albums", JSONArray()).put("artists", JSONArray()))
+        return json(JSONObject().put("tracks", rendues).put("albums", rendus).put("artists", JSONArray()))
     }
 
     private fun ticket(piste: String): MockResponse {

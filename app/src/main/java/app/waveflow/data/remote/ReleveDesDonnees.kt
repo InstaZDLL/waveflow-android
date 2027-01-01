@@ -205,6 +205,7 @@ class ReleveDesDonnees(
         // (D13).
         cours.dernierEcrit?.takeIf { it != depart }?.let { accuser(cours.jeton.courant, it) }
         panne?.let { throw it }
+        if (issue == Issue.AJour) musique.journalReleve(compte)
         return issue
     }
 
@@ -245,7 +246,7 @@ class ReleveDesDonnees(
             val instantane = jeton.appeler { api.instantane(it.serverUrl, it.accessToken) }
             val ecrit = ecrire(compte, effacement) {
                 // Un instantané ne dit pas ce que le journal aurait dit.
-                musique.rompreLeJournal(compte)
+                musique.noterLInstantane(compte, instantane.playlists.mapTo(mutableSetOf()) { it.id })
                 dao.remplacer(compte, instantane.pourLeCompte(compte), remisesJusqua)
             }
             if (!ecrit) return Etape.Fin(Issue.Echec)
@@ -306,6 +307,7 @@ class ReleveDesDonnees(
                 // pas encore.
                 !ecrire(compte, effacement) {
                     if (listes.isNotEmpty()) musique.noterLesListes(compte, listes)
+                    direLesPlaylists(changements)
                     dao.appliquer(
                         compte,
                         page.curseurSuivant,
@@ -337,6 +339,21 @@ class ReleveDesDonnees(
                     LectureDuJournal.Ignore, LectureDuJournal.Illisible -> null
                 }
             }
+        }
+
+        private suspend fun direLesPlaylists(changements: List<ChangementPerso>) {
+            // La dernière parole l'emporte : une playlist supprimée puis recréée est là.
+            val presentes = mutableMapOf<String, Boolean>()
+            changements.forEach {
+                when (it) {
+                    is ChangementPerso.PlaylistRemplacee -> presentes[it.recue.playlist.id] = true
+                    is ChangementPerso.PlaylistSupprimee -> presentes[it.id] = false
+                    else -> Unit
+                }
+            }
+            if (presentes.isEmpty()) return
+            val (la, parties) = presentes.keys.partition { presentes.getValue(it) }
+            musique.noterLesPlaylists(compte, la.toSet(), parties.toSet())
         }
 
         private suspend fun relire(id: String): ChangementPerso =

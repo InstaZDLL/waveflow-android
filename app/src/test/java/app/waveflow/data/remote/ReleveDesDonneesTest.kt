@@ -638,9 +638,13 @@ class ReleveDesDonneesTest {
 
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
-        assertEquals(listOf("listes {$PLAYLIST=[$PISTE], $PLAYLIST=[$ALBUM, $PISTE]}"), musique.dits)
+        assertEquals(
+            listOf("listes {$PLAYLIST=[$PISTE], $PLAYLIST=[$ALBUM, $PISTE]}", "playlists [$PLAYLIST], sans []"),
+            musique.dits,
+        )
+        assertEquals(listOf("journal"), musique.releves)
         assertEquals(setOf(compte), musique.comptes)
-        assertEquals(listOf<Long?>(3), curseurs)
+        assertEquals(listOf<Long?>(3, 3), curseurs)
         assertEquals(8L, dao.curseur(compte))
     }
 
@@ -661,11 +665,12 @@ class ReleveDesDonneesTest {
 
         assertTrue(runCatching { releve.releve() }.isFailure)
         assertEquals(3L, dao.curseur(compte))
+        assertEquals(emptyList<String>(), musique.releves)
 
         musique.avant = {}
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
         assertEquals(8L, dao.curseur(compte))
-        assertEquals(listOf("listes {$PLAYLIST=[$PISTE]}"), musique.dits)
+        assertEquals(listOf("listes {$PLAYLIST=[$PISTE]}", "playlists [$PLAYLIST], sans []"), musique.dits)
         assertEquals(setOf(compte), musique.comptes)
     }
 
@@ -687,7 +692,7 @@ class ReleveDesDonneesTest {
 
             assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
-            assertEquals(List(rang + 1) { "listes {$PLAYLIST=null}" }, musique.dits)
+            assertEquals(List(rang + 1) { "listes {$PLAYLIST=null}" }, musique.dits.filter { "listes" in it })
             assertEquals(setOf(compte), musique.comptes)
         }
         assertTrue("Le journal reste lisible", recues.none { it.path!!.contains("snapshot") })
@@ -704,7 +709,8 @@ class ReleveDesDonneesTest {
 
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
-        assertEquals(listOf("trou du journal"), musique.dits)
+        assertEquals(1, musique.dits.size)
+        assertTrue(musique.dits.single().startsWith("instantané ["))
         assertEquals(setOf(compte), musique.comptes)
         assertEquals(listOf<Long?>(null), curseurs)
     }
