@@ -52,6 +52,7 @@ internal class LectureDuCatalogue(
     val compte: String get() = designee.compte
     val dao: CatalogueDao get() = moyens.dao
     val client: ClientDuCatalogue get() = moyens.client
+    val musique: MusiqueGardee get() = moyens.donnees.musique
     val liaison: Liaison get() = moyens.liaison.value.liaison
     val accord: Accord? get() = memoire?.accord
 
@@ -121,7 +122,11 @@ internal class LectureDuCatalogue(
     suspend fun lireLesBibliotheques(transfert: Transfert, budget: Long? = null): Map<String, Long> {
         val mesure = mesure(transfert, budget)
         val recues = demander(mesure) { client.bibliotheques(it, mesure) }
-        ecrire { dao.aligner(compte, recues.associate { it.id to it.name }) }
+        ecrire {
+            val noms = dao.bibliotheques(compte).associate { it.id to it.nom }
+            musique.garderLesBibliotheques(compte, recues.mapTo(mutableSetOf()) { it.id }, noms)
+            dao.aligner(compte, recues.associate { it.id to it.name })
+        }
         val tetes = recues.associate { it.id to it.tete }
         val dues = dao.bibliotheques(compte).filter { it.releveDu }
         noter { it.copy(tetes = tetes).limiteeA(dues) }

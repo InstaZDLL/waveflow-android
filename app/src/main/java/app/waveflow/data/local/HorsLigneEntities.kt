@@ -232,6 +232,65 @@ data class FicheGardee(
     val pochette: String? = null,
 )
 
+/**
+ * Ce que le journal du serveur a dit d'une playlist gardée (HO4). Sans ligne,
+ * il n'en a rien dit depuis le geste, et le contenu du geste fait foi.
+ *
+ * Rien ne s'efface d'après elle : c'est au suivi (HL5) de juger d'un retrait.
+ * Une piste n'en est un que si elle est dans [vues], hors de [pistes], et sans
+ * [DisparitionEntity].
+ *
+ * @property pistes son dernier `track_ids`, séparés par des espaces ; `null`
+ *   depuis un trou du journal, ou si le dernier ne se lit pas.
+ * @property vues les pistes qu'on y a vues sans trou jusqu'à maintenant, celles
+ *   du geste comprises. Une piste absente de là n'a rien qui la dise retirée.
+ */
+@Entity(
+    tableName = "listes_du_journal",
+    foreignKeys = [
+        ForeignKey(
+            entity = GesteEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["geste_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class ListeDuJournalEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "geste_id")
+    val gesteId: Long,
+    val pistes: String?,
+    val vues: String,
+)
+
+/**
+ * Une piste gardée de [compte] que le serveur a dite disparue, ou qui a pu
+ * l'être sans qu'on le voie (HO4) : son absence d'une playlist ne prouve plus
+ * que quelqu'un l'en a retirée. Partie avec la dernière ligne de la piste.
+ */
+@Entity(tableName = "disparitions", primaryKeys = ["compte", "piste_id"])
+data class DisparitionEntity(
+    val compte: String,
+    @ColumnInfo(name = "piste_id")
+    val pisteId: String,
+)
+
+/**
+ * Des titres retirés avec l'accès à leur bibliothèque (HO32), tant que
+ * l'application ne l'a pas dit.
+ *
+ * @property bibliotheque son nom ; `null` si le téléphone ne le connaissait pas.
+ */
+@Entity(tableName = "retraits_a_dire")
+data class RetraitADireEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val compte: String,
+    val bibliotheque: String?,
+    val titres: Int,
+)
+
 /** Ce qui a été fait une fois pour toutes dans cette base. */
 @Entity(tableName = "marques")
 data class MarqueEntity(

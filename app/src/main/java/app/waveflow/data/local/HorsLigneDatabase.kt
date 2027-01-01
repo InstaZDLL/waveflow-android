@@ -28,8 +28,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MarqueEntity::class,
         ComplementEntity::class,
         CommandeEntity::class,
+        ListeDuJournalEntity::class,
+        DisparitionEntity::class,
+        RetraitADireEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class HorsLigneDatabase : RoomDatabase() {
@@ -42,7 +45,7 @@ abstract class HorsLigneDatabase : RoomDatabase() {
 
         fun build(context: Context): HorsLigneDatabase =
             Room.databaseBuilder(context.applicationContext, HorsLigneDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
 
         /** Ajoute les pochettes et les paroles gardées avec les pistes (HO27). */
@@ -65,6 +68,27 @@ abstract class HorsLigneDatabase : RoomDatabase() {
                         "(`nom` TEXT NOT NULL, `valeur` INTEGER NOT NULL, PRIMARY KEY(`nom`))",
                 )
                 db.execSQL("ALTER TABLE `pistes_gardees` ADD COLUMN `accord_mobile` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** Ajoute ce que les relèves apprennent des playlists et des bibliothèques gardées (HO4, HO32). */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `listes_du_journal` (" +
+                        "`geste_id` INTEGER NOT NULL, `pistes` TEXT, `vues` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`geste_id`), FOREIGN KEY(`geste_id`) REFERENCES `gestes`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `disparitions` " +
+                        "(`compte` TEXT NOT NULL, `piste_id` TEXT NOT NULL, PRIMARY KEY(`compte`, `piste_id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `retraits_a_dire` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `compte` TEXT NOT NULL, " +
+                        "`bibliotheque` TEXT, `titres` INTEGER NOT NULL)",
+                )
             }
         }
     }

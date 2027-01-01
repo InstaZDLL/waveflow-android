@@ -18,9 +18,11 @@ import app.waveflow.data.local.HorsLigneDao
 import app.waveflow.data.local.HorsLigneDatabase
 import app.waveflow.data.local.MarqueEntity
 import app.waveflow.data.local.PisteGardeeEntity
+import app.waveflow.data.local.RetraitADireEntity
 import app.waveflow.data.local.SorteDeComplement
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
+import app.waveflow.data.remote.MusiqueGardee
 import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerSessionRepository
 import app.waveflow.model.StreamRendering
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -93,7 +96,7 @@ class MoteurHorsLigne(
     private val principal: CoroutineDispatcher = Dispatchers.Main,
     private val relances: Int = DownloadManager.DEFAULT_MIN_RETRY_COUNT,
     private val octetsLibres: (File) -> Long = File::getUsableSpace,
-) {
+) : MusiqueGardee {
     private val context = context.applicationContext
     private val serveur = ServeurHorsLigne(http, session)
     private val pochettes = PochettesGardees(this.context)
@@ -248,7 +251,6 @@ class MoteurHorsLigne(
                 else -> ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
             }
             oublier(prete, prete.dao.retirer(compte, sorte.name, cible))
-            replanifier()
             SuiteDuGeste.FAIT
         }
 
@@ -320,15 +322,64 @@ class MoteurHorsLigne(
      * @throws IOException si la base ne s'ouvre ou ne s'écrit pas : rien n'est
      *   effacé, et l'effacement reste à reprendre.
      */
-    suspend fun effacerLeCompte(compte: String) {
+    override suspend fun effacerLeCompte(compte: String) =
+        siElleExiste("Musique gardée non effacée") { oublier(it, it.dao.effacerLeCompte(compte)) }
+
+    // Ce que les relèves apprennent (HO4, HO32)
+
+    override suspend fun noterLesListes(compte: String, listes: Map<String, List<String>?>) =
+        siElleExiste("Playlists gardées non suivies") { it.dao.noterLesListes(compte, listes) }
+
+    override suspend fun rompreLeJournal(compte: String) =
+        siElleExiste("Trou du journal non noté") { it.dao.rompreLeJournal(compte) }
+
+    override suspend fun noterLesDisparitions(compte: String, pistes: Set<String>) =
+        siElleExiste("Disparitions non notées") { it.dao.noterLesDisparitions(compte, pistes) }
+
+    override suspend fun rompreLeFlux(compte: String, bibliotheque: String) =
+        siElleExiste("Trou du flux non noté") { it.dao.rompreLeFlux(compte, bibliotheque) }
+
+    override suspend fun garderLesBibliotheques(
+        compte: String,
+        presentes: Set<String>,
+        noms: Map<String, String>,
+    ) {
+        try {
+            siElleExiste("Bibliothèques non suivies") {
+                oublier(it, it.dao.garderLesBibliotheques(compte, presentes, noms))
+            }
+        } catch (panne: IOException) {
+            val _ = Log.w(TAG, "Accès retiré non appliqué, à la prochaine liste", panne)
+        }
+    }
+
+    /**
+     * Fait [geste] si quelque chose a déjà été gardé ; sinon ne fait rien, et ne
+     * crée rien pour le savoir. Peut passer avant le contrôle du démarrage : il
+     * se fait alors ici.
+     *
+     * @throws IOException si la base ne s'ouvre ou ne s'écrit pas.
+     */
+    private suspend fun siElleExiste(echec: String, geste: suspend (Ouverture.Prete) -> Unit) {
         val fait = sousLeVerrou(siImpossible = false) {
             if (ouverture.value == Ouverture.EnCours && !dejaUtilise()) return@sousLeVerrou true
             if (ouverture.value == Ouverture.Vide) return@sousLeVerrou true
             val prete = ouvrir() ?: return@sousLeVerrou false
-            oublier(prete, prete.dao.effacerLeCompte(compte))
+            geste(prete)
             true
         }
-        if (!fait) throw IOException("Musique gardée non effacée")
+        if (!fait) throw IOException(echec)
+    }
+
+    /** Les titres retirés avec leur bibliothèque, que l'application n'a pas encore dits à [compte] (HO32). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun retraitsADire(compte: String): Flow<List<RetraitADireEntity>> = ouverture.flatMapLatest { ouverte ->
+        (ouverte as? Ouverture.Prete)?.dao?.observerLesRetraits(compte) ?: flowOf(emptyList())
+    }.catch { panne -> Log.w(TAG, "Retraits à dire illisibles", panne) }
+
+    /** [retrait] est dit. */
+    suspend fun retraitDit(retrait: RetraitADireEntity) = sousLeVerrou(siImpossible = Unit) {
+        (ouverture.value as? Ouverture.Prete)?.dao?.oublierLeRetrait(retrait.id) ?: Unit
     }
 
     /**
@@ -977,6 +1028,9 @@ class MoteurHorsLigne(
      * pas, le geste est fait quand même, et le démarrage suivant les efface.
      * La musique d'abord : ses fiches parties, rien d'autre ne l'effacerait
      * avant. Les pochettes et les paroles se nettoient aussi au démarrage.
+     *
+     * La file se relit ensuite : de la place s'est libérée, ou une piste en
+     * cours n'est plus demandée.
      */
     private suspend fun oublier(prete: Ouverture.Prete, lignes: List<PisteGardeeEntity>) {
         lignes.forEach {
@@ -991,6 +1045,7 @@ class MoteurHorsLigne(
         sansArreter("Pochettes et paroles non effacées, laissées au prochain démarrage") {
             prete.complements.nettoyer()
         }
+        replanifier()
     }
 
     /** Fait [geste] ; si la base ou le disque refuse, le journalise et continue. */

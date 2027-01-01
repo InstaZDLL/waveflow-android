@@ -34,6 +34,8 @@ import kotlinx.coroutines.sync.withLock
  *   propre base (C1 de `docs/bibliotheque-unifiee.md`) ; aucune par défaut.
  * @param effacerLesReglages retire ce que les réglages gardent d'un compte (E4
  *   de la même note) ; rien par défaut.
+ * @param musique ce que le téléphone garde de la musique du serveur, et ce que
+ *   les deux relèves lui apprennent (HO4, HO32 et HO34 de `docs/hors-ligne.md`).
  */
 class ReleveDesDonnees(
     private val dao: DonneesPersoDao,
@@ -41,6 +43,7 @@ class ReleveDesDonnees(
     private val session: ServerSessionRepository,
     private val effacerLaCopie: suspend (compte: String) -> Unit = {},
     private val effacerLesReglages: suspend (compte: String) -> Unit = {},
+    internal val musique: MusiqueGardee = SansMusiqueGardee,
 ) {
 
     /** Ce qui relance une relève (D10). Un seul réveil en attente suffit. */
@@ -101,9 +104,9 @@ class ReleveDesDonnees(
      * de ce compte en cours ne réécrit pas ce qu'elle a lu avant : elle le
      * jette (D6).
      *
-     * Deux bases et un fichier de réglages, donc trois écritures : la copie du
-     * catalogue, les réglages, puis le reste, même si l'un d'eux refuse. Une
-     * panne repart alors vers l'appelant, et l'effacement entier reste à
+     * Trois bases et un fichier de réglages, donc quatre écritures : la copie du
+     * catalogue, les réglages, la musique gardée, puis le reste, même si l'une
+     * d'elles refuse. Une panne repart alors vers l'appelant, et l'effacement entier reste à
      * reprendre (D8 ter) : effacer deux fois ne coûte rien.
      */
     suspend fun effacerLeCompte(compte: String) {
@@ -111,8 +114,9 @@ class ReleveDesDonnees(
             effacements[compte] = (effacements[compte] ?: 0) + 1
             val copie = panneDe("Copie du catalogue") { effacerLaCopie(compte) }
             val reglages = panneDe("Réglages du compte") { effacerLesReglages(compte) }
+            val gardee = panneDe("Musique gardée") { musique.effacerLeCompte(compte) }
             dao.effacerLeCompte(compte)
-            (copie ?: reglages)?.let { throw it }
+            (copie ?: reglages ?: gardee)?.let { throw it }
         }
     }
 
@@ -240,6 +244,8 @@ class ReleveDesDonnees(
             instantaneLu = true
             val instantane = jeton.appeler { api.instantane(it.serverUrl, it.accessToken) }
             val ecrit = ecrire(compte, effacement) {
+                // Un instantané ne dit pas ce que le journal aurait dit.
+                musique.rompreLeJournal(compte)
                 dao.remplacer(compte, instantane.pourLeCompte(compte), remisesJusqua)
             }
             if (!ecrit) return Etape.Fin(Issue.Echec)
@@ -272,14 +278,23 @@ class ReleveDesDonnees(
                 page.encore && page.curseurSuivant <= apres -> Etape.Fin(Issue.Echec)
                 // Avant la transaction de la page : une playlist qui ne se relit
                 // pas fait échouer la relève, et rien de la page n'est écrit (PL5).
-                else -> appliquer(page, changementsDe(lus), remisesAvant)
+                else -> appliquer(page, changementsDe(lus), listesDe(lus), remisesAvant)
             }
         }
 
-        /** Écrit [changements] et le curseur de [page] en une transaction (D3). */
+        /** La dernière liste que [lus] donne de chaque playlist changée. */
+        private fun listesDe(lus: List<LectureDuJournal>): Map<String, List<String>?> =
+            lus.filterIsInstance<LectureDuJournal.PlaylistARelire>().associate { it.id to it.trackIds }
+
+        /**
+         * Écrit [changements] et le curseur de [page] en une transaction (D3).
+         * [listes] se range avant, dans sa propre base : le journal ne les
+         * redonnera pas (HO4 de `docs/hors-ligne.md`).
+         */
         private suspend fun appliquer(
             page: PageDeChangements,
             changements: List<ChangementPerso>,
+            listes: Map<String, List<String>?>,
             remisesAvant: Long?,
         ): Etape =
             when {
@@ -287,6 +302,7 @@ class ReleveDesDonnees(
                 // page seulement : avant, la projection ne les porte peut-être
                 // pas encore.
                 !ecrire(compte, effacement) {
+                    if (listes.isNotEmpty()) musique.noterLesListes(compte, listes)
                     dao.appliquer(
                         compte,
                         page.curseurSuivant,

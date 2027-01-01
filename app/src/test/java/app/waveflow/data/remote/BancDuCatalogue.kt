@@ -11,6 +11,7 @@ import app.waveflow.testing.AlbumServi
 import app.waveflow.testing.ArtisteServi
 import app.waveflow.testing.FakeServerApi
 import app.waveflow.testing.FakeSessionStore
+import app.waveflow.testing.FausseMusiqueGardee
 import app.waveflow.testing.FauxServeurDuCatalogue
 import app.waveflow.testing.TitreServi
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,7 @@ internal abstract class BancDuCatalogue {
     lateinit var releve: ReleveDuCatalogue
     val dao: CatalogueDao get() = catalogue.catalogueDao()
     val liaisons = MutableStateFlow(LIBRE)
+    val musique = FausseMusiqueGardee()
     val portee = CoroutineScope(Job() + Dispatchers.Unconfined)
     var heure = 0L
 
@@ -69,7 +71,13 @@ internal abstract class BancDuCatalogue {
         catalogue = CatalogueDatabase.build(context)
         principale = WaveFlowDatabase.build(context)
         session = sessionDe(ServerSession.Connected(serveur.adresse, COMPTE, JETON, "r", "appareil", Long.MAX_VALUE))
-        donnees = ReleveDesDonnees(principale.donneesPersoDao(), HttpSynchroApi(), session, dao::effacerLeCompte)
+        donnees = ReleveDesDonnees(
+            principale.donneesPersoDao(),
+            HttpSynchroApi(),
+            session,
+            effacerLaCopie = dao::effacerLeCompte,
+            musique = musique,
+        )
         releve = ReleveDuCatalogue(dao, ClientDuCatalogue(ServerHttp()), session, donnees, liaisons) { heure }
         // Sans autre fil : un changement de réseau est vu avant que l'appelant ne reprenne la main.
         val _ = portee.launch { releve.ecouter() }

@@ -2,12 +2,15 @@ package app.waveflow.horsligne
 
 import androidx.media3.exoplayer.offline.Download
 import app.waveflow.data.local.EtatDePiste
+import app.waveflow.data.local.RetraitADireEntity
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertArrayEquals
@@ -674,6 +677,47 @@ internal class MoteurHorsLigneTest : BancHorsLigne() {
         assertEquals(EtatHorsLigne.Pret(emptyList(), emptyList()), etat())
         attendre("les octets d'alice effacés") { moteur.cache!!.keys == setOf(deBob) }
         assertArrayEquals(octets, octetsGardes(deBob))
+    }
+
+    // L'accès retiré (HO32)
+
+    @Test
+    fun `une bibliotheque retiree emporte ses octets, et l'application a son compte a dire`() {
+        val gardes = serveur.poser("t1")
+        serveur.poser("t2")
+        serveur.bibliotheques["t2"] = "b2"
+        demarrer()
+        garder("t1", "t2")
+        attendreGardees("t1", "t2")
+
+        faire { moteur.garderLesBibliotheques(compte, setOf("b1"), mapOf("b1" to "Maison", "b2" to "Jazz")) }
+
+        assertEquals(listOf("t1"), pistes().map { it.pisteId })
+        attendre("les octets de t2 effacés") { moteur.cache!!.keys == setOf(piste("t1").cle) }
+        verifierLaCopie("t1", gardes)
+        // Ce qui reste à dire survit à la mort du processus, et ne se dit qu'une fois.
+        redemarrer()
+        val retrait = runBlocking { moteur.retraitsADire(compte).first { it.isNotEmpty() } }.single()
+        assertEquals("Jazz" to 1, retrait.bibliotheque to retrait.titres)
+        faire { moteur.retraitDit(retrait) }
+        assertEquals(emptyList<RetraitADireEntity>(), runBlocking { moteur.retraitsADire(compte).first() })
+    }
+
+    @Test
+    fun `ce que disent les releves ne cree rien tant que rien n'est garde`() {
+        demarrer()
+
+        faire {
+            moteur.noterLesListes(compte, mapOf("p1" to listOf("t1")))
+            moteur.rompreLeJournal(compte)
+            moteur.noterLesDisparitions(compte, setOf("t1"))
+            moteur.rompreLeFlux(compte, "b1")
+            moteur.garderLesBibliotheques(compte, emptySet(), emptyMap())
+            moteur.effacerLeCompte(compte)
+        }
+
+        assertFalse(baseDesFiches.exists())
+        assertFalse(dossier.exists())
     }
 
     // Ce qui ne doit pas s'écrire

@@ -11,6 +11,7 @@ import app.waveflow.data.local.PlaylistDuServeurEntity
 import app.waveflow.data.local.PlaylistRecue
 import app.waveflow.data.local.SignetEntity
 import app.waveflow.model.RemoteSong
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -41,8 +42,11 @@ sealed interface LectureDuJournal {
      * (`docs/playlists-du-serveur.md`, PL5). Le corps du journal donne sa
      * liste gardée, pistes invisibles comprises et sans fiches : ses
      * positions ne sont pas celles que le serveur comprend.
+     *
+     * @property trackIds cette liste, qui ne sert qu'à la musique gardée (HO4
+     *   de `docs/hors-ligne.md`) ; `null` si elle manque ou ne se lit pas.
      */
-    data class PlaylistARelire(val id: String) : LectureDuJournal
+    data class PlaylistARelire(val id: String, val trackIds: List<String>? = null) : LectureDuJournal
 }
 
 /** La sorte d'entité d'une piste, la seule que portent l'historique et les signets. */
@@ -73,7 +77,7 @@ fun lireChangement(brut: ChangementBrut): LectureDuJournal = when (brut.sorte) {
 
 /** Seul compte l'identifiant de la playlist (PL5) : un `upsert` la fait relire, un `delete` la retire. */
 private fun lirePlaylist(brut: ChangementBrut): LectureDuJournal = when (brut.action) {
-    UPSERT -> LectureDuJournal.PlaylistARelire(brut.entiteId)
+    UPSERT -> LectureDuJournal.PlaylistARelire(brut.entiteId, brut.corps.textes("track_ids"))
     DELETE -> LectureDuJournal.Lu(ChangementPerso.PlaylistSupprimee(brut.entiteId))
     else -> LectureDuJournal.Ignore
 }
@@ -205,6 +209,14 @@ private fun JsonObject.primitive(cle: String): JsonPrimitive? = this[cle] as? Js
 
 private fun JsonObject.texte(cle: String): String? =
     primitive(cle)?.takeIf { it.isString }?.contentOrNull
+
+/** La liste [cle], si chacun de ses éléments est un texte. */
+private fun JsonObject.textes(cle: String): List<String>? {
+    val liste = this[cle] as? JsonArray ?: return null
+    return liste.map { element ->
+        (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+    }
+}
 
 private fun JsonObject.long(cle: String): Long? = primitive(cle)?.takeIf { !it.isString }?.longOrNull
 

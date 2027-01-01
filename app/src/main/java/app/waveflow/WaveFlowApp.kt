@@ -285,6 +285,20 @@ class AppContainer(app: Application) {
 
     private val synchroApi = HttpSynchroApi(serverHttp)
 
+    private val droitDeTelecharger = DroitSelonLesCauses(appContext::liaisonPourTelecharger)
+
+    /**
+     * La musique gardée sur le téléphone (`docs/hors-ligne.md`). Les
+     * relèves lui disent ce qu'elles apprennent, et l'effacement d'un compte
+     * passe par elles.
+     */
+    val moteurHorsLigne = MoteurHorsLigne(
+        context = appContext,
+        http = serverHttp,
+        session = serverSessionRepository,
+        droit = droitDeTelecharger,
+    )
+
     /**
      * La relève des données personnelles (`docs/donnees-personnelles.md`, D1 à
      * D13) : portée par l'application, comme l'envoi des écoutes, et sans
@@ -296,6 +310,7 @@ class AppContainer(app: Application) {
         session = serverSessionRepository,
         effacerLaCopie = catalogueDatabase.catalogueDao()::effacerLeCompte,
         effacerLesReglages = preferencesStore::oublierLeFiltre,
+        musique = moteurHorsLigne,
     )
 
     /**
@@ -318,19 +333,6 @@ class AppContainer(app: Application) {
         session = serverSessionRepository,
         releve = releveDuCatalogue,
         http = serverHttp,
-    )
-
-    private val droitDeTelecharger = DroitSelonLesCauses(appContext::liaisonPourTelecharger)
-
-    /**
-     * La musique gardée sur le téléphone (`docs/hors-ligne.md`). Aucun écran ne
-     * la commande encore (HL3b).
-     */
-    val moteurHorsLigne = MoteurHorsLigne(
-        context = appContext,
-        http = serverHttp,
-        session = serverSessionRepository,
-        droit = droitDeTelecharger,
     )
 
     /** Ce qui fait vivre les téléchargements hors de l'écran (HO20, HO21). */

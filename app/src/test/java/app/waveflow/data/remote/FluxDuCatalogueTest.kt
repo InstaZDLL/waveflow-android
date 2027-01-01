@@ -38,6 +38,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowLog
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
@@ -70,6 +71,70 @@ internal class FluxDuCatalogueTest : BancDuCatalogue() {
             listOf("/api/v2/libraries", "/api/v2/libraries/b1/events?after=10&limit=500", "/api/v2/catalog/lookup"),
             demandes,
         )
+    }
+
+    /** Un titre parti puis revenu a pu sortir d'une playlist entre les deux (HO4 de `docs/hors-ligne.md`). */
+    @Test
+    fun `une piste disparue se note avant le curseur, meme revenue depuis`() = eprouver {
+        copierPuis {
+            serveur.annoncer("track", "b1-t00000", "delete")
+            serveur.annoncer("track", "b1-t00000")
+            serveur.annoncer("album", "a-b1", "delete")
+            serveur.annoncer("track", "b1-t00001")
+        }
+        musique.dits.clear()
+        val curseurs = mutableListOf<Long?>()
+        musique.avant = { curseurs += bibliotheque().curseur }
+
+        releverParLeFlux()
+
+        assertEquals(listOf("disparues [b1-t00000]"), musique.dits.filter { "disparues" in it })
+        assertEquals(listOf<Long?>(10), curseurs.distinct())
+        assertEquals(14L, bibliotheque().curseur)
+    }
+
+    @Test
+    fun `une disparition qui ne se note pas retient le curseur, et la page se relit`() = eprouver {
+        copierPuis { serveur.annoncer("track", "b1-t00000", "delete") }
+        musique.avant = { if (bibliotheque().curseur == 10L && !reparee) throw IOException("base pleine") }
+
+        runCatching { releverParLeFlux() }
+        assertEquals(10L, bibliotheque().curseur)
+
+        reparee = true
+        releverParLeFlux()
+        assertEquals(11L, bibliotheque().curseur)
+        assertTrue("disparues [b1-t00000]" in musique.dits)
+    }
+
+    private var reparee = false
+
+    /** HO32 de `docs/hors-ligne.md` : ce qui n'est plus dans la liste, avec le nom connu avant elle. */
+    @Test
+    fun `seule une liste de bibliotheques reussie le dit a la musique gardee`() = eprouver {
+        // Ouverte ici, la session garde son compte quand un 403 renouvelle son jeton.
+        rouvrir()
+        serveur.bibliotheques["b2"] = 1L
+        serveur.remplir(1, bibliotheque = "b2")
+        copierPuis { serveur.bibliotheques.remove("b2") }
+        val noms = dao.bibliotheques(compte()).associate { it.id to it.nom }
+        assertEquals(setOf("b1", "b2"), noms.keys)
+        musique.dits.clear()
+
+        for (statut in listOf(500, 403, 404)) {
+            serveur.avant = { if (it.path == "/api/v2/libraries") MockResponse().setResponseCode(statut) else null }
+            releverParLeFlux()
+        }
+        serveur.avant = {
+            MockResponse().takeIf { _ -> it.path == "/api/v2/libraries" }
+                ?.setHeader("Content-Type", "application/json")?.setBody("{pas une liste")
+        }
+        releverParLeFlux()
+        assertEquals(emptyList<String>(), musique.dits)
+
+        serveur.avant = { null }
+        releverParLeFlux()
+        assertEquals("bibliothèques [b1], connues $noms", musique.dits.first())
     }
 
     @Test
