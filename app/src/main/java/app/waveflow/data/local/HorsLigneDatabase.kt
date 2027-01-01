@@ -27,8 +27,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PisteGardeeEntity::class,
         MarqueEntity::class,
         ComplementEntity::class,
+        CommandeEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class HorsLigneDatabase : RoomDatabase() {
@@ -41,7 +42,7 @@ abstract class HorsLigneDatabase : RoomDatabase() {
 
         fun build(context: Context): HorsLigneDatabase =
             Room.databaseBuilder(context.applicationContext, HorsLigneDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         /** Ajoute les pochettes et les paroles gardées avec les pistes (HO27). */
@@ -53,6 +54,17 @@ abstract class HorsLigneDatabase : RoomDatabase() {
                         "`etat` TEXT NOT NULL, `essais` INTEGER NOT NULL, `contenu` TEXT, " +
                         "PRIMARY KEY(`compte`, `sorte`, `cible`))",
                 )
+            }
+        }
+
+        /** Ajoute la pause, les réglages et l'accord sur les données mobiles (HO15, HO16, HO23). */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `commandes` " +
+                        "(`nom` TEXT NOT NULL, `valeur` INTEGER NOT NULL, PRIMARY KEY(`nom`))",
+                )
+                db.execSQL("ALTER TABLE `pistes_gardees` ADD COLUMN `accord_mobile` INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

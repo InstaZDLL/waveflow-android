@@ -60,6 +60,10 @@ internal abstract class BancHorsLigne {
     protected lateinit var session: ServerSessionRepository
     protected lateinit var moteur: MoteurHorsLigne
     private lateinit var portee: CoroutineScope
+
+    /** Ce que le téléphone a de libre. */
+    @Volatile
+    protected var libres = 100_000_000_000L
     private var boucle: Job? = null
 
     protected val compte: String get() = cleDuCompte(serveur.adresse, "alice")
@@ -70,7 +74,10 @@ internal abstract class BancHorsLigne {
         var regle: (PisteGardeeEntity) -> Boolean = { true }
         override val changements = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
 
-        override fun accorde(piste: PisteGardeeEntity) = regle(piste)
+        override fun causes(piste: PisteGardeeEntity, reste: Long, etat: EtatDuMoteur) =
+            if (regle(piste)) emptySet() else setOf(CauseDAttente.RESEAU)
+
+        override fun reseauConvient(piste: PisteGardeeEntity, commandes: Commandes) = true
     }
 
     @Before
@@ -91,14 +98,21 @@ internal abstract class BancHorsLigne {
         serveur.web.shutdown()
     }
 
+    /** Le client du moteur ; un test sur un réseau muet n'attend pas trente secondes. */
+    protected var http = ServerHttp()
+
+    /** Combien de fois Media3 retente tout de suite. */
+    protected var relances = 1
+
     protected fun demarrer(droit: DroitDePartir = this.droit) {
         moteur = MoteurHorsLigne(
             context = context,
-            http = ServerHttp(),
+            http = http,
             session = session,
             droit = droit,
             principal = Handler(Looper.getMainLooper()).asCoroutineDispatcher(),
-            relances = 1,
+            relances = relances,
+            octetsLibres = { libres },
         )
         portee = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         boucle = portee.launch { moteur.tourner() }

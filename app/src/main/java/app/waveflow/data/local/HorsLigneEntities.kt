@@ -87,6 +87,9 @@ data class ContenuDeGesteEntity(
  * @property essais les échecs comptés depuis la dernière réussite (HO22).
  * @property remise la dernière remise à Media3. Ses nouvelles arrivent en
  *   différé : celles d'une remise précédente ne disent plus rien de cette ligne.
+ * @property accordMobile l'utilisateur a accepté que cette piste parte sur un
+ *   réseau facturé (HO15). L'accord vaut pour ce téléchargement : il tombe si la
+ *   piste échoue pour de bon, ou si sa copie est à refaire.
  */
 @Entity(
     tableName = "pistes_gardees",
@@ -110,8 +113,24 @@ data class PisteGardeeEntity(
     val cause: String? = null,
     val essais: Int = 0,
     val remise: String? = null,
+    @ColumnInfo(name = "accord_mobile", defaultValue = "0")
+    val accordMobile: Boolean = false,
     @Embedded(prefix = "fiche_")
     val fiche: FicheGardee? = null,
+)
+
+/**
+ * Ce qui attend dans une file.
+ *
+ * @property sansTaille les pistes dont la fiche n'est pas encore lue.
+ * @property accordees celles qui peuvent partir sur un réseau facturé.
+ */
+data class ResumeDeLAttente(
+    val nombre: Int,
+    val octets: Long,
+    @ColumnInfo(name = "sans_taille")
+    val sansTaille: Int,
+    val accordees: Int,
 )
 
 /** Une copie entière, réduite à ce que la lecture en demande. */
@@ -227,3 +246,17 @@ data class MarqueEntity(
         const val RECONSTRUCTION_FINIE = "reconstruction_finie"
     }
 }
+
+/**
+ * Ce que l'utilisateur a demandé aux téléchargements : la pause, le réglage des
+ * données mobiles, la limite de place (HO15, HO16 et HO23). Une ligne absente
+ * vaut le réglage d'origine.
+ *
+ * @property nom s'écrit sur le disque : il ne se renomme pas.
+ */
+@Entity(tableName = "commandes")
+data class CommandeEntity(
+    @PrimaryKey
+    val nom: String,
+    val valeur: Long,
+)

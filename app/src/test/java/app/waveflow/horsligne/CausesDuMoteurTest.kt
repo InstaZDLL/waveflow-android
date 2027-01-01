@@ -1,0 +1,394 @@
+package app.waveflow.horsligne
+
+import android.net.ConnectivityManager
+import app.waveflow.data.local.EtatDePiste
+import app.waveflow.data.local.etatLu
+import app.waveflow.data.remote.EtatDeLiaison
+import app.waveflow.data.remote.Liaison
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Le moteur entier sous le droit de l'application : pause, réseau, place et
+ * accords (HO15 à HO17 et HO23 de `docs/hors-ligne.md`).
+ */
+@RunWith(RobolectricTestRunner::class)
+internal class CausesDuMoteurTest : BancHorsLigne() {
+
+    @Volatile
+    private var reseau = Liaison.LIBRE
+
+    private var causes = nouveauDroit()
+
+    private fun nouveauDroit() = DroitSelonLesCauses { EtatDeLiaison(reseau) }.also {
+        it.liaison.value = EtatDeLiaison(reseau)
+        it.tenir(Tenant.ECRAN)
+    }
+
+    /** Un processus neuf : ce qui n'est pas sur le disque est perdu. */
+    private fun relancer(sur: Liaison = reseau) {
+        if (enVie) arreter()
+        reseau = sur
+        causes = nouveauDroit()
+        demarrer(causes)
+        enVie = true
+    }
+
+    private var enVie = false
+
+    private fun annoncer(liaison: Liaison) {
+        reseau = liaison
+        causes.liaison.value = EtatDeLiaison(liaison)
+        moteur.reveiller()
+    }
+
+    private fun reprise() = faire { moteur.reveillerEtAttendre() }
+
+    private fun causesDites() = moteur.activite.value.causes
+
+    @Test
+    fun `une pause arrete a l'octet atteint, et survit a la mort du processus`() {
+        val octets = serveur.poser("t1", taille = 400_000)
+        serveur.surLeFlux = { demande, reponse ->
+            if (demande.debut == 0L) reponse.throttleBody(20_000, 50, TimeUnit.MILLISECONDS) else reponse
+        }
+        relancer()
+        garder("t1")
+        attendre("le premier flux") { serveur.flux.isNotEmpty() }
+
+        assertTrue(faire { moteur.mettreEnPause(true) })
+        attendre("l'arrêt") { piste("t1").etatLu == EtatDePiste.EN_ATTENTE }
+        val ouverts = serveur.flux.size
+
+        relancer()
+        reprise()
+        assertEquals(setOf(CauseDAttente.PAUSE), causesDites())
+        assertNull(moteur.activite.value.suite)
+        assertEquals(ouverts, serveur.flux.size)
+
+        assertTrue(faire { moteur.mettreEnPause(false) })
+        attendreGardees("t1")
+        verifierLaCopie("t1", octets)
+    }
+
+    @Test
+    fun `lever la pause ne fait pas partir sur les donnees mobiles ce qui attend le Wi-Fi`() {
+        serveur.poser("t1")
+        relancer(sur = Liaison.FACTUREE)
+        faire { moteur.mettreEnPause(true) }
+        garder("t1")
+        reprise()
+        assertEquals(setOf(CauseDAttente.PAUSE, CauseDAttente.RESEAU), causesDites())
+
+        faire { moteur.mettreEnPause(false) }
+        reprise()
+
+        assertEquals(setOf(CauseDAttente.RESEAU), causesDites())
+        assertEquals(EtatDePiste.EN_ATTENTE, piste("t1").etatLu)
+        assertTrue(serveur.appels.isEmpty())
+    }
+
+    @Test
+    fun `un processus relance sur un reseau facture ne telecharge rien`() {
+        serveur.poser("t1", taille = 400_000)
+        serveur.surLeFlux = { _, reponse -> reponse.throttleBody(20_000, 50, TimeUnit.MILLISECONDS) }
+        relancer()
+        garder("t1")
+        attendre("le premier flux") { serveur.flux.isNotEmpty() }
+
+        // Tuée en plein transfert : Media3 le croit encore en cours.
+        relancer(sur = Liaison.FACTUREE)
+        val demandes = serveur.appels.size
+        reprise()
+
+        assertEquals(setOf(CauseDAttente.RESEAU), causesDites())
+        assertEquals(demandes, serveur.appels.size)
+        assertEquals(Suite(surMobiles = false), moteur.activite.value.suite)
+    }
+
+    @Test
+    fun `l'accord vaut pour ce qui attend, pas pour la suite`() {
+        serveur.poser("t1")
+        serveur.poser("t2")
+        relancer(sur = Liaison.FACTUREE)
+        garder("t1")
+        reprise()
+
+        assertTrue(faire { moteur.continuerSurMobiles(compte) })
+        attendreGardees("t1")
+        garder("t2", cible = "a2")
+        reprise()
+
+        assertEquals(EtatDePiste.EN_ATTENTE, piste("t2").etatLu)
+        assertEquals(setOf(CauseDAttente.RESEAU), causesDites())
+
+        faire { moteur.toujoursSurMobiles(true) }
+        attendreGardees("t2")
+    }
+
+    @Test
+    fun `l'accord survit a la mort du processus, et le travail de fond le sait`() {
+        serveur.poser("t1")
+        relancer(sur = Liaison.ABSENTE)
+        garder("t1")
+        faire { moteur.continuerSurMobiles(compte) }
+
+        relancer()
+        reprise()
+        assertEquals(Suite(surMobiles = true), moteur.activite.value.suite)
+    }
+
+    @Test
+    fun `une piste qui n'attend plus perd son accord`() {
+        val octets = serveur.poser("t1")
+        relancer(sur = Liaison.FACTUREE)
+        garder("t1")
+        serveur.avant = { demande ->
+            if (demande.path!!.endsWith("/stream-ticket")) MockResponse().setResponseCode(404) else null
+        }
+        faire { moteur.continuerSurMobiles(compte) }
+        repeat(RaisonDEchec.ESSAIS_AU_PLUS) { essai ->
+            attendreEnPanne("t1", RaisonDEchec.INTROUVABLE, essais = essai + 1)
+            moteur.reveiller()
+        }
+        assertEquals(EtatDePiste.ECHEC, piste("t1").etatLu)
+
+        // Réessayer n'est pas accepter les données mobiles.
+        serveur.avant = { null }
+        faire { moteur.reessayer(compte, "t1") }
+        reprise()
+        assertEquals(setOf(CauseDAttente.RESEAU), causesDites())
+
+        // Gardée grâce à un accord, puis perdue : ce n'est plus la même demande.
+        faire { moteur.continuerSurMobiles(compte) }
+        attendreGardees("t1")
+        verifierLaCopie("t1", octets)
+        faire { moteur.signalerIllisible(piste("t1").cle!!, contenu = true) }
+        reprise()
+        assertEquals(setOf(CauseDAttente.RESEAU), causesDites())
+        assertEquals(EtatDePiste.EN_ATTENTE, piste("t1").etatLu)
+    }
+
+    @Test
+    fun `une copie perdue au demarrage ne se refait pas sur les donnees mobiles`() {
+        serveur.poser("t1")
+        relancer(sur = Liaison.FACTUREE)
+        garder("t1")
+        faire { moteur.continuerSurMobiles(compte) }
+        attendreGardees("t1")
+
+        arreter()
+        enVie = false
+        fichiersDeMusique().forEach { assertTrue(it.delete()) }
+        relancer()
+        reprise()
+
+        assertEquals(EtatDePiste.EN_ATTENTE, piste("t1").etatLu)
+        assertEquals(setOf(CauseDAttente.RESEAU), causesDites())
+    }
+
+    @Test
+    fun `notre droit juge seul du reseau, sans celui de Media3`() {
+        serveur.poser("t1")
+        // Pour Media3, ce réseau n'en est pas un : il garderait la piste en
+        // file, et nous la croirions en route.
+        val connectivite = context.getSystemService(ConnectivityManager::class.java)
+        shadowOf(connectivite)
+            .setNetworkCapabilities(connectivite.activeNetwork, ShadowNetworkCapabilities.newInstance())
+        relancer()
+        garder("t1")
+        attendreGardees("t1")
+    }
+
+    @Test
+    fun `des octets effaces font repartir une file que le disque avait arretee`() {
+        serveur.poser("t0")
+        serveur.poser("t1")
+        relancer()
+        garder("t0", cible = "a0")
+        attendreGardees("t0")
+        // Plus rien ne peut s'écrire là où sont les copies.
+        assertTrue(dossier.deleteRecursively())
+        assertTrue(dossier.createNewFile())
+        garder("t1")
+        attendreEnPanne("t1", RaisonDEchec.STOCKAGE)
+        assertTrue(dossier.delete())
+        assertTrue(dossier.mkdirs())
+
+        retirer(cible = "a0")
+
+        attendreGardees("t1")
+    }
+
+    @Test
+    fun `une connexion rouverte sur un reseau facture n'y demande rien`() {
+        serveur.poser("t1")
+        relancer()
+        // Le système ne l'a pas encore annoncé.
+        reseau = Liaison.FACTUREE
+        garder("t1")
+
+        attendreEnPanne("t1", RaisonDEchec.RESEAU_NON_PERMIS, essais = 0)
+
+        assertTrue(serveur.appels.none { it.startsWith("ticket") })
+        assertTrue(serveur.flux.isEmpty())
+        annoncer(Liaison.LIBRE)
+        attendreGardees("t1")
+    }
+
+    @Test
+    fun `deux pistes parties ensemble ne depassent pas la limite`() {
+        listOf("t1", "t2", "t3").forEach { serveur.poser(it, taille = 400_000) }
+        val relache = CountDownLatch(1)
+        serveur.surLeFlux = { _, reponse ->
+            val _ = relache.await(20, TimeUnit.SECONDS)
+            reponse
+        }
+        relancer()
+        // Une seule tient ; chacune, prise à part, tiendrait.
+        faire { moteur.limiter(500_000) }
+        garder("t1", "t2", "t3")
+        attendre("la limite dite") { causesDites() == setOf(CauseDAttente.LIMITE) }
+
+        assertEquals(EtatDePiste.EN_COURS, piste("t1").etatLu)
+        assertEquals(EtatDePiste.EN_ATTENTE, piste("t2").etatLu)
+        relache.countDown()
+        attendreGardees("t1")
+        reprise()
+        assertEquals(setOf(CauseDAttente.LIMITE), causesDites())
+        assertNull("seul un geste y change quelque chose", moteur.activite.value.suite)
+        assertEquals(listOf("t1"), serveur.flux.map { it.piste }.distinct())
+
+        // Baisser n'efface rien, monter reprend (HO17).
+        faire { moteur.limiter(100_000) }
+        reprise()
+        assertEquals(EtatDePiste.GARDEE, piste("t1").etatLu)
+        faire { moteur.limiter(null) }
+        attendreGardees("t1", "t2", "t3")
+    }
+
+    @Test
+    fun `de la place liberee sous la limite fait repartir la file`() {
+        serveur.poser("t1", taille = 400_000)
+        serveur.poser("t2", taille = 400_000)
+        relancer()
+        faire { moteur.limiter(500_000) }
+        garder("t1", cible = "a1")
+        attendreGardees("t1")
+        garder("t2", cible = "a2")
+        attendre("la limite dite") { causesDites() == setOf(CauseDAttente.LIMITE) }
+
+        retirer(cible = "a1")
+
+        attendreGardees("t2")
+    }
+
+    @Test
+    fun `une piste plus courte ne passe pas devant celle qui ne tient plus`() {
+        serveur.poser("t1", taille = 400_000)
+        serveur.poser("t2", taille = 1_000)
+        relancer()
+        faire { moteur.limiter(300_000) }
+        garder("t1", "t2")
+        attendre("la limite dite") { causesDites() == setOf(CauseDAttente.LIMITE) }
+        reprise()
+
+        assertEquals(EtatDePiste.EN_ATTENTE, piste("t2").etatLu)
+        assertTrue(serveur.flux.isEmpty())
+    }
+
+    @Test
+    fun `les pochettes comptent dans la limite`() {
+        serveur.poser("t1", taille = 1_000)
+        serveur.poser("t2", taille = 1_000)
+        serveur.pochettes["image"] = ByteArray(50_000) { 1 }
+        relancer()
+        faire { moteur.limiter(20_000) }
+        garder("t1", cible = "a1")
+        attendre("la pochette") { moteur.pochette(compte, "image") != null }
+        garder("t2", cible = "a2")
+        attendre("la limite dite") { causesDites() == setOf(CauseDAttente.LIMITE) }
+
+        // Relue au démarrage, sans la recevoir de nouveau.
+        relancer()
+        reprise()
+        assertEquals(setOf(CauseDAttente.LIMITE), causesDites())
+    }
+
+    @Test
+    fun `un telephone presque plein attend, et le dit`() {
+        serveur.poser("t1")
+        libres = LimiteDePlace.LIBRE_AU_MOINS + 10
+        relancer()
+        garder("t1")
+        attendre("le stockage dit") { causesDites() == setOf(CauseDAttente.STOCKAGE) }
+        assertTrue(serveur.flux.isEmpty())
+        assertNotNull("la place peut revenir sans geste", moteur.activite.value.suite)
+
+        libres = LimiteDePlace.LIBRE_AU_MOINS * 2
+        moteur.reveiller()
+        attendreGardees("t1")
+    }
+
+    @Test
+    fun `un serveur qui ne repond plus arrete les relances au lieu de les epuiser`() {
+        serveur.poser("t1")
+        relances = 5
+        val essais = AtomicInteger()
+        serveur.avant = { demande ->
+            if (demande.path!!.endsWith("/stream-ticket")) {
+                essais.incrementAndGet()
+                // Chaque essai attend son délai, que l'horloge simulée compte.
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(25))
+                MockResponse().setResponseCode(503)
+            } else {
+                null
+            }
+        }
+        relancer()
+        garder("t1")
+
+        attendreEnPanne("t1", RaisonDEchec.SERVEUR_INJOIGNABLE)
+
+        assertEquals(2, essais.get())
+        attendre("la file arrêtée") { !moteur.activite.value.enCours }
+        assertNotNull(moteur.activite.value.suite)
+    }
+
+    @Test
+    fun `l'avancement compte les pistes de la file, puis repart de zero`() {
+        listOf("t1", "t2", "t3").forEach { serveur.poser(it, taille = 1_000) }
+        val relache = CountDownLatch(1)
+        serveur.surLeFlux = { demande, reponse ->
+            if (demande.piste != "t1") {
+                val _ = relache.await(20, TimeUnit.SECONDS)
+            }
+            reponse
+        }
+        relancer()
+        garder("t1", "t2", "t3")
+        attendre("une finie sur trois") { moteur.activite.value.run { finies == 1 && total == 3 } }
+        assertTrue(moteur.activite.value.enCours)
+        assertEquals(1_000L, moteur.activite.value.octetsFinis)
+        assertEquals(3_000L, moteur.activite.value.octetsTotal)
+
+        relache.countDown()
+        attendre("plus rien en cours") { moteur.activite.value.run { !enCours && total == 0 } }
+        assertNull(moteur.activite.value.suite)
+        assertFalse(moteur.inaccessible)
+    }
+}

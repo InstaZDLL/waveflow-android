@@ -132,6 +132,33 @@ interface HorsLigneDao {
     )
     suspend fun enAttente(compte: String, nombre: Int, rang: Int): List<PisteGardeeEntity>
 
+    /** Ce qui attend dans la file de [compte], en un total. */
+    @Query(
+        """
+        SELECT COUNT(*) AS nombre, COALESCE(SUM(taille), 0) AS octets,
+            COALESCE(SUM(taille IS NULL), 0) AS sans_taille, COALESCE(SUM(accord_mobile), 0) AS accordees
+        FROM pistes_gardees WHERE compte = :compte AND etat = 'EN_ATTENTE'
+        """,
+    )
+    suspend fun resumeDeLAttente(compte: String): ResumeDeLAttente
+
+    /** Accepte un réseau facturé pour ce qui attend à ce moment, et pour rien d'autre (HO15). */
+    @Query(
+        """
+        UPDATE pistes_gardees SET accord_mobile = 1
+        WHERE compte = :compte AND etat IN ('EN_ATTENTE', 'EN_COURS')
+        """,
+    )
+    suspend fun accorderLesMobiles(compte: String)
+
+    // Les commandes
+
+    @Query("SELECT * FROM commandes")
+    suspend fun commandes(): List<CommandeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun rangerCommandes(commandes: List<CommandeEntity>)
+
     // Les écrans
 
     @Query("SELECT * FROM gestes WHERE compte = :compte ORDER BY id")
