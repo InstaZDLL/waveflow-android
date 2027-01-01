@@ -36,6 +36,8 @@ import app.waveflow.ui.components.SectionTitle
 import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.components.TrackRow
 import app.waveflow.ui.formatDuration
+import app.waveflow.ui.horsligne.LigneHorsLigne
+import app.waveflow.ui.horsligne.ligneHorsLigne
 import app.waveflow.ui.library.LIBRARY_SELECTOR
 import app.waveflow.ui.library.gutterFor
 import app.waveflow.ui.navigation.LibraryTab
@@ -205,6 +207,7 @@ private fun LignePiste(
     val attente = demandeLaFiche(ligne, actions)
     val piste = ligne.fiche?.versPiste()
     val titre = ligne.fiche?.titre ?: attente.titre
+    val horsLigne = piste?.let { ligneHorsLigne(it) } ?: LigneHorsLigne()
     TrackRow(
         title = titre,
         subtitle = attente.sousTitre
@@ -222,7 +225,9 @@ private fun LignePiste(
             }
         },
         horizontalPadding = gouttiere,
-        menu = menuDePiste(persoDe(ligne.entite)) { compte -> notation.ouvrir(compte, ligne.entite.id, titre) },
+        menu = menuDePiste(persoDe(ligne.entite)) { compte -> notation.ouvrir(compte, ligne.entite.id, titre) } +
+            horsLigne.menu,
+        horsLigne = horsLigne.etat,
     )
 }
 

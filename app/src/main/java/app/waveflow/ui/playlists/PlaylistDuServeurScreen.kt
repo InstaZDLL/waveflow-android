@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.remote.EntiteDuServeur
 import app.waveflow.data.remote.PlaylistAffichee
 import app.waveflow.data.remote.SORTE_PISTE
@@ -37,6 +38,9 @@ import app.waveflow.ui.browse.CollectionPage
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.RowAction
 import app.waveflow.ui.components.TrackRow
+import app.waveflow.ui.horsligne.BandeauHorsLigne
+import app.waveflow.ui.horsligne.CibleGardee
+import app.waveflow.ui.horsligne.ligneHorsLigne
 import app.waveflow.ui.library.formatTotal
 import app.waveflow.ui.perso.PersoDe
 import app.waveflow.ui.perso.SANS_PERSO
@@ -132,8 +136,17 @@ fun PlaylistDuServeurScreen(
             }
             return@CollectionPage
         }
+        item(key = "hors-ligne") {
+            BandeauHorsLigne(
+                CibleGardee(SorteDeGeste.PLAYLIST, playlist.id, playlist.nom),
+                artiste = null,
+                pistes.map { it.id },
+                gouttiere,
+            )
+        }
         // La position fait la clé : un même titre peut revenir.
         itemsIndexed(pistes, key = { index, piste -> "$index-${piste.id}" }) { index, piste ->
+            val horsLigne = ligneHorsLigne(piste)
             val monter = { actions.onDeplacer(index, index - 1, piste.id) }.takeIf { index > 0 }
             val descendre = { actions.onDeplacer(index, index + 1, piste.id) }.takeIf { index < pistes.lastIndex }
             val retirer = { aRetirer = index to piste }
@@ -150,7 +163,8 @@ fun PlaylistDuServeurScreen(
                     RowAction("Retirer de la playlist", retirer),
                 ) + menuDePiste(persoDe(EntiteDuServeur(SORTE_PISTE, piste.id))) { compte ->
                     notation.ouvrir(compte, piste.id, piste.title)
-                },
+                } + horsLigne.menu,
+                horsLigne = horsLigne.etat,
                 horizontalPadding = gouttiere,
                 modifier = Modifier.semantics {
                     customActions = listOfNotNull(
@@ -317,6 +331,7 @@ fun PlaylistIntelligenteScreen(
             return@CollectionPage
         }
         itemsIndexed(pistes, key = { index, piste -> "$index-${piste.id}" }) { index, piste ->
+            val horsLigne = ligneHorsLigne(piste)
             TrackRow(
                 title = titreDe(piste),
                 subtitle = piste.artist.orUnknownArtist(),
@@ -326,7 +341,8 @@ fun PlaylistIntelligenteScreen(
                 artworkUri = piste.artworkUri,
                 menu = menuDePiste(persoDe(EntiteDuServeur(SORTE_PISTE, piste.id))) { compte ->
                     notation.ouvrir(compte, piste.id, piste.title)
-                },
+                } + horsLigne.menu,
+                horsLigne = horsLigne.etat,
                 horizontalPadding = gouttiere,
             )
         }
