@@ -76,9 +76,9 @@ internal class SuiviDeLaFile(
     }
 
     /**
-     * Le compte de la file s'est fermé, et ses titres vont en sortir (HO35 de
-     * `docs/hors-ligne.md`) : ni ce qui en reste, ni son vidage, ne remplacent la
-     * file qu'il garde sur le serveur.
+     * Le compte de la file s'est fermé, et ses titres en sortent, celui qui joue
+     * une fois fini (HO35 de `docs/hors-ligne.md`) : ni ce qui en reste, ni son
+     * vidage, ne remplacent la file qu'il garde sur le serveur.
      */
     fun oublierLeCompte() {
         compte = null

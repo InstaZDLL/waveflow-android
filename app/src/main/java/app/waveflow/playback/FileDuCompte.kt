@@ -21,13 +21,13 @@ import androidx.media3.common.Timeline
  * @param compteOuvert le compte de la session à l'instant, haché ; `null` sans
  *   session. Relu à chaque fois : une file posée sous une session toute neuve ne
  *   se juge pas sur la précédente.
- * @param avantDeRetirer la file qui reste n'est plus celle qu'a voulue le
- *   compte : elle n'a pas à remplacer la sienne sur le serveur.
+ * @param quitterLeCompte la file n'est plus celle du compte ouvert, même s'il
+ *   n'en sort encore rien : elle n'a plus à remplacer la sienne sur le serveur.
  */
 internal class FileDuCompte(
     private val lecteur: Player,
     private val compteOuvert: () -> String?,
-    private val avantDeRetirer: () -> Unit = {},
+    private val quitterLeCompte: () -> Unit = {},
 ) : Player.Listener {
 
     /** Faux tant que la session n'est pas relue : elle se dit fermée sans qu'on en sache rien. */
@@ -54,13 +54,13 @@ internal class FileDuCompte(
         if (!connu || enCours) return
         val ouvert = compteOuvert()
         val courante = lecteur.currentMediaItemIndex
-        val aRetirer = (0 until lecteur.mediaItemCount).filter { rang ->
-            lecteur.getMediaItemAt(rang).estDUnAutreCompte(ouvert) && (rang != courante || finie || ouvert != null)
-        }
+        val quittees = (0 until lecteur.mediaItemCount).filter { lecteur.getMediaItemAt(it).estDUnAutreCompte(ouvert) }
+        if (quittees.isEmpty()) return
+        quitterLeCompte()
+        val aRetirer = quittees.filter { it != courante || finie || ouvert != null }
         if (aRetirer.isEmpty()) return
         enCours = true
         try {
-            avantDeRetirer()
             // Sans quoi la lecture passerait d'elle-même à la musique de l'appareil qui suit.
             if (courante in aRetirer && !finie) lecteur.pause()
             aRetirer.parSuites().asReversed().forEach { lecteur.removeMediaItems(it.first, it.last + 1) }

@@ -250,7 +250,7 @@ class PlaybackService : MediaLibraryService() {
         val file = FileDuCompte(
             lecteur = player,
             compteOuvert = { sessions.designee()?.compte?.let(::compteHache) },
-            avantDeRetirer = { suiviDeLaFile?.oublierLeCompte() },
+            quitterLeCompte = { suiviDeLaFile?.oublierLeCompte() },
         ).also(player::addListener)
         artworkScope.launch {
             val _ = sessions.restored.first { it }

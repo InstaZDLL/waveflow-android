@@ -2,6 +2,8 @@ package app.waveflow.playback
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -141,6 +143,33 @@ internal class FileDuCompteTest : BancDeLectureHorsLigne() {
 
         avantRelecture.sessionChangee()
         assertEquals(1, lecteur.mediaItemCount)
+    }
+
+    @Test
+    fun `seule dans la file, la piste qui finit ne remplace plus celle du compte ferme`() {
+        val piste = "0b6f2c1e-3d4a-4b5c-8d9e-0f1a2b3c4d5e"
+        son(piste, secondes = 20)
+        assembler()
+        var ouvert: String? = "alice"
+        val envois = mutableListOf<String>()
+        val envoyeur = CoroutineScope(Dispatchers.Unconfined)
+        val suivi = SuiviDeLaFile(lecteur, { ouvert }, { 1 }, "Téléphone de test", envoyeur) { compte, _, _ ->
+            envois += compte
+            true
+        }
+        val fileDuCompte = FileDuCompte(lecteur, compteOuvert = { ouvert }, quitterLeCompte = suivi::oublierLeCompte)
+        jouerEnPause(distante(piste))
+        suivi.onMediaItemTransition(lecteur.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        ecouler()
+        assertEquals(listOf("alice"), envois)
+
+        ouvert = null
+        fileDuCompte.sessionChangee()
+        suivi.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        ecouler()
+
+        assertEquals("elle finit", listOf(piste), file)
+        assertEquals(listOf("alice"), envois)
     }
 
     // L'effacement en deux temps
