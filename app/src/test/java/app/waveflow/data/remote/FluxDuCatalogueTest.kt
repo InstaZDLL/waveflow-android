@@ -62,6 +62,7 @@ internal class FluxDuCatalogueTest : BancDuCatalogue() {
         releverParLeFlux()
 
         assertEquals(listOf("disparues [b1-t00000]"), musique.dits.filter { "disparues" in it })
+        assertEquals(setOf(compte()), musique.comptes)
         assertEquals(listOf<Long?>(10), curseurs.distinct())
         assertEquals(14L, bibliotheque().curseur)
     }
@@ -78,6 +79,7 @@ internal class FluxDuCatalogueTest : BancDuCatalogue() {
         releverParLeFlux()
         assertEquals(11L, bibliotheque().curseur)
         assertTrue("disparues [b1-t00000]" in musique.dits)
+        assertEquals(setOf(compte()), musique.comptes)
     }
 
     private var reparee = false
@@ -108,6 +110,7 @@ internal class FluxDuCatalogueTest : BancDuCatalogue() {
         serveur.avant = { null }
         releverParLeFlux()
         assertEquals("bibliothèques [b1], connues $noms", musique.dits.first())
+        assertEquals(setOf(compte()), musique.comptes)
     }
 
     @Test

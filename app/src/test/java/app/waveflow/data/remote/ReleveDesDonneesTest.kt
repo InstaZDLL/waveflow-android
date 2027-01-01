@@ -639,6 +639,7 @@ class ReleveDesDonneesTest {
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
         assertEquals(listOf("listes {$PLAYLIST=[$PISTE], $PLAYLIST=[$ALBUM, $PISTE]}"), musique.dits)
+        assertEquals(setOf(compte), musique.comptes)
         assertEquals(listOf<Long?>(3), curseurs)
         assertEquals(8L, dao.curseur(compte))
     }
@@ -665,6 +666,7 @@ class ReleveDesDonneesTest {
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
         assertEquals(8L, dao.curseur(compte))
         assertEquals(listOf("listes {$PLAYLIST=[$PISTE]}"), musique.dits)
+        assertEquals(setOf(compte), musique.comptes)
     }
 
     @Test
@@ -686,6 +688,7 @@ class ReleveDesDonneesTest {
             assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
             assertEquals(List(rang + 1) { "listes {$PLAYLIST=null}" }, musique.dits)
+            assertEquals(setOf(compte), musique.comptes)
         }
         assertTrue("Le journal reste lisible", recues.none { it.path!!.contains("snapshot") })
     }
@@ -702,6 +705,7 @@ class ReleveDesDonneesTest {
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
         assertEquals(listOf("trou du journal"), musique.dits)
+        assertEquals(setOf(compte), musique.comptes)
         assertEquals(listOf<Long?>(null), curseurs)
     }
 

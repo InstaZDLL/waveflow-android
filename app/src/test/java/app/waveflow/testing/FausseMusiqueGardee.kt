@@ -8,31 +8,39 @@ import app.waveflow.data.remote.MusiqueGardee
  */
 class FausseMusiqueGardee : MusiqueGardee {
     val dits: MutableList<String> = mutableListOf()
+
+    /** Les comptes dont elles ont parlé. */
+    val comptes: MutableSet<String> = mutableSetOf()
     var avant: suspend () -> Unit = {}
     var avantUneDisparition: suspend () -> Unit = {}
 
-    private suspend fun noter(dit: String) {
+    private suspend fun noter(compte: String, dit: String) {
         avant()
+        comptes += compte
         dits += dit
     }
 
-    override suspend fun effacerLeCompte(compte: String) = noter("effacer")
+    override suspend fun effacerLeCompte(compte: String) = noter(compte, "effacer")
 
     override suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) =
-        noter("listes ${listes.joinToString(prefix = "{", postfix = "}") { "${it.first}=${it.second}" }}")
+        noter(compte, "listes ${listes.joinToString(prefix = "{", postfix = "}") { "${it.first}=${it.second}" }}")
 
-    override suspend fun rompreLeJournal(compte: String) = noter("trou du journal")
+    override suspend fun rompreLeJournal(compte: String) = noter(compte, "trou du journal")
 
     override suspend fun noterLesDisparitions(compte: String, pistes: Set<String>) {
         avantUneDisparition()
-        noter("disparues $pistes")
+        noter(compte, "disparues $pistes")
     }
 
-    override suspend fun rompreLeFlux(compte: String, bibliotheque: String) = noter("trou du flux $bibliotheque")
+    override suspend fun rompreLeFlux(compte: String, bibliotheque: String) =
+        noter(
+            compte,
+            "trou du flux $bibliotheque",
+        )
 
     override suspend fun garderLesBibliotheques(
         compte: String,
         presentes: Set<String>,
         noms: Map<String, String>,
-    ) = noter("bibliothèques $presentes, connues $noms")
+    ) = noter(compte, "bibliothèques $presentes, connues $noms")
 }

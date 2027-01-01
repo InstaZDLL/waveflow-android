@@ -265,6 +265,7 @@ class DonneesPersonnellesTest {
         val relue = sessionSur(magasin)
         relue.restore(reprendre = donnees(relue, musique = musique)::reprendreLesEffacements)
         assertEquals(listOf("effacer"), musique.dits)
+        assertEquals(setOf(COMPTE), musique.comptes)
         assertEquals(emptySet<String>(), magasin.fermeesPourEffacer())
     }
 
