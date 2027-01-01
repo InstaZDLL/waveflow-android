@@ -182,8 +182,8 @@ et la copie du catalogue peut se recréer vide. Dans tous les cas,
 `catalog/lookup` doit **encore rendre la piste** ; sinon elle n'est pas
 retirée, elle est introuvable (HO31). Il faut en plus :
 
-- pour une playlist, que la piste ait été vue dans **cette** playlist par un
-  `track_ids` du journal, et que le dernier reçu ne la porte plus. Cette liste
+- pour une playlist, que le serveur ait montré la piste dans **cette** playlist,
+  et que le dernier `track_ids` reçu ne la porte plus. Cette liste
   est celle que le serveur garde, pistes invisibles comprises ; la purge d'un
   fichier manquant l'en retire aussi, d'où le `lookup`, qui part **après** la
   réception de cette liste, sous le même compte, et répond en entier. Un
@@ -209,8 +209,23 @@ journal ne le redonne pas, et l'application n'en lit aujourd'hui que
 l'identifiant de la playlist (`LectureDuJournal.lirePlaylist`). Un instantané
 n'en porte pas : après un curseur expiré, une piste absente du `track_ids`
 suivant reste, gardée seule. La playlist se relit alors une fois, pour ce qui s'y
-est ajouté pendant le trou ; elle ne prouve aucun retrait, et ne compte pas dans
-ce qu'on y a vu.
+est ajouté pendant le trou, et de nouveau quand le catalogue bouge : elle omet un
+titre dont le disque est démonté. Elle ne prouve aucun retrait ; ce qu'elle montre
+compte comme vu pour la liste d'après.
+
+**Le contenu du geste compte aussi comme vu**, pour les pistes que le serveur
+avait déjà rendues dans cette playlist : sinon le premier retrait après
+« Garder » ne se suivrait jamais. Mais ce contenu, comme une playlist relue, peut
+être **en avance** sur le journal. Une absence ne se juge donc que :
+
+- **le journal rattrapé** : une relève partie après le geste, ou après la
+  relecture, l'a lu jusqu'au bout, et le `lookup` vient après elle. Une relève
+  coupée entre deux pages a peut-être laissé la liste où la piste est entrée ;
+- **sans écriture du téléphone en attente sur cette playlist**, ni encore à
+  envoyer, ni reçue par le serveur sans être revenue par la relève. Une écriture
+  quitte la file avec la page qui porte son effet, après que la liste de cette page
+  est rangée. Un titre que seul le téléphone avait mis dans la playlist ne compte
+  pas comme vu, même si son écriture est ensuite abandonnée.
 
 **L'ordre est la preuve.** L'identifiant d'une piste est tiré au hasard à sa
 création, et ne resert jamais (`src/storage/catalog/apply.rs` du serveur, dans
@@ -227,8 +242,10 @@ rend de nouveau : sans autre garde, elle passerait pour retirée. Le journal ne
 dit pas qu'il a reculé, il répond une page vide. Deux choses le montrent : la
 tête d'une bibliothèque plus basse que celle déjà suivie, et la playlist relue
 qui porte la piste que sa dernière liste n'a plus. Ce qu'on a vu repart alors à
-zéro, comme après une liste illisible, un curseur expiré ou un instantané, et
-rien ne se prouve avant deux listes neuves, l'une avec la piste, l'autre sans.
+zéro, comme après une liste illisible, un curseur expiré ou un instantané : il
+faut que le serveur montre de nouveau la piste, puis une liste sans elle. Une
+piste dont la bibliothèque n'a pas encore de tête retenue ne se juge pas : rien ne
+dirait la restauration.
 
 **Au moment d'écrire, tout se revérifie** sous le verrou du moteur : la session
 relue, le même compte, le même geste toujours là, la même dernière liste. Une
@@ -538,7 +555,7 @@ l'écran le dit.
 | Processus tué à la moitié d'une piste | Original : reprise à l'octet atteint. Transcodé : depuis le début |
 | Disque du serveur démonté, puis remonté | Rien ne s'efface ; « Introuvable sur le serveur » entre les deux |
 | Fichier manquant purgé par le serveur | Il sort des playlists du serveur, il reste sur le téléphone, « Introuvable sur le serveur » (HO4, HO31). Retrouvé ensuite, il revient sous un autre identifiant : c'est une autre piste |
-| Sauvegarde du serveur restaurée | Rien ne s'efface tant que deux listes neuves n'ont pas montré la piste, puis son retrait (HO4). Une exception rare est dite dans « Ce que HL5 a construit » |
+| Sauvegarde du serveur restaurée | Rien ne s'efface tant que le serveur n'a pas montré de nouveau la piste, puis une liste sans elle (HO4). Une exception rare est dite dans « Ce que HL5 a construit » |
 | Album renommé ou réétiqueté | Rien ne s'efface ; l'ancien album reste gardé, « Introuvable sur le serveur » (HO5) |
 | `hors_ligne.db` illisible | HO11 : les fichiers restent, les fiches se reconstruisent |
 | Index de Media3 illisible | HO11 : tout redevient « à télécharger », et l'application le dit |
@@ -966,9 +983,9 @@ manque, et la piste reste.
 |---|---|---|---|
 | Le serveur la rend encore, dans un `lookup` entier | oui | oui | oui |
 | Ce que le serveur dit du contenu | la dernière liste du journal, lue **avant** ce `lookup`, ne la porte pas | l'ancien album est dans la **même** réponse, et sa page relue après ne la montre pas | de même |
-| Ce qu'on en avait vu | une liste du journal la portait, dans cette playlist | le même autre album, dans une relève d'au moins un quart d'heure plus tôt | rien |
-| Ce qui contredirait | la playlist relue après ne la porte pas, et aucune tête de bibliothèque n'a reculé | | la version préférée est gardée, entière sur le disque |
-| Au moment d'écrire | la même liste est toujours la dernière | | |
+| Ce qu'on en avait vu | le serveur la montrait dans cette playlist : liste du journal, playlist relue, ou contenu du geste qu'il avait déjà rendu | le même autre album, dans une relève d'au moins un quart d'heure plus tôt | rien |
+| Ce qui contredirait | la playlist relue après ne la porte pas, la tête de sa bibliothèque était déjà retenue et n'a pas reculé, et aucune écriture du téléphone n'attend sur cette playlist | | la version préférée est gardée, entière sur le disque |
+| Au moment d'écrire | la même liste est toujours la dernière, et une relève partie après le geste a lu le journal jusqu'au bout | | |
 | Toujours | la session relue, le même compte, le même geste | de même | de même |
 
 La piste quitte alors ce geste. Elle ne s'efface que si aucun autre ne la demande
@@ -990,10 +1007,16 @@ relève qui le rend.
   sa page s'il diffère. La copie du catalogue n'y sert pas.
 - **Après le journal seul**, le suivi n'ajoute que ce qu'une nouvelle liste de
   playlist apporte. Il n'efface rien : sans les têtes du catalogue, rien ne dirait
-  que le serveur vient d'être restauré. La relève du catalogue suit de peu.
-- **Une piste absente d'une liste, sans y avoir jamais été vue, reste dans le
-  geste.** C'est le cas du premier titre retiré juste après avoir gardé une
-  playlist, si le journal n'en avait rien dit d'ici là.
+  que le serveur vient d'être restauré. Cette relève part à l'ouverture de
+  l'application, et à l'affichage de la Bibliothèque si la dernière a plus d'un
+  quart d'heure : un retrait peut donc attendre jusque-là.
+- **Le premier passage complet après un geste ne juge aucun retrait de playlist**
+  pour une bibliothèque nouvelle : il en retient la tête. Le suivant juge.
+- **Une playlist sans liste du journal se relit**, une fois après le geste, puis
+  quand le catalogue bouge : une requête par playlist. Le contenu que montrait
+  l'écran a pu changer pendant que le geste se confirmait.
+- **Une piste absente que le serveur n'avait jamais montrée dans la playlist reste
+  dans le geste** : titre retiré juste avant le geste, ou pendant un trou du journal.
 
 **Un fichier modifié (HO33)** a deux lignes le temps du remplacement : l'ancienne,
 entière, qui se joue, et la nouvelle, qui attend son réseau et sa place. Il faut
@@ -1016,7 +1039,8 @@ s'annonce pas.
 
 `hors_ligne.db` passe en **version 5** : la mention, le départ d'un album et la tête
 suivie ; `disparitions` n'existe plus, l'ordre des lectures la remplace. Ce qu'une
-version 4 avait vu des playlists repart de la dernière liste reçue.
+version 4 avait vu des playlists repart de la dernière liste reçue ; une playlist
+dont le journal n'avait rien dit se relit.
 
 **Une limite connue** : si le serveur est restauré et que ses têtes dépassent déjà
 les anciennes avant la relève, seule la playlist relue protège encore. Il faut pour
