@@ -182,7 +182,8 @@ internal fun musiqueDuCompte(vue: VueHorsLigne, poids: Poids?): MusiqueDuCompte 
     vue.compte == null -> MusiqueDuCompte.Aucune
     vue.etat is EtatHorsLigne.Pret && vue.gestes.isEmpty() -> MusiqueDuCompte.Aucune
     poids == null || vue.etat !is EtatHorsLigne.Pret -> MusiqueDuCompte.Illisible
-    poids.de(vue.compte) == 0L -> MusiqueDuCompte.Aucune
+    // Pesé avant que les premiers octets n'arrivent : il en reste peut-être déjà.
+    poids.de(vue.compte) == 0L -> MusiqueDuCompte.Illisible
     else -> MusiqueDuCompte.Gardee(poids.de(vue.compte))
 }
 
@@ -197,6 +198,7 @@ internal fun ligneDesReglages(vue: VueHorsLigne, poids: Poids?, onOuvrir: () -> 
     return LigneDeLaMusiqueGardee(
         resume = when {
             vue.etat == EtatHorsLigne.Indisponible -> stringResource(R.string.hl_resume_reglages_illisible)
+            poids == null && vue.gestes.isNotEmpty() -> stringResource(R.string.hl_place_inconnue)
             prise == 0L -> stringResource(R.string.hl_resume_reglages_rien)
             else -> stringResource(R.string.hl_resume_reglages, taille(prise))
         },

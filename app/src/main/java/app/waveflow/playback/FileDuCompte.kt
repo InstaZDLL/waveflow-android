@@ -39,7 +39,7 @@ internal class FileDuCompte(
     /** La session est relue, ou vient de changer. */
     fun sessionChangee() {
         connu = true
-        ranger(finie = false)
+        ranger(finie = lecteur.playbackState == Player.STATE_ENDED)
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) =

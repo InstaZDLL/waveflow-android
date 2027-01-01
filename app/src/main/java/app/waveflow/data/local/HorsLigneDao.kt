@@ -107,8 +107,10 @@ interface HorsLigneDao {
         for (pistes in perdues.map { it.pisteId }.distinct().chunked(PAR_REQUETE)) {
             val touches = gestesAvec(compte, pistes)
             // Chaque titre peut avoir son geste : ensemble, ils passeraient la borne d'une requête.
-            touches.chunked(PAR_REQUETE).forEach { retirerDesGestes(it, pistes) }
-            retirerLesGestesVides(touches)
+            touches.chunked(PAR_REQUETE).forEach { gestes ->
+                retirerDesGestes(gestes, pistes)
+                retirerLesGestesVides(gestes)
+            }
         }
         oublierLesPistes(perdues)
         perdues.groupBy { it.fiche?.bibliotheque }.forEach { (bibliotheque, pistes) ->

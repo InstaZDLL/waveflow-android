@@ -9,6 +9,7 @@ import app.waveflow.data.remote.MusiqueGardee
 class FausseMusiqueGardee : MusiqueGardee {
     val dits: MutableList<String> = mutableListOf()
     var avant: suspend () -> Unit = {}
+    var avantUneDisparition: suspend () -> Unit = {}
 
     private suspend fun noter(dit: String) {
         avant()
@@ -22,7 +23,10 @@ class FausseMusiqueGardee : MusiqueGardee {
 
     override suspend fun rompreLeJournal(compte: String) = noter("trou du journal")
 
-    override suspend fun noterLesDisparitions(compte: String, pistes: Set<String>) = noter("disparues $pistes")
+    override suspend fun noterLesDisparitions(compte: String, pistes: Set<String>) {
+        avantUneDisparition()
+        noter("disparues $pistes")
+    }
 
     override suspend fun rompreLeFlux(compte: String, bibliotheque: String) = noter("trou du flux $bibliotheque")
 

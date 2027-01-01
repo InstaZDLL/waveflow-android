@@ -77,7 +77,7 @@ class EcransHorsLigneTest {
     private val conditions = mutableStateOf(Conditions())
     private val octetsEnRoute = mutableStateOf(0L)
     private val poids = mutableStateOf<Poids?>(Poids(Place(3_200_000_000, 40_000_000_000), emptyMap()))
-    private val enPreparation = mutableStateOf<Set<Pair<SorteDeGeste, String>>>(emptySet())
+    private val enPreparation = mutableStateOf<Set<Preparation>>(emptySet())
 
     private fun poserLaPage(depart: VueHorsLigne) {
         vue.value = depart

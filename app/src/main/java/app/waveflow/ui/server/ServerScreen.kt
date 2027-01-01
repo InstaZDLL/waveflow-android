@@ -199,8 +199,9 @@ private fun ConnectedAccount(
     musiqueGardee: MusiqueDuCompte,
     modifier: Modifier = Modifier,
 ) {
-    var partir by rememberSaveable { mutableStateOf(false) }
-    var confirmer by rememberSaveable { mutableStateOf(false) }
+    // Un autre compte ouvert entre-temps ne se ferme pas sur la question du premier.
+    var partir by rememberSaveable(session.serverUrl, session.username) { mutableStateOf(false) }
+    var confirmer by rememberSaveable(session.serverUrl, session.username) { mutableStateOf(false) }
     val colors = WaveFlowTheme.colors
     Column(modifier) {
         Text(session.username, style = MaterialTheme.typography.titleLarge, color = colors.ink)

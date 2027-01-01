@@ -12,7 +12,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -59,7 +58,7 @@ internal class ActionsHorsLigne(
 internal class HorsLigneDesEcrans(
     vue: State<VueHorsLigne>,
     conditions: State<Conditions>,
-    enPreparation: State<Set<Pair<SorteDeGeste, String>>>,
+    enPreparation: State<Set<Preparation>>,
     val actions: ActionsHorsLigne,
 ) {
     val vue by vue
@@ -152,7 +151,7 @@ internal fun BandeauHorsLigne(cible: CibleGardee, artiste: String?, pistes: List
                         ),
                     )
                 }
-                val prepare = (cible.sorte to cible.id) in horsLigne.enPreparation
+                val prepare = Preparation(compte, cible.sorte, cible.id) in horsLigne.enPreparation
                 SonicPill(
                     stringResource(if (prepare) R.string.hl_preparation else R.string.hl_garder),
                     icon = Icons.Rounded.Download,

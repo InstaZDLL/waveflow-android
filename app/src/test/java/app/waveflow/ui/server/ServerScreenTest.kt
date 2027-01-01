@@ -146,6 +146,39 @@ class ServerScreenTest {
     }
 
     @Test
+    fun `un autre compte ouvert ferme les questions du premier`() {
+        val ouverte = mutableStateOf(session)
+        compose.setContent {
+            ServerAccountScreen(
+                session = ouverte.value,
+                quality = StreamQualityUiState(),
+                cache = CacheUiState(usedBytes = 0L),
+                onBack = {},
+                onDisconnect = { deconnexions++ },
+                onChooseQuality = {},
+                onChooseAutomaticQuality = {},
+                onChooseQualityOn = { _, _ -> },
+                onClearCache = {},
+                onDismissCacheError = {},
+                onDisconnectAndErase = { gestes += "effacer" },
+                musiqueGardee = MusiqueDuCompte.Gardee(3_200_000_000),
+            )
+        }
+        for (sortie in listOf("Se déconnecter", "Se déconnecter et effacer ses données")) {
+            compose.onNodeWithText(sortie).performClick()
+            compose.onNodeWithText("Annuler").assertIsDisplayed()
+
+            // Un jeton renouvelé n'est pas un autre compte.
+            ouverte.value = ouverte.value.copy(accessToken = "wfa_2")
+            compose.onNodeWithText("Annuler").assertIsDisplayed()
+            ouverte.value = ouverte.value.copy(username = ouverte.value.username + "2")
+            compose.waitForIdle()
+
+            assertEquals(0, compose.onAllNodesWithText("Annuler").fetchSemanticsNodes().size)
+        }
+    }
+
+    @Test
     fun `une taille illisible se dit sans chiffre`() {
         afficherCompte(musiqueGardee = MusiqueDuCompte.Illisible)
 

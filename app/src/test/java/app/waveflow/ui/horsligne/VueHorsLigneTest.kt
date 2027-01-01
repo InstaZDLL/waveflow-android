@@ -192,6 +192,8 @@ class VueHorsLigneTest {
         assertEquals(MusiqueDuCompte.Gardee(10), musiqueDuCompte(garde, poids))
         assertEquals(MusiqueDuCompte.Aucune, musiqueDuCompte(vue(emptyList()), poids))
         assertEquals(MusiqueDuCompte.Illisible, musiqueDuCompte(garde, null))
+        // Pesé trop tôt : ce qui se télécharge n'y est pas encore.
+        assertEquals(MusiqueDuCompte.Illisible, musiqueDuCompte(garde, Poids(Place(20, 100), mapOf(BOB to 20L))))
         assertEquals(
             MusiqueDuCompte.Illisible,
             musiqueDuCompte(VueHorsLigne(ALICE, EtatHorsLigne.Indisponible), poids),

@@ -69,7 +69,7 @@ internal class FluxDuCatalogueTest : BancDuCatalogue() {
     @Test
     fun `une disparition qui ne se note pas retient le curseur, et la page se relit`() = eprouver {
         copierPuis { serveur.annoncer("track", "b1-t00000", "delete") }
-        musique.avant = { if (bibliotheque().curseur == 10L && !reparee) throw IOException("base pleine") }
+        musique.avantUneDisparition = { if (!reparee) throw IOException("base pleine") }
 
         val _ = runCatching { releverParLeFlux() }
         assertEquals(10L, bibliotheque().curseur)

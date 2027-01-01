@@ -34,6 +34,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Ce que les écrans demandent au moteur, le vrai, et ce qu'ils en lisent (HL3b de `docs/hors-ligne.md`). */
 @RunWith(RobolectricTestRunner::class)
@@ -199,6 +201,34 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
     }
 
     @Test
+    fun `une taille arrivee apres un changement de compte ne pose plus de question`() {
+        serveur.poser("t1", taille = 50_000)
+        libres = LimiteDePlace.LIBRE_AU_MOINS
+        demarrer()
+        ouvrirLEcran()
+        val demandee = CountDownLatch(1)
+        val partie = CountDownLatch(1)
+        serveur.avant = {
+            demandee.countDown()
+            val _ = partie.await(1, TimeUnit.MINUTES)
+            null
+        }
+        viewModel.garder(compte, album, listOf("t1"))
+        attendre("la demande") { demandee.count == 0L }
+
+        ouvert.value = autreCompte
+        attendre("l'autre compte") { vue.compte == autreCompte }
+        partie.countDown()
+        attendre("la fin du calcul") { viewModel.enPreparation.value.isEmpty() }
+        ouvert.value = compte
+        attendre("le retour") { vue.compte == compte && vue.connue }
+        laisserPasser()
+
+        assertNull(viewModel.avertissement.value)
+        assertTrue(vue.gestes.isEmpty())
+    }
+
+    @Test
     fun `deux albums qui ne tiennent pas ont chacun leur question`() {
         listOf("t1", "t2").forEach { serveur.poser(it, taille = 50_000) }
         libres = LimiteDePlace.LIBRE_AU_MOINS
@@ -236,11 +266,9 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         viewModel.donnerLAccord(accord)
         attendre("t1 gardée") { vue.piste("t1").etat == EtatDePiste.GARDEE }
         viewModel.garder(compte, Geste(SorteDeGeste.PISTE, "t2", "Titre", null), listOf("t2"))
-        attendre("t2 en attente") { vue.piste("t2").etat == EtatDePiste.EN_ATTENTE }
-        faire { moteur.faireLePoint() }
+        attendre("le geste") { vue.geste(SorteDeGeste.PISTE, "t2") != null }
 
-        assertEquals(EtatDePiste.EN_ATTENTE, piste("t2").etatLu)
-        assertFalse(piste("t2").accordMobile)
+        assertFalse(reseauPermis(piste("t2"), moteur.commandes!!, Liaison.FACTUREE))
     }
 
     @Test
@@ -296,8 +324,16 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
         attendre("t1 gardée") { vue.piste("t1").etat == EtatDePiste.GARDEE }
         faire { moteur.garderLesBibliotheques(compte, emptySet(), mapOf("b1" to "Jazz")) }
 
+        // Bob en a un à lui : le sien, et non une absence, montre qu'on a bien lu.
+        sur(baseDesFiches) {
+            execSQL(
+                "INSERT INTO retraits_a_dire (compte, bibliotheque, titres) VALUES (?, 'Rock', 2)",
+                arrayOf(autreCompte),
+            )
+        }
+
         ouvert.value = autreCompte
-        assertNull(faire { viewModel.retraitADire.first() })
+        assertEquals("Rock", faire { viewModel.retraitADire.first { it != null } }!!.bibliotheque)
         ouvert.value = compte
         val retrait = faire { viewModel.retraitADire.first { it != null } }!!
 
@@ -336,6 +372,26 @@ internal class HorsLigneViewModelTest : BancHorsLigne() {
 
         viewModel.retirerTout(compte)
 
+        attendre("la place rendue") { viewModel.poids.value?.place?.prise == 0L }
+    }
+
+    @Test
+    fun `tout retirer pendant un telechargement rend aussi ce qui etait recu`() {
+        serveur.poser("t1")
+        serveur.poser("t2", taille = 8_000_000)
+        // Media3 range par morceaux de 5 Mo : le premier est là, la suite se fait attendre.
+        serveur.surLeFlux = { demande, reponse ->
+            if (demande.piste == "t2") reponse.throttleBody(5_300_000, 2, TimeUnit.SECONDS) else reponse
+        }
+        demarrer()
+        ouvrirLEcran()
+        viewModel.garder(compte, album, listOf("t1", "t2"))
+        attendre("le morceau reçu") { (moteur.cache?.cacheSpace ?: 0L) > 5_000_000 }
+
+        viewModel.retirerTout(compte)
+
+        attendre("la page vide") { vue.gestes.isEmpty() && vue.connue }
+        attendre("les octets partis") { moteur.cache!!.cacheSpace == 0L }
         attendre("la place rendue") { viewModel.poids.value?.place?.prise == 0L }
     }
 

@@ -70,6 +70,21 @@ internal class FileDuCompteTest : BancDeLectureHorsLigne() {
     }
 
     @Test
+    fun `une piste deja finie a la deconnexion sort tout de suite`() {
+        son("a")
+        assembler()
+        garderEtConnaitre("a")
+        jouerEnPause(distante("a"))
+        lecteur.play()
+        tourner("sa fin") { lecteur.playbackState == Player.STATE_ENDED }
+        assertEquals(listOf("a"), file)
+
+        faire { session.disconnect() }
+
+        tourner("la file vide") { lecteur.mediaItemCount == 0 }
+    }
+
+    @Test
     fun `en aleatoire, tout ce qui n'est pas la piste en cours sort aussi`() {
         val ids = List(30) { "p$it" }
         ids.forEach { son(it, secondes = 20) }

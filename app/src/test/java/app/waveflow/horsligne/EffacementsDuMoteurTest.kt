@@ -181,7 +181,7 @@ internal class EffacementsDuMoteurTest : BancHorsLigne() {
         verifierLaCopie("t1", gardes)
         // Ce qui reste à dire survit à la mort du processus, et ne se dit qu'une fois.
         redemarrer()
-        val retrait = runBlocking { moteur.retraitsADire(compte).first { it.isNotEmpty() } }.single()
+        val retrait = faire { moteur.retraitsADire(compte).first { it.isNotEmpty() } }.single()
         assertEquals("Jazz" to 1, retrait.bibliotheque to retrait.titres)
         faire { moteur.retraitDit(retrait) }
         assertEquals(emptyList<RetraitADireEntity>(), runBlocking { moteur.retraitsADire(compte).first() })

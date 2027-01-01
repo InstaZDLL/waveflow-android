@@ -68,6 +68,9 @@ internal data class AccordADonner(
     val calcul: Boolean = false,
 )
 
+/** Un album ou une playlist que [compte] veut garder, et dont la taille se demande encore. */
+internal data class Preparation(val compte: String, val sorte: SorteDeGeste, val cible: String)
+
 /**
  * La musique gardée, pour tous les écrans. [MoteurHorsLigne] reste la seule
  * porte : rien ici n'ouvre ni ne crée quoi que ce soit, tant qu'un geste ne le
@@ -142,10 +145,13 @@ internal class HorsLigneViewModel(
 
     // Garder
 
-    private val _enPreparation = MutableStateFlow<Set<Pair<SorteDeGeste, String>>>(emptySet())
+    private val _enPreparation = MutableStateFlow<Set<Preparation>>(emptySet())
 
     /** Les gestes dont la taille se demande encore. */
-    val enPreparation: StateFlow<Set<Pair<SorteDeGeste, String>>> = _enPreparation.asStateFlow()
+    val enPreparation: StateFlow<Set<Preparation>> = _enPreparation.asStateFlow()
+
+    /** Le dernier compte pour lequel les questions ont été triées. Fil principal seulement. */
+    private var compteDesQuestions: String? = null
 
     /** Deux albums peuvent attendre leur taille ensemble : chacun aura sa question. */
     private val avertissements = MutableStateFlow<List<Avertissement>>(emptyList())
@@ -156,7 +162,10 @@ internal class HorsLigneViewModel(
     init {
         // Rouvrir un compte ne ramène pas la question qu'il avait laissée.
         viewModelScope.launch {
-            compte.collect { ouvert -> avertissements.update { tous -> tous.filter { it.compte == ouvert } } }
+            compte.collect { ouvert ->
+                compteDesQuestions = ouvert
+                avertissements.update { tous -> tous.filter { it.compte == ouvert } }
+            }
         }
     }
 
@@ -170,7 +179,7 @@ internal class HorsLigneViewModel(
             viewModelScope.launch { retenir(compte, geste, pistes) }
             return
         }
-        val cle = geste.sorte to geste.cible
+        val cle = Preparation(compte, geste.sorte, geste.cible)
         if (cle in _enPreparation.value) return
         _enPreparation.update { it + cle }
         viewModelScope.launch {
@@ -178,7 +187,7 @@ internal class HorsLigneViewModel(
                 val manque = withTimeoutOrNull(ATTENTE_DE_LA_TAILLE) { manqueAvant(compte, pistes) }
                 if (manque == null) {
                     retenir(compte, geste, pistes)
-                } else {
+                } else if (compte == compteDesQuestions) {
                     avertissements.update { it + Avertissement(compte, geste, pistes, manque) }
                 }
             } finally {
