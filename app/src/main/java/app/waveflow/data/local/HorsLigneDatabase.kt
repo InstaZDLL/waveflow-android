@@ -105,7 +105,14 @@ abstract class HorsLigneDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `pistes_gardees` ADD COLUMN `introuvable` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `listes_du_journal` ADD COLUMN `jugee` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `listes_du_journal` ADD COLUMN `recue` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `listes_du_journal` ADD COLUMN `au_bout` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("UPDATE `listes_du_journal` SET `vues` = COALESCE(`pistes`, '')")
+                // Celles dont le journal n'a encore rien dit se relisent, comme après un trou.
+                db.execSQL(
+                    "INSERT INTO `listes_du_journal` (`geste_id`, `pistes`, `vues`) " +
+                        "SELECT `id`, NULL, '' FROM `gestes` WHERE `sorte` = 'PLAYLIST' " +
+                        "AND `id` NOT IN (SELECT `geste_id` FROM `listes_du_journal`)",
+                )
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `departs_d_album` (" +
                         "`geste_id` INTEGER NOT NULL, `piste_id` TEXT NOT NULL, `vue_le` INTEGER NOT NULL, " +

@@ -39,11 +39,16 @@ internal sealed interface Indice {
      * @property enBase la même, relue à l'instant.
      * @property relue les pistes de la playlist, redemandée au serveur après le
      *   `lookup` ; `null` s'il ne l'a pas rendue, ou si on ne l'a pas demandée.
+     * @property ecritureEnAttente une écriture du téléphone sur la playlist n'est
+     *   pas encore revenue par la relève : elle peut y remettre la piste.
+     * @property suivies voir [PlanDuSuivi.suivies].
      */
     data class HorsDeLaListe(
         val lue: ListeDuJournalEntity?,
         val enBase: ListeDuJournalEntity?,
         val relue: Set<String>?,
+        val ecritureEnAttente: Boolean,
+        val suivies: Set<String>,
     ) : Indice
 
     /**
@@ -81,22 +86,23 @@ internal sealed interface Indice {
 internal fun preuveDuRetrait(constat: Constat): Verdict {
     if (constat.rendue == null) return Verdict.RESTE
     return when (val indice = constat.indice) {
-        is Indice.HorsDeLaListe -> partieDeLaPlaylist(constat.piste, indice)
+        is Indice.HorsDeLaListe -> partieDeLaPlaylist(constat.piste, constat.rendue, indice)
         is Indice.HorsDeLAlbum -> partieDeLAlbum(constat.piste, constat.rendue, indice)
     }
 }
 
 /**
- * L'ordre est la preuve : vue dans une liste, absente de la dernière, et encore
- * rendue après elle, la piste n'a pas été purgée. Un identifiant ne revient que
- * d'une sauvegarde restaurée, et la playlist relue porte alors la piste.
+ * L'ordre est la preuve : montrée par le serveur, absente de la dernière liste
+ * d'un journal lu jusqu'au bout, et encore rendue après elle, la piste n'a pas
+ * été purgée. Un identifiant ne revient que d'une sauvegarde restaurée : la
+ * playlist relue porte alors la piste, ou la tête de sa bibliothèque a reculé.
  */
-private fun partieDeLaPlaylist(piste: String, indice: Indice.HorsDeLaListe): Verdict {
+private fun partieDeLaPlaylist(piste: String, rendue: FicheDuSuivi, indice: Indice.HorsDeLaListe): Verdict {
     val liste = indice.enBase ?: return Verdict.RESTE
     val derniere = liste.pistes?.enPistes()
-    val prouve = liste == indice.lue &&
+    val prouve = liste == indice.lue && liste.auBout && !indice.ecritureEnAttente &&
         derniere != null && piste !in derniere &&
-        piste in liste.vues.enPistes() &&
+        piste in liste.vues.enPistes() && rendue.bibliotheque in indice.suivies &&
         indice.relue != null && piste !in indice.relue
     return if (prouve) Verdict.PARTIE else Verdict.RESTE
 }

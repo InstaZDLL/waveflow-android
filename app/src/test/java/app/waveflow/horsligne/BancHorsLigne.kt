@@ -42,6 +42,7 @@ import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Le moteur entier sur la JVM : vrai `DownloadManager`, vrai cache, vraies
@@ -114,6 +115,7 @@ internal abstract class BancHorsLigne {
             context = context,
             http = http,
             session = session,
+            playlists = playlists,
             droit = droit,
             principal = Handler(Looper.getMainLooper()).asCoroutineDispatcher(),
             relances = relances,
@@ -189,20 +191,47 @@ internal abstract class BancHorsLigne {
         compte: String = this.compte,
     ): SuiteDuGeste = faire { moteur.garder(compte, Geste(sorte, cible, titre = "Album"), pistes.toList()) }
 
+    /** Ce que la projection et la file des écritures diraient. */
+    protected class PlaylistsDuTest : EtatDesPlaylists {
+        val montrees = ConcurrentHashMap<String, Set<String>>()
+
+        @Volatile
+        var enAttente = false
+
+        override suspend fun montrees(compte: String, playlist: String) = montrees[playlist].orEmpty()
+
+        override suspend fun ecritureEnAttente(compte: String, playlist: String) = enAttente
+    }
+
+    protected val playlists = PlaylistsDuTest()
+
     private var tete = 1L
 
     /** Une relève du catalogue vient de finir, et le suivi après elle. */
-    protected fun releverLeCatalogue(tete: Long = this.tete, compte: String = this.compte) {
+    protected fun releverLeCatalogue(
+        tete: Long = this.tete,
+        compte: String = this.compte,
+        autres: Map<String, Long> = emptyMap(),
+    ) {
         this.tete = tete
         val avant = moteur.passages.value
-        moteur.catalogueReleve(compte, mapOf("b1" to tete))
+        moteur.catalogueReleve(compte, mapOf("b1" to tete) + autres)
         attendre("la fin du suivi") { moteur.passages.value > avant }
     }
 
     /** Le journal vient de dire [listes] de la playlist [cible], et le suivi est passé. */
     protected fun releverLeJournal(cible: String, vararg listes: List<String>?) {
-        faire { moteur.noterLesListes(compte, listes.map { cible to it }) }
+        recevoirLeJournal(cible, *listes)
         suivreLeJournal()
+    }
+
+    /** Toute une relève du journal, avant que le suivi passe. */
+    protected fun recevoirLeJournal(cible: String, vararg listes: List<String>?) {
+        moteur.journalCommence()
+        faire {
+            moteur.noterLesListes(compte, listes.map { cible to it })
+            moteur.noterLeBout(compte)
+        }
     }
 
     /** Les deux relèves d'une synchronisation : [releverLeJournal], puis le catalogue, qui n'a pas bougé. */

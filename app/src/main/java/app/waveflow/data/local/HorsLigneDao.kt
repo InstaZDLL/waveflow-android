@@ -58,6 +58,8 @@ interface HorsLigneDao {
      *
      * @param tailles celles que le serveur vient de dire ; la fiche de chaque
      *   piste les redira avant son téléchargement.
+     * @param montrees pour une playlist, les pistes que le serveur y a montrées :
+     *   celles que le geste en prend comptent comme vues (HO4).
      * @return faux si le geste était déjà fait.
      */
     @Transaction
@@ -66,6 +68,7 @@ interface HorsLigneDao {
         pistes: List<String>,
         rendu: String,
         tailles: Map<String, Long> = emptyMap(),
+        montrees: Set<String> = emptySet(),
     ): Boolean {
         val id = insererGeste(geste)
         if (id == DEJA_LA) return false
@@ -78,6 +81,10 @@ interface HorsLigneDao {
         )
         // Le contenu du geste a pu être lu bien avant : la prochaine relève le relit.
         perimerLesSuivis(geste.compte)
+        if (geste.sorte == SorteDeGeste.PLAYLIST.name) {
+            val vues = pistes.toSet() intersect montrees
+            rangerLaListe(ListeDuJournalEntity(id, pistes = null, vues = vues.joinToString(" ")))
+        }
         return true
     }
 
@@ -355,9 +362,28 @@ interface HorsLigneDao {
         }
     }
 
+    /** Une relève a lu le journal de [compte] jusqu'au bout ; elle était partie avant les gestes sur [sauf]. */
+    @Transaction
+    suspend fun noterLeBout(compte: String, sauf: Set<String>) = playlistsGardees(compte)
+        .filter { it.cibleId !in sauf }
+        .mapNotNull { liste(it.id) }
+        .filterNot { it.auBout }
+        .forEach { rangerLaListe(it.copy(auBout = true)) }
+
     /** Le journal de [compte] a un trou : aucune de ses playlists gardées n'a plus rien de sûr. */
     @Transaction
     suspend fun rompreLeJournal(compte: String) = playlistsGardees(compte).forEach { oublierCeQuOnAVu(it.id) }
+
+    /**
+     * Le serveur de [compte] vient d'une sauvegarde : le journal n'a plus rien
+     * de sûr, et [suivis] remplace les têtes qui ont reculé, sans quoi chaque
+     * relève suivante le romprait encore.
+     */
+    @Transaction
+    suspend fun repartirDUneSauvegarde(compte: String, suivis: List<SuiviEntity>) {
+        rompreLeJournal(compte)
+        rangerLesSuivis(suivis)
+    }
 
     /** Rien de ce que le journal a dit de la playlist [geste] n'est plus sûr. */
     suspend fun oublierCeQuOnAVu(geste: Long) =

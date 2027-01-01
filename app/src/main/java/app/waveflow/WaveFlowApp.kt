@@ -55,6 +55,7 @@ import app.waveflow.data.tirageStoreOf
 import app.waveflow.horsligne.ArrierePlan
 import app.waveflow.horsligne.ChargeurDePochettes
 import app.waveflow.horsligne.DroitSelonLesCauses
+import app.waveflow.horsligne.EtatDesPlaylistsDuTelephone
 import app.waveflow.horsligne.MoteurHorsLigne
 import app.waveflow.horsligne.PorteurDArrierePlan
 import app.waveflow.horsligne.ReveilsParWorkManager
@@ -297,6 +298,7 @@ class AppContainer(app: Application) {
         context = appContext,
         http = serverHttp,
         session = serverSessionRepository,
+        playlists = EtatDesPlaylistsDuTelephone(database.playlistsDuServeurDao(), database.ecrituresEnAttenteDao()),
         droit = droitDeTelecharger,
     )
 

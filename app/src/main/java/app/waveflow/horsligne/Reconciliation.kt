@@ -78,8 +78,8 @@ internal class Reconciliation(
         val (remplacees, restent) = pistes.partition { ligne ->
             entieres[ligne.compte to ligne.pisteId]?.let { ligne.id < it.id } == true
         }
-        entieres.values.filter { entiere -> remplacees.any { it.pisteId == entiere.pisteId } }
-            .forEach { val _ = dao.remplacer(it) }
+        remplacees.mapTo(mutableSetOf()) { it.compte to it.pisteId }
+            .forEach { val _ = dao.remplacer(entieres.getValue(it)) }
         return restent
     }
 

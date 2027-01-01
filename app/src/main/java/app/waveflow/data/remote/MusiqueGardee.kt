@@ -8,8 +8,8 @@ import java.io.IOException
  *
  * Chaque fonction qui suspend s'appelle sous le verrou de l'effacement d'un
  * compte ([ReleveDesDonnees.ecrire]) : ce qu'une relève a lu avant un effacement
- * ne s'écrit pas après lui. Aucune ne demande donc rien à la session. Les deux
- * autres ne font que réveiller le suivi, et n'attendent rien.
+ * ne s'écrit pas après lui. Aucune ne demande donc rien à la session. Les
+ * autres n'attendent rien.
  *
  * Ce qui prouve un retrait ne se redemande pas au serveur : ces notes-là se
  * rangent **avant** que le curseur avance, et leur échec arrête la relève, qui
@@ -23,6 +23,16 @@ interface MusiqueGardee {
      * @throws IOException si rien n'a pu être effacé : l'effacement reste à reprendre.
      */
     suspend fun effacerLeCompte(compte: String)
+
+    /** Une relève du journal commence, avant sa première lecture. */
+    fun journalCommence()
+
+    /**
+     * La relève commencée en dernier a lu le journal de [compte] jusqu'au
+     * bout : sans cela, une liste plus récente peut encore venir (HO4). Un
+     * échec se journalise : la preuve attendra la relève suivante.
+     */
+    suspend fun noterLeBout(compte: String)
 
     /**
      * Range chaque `track_ids` que le journal donne d'une playlist gardée, dans
@@ -72,6 +82,10 @@ interface MusiqueGardee {
 /** Aucune musique gardée : ce que voient les tests des relèves qui n'en parlent pas. */
 object SansMusiqueGardee : MusiqueGardee {
     override suspend fun effacerLeCompte(compte: String) = Unit
+
+    override fun journalCommence() = Unit
+
+    override suspend fun noterLeBout(compte: String) = Unit
 
     override suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) = Unit
 

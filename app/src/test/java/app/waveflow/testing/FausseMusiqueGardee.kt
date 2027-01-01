@@ -30,6 +30,17 @@ class FausseMusiqueGardee : MusiqueGardee {
     override suspend fun noterLesPlaylists(compte: String, presentes: Set<String>, disparues: Set<String>) =
         noter(compte, "playlists $presentes, sans $disparues")
 
+    /** Le début de chaque relève du journal, et ceux qui sont allés au bout, parmi [dits]. */
+    val journal: MutableList<String> = mutableListOf()
+
+    override fun journalCommence() {
+        journal += "début"
+    }
+
+    override suspend fun noterLeBout(compte: String) {
+        journal += "bout après ${dits.size}"
+    }
+
     /** Ce que les relèves finies ont annoncé au suivi. */
     val releves: MutableList<String> = mutableListOf()
 

@@ -60,6 +60,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -79,6 +80,8 @@ import kotlin.time.Duration.Companion.seconds
  * compte s'appelle sous le verrou de la session (D8 ter de
  * `docs/donnees-personnelles.md`), et les deux s'attendraient l'un l'autre.
  *
+ * @param playlists ce que le reste du téléphone sait des playlists ; ses bases
+ *   se lisent sous [verrou], et n'attendent jamais le moteur.
  * @param principal le fil de `DownloadManager`, qui n'en admet qu'un.
  * @param relances combien de fois Media3 retente tout de suite une panne avant
  *   de nous la rendre, en une dizaine de secondes ; un test n'attend pas autant.
@@ -96,6 +99,7 @@ class MoteurHorsLigne(
     context: Context,
     http: ServerHttp,
     private val session: ServerSessionRepository,
+    private val playlists: EtatDesPlaylists,
     private val droit: DroitDePartir = RienNePart,
     private val principal: CoroutineDispatcher = Dispatchers.Main,
     private val relances: Int = DownloadManager.DEFAULT_MIN_RETRY_COUNT,
@@ -110,7 +114,13 @@ class MoteurHorsLigne(
     private val nouvelles = Channel<Nouvelle>(Channel.UNLIMITED)
     private val _activite = MutableStateFlow(Activite())
 
-    private val suivi = Suivi(serveur, horloge, ::ecrireLeSuivi)
+    private val suivi = Suivi(serveur, horloge, playlists::ecritureEnAttente, ::ecrireLeSuivi)
+
+    /**
+     * Les playlists gardées ou relues depuis que la relève du journal a
+     * commencé : elle a pu le lire avant, et son bout ne prouve rien d'elles (HO4).
+     */
+    private val enAvanceSurLeJournal: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Le passage du suivi que les relèves demandent ; `null` quand il est pris. */
     private val passageVoulu = MutableStateFlow<PassageDuSuivi?>(null)
@@ -267,6 +277,7 @@ class MoteurHorsLigne(
         sousLeVerrou(siImpossible = SuiteDuGeste.INDISPONIBLE) {
             if (session.designee()?.compte != compte) return@sousLeVerrou SuiteDuGeste.AUTRE_COMPTE
             val prete = ouvrir() ?: return@sousLeVerrou SuiteDuGeste.INDISPONIBLE
+            val enPlaylist = geste.sorte == SorteDeGeste.PLAYLIST
             val _ = prete.dao.garder(
                 GesteEntity(
                     compte = compte,
@@ -280,7 +291,10 @@ class MoteurHorsLigne(
                 pistes,
                 rendu = StreamRendering.FORMAT_ORIGINAL,
                 tailles = tailles,
+                // L'écran pose dessus les écritures du téléphone : seul compte ce que le serveur a montré.
+                montrees = if (enPlaylist) playlists.montrees(compte, geste.cible) else emptySet(),
             )
+            if (enPlaylist) enAvanceSurLeJournal += geste.cible
             replanifier()
             SuiteDuGeste.FAIT
         }
@@ -504,6 +518,14 @@ class MoteurHorsLigne(
     override suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) =
         siElleExiste("Playlists gardées non suivies") { it.dao.noterLesListes(compte, listes) }
 
+    override fun journalCommence() = enAvanceSurLeJournal.clear()
+
+    override suspend fun noterLeBout(compte: String) = try {
+        siElleExiste("Bout du journal non noté") { it.dao.noterLeBout(compte, enAvanceSurLeJournal.toSet()) }
+    } catch (panne: IOException) {
+        val _ = Log.w(TAG, "Aucun retrait ne se jugera avant la relève suivante", panne)
+    }
+
     override suspend fun noterLInstantane(compte: String, playlists: Set<String>) =
         siElleExiste("Trou du journal non noté") { it.dao.noterLInstantane(compte, playlists) }
 
@@ -526,16 +548,8 @@ class MoteurHorsLigne(
     /** Redemande [passage], sans prendre la place d'une relève arrivée depuis. */
     private fun refaireLePassage(passage: PassageDuSuivi) {
         passageVoulu.update { deja ->
-            if (deja ==
-                null
-            ) {
-                passage
-            } else {
-                deja.copy(
-                    tetes =
-                    deja.tetes ?: passage.tetes.takeIf { deja.compte == passage.compte },
-                )
-            }
+            val tetes = passage.tetes.takeIf { deja?.compte == passage.compte }
+            deja?.copy(tetes = deja.tetes ?: tetes) ?: passage
         }
         val _ = sonnetteDuSuivi.trySend(Unit)
     }
@@ -576,6 +590,7 @@ class MoteurHorsLigne(
                 oublier = { lignes -> if (lignes.isNotEmpty()) oublier(prete, lignes) },
                 changerDeVersion = { ligne, version -> changerDeVersion(prete, ligne, version) },
                 remettreEnFile = { remettreEnFile(prete, it) },
+                relueEnAvance = { enAvanceSurLeJournal += it },
             ).ecriture()
             true
         }

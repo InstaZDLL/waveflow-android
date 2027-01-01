@@ -248,11 +248,13 @@ data class FicheGardee(
  *
  * @property pistes son dernier `track_ids`, séparés par des espaces ; `null`
  *   depuis un trou du journal, ou si le dernier ne se lit pas.
- * @property vues les pistes que ses listes ont portées, sans trou jusqu'à
- *   maintenant. Une piste absente de là n'a rien qui la dise retirée.
+ * @property vues les pistes que le serveur y a montrées, sans trou du journal
+ *   jusqu'à maintenant. Une piste absente de là n'a rien qui la dise retirée.
  * @property jugee le suivi a déjà tiré de cette liste ce qu'il pouvait.
  * @property recue son rang parmi les listes et les trous reçus : deux listes
  *   pareilles ne se confondent pas, une autre a pu passer entre elles.
+ * @property auBout une relève partie après le geste a lu le journal jusqu'au
+ *   bout depuis cette liste : il n'en a pas de plus récente à donner.
  */
 @Entity(
     tableName = "listes_du_journal",
@@ -275,6 +277,8 @@ data class ListeDuJournalEntity(
     val jugee: Boolean = false,
     @ColumnInfo(defaultValue = "0")
     val recue: Long = 0,
+    @ColumnInfo(name = "au_bout", defaultValue = "0")
+    val auBout: Boolean = false,
 )
 
 /**

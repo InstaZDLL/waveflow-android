@@ -29,6 +29,8 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         garder(*pistes, sorte = SorteDeGeste.PLAYLIST, cible = "p1")
         attendreGardees(*pistes)
         releverLeJournal("p1", pistes.toList())
+        // La tête, retenue, dira une restauration : sans elle, aucun retrait ne se juge.
+        releverLeCatalogue()
         serveur.appels.clear()
     }
 
@@ -161,6 +163,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         demarrer()
         garder("t1", "t2", sorte = SorteDeGeste.PLAYLIST, cible = "p1")
         attendreGardees("t1", "t2")
+        releverLeCatalogue()
         serveur.playlists["p1"] = listOf("t2")
 
         synchroniser("p1", listOf("t1", "t2"), listOf("t2"))
@@ -169,19 +172,191 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         assertEquals(listOf("t2"), pistes().map { it.pisteId })
     }
 
-    /** La même dernière liste, sans celle d'avant : rien ne dit que le titre y a jamais été. */
-    @Test
-    fun `un titre que le journal n'a jamais montre dans la playlist reste`() {
+    /** Gardée, sans que le journal en ait encore rien dit ; le serveur avait montré [montrees]. */
+    private fun garderSansJournal(vararg montrees: String) {
         listOf("t1", "t2").forEach { serveur.poser(it) }
+        playlists.montrees["p1"] = montrees.toSet()
+        demarrer()
+        garder("t1", "t2", sorte = SorteDeGeste.PLAYLIST, cible = "p1")
+        attendreGardees("t1", "t2")
+        // t1 n'est pas dans la playlist relue : seule la règle éprouvée la protège.
+        serveur.playlists["p1"] = listOf("t2")
+        releverLeCatalogue()
+    }
+
+    @Test
+    fun `sans tete retenue, un retrait attend la releve suivante du catalogue`() {
+        listOf("t1", "t2").forEach { serveur.poser(it) }
+        playlists.montrees["p1"] = setOf("t1", "t2")
         demarrer()
         garder("t1", "t2", sorte = SorteDeGeste.PLAYLIST, cible = "p1")
         attendreGardees("t1", "t2")
         serveur.playlists["p1"] = listOf("t2")
 
+        // Le serveur a pu être restauré juste avant : rien ne le dirait.
         synchroniser("p1", listOf("t2"))
+        assertEquals(listOf("t1", "t2"), contenu("p1"))
+
+        releverLeCatalogue()
+        assertEquals(listOf("t2"), contenu("p1"))
+    }
+
+    /** L'écran montrait une liste déjà dépassée, et le journal ne la redira pas. */
+    @Test
+    fun `un titre ajoute pendant que le geste se confirmait arrive a la releve suivante`() {
+        listOf("t1", "t2").forEach { serveur.poser(it) }
+        serveur.playlists["p1"] = listOf("t1", "t2")
+        demarrer()
+        garder("t1", sorte = SorteDeGeste.PLAYLIST, cible = "p1")
+        attendreGardees("t1")
+
+        releverLeCatalogue()
 
         assertEquals(listOf("t1", "t2"), contenu("p1"))
+        attendreGardees("t2")
+    }
+
+    @Test
+    fun `un titre que la relecture n'a pas montre, son disque demonte, arrive quand il revient`() {
+        garderLaPlaylist("t1")
+        serveur.poser("t2")
+        val demonte = serveur.fichiers.remove("t2")!!
+        serveur.playlists["p1"] = listOf("t1", "t2")
+        faire { moteur.noterLInstantane(compte, setOf("p1")) }
+        releverLeCatalogue()
+        assertEquals(listOf("t1"), contenu("p1"))
+
+        serveur.fichiers["t2"] = demonte
+        releverLeCatalogue(tete = 2)
+
+        assertEquals(listOf("t1", "t2"), contenu("p1"))
+        attendreGardees("t2")
+    }
+
+    /** La relève avait lu le journal avant que t3 y entre : sa liste est plus ancienne que la playlist relue. */
+    @Test
+    fun `une releve partie avant une relecture ne prouve rien de ce qu'elle a montre`() {
+        garderLaPlaylist("t1", "t2")
+        faire { moteur.noterLInstantane(compte, setOf("p1")) }
+        moteur.journalCommence()
+        releverLeCatalogue()
+        serveur.playlists["p1"] = listOf("t2")
+
+        faire {
+            moteur.noterLesListes(compte, listOf("p1" to listOf("t2")))
+            moteur.noterLeBout(compte)
+        }
+        releverLeCatalogue()
+        assertEquals(listOf("t1", "t2"), contenu("p1"))
+
+        moteur.journalCommence()
+        faire { moteur.noterLeBout(compte) }
+        releverLeCatalogue()
+        assertEquals(listOf("t2"), contenu("p1"))
+    }
+
+    /** Plus rien n'est gardé de b2 : sa tête, retenue avant la sauvegarde, ne se relira plus. */
+    @Test
+    fun `un serveur restaure ne rompt le journal qu'une fois`() {
+        garderLaPlaylist("t1", "t2")
+        serveur.poser("t3")
+        serveur.bibliotheques["t3"] = "b2"
+        garder("t3", sorte = SorteDeGeste.PISTE, cible = "t3")
+        attendreGardees("t3")
+        releverLeCatalogue(autres = mapOf("b2" to 100L))
+        retirer(SorteDeGeste.PISTE, "t3")
+
+        releverLeCatalogue(autres = mapOf("b2" to 60L))
+        recevoirLeJournal("p1", listOf("t1", "t2"), listOf("t2"))
+        serveur.playlists["p1"] = listOf("t2")
+        releverLeCatalogue(autres = mapOf("b2" to 60L))
+
+        assertEquals(listOf("t2"), contenu("p1"))
+    }
+
+    @Test
+    fun `le premier retrait apres le geste se suit`() {
+        garderSansJournal("t1", "t2")
+
+        synchroniser("p1", listOf("t2"))
+
+        assertEquals(listOf("t2"), contenu("p1"))
+        assertEquals(listOf("t2"), pistes().map { it.pisteId })
+    }
+
+    /** Ajouté sur ce téléphone et pas encore envoyé : l'écran le montrait, le serveur ne l'a jamais eu. */
+    @Test
+    fun `un titre que seul le telephone avait mis dans la playlist reste`() {
+        garderSansJournal("t2")
+
+        // L'écriture est encore là, puis abandonnée : elle ne prouve rien non plus.
+        playlists.enAttente = true
+        synchroniser("p1", listOf("t2"))
+        playlists.enAttente = false
+        synchroniser("p1", listOf("t2"))
+        assertEquals(listOf("t1", "t2"), contenu("p1"))
         toutesLa("t1", "t2")
+
+        // Une fois envoyé et montré par le journal, son retrait se prouve.
+        synchroniser("p1", listOf("t2", "t1"), listOf("t2"))
+        assertEquals(listOf("t2"), contenu("p1"))
+    }
+
+    @Test
+    fun `aucun retrait ne se juge tant qu'une ecriture attend sur la playlist`() {
+        garderLaPlaylist("t1", "t2")
+        serveur.playlists["p1"] = listOf("t2")
+        playlists.enAttente = true
+
+        synchroniser("p1", listOf("t2"))
+        assertEquals(listOf("t1", "t2"), contenu("p1"))
+        toutesLa("t1", "t2")
+
+        playlists.enAttente = false
+        releverLeCatalogue()
+        assertEquals(listOf("t2"), contenu("p1"))
+    }
+
+    /** Le geste est en avance : le journal a encore à dire la liste où t1 est entrée. */
+    @Test
+    fun `une releve coupee apres une liste plus ancienne que le geste ne prouve rien`() {
+        garderSansJournal("t1", "t2")
+        moteur.journalCommence()
+        faire { moteur.noterLesListes(compte, listOf("p1" to listOf("t2"))) }
+
+        releverLeCatalogue()
+        assertEquals(listOf("t1", "t2"), contenu("p1"))
+        toutesLa("t1", "t2")
+
+        serveur.playlists["p1"] = listOf("t2", "t1")
+        synchroniser("p1", listOf("t2", "t1"))
+        assertEquals(listOf("t2", "t1"), contenu("p1"))
+        toutesLa("t1", "t2")
+    }
+
+    @Test
+    fun `une releve partie avant le geste ne prouve rien, la suivante si`() {
+        listOf("t1", "t2").forEach { serveur.poser(it) }
+        playlists.montrees["p1"] = setOf("t1", "t2")
+        serveur.playlists["p1"] = listOf("t2")
+        demarrer()
+        moteur.journalCommence()
+        garder("t1", "t2", sorte = SorteDeGeste.PLAYLIST, cible = "p1")
+        attendreGardees("t1", "t2")
+        serveur.playlists["p1"] = listOf("t1", "t2")
+        releverLeCatalogue()
+        serveur.playlists["p1"] = listOf("t2")
+        faire {
+            moteur.noterLesListes(compte, listOf("p1" to listOf("t2")))
+            moteur.noterLeBout(compte)
+        }
+        releverLeCatalogue()
+        assertEquals(listOf("t1", "t2"), contenu("p1"))
+
+        moteur.journalCommence()
+        faire { moteur.noterLeBout(compte) }
+        releverLeCatalogue()
+        assertEquals(listOf("t2"), contenu("p1"))
     }
 
     @Test
@@ -276,7 +451,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         garderLaPlaylist("t1", "t2")
         releverLeCatalogue(tete = 9)
         serveur.playlists["p1"] = listOf("t2")
-        faire { moteur.noterLesListes(compte, listOf("p1" to listOf("t2"))) }
+        recevoirLeJournal("p1", listOf("t2"))
 
         releverLeCatalogue(tete = 4)
 
@@ -289,7 +464,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
     fun `une sauvegarde restauree juste apres un nouveau geste n'efface rien`() {
         garderLaPlaylist("t1", "t2")
         releverLeCatalogue(tete = 9)
-        faire { moteur.noterLesListes(compte, listOf("p1" to listOf("t2"))) }
+        recevoirLeJournal("p1", listOf("t2"))
         serveur.poser("t3")
         garder("t3", sorte = SorteDeGeste.PISTE, cible = "t3")
         attendreGardees("t3")
@@ -327,7 +502,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
     }
 
     @Test
-    fun `apres un instantane, ce qui s'est ajoute pendant le trou arrive, et se lit une fois`() {
+    fun `apres un instantane, ce qui s'est ajoute pendant le trou arrive, et se lit une fois tant que rien ne bouge`() {
         garderLaPlaylist("t1", "t2")
         serveur.poser("t3")
         serveur.playlists["p1"] = listOf("t3", "t2")
@@ -339,8 +514,13 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         attendreGardees("t1", "t2", "t3")
         // Rien ne dit que t1 a été retirée : elle a pu être purgée pendant le trou.
         assertEquals(listOf("t1", "t3", "t2"), contenu("p1"))
-        releverLeCatalogue(tete = 9)
+        releverLeCatalogue()
         assertEquals(avant + 1, serveur.appels.count { it == "playlists/p1" })
+
+        // Ce que cette relecture a montré compte comme vu.
+        serveur.playlists["p1"] = listOf("t2")
+        synchroniser("p1", listOf("t2"))
+        assertEquals(listOf("t1", "t2"), contenu("p1"))
     }
 
     // Les réponses qui ne prouvent rien
@@ -349,7 +529,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
     fun `une relecture en erreur, partielle, tronquee ou qui n'est pas du serveur n'efface rien`() {
         garderLaPlaylist("t1", "t2")
         serveur.playlists["p1"] = listOf("t2")
-        faire { moteur.noterLesListes(compte, listOf("p1" to listOf("t2"))) }
+        recevoirLeJournal("p1", listOf("t2"))
         val json = { corps: String -> MockResponse().setHeader("Content-Type", "application/json").setBody(corps) }
         val reponses = listOf(
             MockResponse().setResponseCode(500),
@@ -586,6 +766,7 @@ internal class SuiviDuMoteurTest : BancHorsLigne() {
         assertEquals(ids, contenu("p1"))
         // t0, que le geste portait déjà, n'est pas à redemander.
         assertEquals(List(4) { 500 } + 499, serveur.relectures.map { it.size })
+        releverLeCatalogue()
         serveur.playlists["p1"] = emptyList()
         synchroniser("p1", emptyList())
         assertEquals(emptyList<PisteGardeeEntity>(), pistes())

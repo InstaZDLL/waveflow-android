@@ -28,7 +28,9 @@ internal data class FicheDuSuivi(
     val disque: Int?,
     val numero: Int?,
     val version: VersionDuServeur?,
-)
+) {
+    val bibliotheque: String? get() = version?.fiche?.bibliotheque
+}
 
 /**
  * La réponse entière à un [LotDuSuivi].
@@ -51,6 +53,8 @@ internal class AccesDuSuivi(
     val changerDeVersion: suspend (PisteGardeeEntity, VersionDuServeur) -> Unit,
     /** Remet dans la file une piste laissée en échec. */
     val remettreEnFile: suspend (PisteGardeeEntity) -> Unit,
+    /** La playlist vient d'être relue : son contenu est en avance sur la relève du journal en cours. */
+    val relueEnAvance: (playlist: String) -> Unit,
 )
 
 /**
@@ -63,12 +67,14 @@ internal class AccesDuSuivi(
  * avant toute écriture ; interrompu entre deux gestes, il reprend à la relève
  * suivante.
  *
+ * @param ecritureEnAttente voir [EtatDesPlaylists.ecritureEnAttente].
  * @param sousLeVerrou fait une écriture si la session est relue et son compte
  *   toujours celui-là ; faux sinon, ou si la base l'a refusée.
  */
 internal class Suivi(
     private val serveur: ServeurHorsLigne,
     private val maintenant: () -> Long,
+    private val ecritureEnAttente: suspend (compte: String, playlist: String) -> Boolean,
     private val sousLeVerrou: suspend (compte: String, ecriture: suspend AccesDuSuivi.() -> Unit) -> Boolean,
 ) {
 
@@ -84,12 +90,13 @@ internal class Suivi(
         var lue: PhotoDesGestes? = null
         val photographie = sousLeVerrou(compte) {
             val photo = dao.photo(compte)
-            lue = if (photo != null && tetes != null && photo.aRecule(tetes)) {
-                // Ce qu'on avait vu des playlists date d'avant la sauvegarde.
-                dao.rompreLeJournal(compte)
-                dao.photo(compte)
-            } else {
+            val reculs = if (tetes == null) emptyList() else photo?.reculs(tetes).orEmpty()
+            lue = if (reculs.isEmpty()) {
                 photo
+            } else {
+                // Ce qu'on avait vu des playlists date d'avant la sauvegarde.
+                dao.repartirDUneSauvegarde(compte, reculs)
+                dao.photo(compte)
             }
         }
         val photo = lue ?: return false
@@ -98,7 +105,7 @@ internal class Suivi(
 
         val reponse = Reponse(plan.lots.map { serveur.relire(compte, it) })
         val playlists = plan.playlists.map { geste ->
-            geste to if (plan.complet) relirePlaylist(photo, geste, reponse) else null
+            geste to if (plan.complet) relirePlaylist(photo, geste, plan.suivies, reponse) else null
         }
         val albums = plan.albums.map { it to relireAlbum(photo, it, reponse) }
         return ecrire(photo, plan, reponse, playlists, albums)
@@ -117,7 +124,7 @@ internal class Suivi(
         var depassee = false
         for ((geste, relue) in playlists) {
             val ecrite = sousLeVerrou(compte) {
-                if (!suivrePlaylist(geste, photo.listes[geste.id], reponse, relue)) depassee = true
+                if (!suivrePlaylist(geste, photo.listes[geste.id], plan.suivies, reponse, relue)) depassee = true
             }
             complet = ecrite && complet
         }
@@ -159,11 +166,17 @@ internal class Suivi(
      * La playlist telle qu'elle est à présent, si une de ses pistes a l'air
      * retirée ou si le journal l'a perdue de vue ; `null` sans elle.
      */
-    private suspend fun relirePlaylist(photo: PhotoDesGestes, geste: GesteEntity, reponse: Reponse): List<String>? {
+    private suspend fun relirePlaylist(
+        photo: PhotoDesGestes,
+        geste: GesteEntity,
+        suivies: Set<String>,
+        reponse: Reponse,
+    ): List<String>? {
         val liste = photo.listes.getValue(geste.id)
         val absentes = photo.contenus[geste.id].orEmpty().toSet() - liste.pistes.orEmpty().enPistes().toSet()
         val vues = liste.vues.enPistes().toSet()
-        if (liste.pistes != null && absentes.none { it in vues && it in reponse.titres }) return null
+        val jugeable = liste.auBout && absentes.any { it in vues && reponse.titres[it]?.bibliotheque in suivies }
+        if (liste.pistes != null && !jugeable) return null
         return serveur.playlist(photo.compte, geste.cibleId)
     }
 
@@ -195,25 +208,32 @@ internal class Suivi(
     private suspend fun AccesDuSuivi.suivrePlaylist(
         geste: GesteEntity,
         lue: ListeDuJournalEntity?,
+        suivies: Set<String>,
         reponse: Reponse,
         relue: List<String>?,
     ): Boolean {
         val actuel = dao.geste(geste.id) ?: return true
+        // Avant la liste : une écriture ne quitte la file qu'une fois notée celle qui la porte.
+        val enAttente = ecritureEnAttente(geste.compte, geste.cibleId)
         val enBase = dao.liste(geste.id)
         if (enBase == null || enBase != lue) return false
         val contenu = dao.contenuDe(geste.id)
         val derniere = enBase.pistes?.enPistes()
         val absentes = contenu.toSet() - derniere.orEmpty().toSet()
         when {
-            // Relue après un trou du journal, elle dit ce qui s'ajoute, et ne prouve aucun retrait.
+            // Relue faute de liste, elle dit ce qui s'ajoute, et ne prouve aucun retrait.
+            // Ce qu'elle montre compte comme vu : une liste d'après peut le dire retiré.
             derniere == null -> if (relue != null) {
                 ajuster(actuel, contenu, relue, parties = emptySet(), reponse)
-                dao.rangerLaListe(enBase.copy(jugee = true))
+                val vues = enBase.vues.enPistes().toSet() + relue
+                dao.rangerLaListe(enBase.copy(vues = vues.joinToString(" "), jugee = true))
+                relueEnAvance(geste.cibleId)
             }
             // Elle porte une piste que sa dernière liste n'a plus : le journal a reculé (HO4).
             relue != null && absentes.any { it in relue } -> dao.oublierCeQuOnAVu(geste.id)
             else -> {
-                appliquerLaListe(actuel, contenu, Indice.HorsDeLaListe(lue, enBase, relue?.toSet()), reponse)
+                val indice = Indice.HorsDeLaListe(lue, enBase, relue?.toSet(), enAttente, suivies)
+                appliquerLaListe(actuel, contenu, indice, reponse)
                 dao.rangerLaListe(enBase.copy(jugee = true))
             }
         }

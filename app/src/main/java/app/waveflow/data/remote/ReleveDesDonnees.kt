@@ -180,6 +180,7 @@ class ReleveDesDonnees(
         val remisesJusqua = dao.derniereRemise(compte)
         val premier = autorise()?.takeIf { it.compte == compte } ?: return Issue.SansSession
         val cours = Cours(JetonDeReleve(session, premier), compte, effacement, remisesJusqua)
+        musique.journalCommence()
         val depart = dao.curseur(compte)
         // Une panne d'ailleurs que du serveur (une réponse illisible, la base)
         // repart vers l'appelant, mais après l'accusé.
@@ -205,7 +206,10 @@ class ReleveDesDonnees(
         // (D13).
         cours.dernierEcrit?.takeIf { it != depart }?.let { accuser(cours.jeton.courant, it) }
         panne?.let { throw it }
-        if (issue == Issue.AJour) musique.journalReleve(compte)
+        if (issue == Issue.AJour) {
+            val _ = ecrire(compte, effacement) { musique.noterLeBout(compte) }
+            musique.journalReleve(compte)
+        }
         return issue
     }
 

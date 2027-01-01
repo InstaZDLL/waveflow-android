@@ -1,6 +1,7 @@
 package app.waveflow.horsligne
 
 import app.waveflow.data.local.DepartDAlbumEntity
+import app.waveflow.data.local.FicheGardee
 import app.waveflow.data.local.ListeDuJournalEntity
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -10,8 +11,14 @@ class PreuveDeRetraitTest {
 
     // Une playlist
 
-    private val liste = ListeDuJournalEntity(gesteId = 1, pistes = "t2", vues = "t1 t2")
-    private val horsDeLaListe = Indice.HorsDeLaListe(lue = liste, enBase = liste, relue = setOf("t2"))
+    private val liste = ListeDuJournalEntity(gesteId = 1, pistes = "t2", vues = "t1 t2", auBout = true)
+    private val horsDeLaListe = Indice.HorsDeLaListe(
+        lue = liste,
+        enBase = liste,
+        relue = setOf("t2"),
+        ecritureEnAttente = false,
+        suivies = setOf("b1"),
+    )
 
     private fun verdict(indice: Indice, rendue: FicheDuSuivi? = FICHE) = preuveDuRetrait(Constat("t1", rendue, indice))
 
@@ -59,7 +66,24 @@ class PreuveDeRetraitTest {
     @Test
     fun `une playlist videe a bien perdu ses pistes`() {
         val videe = liste.copy(pistes = "")
-        assertEquals(Verdict.PARTIE, verdict(Indice.HorsDeLaListe(videe, videe, relue = emptySet())))
+        assertEquals(Verdict.PARTIE, verdict(horsDeLaListe.copy(lue = videe, enBase = videe, relue = emptySet())))
+    }
+
+    @Test
+    fun `tant que le journal a une suite, elle reste`() {
+        val coupee = liste.copy(auBout = false)
+        assertEquals(Verdict.RESTE, verdict(horsDeLaListe.copy(lue = coupee, enBase = coupee)))
+    }
+
+    @Test
+    fun `sans tete retenue pour dire une restauration, elle reste`() {
+        assertEquals(Verdict.RESTE, verdict(horsDeLaListe.copy(suivies = setOf("b2"))))
+        assertEquals("Ni savoir d'où elle vient", Verdict.RESTE, verdict(horsDeLaListe, FICHE.copy(version = null)))
+    }
+
+    @Test
+    fun `tant qu'une ecriture du telephone attend sur la playlist, elle reste`() {
+        assertEquals(Verdict.RESTE, verdict(horsDeLaListe.copy(ecritureEnAttente = true)))
     }
 
     // Un album
@@ -119,6 +143,7 @@ class PreuveDeRetraitTest {
     }
 
     private companion object {
-        val FICHE = FicheDuSuivi(albumId = "a1", versionDe = null, disque = 1, numero = 1, version = null)
+        val VERSION = VersionDuServeur("h1", 1, FicheGardee(titre = "t1", dureeMs = 1, bibliotheque = "b1"))
+        val FICHE = FicheDuSuivi(albumId = "a1", versionDe = null, disque = 1, numero = 1, version = VERSION)
     }
 }

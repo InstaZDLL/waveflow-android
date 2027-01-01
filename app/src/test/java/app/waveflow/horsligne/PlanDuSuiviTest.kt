@@ -9,7 +9,6 @@ import app.waveflow.data.local.PisteGardeeEntity
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.SuiviEntity
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -79,25 +78,36 @@ class PlanDuSuiviTest {
 
     @Test
     fun `le journal seul ne fait relire que ce que sa nouvelle liste change`() {
-        val liste = ListeDuJournalEntity(2, pistes = "t4", vues = "t3 t4")
+        val liste = ListeDuJournalEntity(2, pistes = "t4", vues = "t3 t4", auBout = true)
 
         val tetes = mapOf("b1" to 5L, "b2" to 9L)
         // Sans les têtes, un retrait ne se juge pas.
         assertEquals(setOf("t4"), photo(mapOf(2L to liste)).aRelire(null, 1).titres())
         assertEquals(setOf("t3", "t4"), photo(mapOf(2L to liste)).aRelire(tetes, 1).titres())
-        // Jamais vue, t3 n'est pas à juger.
+        // Jamais vue, ou le journal pas lu jusqu'au bout, t3 n'est pas à juger.
+        assertEquals(setOf("t4"), photo(mapOf(2L to liste.copy(auBout = false))).aRelire(tetes, 1).titres())
         assertEquals(setOf("t4"), photo(mapOf(2L to liste.copy(vues = "t4"))).aRelire(tetes, 1).titres())
+        // Ni quand rien ne dirait que le serveur vient d'une sauvegarde.
+        val sansTete = photo(mapOf(2L to liste), suivis = listOf(SuiviEntity(COMPTE, "b1", 5, 0)))
+        assertEquals(setOf("b1"), sansTete.aRelire(tetes, 1).suivies)
         assertTrue(photo(mapOf(2L to liste.copy(jugee = true))).aRelire(null, 1).vide)
         assertTrue(photo(mapOf(2L to liste.copy(pistes = null))).aRelire(null, 1).vide)
     }
 
     @Test
-    fun `une playlist que le journal a perdue de vue se relit une fois`() {
+    fun `une playlist sans liste se relit une fois, puis quand le catalogue bouge`() {
         val tetes = mapOf("b1" to 5L, "b2" to 9L)
         val perdue = ListeDuJournalEntity(2, pistes = null, vues = "")
 
         assertEquals(listOf(playlist), photo(mapOf(2L to perdue)).aRelire(tetes, 1).playlists)
-        assertTrue(photo(mapOf(2L to perdue.copy(jugee = true))).aRelire(tetes, 1).vide)
+        val relue = photo(mapOf(2L to perdue.copy(jugee = true)))
+        assertTrue(relue.aRelire(tetes, 1).vide)
+        assertTrue(
+            "Une bibliothèque dont rien n'est gardé n'y change rien",
+            relue.aRelire(tetes + ("b3" to 1L), 1).vide,
+        )
+        // Un titre dont le disque était démonté y est peut-être à présent.
+        assertEquals(listOf(playlist), relue.aRelire(tetes + ("b2" to 10L), 1).playlists)
     }
 
     @Test
@@ -118,9 +128,9 @@ class PlanDuSuiviTest {
 
     @Test
     fun `une tete plus basse que celle deja suivie dit le serveur restaure`() {
-        assertTrue(photo().aRecule(mapOf("b1" to 4L, "b2" to 9L)))
-        assertFalse(photo().aRecule(mapOf("b1" to 5L, "b2" to 10L)))
-        assertFalse("Une bibliothèque retirée n'en dit rien", photo().aRecule(mapOf("b1" to 5L)))
+        assertEquals(listOf(SuiviEntity(COMPTE, "b1", 4, 0)), photo().reculs(mapOf("b1" to 4L, "b2" to 9L)))
+        assertTrue(photo().reculs(mapOf("b1" to 5L, "b2" to 10L)).isEmpty())
+        assertTrue("Une bibliothèque retirée n'en dit rien", photo().reculs(mapOf("b1" to 5L)).isEmpty())
     }
 
     @Test

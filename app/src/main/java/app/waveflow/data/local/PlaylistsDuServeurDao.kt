@@ -53,6 +53,10 @@ interface PlaylistsDuServeurDao {
     @Query("SELECT * FROM pistes_des_playlists_du_serveur WHERE compte = :compte ORDER BY playlist_id, rang")
     suspend fun pistes(compte: String): List<PisteDePlaylistEntity>
 
+    /** Les titres de [playlist] tels que le serveur les a rendus, sans les écritures en attente. */
+    @Query("SELECT track_id FROM pistes_des_playlists_du_serveur WHERE compte = :compte AND playlist_id = :playlist")
+    suspend fun titresDe(compte: String, playlist: String): List<String>
+
     /** Les écritures de playlist de [compte], dans l'ordre où elles partiront. */
     @Query("SELECT * FROM ecritures_en_attente WHERE compte = :compte AND cible LIKE 'playlist:%' ORDER BY id")
     suspend fun ecritures(compte: String): List<EcritureEnAttenteEntity>

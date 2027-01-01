@@ -87,6 +87,30 @@ class HorsLigneDatabaseTest {
     // Ce que disent les relèves (HO4, HO32)
 
     @Test
+    fun `ce qu'un geste prend d'une playlist compte comme vu, si le serveur l'y a montre`() = runTest {
+        val dao = base().horsLigneDao()
+        dao.garder(playlist("p1"), listOf("t1", "t2", "t1"), "raw", montrees = setOf("t1", "t9"))
+        dao.garder(geste("a1"), listOf("t1"), "raw", montrees = setOf("t1"))
+        val suivie = dao.playlistsGardees(COMPTE).single().id
+
+        assertEquals(listOf(ListeDuJournalEntity(suivie, pistes = null, vues = "t1")), dao.listesDe(COMPTE))
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t3")))
+        assertEquals(ListeDuJournalEntity(suivie, "t3", "t1 t3", recue = 1), dao.liste(suivie))
+    }
+
+    @Test
+    fun `le bout du journal ne vaut que pour la liste d'avant lui, et pas pour une playlist en avance`() = runTest {
+        val dao = base().horsLigneDao()
+        listOf("p1", "p2").forEach { dao.garder(playlist(it), listOf("t1"), "raw") }
+        suspend fun auBout() = dao.playlistsGardees(COMPTE).filter { dao.liste(it.id)!!.auBout }.map { it.cibleId }
+
+        dao.noterLeBout(COMPTE, sauf = setOf("p2"))
+        assertEquals(listOf("p1"), auBout())
+        dao.noterLesListes(COMPTE, listOf("p1" to listOf("t1")))
+        assertEquals(emptyList<String>(), auBout())
+    }
+
+    @Test
     fun `une piste d'une playlist gardee n'est vue que par son journal`() = runTest {
         val dao = base().horsLigneDao()
         dao.garder(playlist("p1"), listOf("t1", "t2"), "raw")
@@ -98,7 +122,7 @@ class HorsLigneDatabaseTest {
         dao.noterLesListes(COMPTE, listOf("p1" to listOf("t4", "t4")))
 
         assertEquals(ListeDuJournalEntity(suivie, "t4 t4", "t2 t4"), dao.liste(suivie)?.copy(recue = 0))
-        assertEquals(null, dao.liste(dao.playlistsGardees("autre").single().id))
+        assertEquals(null, dao.liste(dao.playlistsGardees("autre").single().id)?.pistes)
     }
 
     @Test
@@ -185,6 +209,9 @@ class HorsLigneDatabaseTest {
             execSQL(
                 "INSERT INTO gestes (id, compte, sorte, cible_id, fait_le) VALUES (7, '$COMPTE', 'PLAYLIST', 'p1', 1)",
             )
+            execSQL(
+                "INSERT INTO gestes (id, compte, sorte, cible_id, fait_le) VALUES (8, '$COMPTE', 'PLAYLIST', 'p2', 1)",
+            )
             execSQL("INSERT INTO contenus_des_gestes (geste_id, position, piste_id) VALUES (7, 0, 't1')")
             execSQL("INSERT INTO listes_du_journal (geste_id, pistes, vues) VALUES (7, 't2', 't1 t2')")
             execSQL("INSERT INTO disparitions (compte, piste_id) VALUES ('$COMPTE', 't1')")
@@ -192,9 +219,10 @@ class HorsLigneDatabaseTest {
 
         val photo = base().horsLigneDao().photo(COMPTE)!!
 
-        assertEquals(listOf("p1" to false), photo.gestes.map { it.cibleId to it.introuvable })
+        assertEquals(listOf("p1" to false, "p2" to false), photo.gestes.map { it.cibleId to it.introuvable })
         assertEquals(mapOf(7L to listOf("t1")), photo.contenus)
-        assertEquals(mapOf(7L to ListeDuJournalEntity(7, "t2", "t2", jugee = false)), photo.listes)
+        val attendues = listOf(ListeDuJournalEntity(7, "t2", "t2"), ListeDuJournalEntity(8, pistes = null, vues = ""))
+        assertEquals(attendues, photo.listes.values.sortedBy { it.gesteId })
         assertEquals(listOf("t1" to false), photo.pistes.map { it.pisteId to it.introuvable })
         assertEquals(emptyMap<String, SuiviEntity>(), photo.suivis)
     }
