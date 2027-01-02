@@ -1018,8 +1018,8 @@ relève qui le rend.
   pour une bibliothèque nouvelle : il en retient la tête. Le suivant juge.
 - **Une playlist sans liste du journal se relit**, une fois après le geste, puis
   quand une bibliothèque déjà gardée bouge, ou au bout d'un jour, et à chaque relève
-  du catalogue si plus rien n'y est gardé : une requête par playlist. Le contenu que montrait l'écran a pu changer pendant que le geste se
-  confirmait.
+  du catalogue si plus rien n'y est gardé : une requête par playlist. Le contenu que
+  montrait l'écran a pu changer pendant que le geste se confirmait.
 - **Une piste absente que le serveur n'avait jamais montrée dans la playlist reste
   dans le geste** : titre retiré juste avant le geste, ou pendant un trou du journal.
 
