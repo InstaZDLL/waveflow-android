@@ -70,6 +70,7 @@ class TirerPourActualiserTest {
 
     private var gestes = 0
     private var etat by mutableStateOf(EtatDActualisation.REPOS)
+    private val octetsEnRoute = mutableStateOf(0L)
     private var possible by mutableStateOf(true)
 
     private fun poser(page: @Composable BoxScope.() -> Unit) {
@@ -122,7 +123,7 @@ class TirerPourActualiserTest {
             vue = vue,
             conditions = Conditions(),
             poids = null,
-            octetsEnRoute = mutableStateOf(0L),
+            octetsEnRoute = octetsEnRoute,
             pochette = { null },
             nowPlayingMediaId = null,
             actions = ActionsDeLaMusiqueGardee({}, {}, { _, _ -> }, { _, _ -> }, {}, {}, { _, _ -> }, {}, {}, {}, {}),
