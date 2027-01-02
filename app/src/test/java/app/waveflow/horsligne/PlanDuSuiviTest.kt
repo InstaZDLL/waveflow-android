@@ -111,6 +111,14 @@ class PlanDuSuiviTest {
     }
 
     @Test
+    fun `une playlist sans liste et vide de ses pistes se relit encore`() {
+        val relue = ListeDuJournalEntity(2, pistes = null, vues = "", jugee = true)
+        val vide = photo(listes = mapOf(2L to relue), contenus = mapOf(1L to listOf("t1", "t2")))
+
+        assertEquals(listOf(playlist), vide.aRelire(mapOf("b1" to 5L, "b2" to 9L), 1).playlists)
+    }
+
+    @Test
     fun `un album vide de ses pistes se redemande encore`() {
         val vide = photo(contenus = mapOf(2L to listOf("t3")))
 

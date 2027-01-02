@@ -3,6 +3,7 @@ package app.waveflow.horsligne
 import android.util.Log
 import app.waveflow.data.local.DepartDAlbumEntity
 import app.waveflow.data.local.EtatDePiste
+import app.waveflow.data.local.FicheGardee
 import app.waveflow.data.local.GesteEntity
 import app.waveflow.data.local.HorsLigneDao
 import app.waveflow.data.local.ListeDuJournalEntity
@@ -109,7 +110,8 @@ internal class Suivi(
         val playlists = plan.playlists.map { geste ->
             geste to if (plan.complet) relirePlaylist(photo, geste, plan.suivies, reponse) else null
         }
-        val albums = plan.albums.map { it to relireAlbum(photo, it, reponse) }
+        val fiches = photo.pistes.associate { it.pisteId to it.fiche }
+        val albums = plan.albums.map { it to relireAlbum(photo, fiches, it, reponse) }
         return ecrire(photo, plan, reponse, playlists, albums)
     }
 
@@ -186,12 +188,16 @@ internal class Suivi(
      * Les pistes de l'album dans l'ordre de sa page, si ses fiches ne suffisent
      * pas à dire que rien n'a bougé ; `null` sans elle.
      */
-    private suspend fun relireAlbum(photo: PhotoDesGestes, geste: GesteEntity, reponse: Reponse): List<String>? {
+    private suspend fun relireAlbum(
+        photo: PhotoDesGestes,
+        fiches: Map<String, FicheGardee?>,
+        geste: GesteEntity,
+        reponse: Reponse,
+    ): List<String>? {
         if (geste.cibleId !in reponse.albums) return null
         val contenu = photo.contenus[geste.id].orEmpty().distinct()
         val dedans = contenu.filter { reponse.titres[it]?.estDans(geste.cibleId) == true }
         val dehors = contenu.any { reponse.titres[it]?.estDans(geste.cibleId) == false }
-        val fiches = photo.pistes.associate { it.pisteId to it.fiche }
         val deplacees = dedans.any { piste ->
             val relue = reponse.titres.getValue(piste)
             fiches[piste]?.let { it.disque != relue.disque || it.numero != relue.numero } == true

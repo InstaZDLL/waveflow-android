@@ -150,7 +150,7 @@ class FauxServeurDeFichiers {
                     .put("song_count", pageDe(id).orEmpty().size),
             )
         }
-        val pistes = demande.getJSONArray("tracks")
+        val pistes = demande.optJSONArray("tracks") ?: JSONArray()
         relectures += List(pistes.length()) { pistes.getString(it) }
         val rendues = JSONArray()
         for (rang in 0 until pistes.length()) {

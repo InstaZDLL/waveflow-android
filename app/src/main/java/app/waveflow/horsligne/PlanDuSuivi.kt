@@ -110,8 +110,10 @@ private fun PhotoDesGestes.playlistsARelire(complet: Boolean, catalogueNeuf: Boo
         val derniere = liste.pistes?.enPistes()
         if (derniere == null) {
             // Sans liste, ce qui s'est ajouté ne se lit que dans la playlist (HO3). Le serveur n'y montre pas
-            // un titre dont le disque est démonté : elle se relit encore quand le catalogue bouge.
-            complet && (!liste.jugee || catalogueNeuf) && !geste.introuvable
+            // un titre dont le disque est démonté : elle se relit encore quand le catalogue bouge. Vide, aucun
+            // titre gardé ne dit plus que sa bibliothèque a bougé : elle se relit à chaque relève du catalogue.
+            val aRelire = !liste.jugee || catalogueNeuf || contenus[geste.id].isNullOrEmpty()
+            complet && aRelire && !geste.introuvable
         } else {
             (complet || !liste.jugee) && derniere != contenus[geste.id].orEmpty()
         }
