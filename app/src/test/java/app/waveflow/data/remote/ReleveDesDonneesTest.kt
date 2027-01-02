@@ -661,6 +661,10 @@ class ReleveDesDonneesTest {
             arrayOf(supprimee, changementDePlaylist()),
         )
         for (changements in pages) {
+            // Rien du cas d'avant ne doit passer pour le résultat de celui-ci.
+            dao.effacerLeCompte(compte)
+            musique.dits.clear()
+            assertTrue(base.playlistsDuServeurDao().lire(compte) { emptyList() }.playlists.isEmpty())
             dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
             repondre = { _, requete ->
                 when (requete.path) {
