@@ -591,7 +591,9 @@ class MoteurHorsLigne(
     private suspend fun faireLePassage(passage: PassageDuSuivi): Boolean {
         try {
             // Rien de gardé, ou pas lisible : rien ne se demande au serveur.
-            if (ouverture.value !is Ouverture.Prete) return true
+            if (ouverture.value !is Ouverture.Prete) {
+                return !inaccessible || session.designee()?.compte != passage.compte
+            }
             val issue = suivi.passer(passage.compte, passage.tetes)
             replanifier()
             if (issue == IssueDuPassage.A_REFAIRE) refaireLePassage(passage)

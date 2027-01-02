@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,6 +96,28 @@ internal class PassagesDuSuiviTest : BancHorsLigne() {
 
         attendre("la fin du second passage") { relectures.get() == 2 && attente.isCompleted }
         assertEquals("Le premier passage a répondu pour le second", false, finiTropTot.get())
+    }
+
+    @Test
+    fun `une musique gardee illisible n'a pas suivi, rien de garde n'a rien a suivre`() {
+        demarrer()
+        moteur.journalReleve(compte)
+        assertTrue("Rien de gardé", faire { moteur.suiviFini() })
+
+        garderLaPlaylist("t1")
+        // La base revient vide, et refuse qu'on la reconstruise.
+        redemarrer {
+            sur(baseDesFiches) {
+                execSQL("DELETE FROM gestes")
+                execSQL("DELETE FROM pistes_gardees")
+                execSQL("DELETE FROM marques")
+                execSQL("CREATE TRIGGER panne BEFORE INSERT ON pistes_gardees BEGIN SELECT RAISE(ABORT, 'coupé'); END")
+            }
+        }
+        attendre("la base refusée") { moteur.inaccessible }
+        moteur.journalReleve(compte)
+
+        assertFalse("Illisible", faire { moteur.suiviFini() })
     }
 
     @Test
