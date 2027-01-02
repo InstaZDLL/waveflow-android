@@ -34,14 +34,15 @@ pastille Serveur : **la bibliothèque unifiée est achevée**, #176 est fermée.
 Le lot 39 (#195) arrête les règles de l'écoute hors ligne, sans code, le
 lot 40 (#196) en pose le moteur, le lot 41 (#197) lit les copies gardées et
 saute ce qui manque sans réseau, le lot 42 (#198) télécharge en arrière-plan,
-et le lot 43 (#199) en donne les écrans. `main` = `70cb096`. Voir « La validation sur
+le lot 43 (#199) en donne les écrans, et le lot 44 (#200) fait suivre au
+téléphone les changements du serveur. `main` = `f8e3719`. Voir « La validation sur
 le Z Flip 8 ». La revue d'avant
 GitHub passe désormais par **Bitbucket**, et non plus par GitLab (voir « Le mode
 orchestration »).
 
 ## État du dépôt
 
-- `main` = `70cb096`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
+- `main` = `f8e3719`. **Les vagues 1 à 6 sont fusionnées en entier** (vague 4 :
   #104, #105, #106), **puis le prototype Sonic Editorial (#110), le lot M
   (#114), le lot 0 (#116), le lot 1 (#120), le lot 4 (#121), le lot 5 (#124),
   le lot 8 (#127), le lot 2 (#128), le lot 6 (#134), le lot 7 (#133), le
@@ -50,13 +51,13 @@ orchestration »).
   `gradle-all` (#143), puis les lots 14 (#149) et 13 (#151) de la vague 6, puis
   le lot 15, les avertissements de Kotlin 2.5.0 (#152), puis le lot 16,
   l'authentification sans redirection (#153), puis le lot 17, la piste en
-  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189), puis le lot 35, la copie du catalogue (#190, #191), puis le lot 36, le filtre et les listes mêlées (#192), puis le lot 37, la recherche commune (#193), puis le lot 38, la pastille Serveur réduite (#194), puis le lot 39, la note de l'écoute hors ligne (#195), puis le lot 40, son moteur (#196), puis le lot 41, la lecture sans réseau (#197), puis le lot 42, les téléchargements en arrière-plan (#198), puis le lot 43, les écrans de la musique gardée (#199). **Les six lots de la refonte v2 sont
+  cours d'écoute (#154), puis le lot 19, les radios du serveur (#159), puis le lot 18, la synchronisation des données personnelles (#163), puis le lot 20, les playlists du serveur (#167), puis le lot 21, les podcasts du serveur (#168), puis le lot 22, le lecteur (#172), puis le lot 23, les suites de la synchro (#173), puis le lot 24, les radios en HLS, dans la voiture et à la voix (#175), puis le lot 25, la conception de la bibliothèque unifiée (#178, documentation seule), puis le lot 27, la révision de la file de lecture (#179), puis trois bumps Dependabot (#180, #181), puis le lot 28, le transcodage en direct (#183), puis le lot 29, les tests de lecture (#184, tests seuls), puis le lot 30, Android Auto (#185), puis le lot 31, l'artiste et le titre à la voix (#186), puis le lot 32, la connexion par le navigateur (#187), puis le lot 33, la vérification de l'émetteur (#188), puis le lot 34, le tri commun (#189), puis le lot 35, la copie du catalogue (#190, #191), puis le lot 36, le filtre et les listes mêlées (#192), puis le lot 37, la recherche commune (#193), puis le lot 38, la pastille Serveur réduite (#194), puis le lot 39, la note de l'écoute hors ligne (#195), puis le lot 40, son moteur (#196), puis le lot 41, la lecture sans réseau (#197), puis le lot 42, les téléchargements en arrière-plan (#198), puis le lot 43, les écrans de la musique gardée (#199), puis le lot 44, son suivi (#200). **Les six lots de la refonte v2 sont
   livrés, et l'intégration de Sonic Editorial est achevée** : le prototype
   est retiré, et l'app n'a plus qu'un seul dessin.
-- **2732 tests verts** au dernier `checks.sh` complet du lot 43 (`c09fc12`, la
+- **2835 tests verts** au dernier `checks.sh` complet du lot 44 (`8b2b8d6`, la
   tête fusionnée). La copie du catalogue a sa propre base,
   `catalogue.db`, en version 1 ; la musique gardée aussi, `hors_ligne.db`, en
-  version 4, qui ne se recrée jamais. La base Room est en **version 6** (le lot 27
+  version 5, qui ne se recrée jamais. La base Room est en **version 6** (le lot 27
   ajoute `revisions_de_la_file`, migration 5→6). La CI
   (workflow `Build & test`) tourne en ~4 min. **Les tests sur la vraie chaîne
   Media3 dépassaient parfois leur délai sur les runners partagés** :
@@ -787,15 +788,31 @@ Voir `docs/hors-ligne.md`.
   bibliothèque retirée par le serveur (tests seuls).
 - **Écart avec HO35, accepté** : à la déconnexion, toutes les pistes du serveur
   quittent la file, pas seulement les suivantes ; celle qui joue va au bout.
-- **Une copie gardée ne suit pas encore** les ajouts ni les retraits : l'écran le
-  dit. C'est HL5, dont les listes et les disparitions sont déjà rangées
-  (`listes_du_journal`, `disparitions`).
-- **Limites connues** : deux gros albums gardés coup sur coup ne se comptent pas
-  l'un l'autre dans l'avertissement de place, car leurs tailles ne sont pas
-  encore lues (la limite, elle, tient) ; une session enregistrée illisible au
-  démarrage fait passer la musique de son compte pour celle d'un autre.
+- **Limites connues** : une session enregistrée illisible au démarrage fait
+  passer la musique de son compte pour celle d'un autre ; après un retour au
+  même compte pendant que son titre finit, la file ne repart vers le serveur
+  qu'au titre suivant.
 - Ses textes sont dans `strings.xml`, les premiers de l'application : un acquis
   pour les traductions.
+
+**Le lot 44 (HL5, fusionné le 02/01/2027 par #200)** : un album ou une playlist
+gardés suivent le serveur, ajouts, retraits et fichiers modifiés. C'est le
+premier lot qui efface sans geste. Voir « Ce que HL5 a construit » dans
+`docs/hors-ligne.md`.
+- **Validé sur le Z Flip 8 le 02/01**, avant la fusion, sur `8b2b8d6` et le vrai
+  serveur : ajout, retrait, titre tenu aussi par un album gardé, attente du
+  Wi-Fi, mode avion, playlist supprimée sur le serveur.
+- **Quand ça se relève** : un ajout à une playlist, dès le retour au premier
+  plan ; un retrait, seulement à la relève du catalogue (ouverture de
+  l'application, ou Bibliothèque affichée si la dernière a plus d'un quart
+  d'heure). Un départ d'album attend en plus un quart d'heure.
+- Un retrait suivi ne s'annonce pas : c'est voulu.
+- **Limites connues** : une piste purgée puis ramenée par une sauvegarde
+  restaurée peut, dans un cas rare, passer pour retirée ; une nouvelle copie qui
+  échoue pour de bon laisse l'ancienne, sans que l'écran le dise.
+- **Pas mesuré** : la durée d'un passage du suivi sur des milliers de titres.
+- **Lot 45, accepté le 02/01** : « tirer vers le bas pour actualiser » (playlists,
+  Bibliothèque, musique gardée). Aucun écran n'a ce geste.
 
 **À trancher** : le bouton « Précédent » de l'écran de lecture change toujours
 de piste, alors que celui du système revient au début (R13) ; une mise en page
@@ -804,8 +821,8 @@ propre au mode Flex.
 Ensuite, dans l'ordre retenu par le mainteneur le 27/12 : la bibliothèque
 unifiée d'abord (#176), car l'écoute hors ligne s'appuiera sur sa copie du
 catalogue. Elle est achevée.
-Viennent maintenant l'écoute hors ligne (E2 : HL1 à HL3b sont
-faits, HL5 ensuite), la minuterie de veille (fin de piste, fondu), la sélection multiple et les listes M3U, les dossiers et genres, puis
+Viennent maintenant l'écoute hors ligne (E2 : HL1 à HL3b et HL5
+sont faits ; restent HL4, HL6 et HL7), la minuterie de veille (fin de piste, fondu), la sélection multiple et les listes M3U, les dossiers et genres, puis
 les traductions.
 
 À côté : la validation sur appareil (#61), avec l'utilisateur, et F-Droid (#32).
