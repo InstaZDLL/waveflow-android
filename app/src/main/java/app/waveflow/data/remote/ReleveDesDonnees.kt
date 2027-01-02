@@ -330,34 +330,32 @@ class ReleveDesDonnees(
          * Les changements d'une page, dans son ordre : chaque playlist changée
          * relue sur le serveur (`docs/playlists-du-serveur.md`, PL5), une fois
          * par page même si elle y revient, et appliquée une fois, à sa première
-         * place : relue, elle porte déjà ses changements suivants. Un `404` la
-         * retire : elle n'est plus au compte. Toute autre erreur repart vers la
-         * relève.
+         * place : relue, elle porte déjà ses changements suivants, et une
+         * suppression que dit la page est passée. Un `404` la retire : elle
+         * n'est plus au compte. Toute autre erreur repart vers la relève.
          */
         private suspend fun changementsDe(lus: List<LectureDuJournal>): List<ChangementPerso> {
             val relues = mutableSetOf<String>()
-            return lus.mapNotNull { lu ->
+            val changements = lus.mapNotNull { lu ->
                 when (lu) {
                     is LectureDuJournal.Lu -> lu.changement
                     is LectureDuJournal.PlaylistARelire -> if (relues.add(lu.id)) relire(lu.id) else null
                     LectureDuJournal.Ignore, LectureDuJournal.Illisible -> null
                 }
             }
+            val presentes = changements.presentes()
+            return changements.filterNot { it is ChangementPerso.PlaylistSupprimee && it.id in presentes }
         }
 
+        /** Les playlists que le serveur vient de rendre. */
+        private fun List<ChangementPerso>.presentes(): Set<String> =
+            filterIsInstance<ChangementPerso.PlaylistRemplacee>().mapTo(mutableSetOf()) { it.recue.playlist.id }
+
         private suspend fun direLesPlaylists(changements: List<ChangementPerso>) {
-            // Relue, elle est là, même si la page la dit supprimée : la relecture vient après toute la page.
-            val presentes = mutableMapOf<String, Boolean>()
-            changements.forEach {
-                when (it) {
-                    is ChangementPerso.PlaylistRemplacee -> presentes[it.recue.playlist.id] = true
-                    is ChangementPerso.PlaylistSupprimee -> if (it.id !in presentes) presentes[it.id] = false
-                    else -> Unit
-                }
-            }
-            if (presentes.isEmpty()) return
-            val (la, parties) = presentes.keys.partition { presentes.getValue(it) }
-            musique.noterLesPlaylists(compte, la.toSet(), parties.toSet())
+            val presentes = changements.presentes()
+            val parties = changements.filterIsInstance<ChangementPerso.PlaylistSupprimee>().map { it.id }.toSet()
+            if (presentes.isEmpty() && parties.isEmpty()) return
+            musique.noterLesPlaylists(compte, presentes, parties)
         }
 
         private suspend fun relire(id: String): ChangementPerso =

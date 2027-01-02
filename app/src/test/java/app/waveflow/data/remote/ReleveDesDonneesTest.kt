@@ -651,23 +651,32 @@ class ReleveDesDonneesTest {
     /** La playlist se relit après toute la page : ce que le serveur rend alors l'emporte sur une suppression passée. */
     @Test
     fun `une playlist supprimee puis recreee dans une page reste presente`() = runTest {
+        val compte = compteDe("admin")
         val musique = FausseMusiqueGardee()
         val releve = releve(musique = musique)
-        dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compteDe("admin"), 3))
         val supprimee = """{"entity_type":"playlist","entity_id":"$PLAYLIST",""" +
             """"action":"delete","payload":{},"changed_at":2}"""
-        repondre = { _, requete ->
-            when (requete.path) {
-                "/api/v2/sync/changes?after=3&limit=500" ->
-                    json(page(suivant = 8, changementDePlaylist(), supprimee, changementDePlaylist()))
-                "/api/v2/playlists/$PLAYLIST" -> json(PLAYLIST_RELUE)
-                else -> null
+        val pages = listOf(
+            arrayOf(changementDePlaylist(), supprimee, changementDePlaylist()),
+            arrayOf(supprimee, changementDePlaylist()),
+        )
+        for (changements in pages) {
+            dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+            repondre = { _, requete ->
+                when (requete.path) {
+                    "/api/v2/sync/changes?after=3&limit=500" -> json(page(suivant = 8, *changements))
+                    "/api/v2/playlists/$PLAYLIST" -> json(PLAYLIST_RELUE)
+                    else -> null
+                }
             }
+
+            assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+            assertEquals("playlists [$PLAYLIST], sans []", musique.dits.last())
+            val lue = base.playlistsDuServeurDao().lire(compte) { emptyList() }
+            assertEquals("Route", lue.playlists.single().nom)
+            assertEquals(listOf(PISTE, ALBUM, PISTE), lue.pistes.sortedBy { it.rang }.map { it.trackId })
         }
-
-        assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
-
-        assertEquals("playlists [$PLAYLIST], sans []", musique.dits.last())
     }
 
     @Test
