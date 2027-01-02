@@ -577,7 +577,10 @@ class MoteurHorsLigne(
         // Lu avant les passages : une demande arrivée depuis a sa propre sonnerie.
         val jusqua = demandesDuSuivi.value
         val aboutis = passagesVoulus.getAndUpdate { emptyMap() }.values.map { faireLePassage(it) }
-        suiviFait.value = SuiviFait(jusqua, abouti = aboutis.all { it })
+        // Un tour sans passage suit celui qui a pris le sien : il en garde l'issue.
+        suiviFait.update { avant ->
+            SuiviFait(jusqua, abouti = if (aboutis.isEmpty()) avant.abouti else aboutis.all { it })
+        }
     }
 
     /**
