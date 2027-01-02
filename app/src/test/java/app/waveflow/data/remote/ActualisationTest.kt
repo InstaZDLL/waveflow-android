@@ -8,11 +8,13 @@ import app.waveflow.testing.FauxServeurDuCatalogue.Companion.json
 import app.waveflow.testing.TitreServi
 import app.waveflow.ui.actualisation.ActualisationViewModel
 import app.waveflow.ui.actualisation.EtatDActualisation
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.resetMain
@@ -137,6 +139,9 @@ internal class ActualisationTest : BancDuCatalogue() {
         return demandee
     }
 
+    /** Une réponse que le réseau coupe en route : avant elle, OkHttp referait la requête sans le dire. */
+    private fun coupee() = json("[" + " ".repeat(100_000)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+
     private suspend fun CountDownLatch.vue() =
         withContext(Dispatchers.IO) { assertTrue("Rien n'est demandé", await(30, TimeUnit.SECONDS)) }
 
@@ -175,7 +180,7 @@ internal class ActualisationTest : BancDuCatalogue() {
         demarrer()
         changerLeServeur()
         liaisons.value = ABSENTE
-        panne = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) }
+        panne = { coupee() }
 
         assertEquals(Bilan.SANS_RESEAU, actualisation.actualiser())
 
@@ -268,6 +273,23 @@ internal class ActualisationTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `une session fermee n'attend pas ce que l'ecran relit encore`() = eprouver {
+        demarrer()
+        val relit = CompletableDeferred<Unit>()
+        val geste = async(Dispatchers.Default) {
+            actualisation.actualiser {
+                relit.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        relit.await()
+
+        session.disconnect()
+
+        assertEquals(Bilan.AUTRE_SESSION, geste.await())
+    }
+
+    @Test
     fun `sans session, rien ne part`() = eprouver {
         demarrer()
         session.disconnect()
@@ -300,7 +322,7 @@ internal class ActualisationTest : BancDuCatalogue() {
     }
 
     @Test
-    fun `une demande faite pendant une estimation survit au reseau qui tombe`() = eprouver {
+    fun `une demande faite pendant une estimation survit au reseau qui change`() = eprouver {
         serveur.remplir(3)
         liaisons.value = FACTUREE
         releve.tournee()
@@ -310,8 +332,8 @@ internal class ActualisationTest : BancDuCatalogue() {
         panne = {
             if (releve.memoire.value.activite == ActiviteDuCatalogue.ESTIMATION && demande.compareAndSet(false, true)) {
                 geste = portee.async(Dispatchers.Unconfined) { releve.actualiser(session.designee()!!) }
-                liaisons.value = ABSENTE
-                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                liaisons.value = EtatDeLiaison(Liaison.FACTUREE, 3)
+                coupee()
             } else {
                 null
             }
@@ -321,7 +343,7 @@ internal class ActualisationTest : BancDuCatalogue() {
         releve.tournee()
 
         assertTrue("Le geste attendrait sans fin", geste.isCompleted)
-        assertEquals(IssueDuFlux.SANS_RESEAU, geste.await())
+        assertEquals(IssueDuFlux.FAITE, geste.await())
     }
 
     @Test
@@ -410,7 +432,7 @@ internal class ActualisationTest : BancDuCatalogue() {
         panne = {
             if ("libraries" in it && liaisons.value == LIBRE) {
                 liaisons.value = FACTUREE
-                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                coupee()
             } else {
                 null
             }
@@ -428,7 +450,7 @@ internal class ActualisationTest : BancDuCatalogue() {
         panne = {
             if ("sync/changes" in it && liaisons.value == LIBRE) {
                 liaisons.value = FACTUREE
-                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                coupee()
             } else {
                 null
             }
