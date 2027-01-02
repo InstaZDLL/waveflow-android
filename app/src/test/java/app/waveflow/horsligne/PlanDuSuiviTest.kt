@@ -169,6 +169,7 @@ class PlanDuSuiviTest {
         assertEquals(listOf("a", "x", "x", "b"), fusionner(listOf("a", "x", "x", "b"), listOf("a", "b"), emptySet()))
         val entreDeux = listOf("a", "x", "a", "y")
         assertEquals("Entre deux fois le même", entreDeux, fusionner(entreDeux, listOf("a", "a"), emptySet()))
+        assertEquals("Un doublon en moins", listOf("a", "x", "y"), fusionner(entreDeux, listOf("a"), emptySet()))
         assertEquals(emptyList<String>(), fusionner(listOf("x"), emptyList(), setOf("x")))
     }
 

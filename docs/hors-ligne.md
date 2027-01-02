@@ -224,8 +224,9 @@ avait déjà rendues dans cette playlist : sinon le premier retrait après
 - **sans écriture du téléphone en attente sur cette playlist**, ni encore à
   envoyer, ni reçue par le serveur sans être revenue par la relève. Une écriture
   quitte la file avec la première page qui relit sa playlist ; si la liste qui la
-  porte est dans une page suivante, c'est la condition précédente qui protège. Un titre que seul le téléphone avait mis dans la playlist ne compte
-  pas comme vu, même si son écriture est ensuite abandonnée.
+  porte est dans une page suivante, c'est la condition précédente qui protège. Un
+  titre que seul le téléphone avait mis dans la playlist ne compte pas comme vu,
+  même si son écriture est ensuite abandonnée.
 
 **L'ordre est la preuve.** L'identifiant d'une piste est tiré au hasard à sa
 création, et ne resert jamais (`src/storage/catalog/apply.rs` du serveur, dans
@@ -1005,8 +1006,9 @@ relève qui le rend.
   gardées ne coûtent rien quand rien n'a bougé. Un jour passé, tout se relit.
 - **Un départ d'album attend un quart d'heure** (HO4) : « la relève suivante »
   pouvait suivre de quelques secondes, au milieu du même scan du serveur.
-- **Un album se compare par son nombre de titres**, que le `lookup` donne, puis par
-  sa page s'il diffère. La copie du catalogue n'y sert pas.
+- **Un album se compare par son nombre de titres**, que le `lookup` donne, à celui
+  des titres gardés que le serveur y met encore. S'il diffère, sa page se relit : un
+  titre remplacé par un autre se voit donc aussi. La copie du catalogue n'y sert pas.
 - **Après le journal seul**, le suivi n'ajoute que ce qu'une nouvelle liste de
   playlist apporte. Il n'efface rien : sans les têtes du catalogue, rien ne dirait
   que le serveur vient d'être restauré. Cette relève part à l'ouverture de
@@ -1016,8 +1018,8 @@ relève qui le rend.
   pour une bibliothèque nouvelle : il en retient la tête. Le suivant juge.
 - **Une playlist sans liste du journal se relit**, une fois après le geste, puis
   quand une bibliothèque déjà gardée bouge, ou au bout d'un jour : une requête par
-  playlist. Le contenu que montrait
-  l'écran a pu changer pendant que le geste se confirmait.
+  playlist. Le contenu que montrait l'écran a pu changer pendant que le geste se
+  confirmait.
 - **Une piste absente que le serveur n'avait jamais montrée dans la playlist reste
   dans le geste** : titre retiré juste avant le geste, ou pendant un trou du journal.
 

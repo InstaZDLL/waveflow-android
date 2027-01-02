@@ -154,12 +154,19 @@ internal fun enLots(titres: Set<String>, albums: Map<String, Set<String>>): List
 internal fun fusionner(avant: List<String>, serveur: List<String>, parties: Set<String>): List<String> {
     val fusion = serveur.toMutableList()
     val rendues = serveur.toSet()
+    val placees = mutableSetOf<String>()
     var place = -1
     for (piste in avant) {
         if (piste in parties && piste !in rendues) continue
         if (piste in rendues) {
             val suite = fusion.subList(place + 1, fusion.size).indexOf(piste)
-            place = if (suite >= 0) place + 1 + suite else fusion.lastIndexOf(piste)
+            // Une fois de trop, elle ne ramène pas la suite derrière une place déjà passée.
+            val dejaPlacee = !placees.add(piste)
+            place = when {
+                suite >= 0 -> place + 1 + suite
+                dejaPlacee -> place
+                else -> fusion.lastIndexOf(piste)
+            }
         } else {
             fusion.add(++place, piste)
         }
