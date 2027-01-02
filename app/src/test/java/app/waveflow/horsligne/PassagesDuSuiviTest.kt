@@ -4,12 +4,14 @@ import app.waveflow.data.local.EtatDePiste
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Les passages que deux comptes demandent pendant qu'un autre se fait (HO3 de `docs/hors-ligne.md`). */
 @RunWith(RobolectricTestRunner::class)
@@ -67,17 +69,29 @@ internal class PassagesDuSuiviTest : BancHorsLigne() {
     }
 
     @Test
-    fun `un passage refuse n'emporte pas celui du compte suivant`() {
+    fun `un passage en panne n'emporte pas celui du compte suivant`() {
         garderSousDeuxComptes()
-
-        pendantLePassage {
-            changerDeCompteSurCeFil("bob")
-            // Alice n'est plus ouverte : sa relecture est refusée.
-            moteur.catalogueReleve(compte, mapOf("b1" to 3L))
-            moteur.catalogueReleve(autreCompte, mapOf("b1" to 1L))
+        val relectures = AtomicInteger()
+        serveur.avant = {
+            when (if (it.path!!.endsWith("/catalog/lookup")) relectures.incrementAndGet() else 0) {
+                1 -> {
+                    moteur.catalogueReleve(compte, mapOf("b1" to 3L))
+                    moteur.catalogueReleve(autreCompte, mapOf("b1" to 1L))
+                    null
+                }
+                // Le second passage d'alice, avant celui de bob : sa panne arrive une fois bob ouvert.
+                2 -> {
+                    changerDeCompteSurCeFil("bob")
+                    MockResponse().setResponseCode(503)
+                }
+                else -> null
+            }
         }
 
+        releverLeCatalogue(tete = 2)
+
         attendreLePassageDeBob()
+        assertEquals("Alice deux fois, puis bob", 3, relectures.get())
         assertTrue(pistes().none { it.introuvable })
     }
 
