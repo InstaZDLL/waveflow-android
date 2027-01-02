@@ -114,7 +114,7 @@ class MoteurHorsLigne(
     private val nouvelles = Channel<Nouvelle>(Channel.UNLIMITED)
     private val _activite = MutableStateFlow(Activite())
 
-    private val suivi = Suivi(serveur, horloge, playlists::ecritureEnAttente, ::ecrireLeSuivi)
+    private val suivi = Suivi(serveur, horloge, playlists, ::ecrireLeSuivi)
 
     /**
      * Les playlists gardées ou relues depuis que la relève du journal a

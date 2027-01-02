@@ -3,6 +3,7 @@ package app.waveflow.horsligne
 import app.waveflow.data.local.DepartDAlbumEntity
 import app.waveflow.data.local.ListeDuJournalEntity
 import app.waveflow.data.local.enPistes
+import app.waveflow.data.remote.PlaylistRelue
 import kotlin.time.Duration.Companion.minutes
 
 /** Ce que le suivi conclut d'une piste qui n'a plus l'air d'être dans son geste. */
@@ -37,8 +38,9 @@ internal sealed interface Indice {
      *
      * @property lue cette liste, telle qu'elle était avant le `lookup`.
      * @property enBase la même, relue à l'instant.
-     * @property relue les pistes de la playlist, redemandée au serveur après le
+     * @property relue la playlist, redemandée au serveur après le
      *   `lookup` ; `null` s'il ne l'a pas rendue, ou si on ne l'a pas demandée.
+     * @property connue voir [EtatDesPlaylists.dateConnue].
      * @property ecritureEnAttente une écriture du téléphone sur la playlist n'est
      *   pas encore revenue par la relève : elle peut y remettre la piste.
      * @property suivies voir [PlanDuSuivi.suivies].
@@ -46,10 +48,20 @@ internal sealed interface Indice {
     data class HorsDeLaListe(
         val lue: ListeDuJournalEntity?,
         val enBase: ListeDuJournalEntity?,
-        val relue: Set<String>?,
+        val relue: PlaylistRelue?,
+        val connue: Long?,
         val ecritureEnAttente: Boolean,
         val suivies: Set<String>,
-    ) : Indice
+    ) : Indice {
+        // Une fois pour toutes les pistes de la liste : elle peut en perdre des milliers.
+        val memeListe = enBase != null && enBase == lue
+        val derniere: Set<String>? = enBase?.pistes?.enPistes()?.toSet()
+        val vues: Set<String> = enBase?.vues.orEmpty().enPistes().toSet()
+        val titresRelus: Set<String>? = relue?.titres?.toSet()
+
+        /** Vrai si la playlist relue est au moins aussi récente que celle qu'on connaissait. */
+        val relueAJour = relue?.majLeMs != null && connue != null && relue.majLeMs >= connue
+    }
 
     /**
      * Sa fiche ne la met plus dans la page de l'album.
@@ -61,6 +73,8 @@ internal sealed interface Indice {
      * @property depart ce qu'une relève précédente en avait déjà dit.
      * @property prefereesEntieres les pistes que le geste garde entières, et que
      *   le serveur met dans cet album.
+     * @property relueLe l'heure d'avant les lectures : le délai sépare deux
+     *   réponses du serveur, pas deux écritures d'ici.
      */
     data class HorsDeLAlbum(
         val album: String,
@@ -68,7 +82,7 @@ internal sealed interface Indice {
         val page: Set<String>?,
         val depart: DepartDAlbumEntity?,
         val prefereesEntieres: Set<String>,
-        val maintenant: Long,
+        val relueLe: Long,
     ) : Indice
 }
 
@@ -95,17 +109,20 @@ internal fun preuveDuRetrait(constat: Constat): Verdict {
  * L'ordre est la preuve : montrée par le serveur, absente de la dernière liste
  * d'un journal lu jusqu'au bout, et encore rendue après elle, la piste n'a pas
  * été purgée. Un identifiant ne revient que d'une sauvegarde restaurée : la
- * playlist relue porte alors la piste, ou la tête de sa bibliothèque a reculé.
+ * playlist relue porte alors la piste, ou date d'avant ce qu'on en savait, ou la
+ * tête de sa bibliothèque a reculé.
  */
 private fun partieDeLaPlaylist(piste: String, rendue: FicheDuSuivi, indice: Indice.HorsDeLaListe): Verdict {
-    val liste = indice.enBase ?: return Verdict.RESTE
-    val derniere = liste.pistes?.enPistes()
-    val prouve = liste == indice.lue && liste.auBout && !indice.ecritureEnAttente &&
-        derniere != null && piste !in derniere &&
-        piste in liste.vues.enPistes() && rendue.bibliotheque in indice.suivies &&
-        indice.relue != null && piste !in indice.relue
+    val absente = indice.derniere != null && piste !in indice.derniere &&
+        indice.titresRelus != null && piste !in indice.titresRelus
+    val prouve = absente && piste in indice.vues &&
+        indice.memeListe && indice.enBase?.auBout == true && !indice.ecritureEnAttente &&
+        indice.relueAJour && rendue.bibliotheque in indice.suivies
     return if (prouve) Verdict.PARTIE else Verdict.RESTE
 }
+
+/** Vrai si elle est plus ancienne que [connue] : le serveur vient d'une sauvegarde restaurée. */
+internal fun PlaylistRelue.estAvant(connue: Long?): Boolean = majLeMs != null && connue != null && majLeMs < connue
 
 private fun partieDeLAlbum(piste: String, rendue: FicheDuSuivi, indice: Indice.HorsDeLAlbum): Verdict {
     // Un album réétiqueté disparaît avec son identifiant : ses pistes ne l'ont pas quitté (HO5).
@@ -114,7 +131,7 @@ private fun partieDeLAlbum(piste: String, rendue: FicheDuSuivi, indice: Indice.H
     return when {
         autre == null -> Verdict.RESTE
         autre != indice.album -> {
-            val depuis = indice.depart?.takeIf { it.album == autre }?.let { indice.maintenant - it.vueLeMs }
+            val depuis = indice.depart?.takeIf { it.album == autre }?.let { indice.relueLe - it.vueLeMs }
             // Un scan valide ses pistes par lots : entre deux, l'ancien album existe encore.
             if (depuis != null && depuis >= CONFIRMATION_MS) Verdict.PARTIE else Verdict.A_CONFIRMER
         }

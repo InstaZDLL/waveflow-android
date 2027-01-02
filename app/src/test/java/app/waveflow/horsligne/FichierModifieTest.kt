@@ -183,6 +183,8 @@ internal class FichierModifieTest : BancHorsLigne() {
                     "'${ancienne.empreinte}', ${ancienne.taille}, '${ancienne.cle}', 'GARDEE', 0, 'x', 1, 'b1')",
             )
         }
+        // Rien ne part : aucun téléchargement fini ne retire l'ancienne ligne à la place du démarrage.
+        droit.regle = { false }
         demarrer()
 
         attendre("la seule nouvelle") {

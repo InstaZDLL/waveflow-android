@@ -19,6 +19,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -113,6 +114,7 @@ class JournalDesPlaylistsGardeesTest {
         assertTrue("Pas encore envoyée", etat.ecritureEnAttente(compte, PLAYLIST))
         assertFalse("Une autre playlist", etat.ecritureEnAttente(compte, ALBUM))
         assertFalse("Un autre compte", etat.ecritureEnAttente("autre", PLAYLIST))
+        assertNull(etat.dateConnue(compte, PLAYLIST))
         assertEquals("L'écran la montre, le serveur non", emptySet<String>(), etat.montrees(compte, PLAYLIST))
 
         ecritures.marquerRemise(ecritures.toutes().single().id)
@@ -130,6 +132,7 @@ class JournalDesPlaylistsGardeesTest {
         assertEquals("Reçue par le serveur, pas encore relue", listOf(true, true), quandSaListeSeDit)
         assertFalse(etat.ecritureEnAttente(compte, PLAYLIST))
         assertTrue(PISTE in etat.montrees(compte, PLAYLIST))
+        assertEquals(5L, etat.dateConnue(compte, PLAYLIST))
     }
 
     private fun compteDe(username: String) = cleDuCompte(server.url("/").toString().trimEnd('/'), username)

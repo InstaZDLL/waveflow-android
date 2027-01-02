@@ -159,10 +159,17 @@ internal data class FichesEntieres(
 
 /** Les titres d'un album ou d'une playlist, dans leur ordre. */
 @Serializable
-private data class ContenuRecu(val id: String, val songs: List<TitreCite>)
+private data class ContenuRecu(
+    val id: String,
+    val songs: List<TitreCite>,
+    @SerialName("updated_at") val majLeMs: Long? = null,
+)
 
 @Serializable
 private data class TitreCite(val id: String)
+
+/** Les titres que le serveur montre d'une playlist, et la date qu'il en donne ([majLeMs]), s'il la dit. */
+internal data class PlaylistRelue(val titres: List<String>, val majLeMs: Long?)
 
 /** Une page d'une liste. [nombre] compte les lignes reçues, et avance l'`offset`. */
 internal data class PageDeListe(val fiches: FichesRecues, val nombre: Int, val poids: PoidsDePage)
@@ -262,18 +269,20 @@ internal class ClientDuCatalogue(http: ServerHttp) {
 
     /** Les titres que montre la page de l'album [id], dans son ordre ; `null` s'il n'est plus au compte. */
     suspend fun titresDeLAlbum(appel: AuthorizedCall, id: String, mesure: MesureDeRequete): List<String>? =
-        contenu(appel, "$ALBUMS/${segment(id)}", id, mesure)
+        contenu(appel, "$ALBUMS/${segment(id)}", id, mesure)?.titres()
 
     /** Les titres que le serveur montre de la playlist [id] ; `null` si elle n'est plus au compte. */
-    suspend fun titresDeLaPlaylist(appel: AuthorizedCall, id: String, mesure: MesureDeRequete): List<String>? =
-        contenu(appel, "$PLAYLISTS/${segment(id)}", id, mesure)
+    suspend fun playlist(appel: AuthorizedCall, id: String, mesure: MesureDeRequete): PlaylistRelue? =
+        contenu(appel, "$PLAYLISTS/${segment(id)}", id, mesure)?.let { PlaylistRelue(it.titres(), it.majLeMs) }
+
+    private fun ContenuRecu.titres(): List<String> = songs.map { it.id }
 
     private suspend fun contenu(
         appel: AuthorizedCall,
         chemin: String,
         id: String,
         mesure: MesureDeRequete,
-    ): List<String>? {
+    ): ContenuRecu? {
         val recu = try {
             lire(ContenuRecu.serializer(), obtenir(appel, chemin, mesure))
         } catch (refus: ServerException.Rejected) {
@@ -281,7 +290,7 @@ internal class ClientDuCatalogue(http: ServerHttp) {
             return null
         }
         if (recu.id != id) throw ServerException.Unexpected("Réponse illisible du serveur.")
-        return recu.songs.map { it.id }
+        return recu
     }
 
     private suspend fun relire(appel: AuthorizedCall, demande: FichesDemandees, mesure: MesureDeRequete): String =

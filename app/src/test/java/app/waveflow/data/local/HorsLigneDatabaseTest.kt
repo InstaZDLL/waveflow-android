@@ -188,12 +188,13 @@ class HorsLigneDatabaseTest {
     fun `une playlist disparue se dit, et sa mention part si elle revient`() = runTest {
         val dao = base().horsLigneDao()
         listOf("p1", "p2").forEach { dao.garder(playlist(it), listOf("t1"), "raw") }
-        dao.garder(playlist("p1", compte = "autre"), listOf("t1"), "raw")
+        listOf("p1", "p3").forEach { dao.garder(playlist(it, compte = "autre"), listOf("t1"), "raw") }
         suspend fun introuvables(compte: String = COMPTE) =
             dao.gestesDe(compte).filter { it.introuvable }.map { it.cibleId }
 
         dao.noterLesPlaylists(COMPTE, presentes = emptySet(), disparues = setOf("p1", "p9"))
         assertEquals(listOf("p1"), introuvables())
+        assertEquals(emptyList<String>(), introuvables("autre"))
         dao.noterLesPlaylists(COMPTE, presentes = setOf("p1"), disparues = emptySet())
         assertEquals(emptyList<String>(), introuvables())
 

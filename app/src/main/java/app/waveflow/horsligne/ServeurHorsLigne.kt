@@ -10,6 +10,7 @@ import app.waveflow.data.remote.FichesDemandees
 import app.waveflow.data.remote.HttpCatalogApi
 import app.waveflow.data.remote.Liaison
 import app.waveflow.data.remote.MesureDeRequete
+import app.waveflow.data.remote.PlaylistRelue
 import app.waveflow.data.remote.ServerException
 import app.waveflow.data.remote.ServerHttp
 import app.waveflow.data.remote.ServerSessionRepository
@@ -63,8 +64,8 @@ internal class ServeurHorsLigne(http: ServerHttp, private val session: ServerSes
         sousLeCompte(compte) { client.titresDeLAlbum(it, id, mesure()) }
 
     /** Les pistes que le serveur montre de la playlist [id] ; `null` si elle n'est plus au compte. */
-    suspend fun playlist(compte: String, id: String): List<String>? =
-        sousLeCompte(compte) { client.titresDeLaPlaylist(it, id, mesure()) }
+    suspend fun playlist(compte: String, id: String): PlaylistRelue? =
+        sousLeCompte(compte) { client.playlist(it, id, mesure()) }
 
     /**
      * L'adresse d'où lire l'original de [ligne], avec un ticket neuf.

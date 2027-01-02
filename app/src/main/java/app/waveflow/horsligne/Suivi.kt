@@ -10,6 +10,7 @@ import app.waveflow.data.local.PhotoDesGestes
 import app.waveflow.data.local.PisteGardeeEntity
 import app.waveflow.data.local.enPistes
 import app.waveflow.data.local.etatLu
+import app.waveflow.data.remote.PlaylistRelue
 import app.waveflow.model.StreamRendering
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -67,14 +68,14 @@ internal class AccesDuSuivi(
  * avant toute écriture ; interrompu entre deux gestes, il reprend à la relève
  * suivante.
  *
- * @param ecritureEnAttente voir [EtatDesPlaylists.ecritureEnAttente].
+ * @param etatDesPlaylists se lit sous le verrou du moteur.
  * @param sousLeVerrou fait une écriture si la session est relue et son compte
  *   toujours celui-là ; faux sinon, ou si la base l'a refusée.
  */
 internal class Suivi(
     private val serveur: ServeurHorsLigne,
     private val maintenant: () -> Long,
-    private val ecritureEnAttente: suspend (compte: String, playlist: String) -> Boolean,
+    private val etatDesPlaylists: EtatDesPlaylists,
     private val sousLeVerrou: suspend (compte: String, ecriture: suspend AccesDuSuivi.() -> Unit) -> Boolean,
 ) {
 
@@ -103,7 +104,8 @@ internal class Suivi(
         val plan = photo.aRelire(tetes, maintenant())
         if (!photographie || plan.vide) return false
 
-        val reponse = Reponse(plan.lots.map { serveur.relire(compte, it) })
+        val debut = maintenant()
+        val reponse = Reponse(debut, plan.lots.map { serveur.relire(compte, it) })
         val playlists = plan.playlists.map { geste ->
             geste to if (plan.complet) relirePlaylist(photo, geste, plan.suivies, reponse) else null
         }
@@ -116,7 +118,7 @@ internal class Suivi(
         photo: PhotoDesGestes,
         plan: PlanDuSuivi,
         reponse: Reponse,
-        playlists: List<Pair<GesteEntity, List<String>?>>,
+        playlists: List<Pair<GesteEntity, PlaylistRelue?>>,
         albums: List<Pair<GesteEntity, List<String>?>>,
     ): Boolean {
         val compte = photo.compte
@@ -149,8 +151,8 @@ internal class Suivi(
         }
     }
 
-    /** Toutes les réponses d'un passage. */
-    private class Reponse(val lots: List<LotRelu>) {
+    /** Toutes les réponses d'un passage, demandées après [debut]. */
+    private class Reponse(val debut: Long, val lots: List<LotRelu>) {
         val demandees: List<String> = lots.flatMap { it.demande.titres }
         val titres: Map<String, FicheDuSuivi> = buildMap { lots.forEach { putAll(it.titres) } }
 
@@ -171,7 +173,7 @@ internal class Suivi(
         geste: GesteEntity,
         suivies: Set<String>,
         reponse: Reponse,
-    ): List<String>? {
+    ): PlaylistRelue? {
         val liste = photo.listes.getValue(geste.id)
         val absentes = photo.contenus[geste.id].orEmpty().toSet() - liste.pistes.orEmpty().enPistes().toSet()
         val vues = liste.vues.enPistes().toSet()
@@ -210,11 +212,12 @@ internal class Suivi(
         lue: ListeDuJournalEntity?,
         suivies: Set<String>,
         reponse: Reponse,
-        relue: List<String>?,
+        relue: PlaylistRelue?,
     ): Boolean {
         val actuel = dao.geste(geste.id) ?: return true
         // Avant la liste : une écriture ne quitte la file qu'une fois notée celle qui la porte.
-        val enAttente = ecritureEnAttente(geste.compte, geste.cibleId)
+        val enAttente = etatDesPlaylists.ecritureEnAttente(geste.compte, geste.cibleId)
+        val connue = etatDesPlaylists.dateConnue(geste.compte, geste.cibleId)
         val enBase = dao.liste(geste.id)
         if (enBase == null || enBase != lue) return false
         val contenu = dao.contenuDe(geste.id)
@@ -224,15 +227,16 @@ internal class Suivi(
             // Relue faute de liste, elle dit ce qui s'ajoute, et ne prouve aucun retrait.
             // Ce qu'elle montre compte comme vu : une liste d'après peut le dire retiré.
             derniere == null -> if (relue != null) {
-                ajuster(actuel, contenu, relue, parties = emptySet(), reponse)
-                val vues = enBase.vues.enPistes().toSet() + relue
+                ajuster(actuel, contenu, relue.titres, parties = emptySet(), reponse)
+                val vues = enBase.vues.enPistes().toSet() + relue.titres
                 dao.rangerLaListe(enBase.copy(vues = vues.joinToString(" "), jugee = true))
                 relueEnAvance(geste.cibleId)
             }
-            // Elle porte une piste que sa dernière liste n'a plus : le journal a reculé (HO4).
-            relue != null && absentes.any { it in relue } -> dao.oublierCeQuOnAVu(geste.id)
+            // Elle porte une piste que sa dernière liste n'a plus, ou elle date d'avant : le serveur a reculé (HO4).
+            relue != null && (relue.estAvant(connue) || absentes.any { it in relue.titres }) ->
+                dao.oublierCeQuOnAVu(geste.id)
             else -> {
-                val indice = Indice.HorsDeLaListe(lue, enBase, relue?.toSet(), enAttente, suivies)
+                val indice = Indice.HorsDeLaListe(lue, enBase, relue, connue, enAttente, suivies)
                 appliquerLaListe(actuel, contenu, indice, reponse)
                 dao.rangerLaListe(enBase.copy(jugee = true))
             }
@@ -266,6 +270,7 @@ internal class Suivi(
         val instant = maintenant()
         val versions = contenu.any { reponse.titres[it]?.versionDe != null }
         val entieres = if (versions) entieres(actuel, contenu, reponse) else emptySet()
+        val dansLaPage = page?.toSet()
         val parties = mutableSetOf<String>()
         val departs = mutableListOf<DepartDAlbumEntity>()
         for (piste in contenu.toSet()) {
@@ -273,10 +278,10 @@ internal class Suivi(
             val indice = Indice.HorsDeLAlbum(
                 album = geste.cibleId,
                 albumRendu = reponse.ensemble(piste, geste.cibleId),
-                page = page?.toSet(),
+                page = dansLaPage,
                 depart = avant[piste],
                 prefereesEntieres = entieres,
-                maintenant = instant,
+                relueLe = reponse.debut,
             )
             when (preuveDuRetrait(Constat(piste, rendue, indice))) {
                 Verdict.RESTE -> Unit

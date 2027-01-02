@@ -149,16 +149,20 @@ internal fun enLots(titres: Set<String>, albums: Map<String, Set<String>>): List
 /**
  * Le contenu d'un geste après sa relecture : celui du serveur, dans son ordre,
  * et chaque piste de [avant] qui n'y est plus sans être [parties], derrière
- * celle qui la précédait.
+ * celle qui la précédait, à sa place si elle y est plusieurs fois.
  */
 internal fun fusionner(avant: List<String>, serveur: List<String>, parties: Set<String>): List<String> {
     val fusion = serveur.toMutableList()
     val rendues = serveur.toSet()
-    var precedente: String? = null
+    var place = -1
     for (piste in avant) {
         if (piste in parties && piste !in rendues) continue
-        if (piste !in rendues) fusion.add(fusion.lastIndexOf(precedente) + 1, piste)
-        precedente = piste
+        if (piste in rendues) {
+            val suite = fusion.subList(place + 1, fusion.size).indexOf(piste)
+            place = if (suite >= 0) place + 1 + suite else fusion.lastIndexOf(piste)
+        } else {
+            fusion.add(++place, piste)
+        }
     }
     return fusion
 }

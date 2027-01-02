@@ -139,7 +139,7 @@ class PlanDuSuiviTest {
         val lots = enLots(setOf("seule"), mapOf("grand" to grand, "petit" to setOf("p1"), "vide" to emptySet()))
 
         assertTrue(lots.all { it.titres.size <= 500 && it.albums.size <= 500 })
-        assertEquals(1_202, lots.sumOf { it.titres.size })
+        assertEquals((grand + "seule" + "p1").sorted(), lots.flatMap { it.titres }.sorted())
         assertTrue(lots.filter { lot -> lot.titres.any { it in grand } }.all { "grand" in it.albums })
         assertTrue(lots.single { "p1" in it.titres }.albums.contains("petit"))
         assertTrue(lots.any { "vide" in it.albums })
@@ -147,10 +147,13 @@ class PlanDuSuiviTest {
 
     @Test
     fun `mille deux cents albums d'un titre tiennent aussi dans les bornes`() {
-        val lots = enLots(emptySet(), List(1_200) { "a$it" to setOf("t$it") }.toMap())
+        val albums = List(1_200) { "a$it" to setOf("t$it") }.toMap()
+        val lots = enLots(emptySet(), albums)
 
         assertEquals(3, lots.size)
         assertTrue(lots.all { lot -> lot.albums.size == lot.titres.size && lot.albums.size <= 500 })
+        assertEquals(albums.keys.sorted(), lots.flatMap { it.albums }.sorted())
+        assertEquals(albums.values.flatten().sorted(), lots.flatMap { it.titres }.sorted())
     }
 
     @Test
@@ -164,6 +167,8 @@ class PlanDuSuiviTest {
         assertEquals(listOf("x", "a", "y", "b"), fusionner(listOf("x", "a", "y", "b"), listOf("a", "b"), emptySet()))
         assertEquals(listOf("a", "y", "b"), fusionner(listOf("x", "a", "y", "b"), listOf("a", "b"), setOf("x")))
         assertEquals(listOf("a", "x", "x", "b"), fusionner(listOf("a", "x", "x", "b"), listOf("a", "b"), emptySet()))
+        val entreDeux = listOf("a", "x", "a", "y")
+        assertEquals("Entre deux fois le même", entreDeux, fusionner(entreDeux, listOf("a", "a"), emptySet()))
         assertEquals(emptyList<String>(), fusionner(listOf("x"), emptyList(), setOf("x")))
     }
 

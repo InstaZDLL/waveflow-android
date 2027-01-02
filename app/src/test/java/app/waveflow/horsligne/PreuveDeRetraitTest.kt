@@ -3,6 +3,7 @@ package app.waveflow.horsligne
 import app.waveflow.data.local.DepartDAlbumEntity
 import app.waveflow.data.local.FicheGardee
 import app.waveflow.data.local.ListeDuJournalEntity
+import app.waveflow.data.remote.PlaylistRelue
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -15,7 +16,8 @@ class PreuveDeRetraitTest {
     private val horsDeLaListe = Indice.HorsDeLaListe(
         lue = liste,
         enBase = liste,
-        relue = setOf("t2"),
+        relue = PlaylistRelue(listOf("t2"), majLeMs = 5),
+        connue = 5,
         ecritureEnAttente = false,
         suivies = setOf("b1"),
     )
@@ -59,14 +61,26 @@ class PreuveDeRetraitTest {
 
     @Test
     fun `que la playlist relue porte encore, ou qui ne se relit pas, elle reste`() {
-        assertEquals(Verdict.RESTE, verdict(horsDeLaListe.copy(relue = setOf("t1", "t2"))))
+        assertEquals(Verdict.RESTE, verdict(horsDeLaListe.copy(relue = PlaylistRelue(listOf("t1", "t2"), 5))))
         assertEquals(Verdict.RESTE, verdict(horsDeLaListe.copy(relue = null)))
     }
 
     @Test
     fun `une playlist videe a bien perdu ses pistes`() {
         val videe = liste.copy(pistes = "")
-        assertEquals(Verdict.PARTIE, verdict(horsDeLaListe.copy(lue = videe, enBase = videe, relue = emptySet())))
+        assertEquals(
+            Verdict.PARTIE,
+            verdict(horsDeLaListe.copy(lue = videe, enBase = videe, relue = PlaylistRelue(emptyList(), 5))),
+        )
+    }
+
+    @Test
+    fun `une playlist relue plus ancienne que celle deja connue, ou sans date, ne prouve rien`() {
+        val relue = PlaylistRelue(listOf("t2"), majLeMs = 5)
+        assertEquals(Verdict.PARTIE, verdict(horsDeLaListe.copy(relue = relue.copy(majLeMs = 6))))
+        assertEquals("Une sauvegarde", Verdict.RESTE, verdict(horsDeLaListe.copy(relue = relue.copy(majLeMs = 4))))
+        assertEquals(Verdict.RESTE, verdict(horsDeLaListe.copy(relue = relue.copy(majLeMs = null))))
+        assertEquals(Verdict.RESTE, verdict(horsDeLaListe.copy(connue = null)))
     }
 
     @Test
@@ -95,7 +109,7 @@ class PreuveDeRetraitTest {
         page = setOf("t2"),
         depart = DepartDAlbumEntity(gesteId = 1, pisteId = "t1", vueLeMs = 0, album = "a2"),
         prefereesEntieres = emptySet(),
-        maintenant = CONFIRMATION_MS,
+        relueLe = CONFIRMATION_MS,
     )
 
     @Test
@@ -106,11 +120,11 @@ class PreuveDeRetraitTest {
     @Test
     fun `dans un autre album pour la premiere fois, ou depuis trop peu, elle attend`() {
         assertEquals(Verdict.A_CONFIRMER, verdict(horsDeLAlbum.copy(depart = null), ailleurs))
-        assertEquals(Verdict.A_CONFIRMER, verdict(horsDeLAlbum.copy(maintenant = CONFIRMATION_MS - 1), ailleurs))
+        assertEquals(Verdict.A_CONFIRMER, verdict(horsDeLAlbum.copy(relueLe = CONFIRMATION_MS - 1), ailleurs))
         assertEquals(
             "Une horloge qui recule",
             Verdict.A_CONFIRMER,
-            verdict(horsDeLAlbum.copy(maintenant = -1), ailleurs),
+            verdict(horsDeLAlbum.copy(relueLe = -1), ailleurs),
         )
         val troisieme = ailleurs.copy(albumId = "a3")
         assertEquals("Encore un autre album", Verdict.A_CONFIRMER, verdict(horsDeLAlbum, troisieme))

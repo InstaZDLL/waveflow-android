@@ -59,6 +59,10 @@ class FauxServeurDeFichiers {
     /** Les pistes de chaque playlist ; `404` pour les autres. */
     val playlists = ConcurrentHashMap<String, List<String>>()
 
+    /** La date que le serveur donne des playlists. */
+    @Volatile
+    var dateDesPlaylists = 1L
+
     /** Les pistes que chaque relecture a demandées. */
     val relectures: MutableList<List<String>> = Collections.synchronizedList(mutableListOf())
 
@@ -130,7 +134,8 @@ class FauxServeurDeFichiers {
     private fun contenu(chemin: String, pistes: List<String>?): MockResponse {
         if (pistes == null) return MockResponse().setResponseCode(404)
         val lignes = JSONArray(pistes.map { JSONObject().put("id", it) })
-        return json(JSONObject().put("id", chemin.substringAfter('/')).put("songs", lignes))
+        val corps = JSONObject().put("id", chemin.substringAfter('/')).put("songs", lignes)
+        return json(if (chemin.startsWith("playlists/")) corps.put("updated_at", dateDesPlaylists) else corps)
     }
 
     private fun relire(demande: JSONObject): MockResponse {

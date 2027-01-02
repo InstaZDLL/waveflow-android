@@ -223,8 +223,8 @@ avait déjà rendues dans cette playlist : sinon le premier retrait après
   coupée entre deux pages a peut-être laissé la liste où la piste est entrée ;
 - **sans écriture du téléphone en attente sur cette playlist**, ni encore à
   envoyer, ni reçue par le serveur sans être revenue par la relève. Une écriture
-  quitte la file avec la page qui porte son effet, après que la liste de cette page
-  est rangée. Un titre que seul le téléphone avait mis dans la playlist ne compte
+  quitte la file avec la première page qui relit sa playlist ; si la liste qui la
+  porte est dans une page suivante, c'est la condition précédente qui protège. Un titre que seul le téléphone avait mis dans la playlist ne compte
   pas comme vu, même si son écriture est ensuite abandonnée.
 
 **L'ordre est la preuve.** L'identifiant d'une piste est tiré au hasard à sa
@@ -239,9 +239,11 @@ autre identifiant.
 **Un identifiant ne revient que d'une sauvegarde du serveur restaurée.** Une
 piste purgée, donc sortie de la playlist, y revient alors, et le `lookup` la
 rend de nouveau : sans autre garde, elle passerait pour retirée. Le journal ne
-dit pas qu'il a reculé, il répond une page vide. Deux choses le montrent : la
-tête d'une bibliothèque plus basse que celle déjà suivie, et la playlist relue
-qui porte la piste que sa dernière liste n'a plus. Ce qu'on a vu repart alors à
+dit pas qu'il a reculé, il répond une page vide. Trois choses le montrent : la
+tête d'une bibliothèque plus basse que celle déjà suivie, la playlist relue qui
+porte la piste que sa dernière liste n'a plus, et la playlist relue dont
+l'`updated_at` est plus ancien que celui que la relève avait lu (le serveur
+l'avance à chaque changement, purge comprise). Ce qu'on a vu repart alors à
 zéro, comme après une liste illisible, un curseur expiré ou un instantané : il
 faut que le serveur montre de nouveau la piste, puis une liste sans elle. Une
 piste dont la bibliothèque n'a pas encore de tête retenue ne se juge pas : rien ne
@@ -984,7 +986,7 @@ manque, et la piste reste.
 | Le serveur la rend encore, dans un `lookup` entier | oui | oui | oui |
 | Ce que le serveur dit du contenu | la dernière liste du journal, lue **avant** ce `lookup`, ne la porte pas | l'ancien album est dans la **même** réponse, et sa page relue après ne la montre pas | de même |
 | Ce qu'on en avait vu | le serveur la montrait dans cette playlist : liste du journal, playlist relue, ou contenu du geste qu'il avait déjà rendu | le même autre album, dans une relève d'au moins un quart d'heure plus tôt | rien |
-| Ce qui contredirait | la playlist relue après ne la porte pas, la tête de sa bibliothèque était déjà retenue et n'a pas reculé, et aucune écriture du téléphone n'attend sur cette playlist | | la version préférée est gardée, entière sur le disque |
+| Ce qui contredirait | la playlist relue après ne la porte pas et n'est pas plus ancienne que celle déjà connue, la tête de sa bibliothèque était déjà retenue et n'a pas reculé, et aucune écriture du téléphone n'attend sur cette playlist | | la version préférée est gardée, entière sur le disque |
 | Au moment d'écrire | la même liste est toujours la dernière, et une relève partie après le geste a lu le journal jusqu'au bout | | |
 | Toujours | la session relue, le même compte, le même geste | de même | de même |
 
@@ -1013,7 +1015,8 @@ relève qui le rend.
 - **Le premier passage complet après un geste ne juge aucun retrait de playlist**
   pour une bibliothèque nouvelle : il en retient la tête. Le suivant juge.
 - **Une playlist sans liste du journal se relit**, une fois après le geste, puis
-  quand le catalogue bouge : une requête par playlist. Le contenu que montrait
+  quand une bibliothèque déjà gardée bouge, ou au bout d'un jour : une requête par
+  playlist. Le contenu que montrait
   l'écran a pu changer pendant que le geste se confirmait.
 - **Une piste absente que le serveur n'avait jamais montrée dans la playlist reste
   dans le geste** : titre retiré juste avant le geste, ou pendant un trou du journal.
@@ -1042,10 +1045,10 @@ suivie ; `disparitions` n'existe plus, l'ordre des lectures la remplace. Ce qu'u
 version 4 avait vu des playlists repart de la dernière liste reçue ; une playlist
 dont le journal n'avait rien dit se relit.
 
-**Une limite connue** : si le serveur est restauré et que ses têtes dépassent déjà
-les anciennes avant la relève, seule la playlist relue protège encore. Il faut pour
-cela que la sauvegarde date d'avant l'entrée du titre dans la playlist, et que le
-serveur ait depuis noté plus d'événements qu'il n'en avait perdu.
+**Une limite connue** : une piste purgée, puis ramenée par une sauvegarde d'avant
+son entrée dans la playlist, peut passer pour retirée. Il faut en plus que la
+playlist ait été modifiée depuis la restauration et avant la relève, et que les
+têtes du serveur aient déjà rejoint celles que le téléphone connaissait.
 
 **L'avertissement de place compte aussi les gestes d'avant** : les tailles pesées
 s'écrivent avec le geste. Une taille que le serveur n'a pas donnée à temps manque

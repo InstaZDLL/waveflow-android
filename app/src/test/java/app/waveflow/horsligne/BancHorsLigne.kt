@@ -195,15 +195,35 @@ internal abstract class BancHorsLigne {
     protected class PlaylistsDuTest : EtatDesPlaylists {
         val montrees = ConcurrentHashMap<String, Set<String>>()
 
+        /** Celle de p1, comme le faux serveur la donne. */
+        @Volatile
+        var date: Long? = 1
+
         @Volatile
         var enAttente = false
 
         override suspend fun montrees(compte: String, playlist: String) = montrees[playlist].orEmpty()
 
+        override suspend fun dateConnue(compte: String, playlist: String) = date
+
         override suspend fun ecritureEnAttente(compte: String, playlist: String) = enAttente
     }
 
     protected val playlists = PlaylistsDuTest()
+
+    protected fun garderLAlbum(vararg pistes: String) {
+        pistes.forEach { serveur.poser(it) }
+        demarrer()
+        garder(*pistes)
+        attendreGardees(*pistes)
+        releverLeCatalogue(tete = 1)
+        serveur.appels.clear()
+    }
+
+    protected fun toutesLa(vararg pistes: String) {
+        assertEquals(pistes.toSet(), pistes().map { it.pisteId }.toSet())
+        assertEquals(pistes.size, moteur.cache!!.keys.size)
+    }
 
     private var tete = 1L
 
