@@ -9,6 +9,7 @@ import app.waveflow.testing.TitreServi
 import app.waveflow.ui.actualisation.ActualisationViewModel
 import app.waveflow.ui.actualisation.EtatDActualisation
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -31,6 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -298,6 +300,31 @@ internal class ActualisationTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `une demande faite pendant une estimation survit au reseau qui tombe`() = eprouver {
+        serveur.remplir(3)
+        liaisons.value = FACTUREE
+        releve.tournee()
+        releve.releverMaintenant()
+        lateinit var geste: Deferred<IssueDuFlux>
+        val demande = AtomicBoolean()
+        panne = {
+            if (releve.memoire.value.activite == ActiviteDuCatalogue.ESTIMATION && demande.compareAndSet(false, true)) {
+                geste = portee.async(Dispatchers.Unconfined) { releve.actualiser(session.designee()!!) }
+                liaisons.value = ABSENTE
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            } else {
+                null
+            }
+        }
+        releve.tournee()
+
+        releve.tournee()
+
+        assertTrue("Le geste attendrait sans fin", geste.isCompleted)
+        assertEquals(IssueDuFlux.SANS_RESEAU, geste.await())
+    }
+
+    @Test
     fun `une releve deja en route ne vaut pas pour le geste, la suivante si`() = eprouver {
         demarrer()
         val demandee = retenir("sync/changes")
@@ -377,7 +404,7 @@ internal class ActualisationTest : BancDuCatalogue() {
     }
 
     @Test
-    fun `un reseau qui change pendant le geste ne le fait pas echouer`() = eprouver {
+    fun `un reseau qui change pendant le catalogue ne fait pas echouer le geste`() = eprouver {
         demarrer()
         changerLeServeur()
         panne = {
@@ -392,6 +419,24 @@ internal class ActualisationTest : BancDuCatalogue() {
         assertEquals(Bilan.FAIT, actualisation.actualiser())
 
         assertEquals(setOf("b1-t00001", "b1-t00002", "neuf"), titres())
+    }
+
+    @Test
+    fun `un journal coupe par un changement de reseau se relit sur le nouveau`() = eprouver {
+        demarrer()
+        changerLeServeur()
+        panne = {
+            if ("sync/changes" in it && liaisons.value == LIBRE) {
+                liaisons.value = FACTUREE
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            } else {
+                null
+            }
+        }
+
+        assertEquals(Bilan.FAIT, actualisation.actualiser())
+
+        assertEquals(setOf("b1-t00001", "neuf"), montrees())
     }
 
     private companion object {

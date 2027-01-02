@@ -68,7 +68,12 @@ class Actualisation(
     }
 
     private suspend fun relever(depart: SessionDesignee): Bilan {
-        val journal = donnees.relever()
+        val reseau = catalogue.liaison.value
+        var journal = donnees.relever()
+        // Coupé par un changement de réseau, et non par le serveur : il se relit sur le nouveau.
+        if (journal == ReleveDesDonnees.Issue.Injoignable && catalogue.liaison.value != reseau) {
+            journal = donnees.relever()
+        }
         // Le catalogue attendrait le même serveur muet une seconde fois.
         if (journal == ReleveDesDonnees.Issue.Injoignable) return sansReponse()
         val flux = catalogue.actualiser(depart)

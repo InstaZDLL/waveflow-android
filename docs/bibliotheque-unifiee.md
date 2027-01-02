@@ -782,12 +782,14 @@ geste demande les relèves qui existent déjà, sans rien y ajouter :
   complet en cours, qui peut durer des minutes : l'avis de U13 le dit, et le
   flux le suit. Il s'arrête aussitôt que la session se ferme ou change, sans
   rien dire d'un compte qu'on ne voit plus. Un serveur qui n'a pas répondu au
-  journal n'est pas redemandé pour le catalogue ;
+  journal n'est pas redemandé pour le catalogue, sauf si c'est le réseau qui a
+  changé en route ;
 - **un échec se dit** en passant : « Pas de réseau. », « Serveur
   injoignable. », « L'actualisation n'a pas abouti. » ;
 - un geste fait pendant une actualisation, d'où qu'elle soit partie, s'y fond ;
 - le lecteur d'écran a la même chose par l'action « Actualiser » du titre de la
-  page, et par le menu d'une playlist. Il entend le début et la fin.
+  page, par le menu d'une playlist, et par l'avis « Cette playlist n'est plus
+  là. » quand il remplace la page. Il entend le début et la fin.
 
 Sans session, et sous le filtre « Appareil », la page ne se tire pas : rien
 n'y vient du serveur, et l'appareil se suit déjà de lui-même.

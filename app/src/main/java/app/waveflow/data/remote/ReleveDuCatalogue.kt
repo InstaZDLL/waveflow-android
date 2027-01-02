@@ -311,8 +311,11 @@ class ReleveDuCatalogue internal constructor(
             noter {
                 when {
                     // La confirmation ne s'ouvre pas longtemps après l'appui.
-                    estimationAFaire ->
-                        it.estimee().copy(fluxVoulu = fluxAFaire, panne = enPanne(PanneDuCatalogue.SERVEUR))
+                    // Une relève par le flux demandée depuis reste voulue, avec ceux qui l'attendent.
+                    estimationAFaire -> it.estimee().copy(
+                        fluxVoulu = it.fluxVoulu || fluxAFaire,
+                        panne = enPanne(PanneDuCatalogue.SERVEUR),
+                    )
                     fluxAFaire -> it.copy(fluxVoulu = true)
                     else -> it
                 }.let { apres -> apres.copy(attentes = apres.attentes + reportees) }

@@ -143,4 +143,22 @@ internal class ActualisationDeLaMusiqueGardeeTest : BancHorsLigne() {
         assertEquals(Actualisation.Bilan.FAIT, faire { actualisation.actualiser() })
         assertEquals(listOf("t2", "t3"), contenu("p1"))
     }
+
+    @Test
+    fun `un suivi que le telephone refuse d'ecrire n'est pas une reussite`() {
+        garderLaPlaylist("t1", "t2")
+        brancher()
+        serveur.poser("t3")
+        serveur.playlists["p1"] = listOf("t2", "t3")
+        tete++
+        sur(baseDesFiches) {
+            execSQL("CREATE TRIGGER pleine BEFORE INSERT ON pistes_gardees BEGIN SELECT RAISE(ABORT, 'plein'); END")
+        }
+
+        assertEquals(Actualisation.Bilan.ECHEC, faire { actualisation.actualiser() })
+
+        sur(baseDesFiches) { execSQL("DROP TRIGGER pleine") }
+        assertEquals(Actualisation.Bilan.FAIT, faire { actualisation.actualiser() })
+        assertEquals(listOf("t2", "t3"), contenu("p1"))
+    }
 }

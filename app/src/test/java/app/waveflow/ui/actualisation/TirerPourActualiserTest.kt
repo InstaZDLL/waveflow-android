@@ -257,6 +257,17 @@ class TirerPourActualiserTest {
     }
 
     @Test
+    fun `une playlist partie porte l'action Actualiser sur son avis`() {
+        playlist(null)
+
+        val action = compose.onNodeWithText("plus là", substring = true).fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].single { it.label == "Actualiser" }
+        compose.runOnIdle { action.action() }
+
+        assertEquals(1, gestes)
+    }
+
+    @Test
     fun `une playlist partie mais gardee porte l'action Actualiser sur son titre`() {
         poser {
             CollectionGardeeScreen(

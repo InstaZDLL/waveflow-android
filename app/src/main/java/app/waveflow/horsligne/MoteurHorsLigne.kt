@@ -583,22 +583,22 @@ class MoteurHorsLigne(
     /**
      * Un passage refusé, ou en panne, laisse faire ceux des autres comptes.
      *
-     * @return faux s'il est tombé en panne.
+     * @return faux s'il est tombé en panne, ou n'a pas pu s'écrire, sous un compte toujours ouvert.
      */
     private suspend fun faireLePassage(passage: PassageDuSuivi): Boolean {
         try {
             // Rien de gardé, ou pas lisible : rien ne se demande au serveur.
             if (ouverture.value !is Ouverture.Prete) return true
-            val depasse = suivi.passer(passage.compte, passage.tetes)
+            val issue = suivi.passer(passage.compte, passage.tetes)
             replanifier()
-            if (depasse) refaireLePassage(passage)
-            return true
+            if (issue == IssueDuPassage.A_REFAIRE) refaireLePassage(passage)
+            return issue != IssueDuPassage.NON_ECRIT || session.designee()?.compte != passage.compte
         } catch (annule: CancellationException) {
             throw annule
         } catch (panne: Exception) {
             // La relève suivante recommence ; d'ici là, tout reste.
             Log.i(TAG, "Suivi sans suite : ${raisonDe(panne)}")
-            return false
+            return session.designee()?.compte != passage.compte
         } finally {
             passages.update { it + 1 }
         }

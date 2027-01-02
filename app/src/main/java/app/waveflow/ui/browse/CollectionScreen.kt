@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Song
+import app.waveflow.ui.actualisation.actualisable
 import app.waveflow.ui.components.ArtistPortrait
 import app.waveflow.ui.components.Artwork
 import app.waveflow.ui.components.EmptyState
@@ -234,7 +235,14 @@ internal fun CollectionPage(
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    EmptyState(notice.title, notice.detail, action = notice.action, horizontalPadding = gouttiere)
+                    // Sans titre de page ici, l'avis porte la voie du lecteur d'écran.
+                    EmptyState(
+                        notice.title,
+                        notice.detail,
+                        Modifier.actualisable(),
+                        action = notice.action,
+                        horizontalPadding = gouttiere,
+                    )
                 }
             }
             return@BoxWithConstraints

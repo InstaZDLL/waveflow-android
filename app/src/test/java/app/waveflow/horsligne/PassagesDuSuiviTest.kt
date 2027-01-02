@@ -121,6 +121,7 @@ internal class PassagesDuSuiviTest : BancHorsLigne() {
 
         attendreLePassageDeBob()
         assertEquals("Alice deux fois, puis bob", 3, relectures.get())
+        assertTrue("La panne d'un compte fermé ne se dit pas à un autre", faire { moteur.suiviFini() })
         assertTrue(pistes().none { it.introuvable })
     }
 

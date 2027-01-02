@@ -59,6 +59,17 @@ internal class AccesDuSuivi(
     val relueEnAvance: (playlist: String) -> Unit,
 )
 
+/** Comment finit un passage du suivi. */
+internal enum class IssueDuPassage {
+    FAIT,
+
+    /** Une liste plus récente est arrivée pendant ce temps : le passage est à refaire. */
+    A_REFAIRE,
+
+    /** Une écriture n'a pas pu se faire : ce qu'elle portait attend la relève suivante. */
+    NON_ECRIT,
+}
+
 /**
  * Le suivi de la musique gardée (HO3 à HO5, HO31 et HO33 de
  * `docs/hors-ligne.md`) : après une relève, ce qui s'est ajouté se télécharge,
@@ -84,11 +95,9 @@ internal class Suivi(
      * Un passage pour [compte].
      *
      * @param tetes voir [aRelire].
-     * @return vrai si une liste plus récente est arrivée pendant ce temps : le
-     *   passage est à refaire.
      * @throws Exception la panne de la lecture, sans l'adresse du serveur.
      */
-    suspend fun passer(compte: String, tetes: Map<String, Long>?): Boolean {
+    suspend fun passer(compte: String, tetes: Map<String, Long>?): IssueDuPassage {
         var lue: PhotoDesGestes? = null
         val photographie = sousLeVerrou(compte) {
             val photo = dao.photo(compte)
@@ -101,9 +110,10 @@ internal class Suivi(
                 dao.photo(compte)
             }
         }
-        val photo = lue ?: return false
-        val plan = photo.aRelire(tetes, maintenant())
-        if (!photographie || plan.vide) return false
+        if (!photographie) return IssueDuPassage.NON_ECRIT
+        val photo = lue
+        val plan = photo?.aRelire(tetes, maintenant())
+        if (plan == null || plan.vide) return IssueDuPassage.FAIT
 
         val debut = maintenant()
         val reponse = Reponse(debut, plan.lots.map { serveur.relire(compte, it) })
@@ -122,26 +132,35 @@ internal class Suivi(
         reponse: Reponse,
         playlists: List<Pair<GesteEntity, PlaylistRelue?>>,
         albums: List<Pair<GesteEntity, List<String>?>>,
-    ): Boolean {
+    ): IssueDuPassage {
         val compte = photo.compte
+        var ecrit = true
+        // Faux aussi tant qu'un fichier qui a changé se transfère encore : les têtes attendent.
         var complet = true
         var depassee = false
         for ((geste, relue) in playlists) {
             val ecrite = sousLeVerrou(compte) {
                 if (!suivrePlaylist(geste, photo.listes[geste.id], plan.suivies, reponse, relue)) depassee = true
             }
-            complet = ecrite && complet
+            ecrit = ecrite && ecrit
         }
         for ((geste, page) in albums) {
-            complet = sousLeVerrou(compte) { suivreAlbum(geste, reponse, page) } && complet
+            ecrit = sousLeVerrou(compte) { suivreAlbum(geste, reponse, page) } && ecrit
         }
         for (pistes in reponse.demandees.chunked(PAR_ECRITURE)) {
-            complet = sousLeVerrou(compte) {
+            ecrit = sousLeVerrou(compte) {
                 pistes.forEach { complet = suivrePiste(compte, it, reponse.titres[it]) && complet }
-            } && complet
+            } && ecrit
         }
-        if (complet && !depassee) retenirLesTetes(photo, plan)
-        return depassee
+        val issue = issueDe(depassee, ecrit)
+        if (issue == IssueDuPassage.FAIT && complet) retenirLesTetes(photo, plan)
+        return issue
+    }
+
+    private fun issueDe(depassee: Boolean, ecrit: Boolean) = when {
+        depassee -> IssueDuPassage.A_REFAIRE
+        ecrit -> IssueDuPassage.FAIT
+        else -> IssueDuPassage.NON_ECRIT
     }
 
     private suspend fun retenirLesTetes(photo: PhotoDesGestes, plan: PlanDuSuivi) {
