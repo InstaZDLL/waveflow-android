@@ -122,8 +122,8 @@ class MoteurHorsLigne(
      */
     private val enAvanceSurLeJournal: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    /** Le passage du suivi que les relèves demandent ; `null` quand il est pris. */
-    private val passageVoulu = MutableStateFlow<PassageDuSuivi?>(null)
+    /** Les passages du suivi que les relèves demandent, un par compte ; vide quand ils sont pris. */
+    private val passagesVoulus = MutableStateFlow<Map<String, PassageDuSuivi>>(emptyMap())
 
     /** Sonne à chaque passage voulu : le même, redemandé pendant qu'il se fait, se refait. */
     private val sonnetteDuSuivi = Channel<Unit>(Channel.CONFLATED)
@@ -213,7 +213,10 @@ class MoteurHorsLigne(
      * @property tetes celles de la dernière relève du catalogue ; `null` si seul
      *   le journal a été relevé.
      */
-    private data class PassageDuSuivi(val compte: String, val tetes: Map<String, Long>?)
+    private data class PassageDuSuivi(val compte: String, val tetes: Map<String, Long>?) {
+        /** Le même, avec les têtes de [ancien] s'il n'en a pas. */
+        fun completePar(ancien: PassageDuSuivi?) = copy(tetes = tetes ?: ancien?.tetes)
+    }
 
     /** Ce qui arrive au moteur du dehors, traité dans l'ordre par [tourner]. */
     private sealed interface Nouvelle {
@@ -537,30 +540,28 @@ class MoteurHorsLigne(
     override fun catalogueReleve(compte: String, tetes: Map<String, Long>) =
         vouloirUnPassage(PassageDuSuivi(compte, tetes))
 
-    /** Deux relèves rapprochées ne font qu'un passage, le plus complet des deux. */
+    /** Deux relèves rapprochées d'un compte ne font qu'un passage, le plus complet des deux. */
     private fun vouloirUnPassage(voulu: PassageDuSuivi) {
-        passageVoulu.update { deja ->
-            if (deja?.compte == voulu.compte) voulu.copy(tetes = voulu.tetes ?: deja.tetes) else voulu
-        }
+        passagesVoulus.update { it + (voulu.compte to voulu.completePar(it[voulu.compte])) }
         val _ = sonnetteDuSuivi.trySend(Unit)
     }
 
     /** Redemande [passage], sans prendre la place d'une relève arrivée depuis. */
     private fun refaireLePassage(passage: PassageDuSuivi) {
-        passageVoulu.update { deja ->
-            val tetes = passage.tetes.takeIf { deja?.compte == passage.compte }
-            deja?.copy(tetes = deja.tetes ?: tetes) ?: passage
-        }
+        passagesVoulus.update { it + (passage.compte to (it[passage.compte]?.completePar(passage) ?: passage)) }
         val _ = sonnetteDuSuivi.trySend(Unit)
     }
 
     /** Fait les passages du suivi, un à la fois, au fil des relèves (HO3). */
     private suspend fun suivre() = sonnetteDuSuivi.receiveAsFlow().collect {
-        val passage = passageVoulu.getAndUpdate { null }
-        // Rien de gardé, ou pas lisible : rien ne se demande au serveur.
-        if (passage == null) return@collect
+        passagesVoulus.getAndUpdate { emptyMap() }.values.forEach { faireLePassage(it) }
+    }
+
+    /** Un passage refusé, ou en panne, laisse faire ceux des autres comptes. */
+    private suspend fun faireLePassage(passage: PassageDuSuivi) {
         try {
-            if (ouverture.value !is Ouverture.Prete) return@collect
+            // Rien de gardé, ou pas lisible : rien ne se demande au serveur.
+            if (ouverture.value !is Ouverture.Prete) return
             val depasse = suivi.passer(passage.compte, passage.tetes)
             replanifier()
             if (depasse) refaireLePassage(passage)

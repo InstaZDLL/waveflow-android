@@ -211,6 +211,19 @@ internal abstract class BancHorsLigne {
 
     protected val playlists = PlaylistsDuTest()
 
+    /** Une playlist gardée, entière, que le journal a déjà montrée telle quelle. */
+    protected fun garderLaPlaylist(vararg pistes: String) {
+        pistes.forEach { serveur.poser(it) }
+        serveur.playlists["p1"] = pistes.toList()
+        demarrer()
+        garder(*pistes, sorte = SorteDeGeste.PLAYLIST, cible = "p1")
+        attendreGardees(*pistes)
+        releverLeJournal("p1", pistes.toList())
+        // La tête, retenue, dira une restauration : sans elle, aucun retrait ne se juge.
+        releverLeCatalogue()
+        serveur.appels.clear()
+    }
+
     protected fun garderLAlbum(vararg pistes: String) {
         pistes.forEach { serveur.poser(it) }
         demarrer()

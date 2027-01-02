@@ -21,19 +21,6 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 internal class SuiviDuMoteurTest : BancHorsLigne() {
 
-    /** Une playlist gardée, entière, que le journal a déjà montrée telle quelle. */
-    private fun garderLaPlaylist(vararg pistes: String) {
-        pistes.forEach { serveur.poser(it) }
-        serveur.playlists["p1"] = pistes.toList()
-        demarrer()
-        garder(*pistes, sorte = SorteDeGeste.PLAYLIST, cible = "p1")
-        attendreGardees(*pistes)
-        releverLeJournal("p1", pistes.toList())
-        // La tête, retenue, dira une restauration : sans elle, aucun retrait ne se juge.
-        releverLeCatalogue()
-        serveur.appels.clear()
-    }
-
     // Ce qui s'ajoute (HO3)
 
     @Test
