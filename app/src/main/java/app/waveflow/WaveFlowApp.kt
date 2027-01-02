@@ -23,6 +23,7 @@ import app.waveflow.data.lyrics.EmbeddedLyricsReader
 import app.waveflow.data.lyrics.LyricsRepository
 import app.waveflow.data.lyrics.SidecarLyricsReader
 import app.waveflow.data.preferencesStoreOf
+import app.waveflow.data.remote.Actualisation
 import app.waveflow.data.remote.ArtworkUrls
 import app.waveflow.data.remote.CatalogRepository
 import app.waveflow.data.remote.CatalogueDuServeur
@@ -336,6 +337,14 @@ class AppContainer(app: Application) {
         session = serverSessionRepository,
         releve = releveDuCatalogue,
         http = serverHttp,
+    )
+
+    /** « Tirer pour actualiser » : les deux relèves l'une après l'autre, puis le suivi de la musique gardée. */
+    val actualisation = Actualisation(
+        donnees = releveDesDonnees,
+        catalogue = releveDuCatalogue,
+        musique = moteurHorsLigne,
+        session = serverSessionRepository,
     )
 
     /** Le réseau du moment, tel que les écrans de la musique gardée le nomment. */

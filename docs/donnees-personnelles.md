@@ -267,7 +267,11 @@ est pas touchée.
 - au retour de l'application au premier plan ;
 - après une tournée de la file d'écritures qui a remis au moins une
   écriture (D19), même si la marque de la remise échoue ensuite ;
-- à l'ouverture de la page des favoris.
+- à l'ouverture de la page des favoris ;
+- quand on tire pour actualiser (U14 de `docs/bibliotheque-unifiee.md`). Le
+  geste attend la fin de la relève **qu'il demande** : si une autre tourne
+  déjà, elle a pu lire le journal trop tôt, et c'est la suivante qui compte
+  (D11).
 
 Pas de minuteur, ni en arrière-plan ni au premier plan, et pas de
 `WorkManager` : comme l'envoi des écoutes (N13), la relève vit dans la portée

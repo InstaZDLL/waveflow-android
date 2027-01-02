@@ -268,7 +268,8 @@ la lecture de cette page, dans la même transaction : elle les porte déjà,
 et la superposition ne les rejoue pas, même si la page suivante échoue.
 
 **PL14. Une playlist se modifie depuis sa page** : « Partager le lien » en
-bouton de sa barre, « Renommer » et « Supprimer » dans son menu ; « Monter »,
+bouton de sa barre, « Renommer » et « Supprimer » dans son menu, à côté
+d'« Actualiser » (U14 de `docs/bibliotheque-unifiee.md`) ; « Monter »,
 « Descendre » et « Retirer de la playlist » dans le menu ⋮ de chaque titre,
 et « Monter », « Descendre » en actions d'accessibilité. **Pas de
 glisser-déposer** dans ce lot : la poignée de la page locale suit un titre
@@ -290,7 +291,8 @@ section « Sur le serveur », vide.
 ### Les playlists intelligentes
 
 **PL17. Les playlists intelligentes se lisent et se jouent, sans se
-modifier.** La liste se relit à chaque ouverture de la vue Playlists, en
+modifier.** La liste se relit à chaque ouverture de la vue Playlists, et
+quand on la tire pour actualiser, une fois le serveur lu sans échec, en
 mémoire, sans Room : elles ne sont pas dans le journal. Leur page demande
 `GET /smart-playlists/{id}` à chaque ouverture, qui l'évalue, et montre ses
 titres (1 000 au plus) avec Lire et Aléatoire. Hors ligne, ou sur un `503`,
@@ -336,7 +338,7 @@ partage ne se garde sur le téléphone.
 ### La file
 
 **PL22. La file laissée ailleurs se lit à la demande.** À chaque ouverture de
-la vue Playlists, `GET /api/v2/queue` ; une file non vide se montre en tête
+la vue Playlists, et quand on la tire pour actualiser, `GET /api/v2/queue` ; une file non vide se montre en tête
 de la section : « File laissée sur {client} », avec son nombre de titres.
 Sans file, ou vide, rien ne se montre ; en échec, rien non plus (la vue ne
 dépend pas d'elle). Pendant la lecture, la file d'avant ne se propose plus :

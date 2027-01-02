@@ -747,7 +747,8 @@ Q8) :
   grand catalogue ;
 - **une relève par le flux d'événements** part **sur tout réseau** : à
   l'ouverture d'une session, à l'ouverture de la Bibliothèque si la
-  dernière relève date de plus de **quinze minutes**, et sur « Réessayer ».
+  dernière relève date de plus de **quinze minutes**, sur « Réessayer », et
+  quand on tire pour actualiser.
   Quinze minutes est une valeur de départ, que la décision Q4 n'a pas
   discutée, à revoir à l'usage. La raison : le catalogue d'un serveur change
   peu, et une relève sans changement ne coûte que la liste des
@@ -763,6 +764,35 @@ la relève par le flux sinon. Un relevé complet n'attend donc jamais un
 réseau qu'il a déjà. Un relevé lancé à la main (plus bas) garde son
 accord : « Réessayer » le relance sur le réseau du moment, quel qu'il soit,
 dans son plafond.
+
+**Tirer pour actualiser.** La Bibliothèque, la liste des playlists, la page
+d'une playlist du serveur et « Musique gardée » se tirent vers le bas. Le
+geste demande les relèves qui existent déjà, sans rien y ajouter :
+
+- **d'abord le journal** (D10 de `docs/donnees-personnelles.md`), **puis le
+  flux d'événements**, sans attendre les quinze minutes. Dans cet ordre, un
+  titre retiré d'une playlist gardée se juge au premier geste (HO4 de
+  `docs/hors-ligne.md`) ; dans l'autre, il en faudrait deux. Le geste ne prouve
+  rien lui-même, et ne raccourcit aucun délai : un départ d'album attend
+  toujours son quart d'heure ;
+- **jamais de relevé complet de plus** : ni estimation, ni accord, ni
+  « Réessayer ». Sur un réseau facturé, un relevé complet attend toujours ;
+- **l'indicateur tourne jusqu'à la fin** de ces deux relèves et du passage du
+  suivi, réussis ou non. Il n'attend ni les téléchargements, ni un relevé
+  complet en cours, qui peut durer des minutes : l'avis de U13 le dit, et le
+  flux le suit. Il s'arrête aussitôt que la session se ferme ou change, sans
+  rien dire d'un compte qu'on ne voit plus. Un serveur qui n'a pas répondu au
+  journal n'est pas redemandé pour le catalogue, sauf si c'est le réseau qui a
+  changé en route ;
+- **un échec se dit** en passant : « Pas de réseau. », « Serveur
+  injoignable. », « L'actualisation n'a pas abouti. » ;
+- un geste fait pendant une actualisation, d'où qu'elle soit partie, s'y fond ;
+- le lecteur d'écran a la même chose par l'action « Actualiser » du titre de la
+  page, par le menu d'une playlist, et par l'avis « Cette playlist n'est plus
+  là. » quand il remplace la page. Il entend le début et la fin.
+
+Sans session, et sous le filtre « Appareil », la page ne se tire pas : rien
+n'y vient du serveur, et l'appareil se suit déjà de lui-même.
 
 Une seule relève à la fois, comme D11. Un relevé complet qui attend son
 réseau n'est pas en cours : il n'empêche pas les relèves par le flux des

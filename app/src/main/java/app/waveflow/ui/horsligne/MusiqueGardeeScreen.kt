@@ -62,6 +62,7 @@ import app.waveflow.horsligne.Poids
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.mediaId
+import app.waveflow.ui.actualisation.actualisable
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.RowAction
 import app.waveflow.ui.components.SectionTitle
@@ -238,7 +239,9 @@ private fun Entete() {
             stringResource(R.string.hl_titre_de_la_page),
             style = MaterialTheme.typography.displaySmall,
             color = WaveFlowTheme.colors.ink,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier
+                .semantics { heading() }
+                .actualisable(),
         )
         Text(
             stringResource(R.string.hl_distincte),

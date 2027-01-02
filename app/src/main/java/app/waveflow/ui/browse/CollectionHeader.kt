@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.waveflow.ui.actualisation.actualisable
 import app.waveflow.ui.components.PrimaryPill
 import app.waveflow.ui.components.SonicPill
 import app.waveflow.ui.player.POOL_ALPHA
@@ -130,7 +131,9 @@ private fun HeaderText(content: HeaderContent, modifier: Modifier = Modifier) {
                 color = colors.ink,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
+                modifier = Modifier
+                    .semantics { heading() }
+                    .actualisable(),
             )
         }
         content.subtitle?.let {

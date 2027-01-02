@@ -3,15 +3,21 @@ package app.waveflow.horsligne
 import app.waveflow.data.local.EtatDePiste
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** Les passages que deux comptes demandent pendant qu'un autre se fait (HO3 de `docs/hors-ligne.md`). */
 @RunWith(RobolectricTestRunner::class)
@@ -69,6 +75,52 @@ internal class PassagesDuSuiviTest : BancHorsLigne() {
     }
 
     @Test
+    fun `attendre le suivi, c'est attendre aussi le passage demande entre-temps`() {
+        garderLaPlaylist("t1", "t2")
+        val portee = CoroutineScope(Dispatchers.Unconfined)
+        val relectures = AtomicInteger()
+        val finiTropTot = AtomicReference<Boolean>()
+        lateinit var attente: Deferred<Boolean>
+        serveur.avant = {
+            when (if (it.path!!.endsWith("/catalog/lookup")) relectures.incrementAndGet() else 0) {
+                1 -> {
+                    attente = portee.async { moteur.suiviFini() }
+                    moteur.catalogueReleve(compte, mapOf("b1" to 3L))
+                }
+                2 -> finiTropTot.set(attente.isCompleted)
+            }
+            null
+        }
+
+        releverLeCatalogue(tete = 2)
+
+        attendre("la fin du second passage") { relectures.get() == 2 && attente.isCompleted }
+        assertEquals("Le premier passage a répondu pour le second", false, finiTropTot.get())
+    }
+
+    @Test
+    fun `une musique gardee illisible n'a pas suivi, rien de garde n'a rien a suivre`() {
+        demarrer()
+        moteur.journalReleve(compte)
+        assertTrue("Rien de gardé", faire { moteur.suiviFini() })
+
+        garderLaPlaylist("t1")
+        // La base revient vide, et refuse qu'on la reconstruise.
+        redemarrer {
+            sur(baseDesFiches) {
+                execSQL("DELETE FROM gestes")
+                execSQL("DELETE FROM pistes_gardees")
+                execSQL("DELETE FROM marques")
+                execSQL("CREATE TRIGGER panne BEFORE INSERT ON pistes_gardees BEGIN SELECT RAISE(ABORT, 'coupé'); END")
+            }
+        }
+        attendre("la base refusée") { moteur.inaccessible }
+        moteur.journalReleve(compte)
+
+        assertFalse("Illisible", faire { moteur.suiviFini() })
+    }
+
+    @Test
     fun `un passage en panne n'emporte pas celui du compte suivant`() {
         garderSousDeuxComptes()
         val relectures = AtomicInteger()
@@ -92,6 +144,7 @@ internal class PassagesDuSuiviTest : BancHorsLigne() {
 
         attendreLePassageDeBob()
         assertEquals("Alice deux fois, puis bob", 3, relectures.get())
+        assertTrue("La panne d'un compte fermé ne se dit pas à un autre", faire { moteur.suiviFini() })
         assertTrue(pistes().none { it.introuvable })
     }
 

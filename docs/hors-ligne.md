@@ -166,7 +166,8 @@ ne la demande.
 **HO3. Un album ou une playlist gardés suivent leur contenu.** (Q2) Une piste
 ajoutée se télécharge ; une piste retirée s'efface si rien d'autre ne la
 demande. Le suivi se fait après les relèves qui existent déjà : un ajout fait
-pendant que l'application est fermée arrive à la relève suivante. Après une
+pendant que l'application est fermée arrive à la relève suivante, ou quand on tire
+pour actualiser (U14 de `docs/bibliotheque-unifiee.md`). Après une
 relève du catalogue, les pistes et les albums gardés passent aussi par
 `catalog/lookup`, par 500. Une bibliothèque dont la tête n'a pas bougé depuis
 n'a rien de neuf : ses pistes ne se redemandent qu'au bout d'un jour, sauf ce
