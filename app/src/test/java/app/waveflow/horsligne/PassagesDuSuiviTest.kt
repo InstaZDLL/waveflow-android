@@ -3,6 +3,10 @@ package app.waveflow.horsligne
 import app.waveflow.data.local.EtatDePiste
 import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.local.etatLu
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
@@ -12,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** Les passages que deux comptes demandent pendant qu'un autre se fait (HO3 de `docs/hors-ligne.md`). */
 @RunWith(RobolectricTestRunner::class)
@@ -66,6 +71,30 @@ internal class PassagesDuSuiviTest : BancHorsLigne() {
 
         attendre("les deux passages") { moteur.passages.value >= avant + 2 }
         assertEquals("Le second relit le catalogue", 2, serveur.appels.count { it.startsWith("lookup") })
+    }
+
+    @Test
+    fun `attendre le suivi, c'est attendre aussi le passage demande entre-temps`() {
+        garderLaPlaylist("t1", "t2")
+        val portee = CoroutineScope(Dispatchers.Unconfined)
+        val relectures = AtomicInteger()
+        val finiTropTot = AtomicReference<Boolean>()
+        lateinit var attente: Deferred<Boolean>
+        serveur.avant = {
+            when (if (it.path!!.endsWith("/catalog/lookup")) relectures.incrementAndGet() else 0) {
+                1 -> {
+                    attente = portee.async { moteur.suiviFini() }
+                    moteur.catalogueReleve(compte, mapOf("b1" to 3L))
+                }
+                2 -> finiTropTot.set(attente.isCompleted)
+            }
+            null
+        }
+
+        releverLeCatalogue(tete = 2)
+
+        attendre("la fin du second passage") { relectures.get() == 2 && attente.isCompleted }
+        assertEquals("Le premier passage a répondu pour le second", false, finiTropTot.get())
     }
 
     @Test

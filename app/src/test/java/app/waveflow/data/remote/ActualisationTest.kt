@@ -286,6 +286,36 @@ internal class ActualisationTest : BancDuCatalogue() {
         assertEquals(IssueDuFlux.AUTRE_SESSION, releve.actualiser(avant))
     }
 
+    @Test
+    fun `une demande pas encore prise finit avec la session qui la portait`() = eprouver {
+        // Sans boucle : rien d'autre que le changement de session ne peut répondre.
+        val geste = async(Dispatchers.Unconfined) { releve.actualiser(session.designee()!!) }
+        assertFalse(geste.isCompleted)
+
+        rouvrir()
+
+        assertEquals(IssueDuFlux.AUTRE_SESSION, geste.await())
+    }
+
+    @Test
+    fun `une releve deja en route ne vaut pas pour le geste, la suivante si`() = eprouver {
+        demarrer()
+        val demandee = retenir("sync/changes")
+        donnees.reveiller()
+        demandee.vue()
+        val geste = async(Dispatchers.Unconfined) { donnees.relever() }
+        var finiTropTot: Boolean? = null
+        panne = {
+            if ("sync/changes" in it) finiTropTot = geste.isCompleted
+            null
+        }
+        barrieres.forEach(CountDownLatch::countDown)
+
+        assertEquals(ReleveDesDonnees.Issue.AJour, geste.await())
+
+        assertEquals("La première relève a répondu au geste", false, finiTropTot)
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `dix gestes ne font qu'une releve de chaque`() = eprouver {
