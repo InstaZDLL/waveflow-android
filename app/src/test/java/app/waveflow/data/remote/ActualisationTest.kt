@@ -290,6 +290,13 @@ internal class ActualisationTest : BancDuCatalogue() {
     }
 
     @Test
+    fun `une session fermee a l'instant ou le geste finit ne dit rien d'elle`() = eprouver {
+        demarrer()
+
+        assertEquals(Bilan.AUTRE_SESSION, actualisation.actualiser { session.disconnect() })
+    }
+
+    @Test
     fun `sans session, rien ne part`() = eprouver {
         demarrer()
         session.disconnect()
