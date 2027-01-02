@@ -7,12 +7,16 @@ import app.waveflow.data.local.DonneesPersoDao
 import app.waveflow.data.local.FicheEntity
 import app.waveflow.model.ServerSession
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,6 +53,9 @@ class ReleveDesDonnees(
     /** Ce qui relance une relève (D10). Un seul réveil en attente suffit. */
     private val reveil = Channel<Unit>(Channel.CONFLATED)
 
+    /** Ceux qui attendent la fin d'une relève pas encore commencée ([relever]). */
+    private val attentes = MutableStateFlow<List<CompletableDeferred<Issue>>>(emptyList())
+
     /**
      * Sérialise ce qui écrit la projection : une page de la relève, et
      * l'effacement d'un compte. Sous ce verrou, [effacements] dit si un
@@ -69,11 +76,29 @@ class ReleveDesDonnees(
 
         /** La relève n'a pas abouti ; elle reprendra au réveil suivant (D11). */
         Echec,
+
+        /** De même, parce que le serveur n'a pas répondu. */
+        Injoignable,
     }
 
     /** Relance une relève (D10). */
     fun reveiller() {
         reveil.trySend(Unit)
+    }
+
+    /**
+     * Relance une relève (D10), et en attend la fin. Celle qui tourne déjà a pu
+     * lire le journal trop tôt : c'est la suivante qui compte (D11).
+     */
+    suspend fun relever(): Issue {
+        val attente = CompletableDeferred<Issue>()
+        attentes.update { it + attente }
+        reveiller()
+        return try {
+            attente.await()
+        } finally {
+            attentes.update { it - attente }
+        }
     }
 
     /**
@@ -94,7 +119,10 @@ class ReleveDesDonnees(
             }
             while (true) {
                 reveil.receive()
-                releveGardee()
+                // Prises avant la relève : qui arrive pendant elle attend la suivante.
+                val prises = attentes.getAndUpdate { emptyList() }
+                val issue = releveGardee()
+                prises.forEach { val _ = it.complete(issue) }
             }
         }
     }
@@ -164,13 +192,17 @@ class ReleveDesDonnees(
      * échouer : la projection d'avant reste (D11).
      */
     internal suspend fun releve(): Issue = try {
-        relever()
+        lireLeJournal()
     } catch (echec: ServerException) {
-        Log.i(TAG, "Relève sans suite", echec)
-        Issue.Echec
+        sansSuite(echec)
     }
 
-    private suspend fun relever(): Issue {
+    private fun sansSuite(echec: ServerException): Issue {
+        Log.i(TAG, "Relève sans suite", echec)
+        return if (echec is ServerException.Unreachable) Issue.Injoignable else Issue.Echec
+    }
+
+    private suspend fun lireLeJournal(): Issue {
         // L'époque se lit avant le jeton : un effacement qui passerait pendant
         // qu'on l'obtient jette quand même la réponse (D6).
         val compte = compteDe(session.session.value) ?: return Issue.SansSession
@@ -193,8 +225,7 @@ class ReleveDesDonnees(
             }
             (etape as Etape.Fin).issue
         } catch (echec: ServerException) {
-            Log.i(TAG, "Relève sans suite", echec)
-            Issue.Echec
+            sansSuite(echec)
         } catch (annule: CancellationException) {
             throw annule
         } catch (autre: Exception) {

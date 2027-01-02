@@ -26,6 +26,25 @@ enum class ActiviteDuCatalogue {
     ESTIMATION,
 }
 
+/** Comment finit une relève par le flux que quelqu'un attend. */
+enum class IssueDuFlux {
+    FAITE,
+
+    /** Un relevé complet occupe la relève : celle du flux le suivra, sans qu'on l'attende. */
+    APRES_LE_RELEVE,
+
+    /** Elle partira au retour du réseau (C7). */
+    SANS_RESEAU,
+
+    /** Voir [PanneDuCatalogue.SERVEUR]. */
+    INJOIGNABLE,
+
+    ECHEC,
+
+    /** La session qui la demandait n'est plus ouverte. */
+    AUTRE_SESSION,
+}
+
 /** Où la dernière relève a échoué. */
 enum class PanneDuCatalogue {
     /** « Serveur injoignable » : pas de réponse, une réponse en erreur ou illisible. */

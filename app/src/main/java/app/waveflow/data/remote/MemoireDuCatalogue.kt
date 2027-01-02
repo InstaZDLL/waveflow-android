@@ -2,6 +2,7 @@ package app.waveflow.data.remote
 
 import app.waveflow.data.local.BibliothequeDuCatalogueEntity
 import app.waveflow.data.local.ListeDuCatalogue
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Ce que l'estimation a appris du catalogue, pour tailler les pages et compter
@@ -89,6 +90,8 @@ internal data class Panne(
  * relevé ne se croisent pas.
  *
  * @property fluxVoulu une relève par le flux est demandée.
+ * @property attentes ceux qui attendent la fin de cette relève-là
+ *   ([ReleveDuCatalogue.actualiser]) : ils ne vont jamais sans [fluxVoulu].
  * @property estimationVoulue « Relever maintenant » attend son estimation, ou
  *   elle est en cours.
  * @property derniereReleve le début de la dernière relève par le flux, au sens
@@ -101,6 +104,7 @@ internal data class Panne(
 internal data class MemoireDuCatalogue(
     val session: SessionDesignee? = null,
     val fluxVoulu: Boolean = false,
+    val attentes: List<CompletableDeferred<IssueDuFlux>> = emptyList(),
     val estimationVoulue: Boolean = false,
     val derniereReleve: Long? = null,
     val activite: ActiviteDuCatalogue = ActiviteDuCatalogue.REPOS,

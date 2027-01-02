@@ -52,6 +52,14 @@ class FausseMusiqueGardee : MusiqueGardee {
         releves += "catalogue $tetes"
     }
 
+    /** Ce que rend le suivi ; il note qu'on l'a attendu, parmi [releves]. */
+    var suiviAbouti: Boolean = true
+
+    override suspend fun suiviFini(): Boolean {
+        releves += "suivi attendu"
+        return suiviAbouti
+    }
+
     override suspend fun garderLesBibliotheques(
         compte: String,
         presentes: Set<String>,

@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -127,6 +128,14 @@ class MoteurHorsLigne(
 
     /** Sonne à chaque passage voulu : le même, redemandé pendant qu'il se fait, se refait. */
     private val sonnetteDuSuivi = Channel<Unit>(Channel.CONFLATED)
+
+    /** Le nombre de passages demandés depuis le démarrage ; avance après [passagesVoulus]. */
+    private val demandesDuSuivi = MutableStateFlow(0L)
+
+    /** Où en est le suivi : les demandes auxquelles il a répondu, et si son dernier tour a abouti. */
+    private data class SuiviFait(val jusqua: Long = 0, val abouti: Boolean = true)
+
+    private val suiviFait = MutableStateFlow(SuiviFait())
 
     /** Les passages du suivi finis, menés au bout ou non : un test d'absence les attend. */
     @VisibleForTesting
@@ -543,33 +552,53 @@ class MoteurHorsLigne(
     /** Deux relèves rapprochées d'un compte ne font qu'un passage, le plus complet des deux. */
     private fun vouloirUnPassage(voulu: PassageDuSuivi) {
         passagesVoulus.update { it + (voulu.compte to voulu.completePar(it[voulu.compte])) }
-        val _ = sonnetteDuSuivi.trySend(Unit)
+        sonnerLeSuivi()
     }
 
     /** Redemande [passage], sans prendre la place d'une relève arrivée depuis. */
     private fun refaireLePassage(passage: PassageDuSuivi) {
         passagesVoulus.update { it + (passage.compte to (it[passage.compte]?.completePar(passage) ?: passage)) }
+        sonnerLeSuivi()
+    }
+
+    private fun sonnerLeSuivi() {
+        demandesDuSuivi.update { it + 1 }
         val _ = sonnetteDuSuivi.trySend(Unit)
     }
 
+    override suspend fun suiviFini(): Boolean =
+        combine(demandesDuSuivi, suiviFait) { demandes, fait -> fait.takeIf { it.jusqua >= demandes } }
+            .filterNotNull()
+            .first()
+            .abouti
+
     /** Fait les passages du suivi, un à la fois, au fil des relèves (HO3). */
     private suspend fun suivre() = sonnetteDuSuivi.receiveAsFlow().collect {
-        passagesVoulus.getAndUpdate { emptyMap() }.values.forEach { faireLePassage(it) }
+        // Lu avant les passages : une demande arrivée depuis a sa propre sonnerie.
+        val jusqua = demandesDuSuivi.value
+        val aboutis = passagesVoulus.getAndUpdate { emptyMap() }.values.map { faireLePassage(it) }
+        suiviFait.value = SuiviFait(jusqua, abouti = aboutis.all { it })
     }
 
-    /** Un passage refusé, ou en panne, laisse faire ceux des autres comptes. */
-    private suspend fun faireLePassage(passage: PassageDuSuivi) {
+    /**
+     * Un passage refusé, ou en panne, laisse faire ceux des autres comptes.
+     *
+     * @return faux s'il est tombé en panne.
+     */
+    private suspend fun faireLePassage(passage: PassageDuSuivi): Boolean {
         try {
             // Rien de gardé, ou pas lisible : rien ne se demande au serveur.
-            if (ouverture.value !is Ouverture.Prete) return
+            if (ouverture.value !is Ouverture.Prete) return true
             val depasse = suivi.passer(passage.compte, passage.tetes)
             replanifier()
             if (depasse) refaireLePassage(passage)
+            return true
         } catch (annule: CancellationException) {
             throw annule
         } catch (panne: Exception) {
             // La relève suivante recommence ; d'ici là, tout reste.
             Log.i(TAG, "Suivi sans suite : ${raisonDe(panne)}")
+            return false
         } finally {
             passages.update { it + 1 }
         }

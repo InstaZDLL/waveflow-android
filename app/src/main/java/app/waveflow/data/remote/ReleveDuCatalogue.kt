@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteException
 import android.util.Log
 import app.waveflow.data.local.CatalogueDao
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -13,10 +14,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -114,6 +119,31 @@ class ReleveDuCatalogue internal constructor(
     }
 
     /**
+     * « Tirer pour actualiser » : demande une relève par le flux sans attendre
+     * le seuil, et en attend la fin. Elle ne demande rien d'autre : ni relevé
+     * complet, ni estimation, ni accord (U14).
+     *
+     * Un relevé complet en cours peut durer des minutes, et l'avis de la
+     * Bibliothèque le dit déjà : on ne l'attend pas.
+     *
+     * @param demandee la session que l'écran montrait au geste.
+     */
+    suspend fun actualiser(demandee: SessionDesignee): IssueDuFlux {
+        val attente = CompletableDeferred<IssueDuFlux>()
+        val prise = changer {
+            if (it.session == demandee) it.copy(fluxVoulu = true, attentes = it.attentes + attente) else it
+        }
+        if (!prise) return IssueDuFlux.AUTRE_SESSION
+        reveiller()
+        return merge(
+            flow { emit(attente.await()) },
+            memoireVive.filter { it.activite == ActiviteDuCatalogue.RELEVE }
+                // Le relevé qui suit cette relève-ci ne la cache pas.
+                .map { if (attente.isCompleted) attente.await() else IssueDuFlux.APRES_LE_RELEVE },
+        ).first()
+    }
+
+    /**
      * « Réessayer » : relance ce qui a échoué, l'estimation comme le reste
      * (U14), et la lecture de la copie si la base l'a refusée.
      */
@@ -184,8 +214,12 @@ class ReleveDuCatalogue internal constructor(
 
     /** Prend [designee] pour session ; une autre session repart d'une mémoire neuve. */
     private fun adopter(designee: SessionDesignee?) {
-        memoireVive.update { if (it.session == designee) it else MemoireDuCatalogue.de(designee) }
+        val avant = memoireVive.getAndUpdate { if (it.session == designee) it else MemoireDuCatalogue.de(designee) }
+        if (avant.session != designee) avant.attentes.finir(IssueDuFlux.AUTRE_SESSION)
     }
+
+    private fun List<CompletableDeferred<IssueDuFlux>>.finir(issue: IssueDuFlux) =
+        forEach { val _ = it.complete(issue) }
 
     /** Un geste de l'utilisateur, qui ne vaut que pour la session ouverte. @return vrai si la mémoire a changé. */
     private fun changer(geste: (MemoireDuCatalogue) -> MemoireDuCatalogue): Boolean {
@@ -211,7 +245,7 @@ class ReleveDuCatalogue internal constructor(
             // la tournée en vaut une autre. L'estimation, elle, reste voulue
             // jusqu'à son issue : un second appui n'en lance pas une autre.
             val prise = memoireVive.getAndUpdate {
-                if (it.session == designee) it.copy(fluxVoulu = false) else it
+                if (it.session == designee) it.copy(fluxVoulu = false, attentes = emptyList()) else it
             }
             if (prise.session == designee) {
                 Tournee(designee, prise).garder()
@@ -237,6 +271,9 @@ class ReleveDuCatalogue internal constructor(
 
         private var lecture: LectureDuCatalogue? = null
 
+        /** Ceux qui attendent la relève par le flux ; vide dès qu'ils ont leur réponse, ou que la suivante les a. */
+        private var attentes = prise.attentes
+
         suspend fun garder() {
             try {
                 faire()
@@ -244,7 +281,12 @@ class ReleveDuCatalogue internal constructor(
                 throw annulee
             } catch (arret: ArretDuCatalogue) {
                 Log.i(TAG, "Relève du catalogue arrêtée : ${arret.raison}")
-                if (arret.raison == Arret.RESEAU) redemander() else noter { it.estimee() }
+                if (arret.raison == Arret.RESEAU) {
+                    redemander()
+                } else {
+                    noter { it.estimee() }
+                    repondre(IssueDuFlux.AUTRE_SESSION)
+                }
             } catch (panne: ServerException) {
                 Log.i(TAG, "Relève du catalogue sans suite : ${panne.javaClass.simpleName}")
                 tomber(PanneDuCatalogue.SERVEUR)
@@ -257,18 +299,35 @@ class ReleveDuCatalogue internal constructor(
             }
         }
 
+        private fun repondre(issue: IssueDuFlux) {
+            attentes.finir(issue)
+            attentes = emptyList()
+        }
+
         /** Le réseau a manqué : ce qui restait à faire attend qu'il en vienne un (C7). */
-        private fun redemander() = noter {
-            when {
-                // La confirmation ne s'ouvre pas longtemps après l'appui.
-                estimationAFaire ->
-                    it.estimee().copy(fluxVoulu = fluxAFaire, panne = enPanne(PanneDuCatalogue.SERVEUR))
-                fluxAFaire -> it.copy(fluxVoulu = true)
-                else -> it
+        private fun redemander() {
+            // Un autre réseau est déjà là : la tournée qu'il réveille répondra.
+            val reportees = if (liaisonVive.value.liaison == Liaison.ABSENTE) emptyList() else attentes
+            noter {
+                when {
+                    // La confirmation ne s'ouvre pas longtemps après l'appui.
+                    estimationAFaire ->
+                        it.estimee().copy(fluxVoulu = fluxAFaire, panne = enPanne(PanneDuCatalogue.SERVEUR))
+                    fluxAFaire -> it.copy(fluxVoulu = true)
+                    else -> it
+                }.let { apres -> apres.copy(attentes = apres.attentes + reportees) }
+            }
+            if (reportees.isEmpty()) {
+                repondre(IssueDuFlux.SANS_RESEAU)
+            } else if (memoireVive.value.session != designee) {
+                repondre(IssueDuFlux.AUTRE_SESSION)
             }
         }
 
-        private fun tomber(cause: PanneDuCatalogue) = noter { it.estimee().copy(panne = enPanne(cause)) }
+        private fun tomber(cause: PanneDuCatalogue) {
+            noter { it.estimee().copy(panne = enPanne(cause)) }
+            repondre(if (cause == PanneDuCatalogue.SERVEUR) IssueDuFlux.INJOIGNABLE else IssueDuFlux.ECHEC)
+        }
 
         /**
          * Elle retient le réseau de la dernière requête, pas celui où sa
@@ -341,6 +400,7 @@ class ReleveDuCatalogue internal constructor(
             FluxDuCatalogue(lecture).suivre(tetes)
             fluxAFaire = false
             lecture.musique.catalogueReleve(designee.compte, tetes)
+            repondre(IssueDuFlux.FAITE)
         }
 
         /**

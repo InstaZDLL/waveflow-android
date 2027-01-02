@@ -77,6 +77,13 @@ interface MusiqueGardee {
      * @param tetes la tête du flux de chaque bibliothèque, lue au début.
      */
     fun catalogueReleve(compte: String, tetes: Map<String, Long>)
+
+    /**
+     * Attend la fin des passages du suivi que les relèves ont demandés.
+     *
+     * @return faux si le dernier est tombé en panne : la relève suivante le refera.
+     */
+    suspend fun suiviFini(): Boolean
 }
 
 /** Aucune musique gardée : ce que voient les tests des relèves qui n'en parlent pas. */
@@ -96,6 +103,8 @@ object SansMusiqueGardee : MusiqueGardee {
     override fun journalReleve(compte: String) = Unit
 
     override fun catalogueReleve(compte: String, tetes: Map<String, Long>) = Unit
+
+    override suspend fun suiviFini() = true
 
     override suspend fun garderLesBibliotheques(
         compte: String,
