@@ -33,6 +33,7 @@ import app.waveflow.model.Album
 import app.waveflow.model.Artist
 import app.waveflow.model.FiltreDeSource
 import app.waveflow.model.Song
+import app.waveflow.ui.actualisation.actualisable
 import app.waveflow.ui.components.CAROUSEL_SPACING
 import app.waveflow.ui.components.CategorySelector
 import app.waveflow.ui.components.EmptyState
@@ -171,7 +172,8 @@ private fun LibraryHeader(
             color = WaveFlowTheme.colors.ink,
             modifier = Modifier
                 .padding(start = gouttiere - marge, top = 20.dp)
-                .semantics { heading() },
+                .semantics { heading() }
+                .actualisable(),
         )
         CategorySelector(
             entries = LIBRARY_SELECTOR,

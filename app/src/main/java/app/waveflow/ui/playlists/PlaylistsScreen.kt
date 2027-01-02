@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.waveflow.model.Playlist
+import app.waveflow.ui.actualisation.actualisable
 import app.waveflow.ui.components.CategorySelector
 import app.waveflow.ui.components.EmptyState
 import app.waveflow.ui.components.SonicPill
@@ -96,7 +99,7 @@ fun PlaylistsScreen(
         // vues, une page restaurée après la mort du processus ne compose sa
         // liste qu'une fois ses éléments là, pour retrouver sa position.
         if (state.isLoading && inviteDeLAppareil == null) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 entete()
                 EmptyState(
                     "Lecture de la bibliothèque…",
@@ -166,7 +169,8 @@ private fun PlaylistsHeader(
             color = colors.ink,
             modifier = Modifier
                 .padding(start = gouttiere, top = 20.dp)
-                .semantics { heading() },
+                .semantics { heading() }
+                .actualisable(),
         )
         CategorySelector(
             entries = LIBRARY_SELECTOR,

@@ -174,8 +174,10 @@ class PlaylistsDuServeurViewModel(
     /**
      * L'ouverture des playlists sous [compte] : les intelligentes et la file
      * laissée ailleurs se relisent (PL17, PL22). Un échec ne montre rien.
+     *
+     * @return ces lectures : « tirer pour actualiser » en attend la fin.
      */
-    fun ouvrir(compte: String) {
+    fun ouvrir(compte: String): List<Job> {
         if (observationEnPanne.compareAndSet(true, false)) relances.update { it + 1 }
         // Une ouverture plus récente remplace la précédente : la réponse lente
         // d'avant ne remet pas une file que celle-ci a vue partie.
@@ -194,6 +196,7 @@ class PlaylistsDuServeurViewModel(
                 file.update { it + (compte to lue) }
             },
         )
+        return ouverture
     }
 
     /** Ouvre la playlist intelligente [id], évaluée à l'instant (PL17). */

@@ -32,6 +32,8 @@ import app.waveflow.data.remote.SORTE_PISTE
 import app.waveflow.model.RemoteSong
 import app.waveflow.model.orUnknownArtist
 import app.waveflow.playback.mediaId
+import app.waveflow.ui.actualisation.ACTUALISER
+import app.waveflow.ui.actualisation.LocalActualiser
 import app.waveflow.ui.browse.CollectionKind
 import app.waveflow.ui.browse.CollectionNotice
 import app.waveflow.ui.browse.CollectionPage
@@ -212,7 +214,7 @@ fun PlaylistDuServeurScreen(
     }
 }
 
-/** Le menu de la barre d'une playlist du serveur : renommer, supprimer (PL14). */
+/** Le menu de la barre d'une playlist du serveur : actualiser, renommer, supprimer (PL14). */
 @Composable
 private fun MenuDePlaylist(nom: String, onRenommer: (String) -> Unit, onSupprimer: () -> Unit) {
     var ouvert by remember { mutableStateOf(false) }
@@ -229,6 +231,15 @@ private fun MenuDePlaylist(nom: String, onRenommer: (String) -> Unit, onSupprime
             shape = MaterialTheme.shapes.medium,
             containerColor = colors.floating,
         ) {
+            LocalActualiser.current?.let { actualiser ->
+                DropdownMenuItem(
+                    text = { Text(ACTUALISER, style = MaterialTheme.typography.bodyLarge, color = colors.ink) },
+                    onClick = {
+                        ouvert = false
+                        actualiser()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Renommer", style = MaterialTheme.typography.bodyLarge, color = colors.ink) },
                 onClick = {

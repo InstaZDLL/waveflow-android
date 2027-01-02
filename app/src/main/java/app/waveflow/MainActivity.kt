@@ -55,10 +55,14 @@ import app.waveflow.data.local.SorteDeGeste
 import app.waveflow.data.remote.EntiteDuServeur
 import app.waveflow.data.remote.SORTE_PISTE
 import app.waveflow.model.AppPreferences
+import app.waveflow.model.FiltreDeSource
 import app.waveflow.model.ServerSession
 import app.waveflow.model.Song
 import app.waveflow.model.ThemeChoice
 import app.waveflow.playback.voiceRequestOf
+import app.waveflow.ui.actualisation.ActualisationViewModel
+import app.waveflow.ui.actualisation.EffetsDActualisation
+import app.waveflow.ui.actualisation.TirerPourActualiser
 import app.waveflow.ui.browse.AlbumScreen
 import app.waveflow.ui.browse.ArtistScreen
 import app.waveflow.ui.cache.CacheViewModel
@@ -80,6 +84,7 @@ import app.waveflow.ui.horsligne.musiqueDuCompte
 import app.waveflow.ui.library.LibraryActions
 import app.waveflow.ui.library.LibraryScreen
 import app.waveflow.ui.library.LibraryViewModel
+import app.waveflow.ui.library.filtreApplique
 import app.waveflow.ui.library.navigatingSongMenu
 import app.waveflow.ui.navigation.LibraryTab
 import app.waveflow.ui.navigation.PlaybackPanel
@@ -150,6 +155,7 @@ import app.waveflow.ui.theme.SystemBarsFollowTheme
 import app.waveflow.ui.theme.WaveFlowTheme
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 
 class MainActivity : ComponentActivity() {
 
@@ -289,6 +295,7 @@ private fun BibliothequeUnifiee(
     nowPlayingMediaId: String?,
     navController: NavHostController,
     persoDesEntites: PersoDe,
+    actualisation: ActualisationViewModel,
     onAddToPlaylist: (Song) -> Unit,
     garde: @Composable (
         sansPermission: @Composable (invite: @Composable () -> Unit) -> Unit,
@@ -317,13 +324,17 @@ private fun BibliothequeUnifiee(
     )
 
     val ecran: @Composable (invite: (@Composable () -> Unit)?) -> Unit = { invite ->
-        LibraryScreen(
-            etat = etat,
-            tab = tab,
-            nowPlayingMediaId = nowPlayingMediaId,
-            inviteDeLAppareil = invite,
-            actions = actions,
-        )
+        // Le téléphone se suit déjà tout seul : sous son filtre, tirer n'apprendrait rien.
+        val montreLeServeur = filtreApplique(etat, sansPermission = invite != null) != FiltreDeSource.Appareil
+        TirerPourActualiser(actualisation, possible = montreLeServeur) {
+            LibraryScreen(
+                etat = etat,
+                tab = tab,
+                nowPlayingMediaId = nowPlayingMediaId,
+                inviteDeLAppareil = invite,
+                actions = actions,
+            )
+        }
     }
     garde({ invite -> if (sessionFermee) invite() else ecran(invite) }) { ecran(null) }
     notation.Feuille(persoDesEntites, sessionFermee = sessionFermee)
@@ -447,6 +458,7 @@ private fun WaveFlowRoot(
     val persoViewModel: DonneesPersoViewModel = viewModel(factory = DonneesPersoViewModel.Factory)
     val serveurViewModel: PlaylistsDuServeurViewModel = viewModel(factory = PlaylistsDuServeurViewModel.Factory)
     val horsLigneViewModel: HorsLigneViewModel = viewModel(factory = HorsLigneViewModel.Factory)
+    val actualisation: ActualisationViewModel = viewModel(factory = ActualisationViewModel.Factory)
 
     val library by libraryViewModel.library.collectAsStateWithLifecycle()
     val playerState by playerViewModel.state.collectAsStateWithLifecycle()
@@ -500,6 +512,7 @@ private fun WaveFlowRoot(
     }
     EffetsDuServeur(serveurViewModel, snackbarHostState)
     EffetsHorsLigne(horsLigneViewModel, snackbarHostState)
+    EffetsDActualisation(actualisation, snackbarHostState)
 
     // Une lecture qui échoue ne se voit nulle part ailleurs : le lecteur garde
     // la piste affichée, à l'arrêt, sans rien dire de plus.
@@ -776,6 +789,7 @@ private fun WaveFlowRoot(
                                 nowPlayingMediaId = playerState.track?.mediaId,
                                 navController = navController,
                                 persoDesEntites = persoDesEntites,
+                                actualisation = actualisation,
                                 onAddToPlaylist = { songToAdd = it },
                                 garde = garde,
                             )
@@ -1040,7 +1054,7 @@ private fun WaveFlowRoot(
                         // La file laissée ailleurs et les intelligentes se relisent à chaque
                         // ouverture (`docs/playlists-du-serveur.md`, PL17, PL22).
                         val compteDuServeur = etatDuServeur.compte
-                        LaunchedEffect(compteDuServeur) { compteDuServeur?.let(serveurViewModel::ouvrir) }
+                        LaunchedEffect(compteDuServeur) { val _ = compteDuServeur?.let(serveurViewModel::ouvrir) }
                         val ecran: @Composable (invite: (@Composable () -> Unit)?) -> Unit = { invite ->
                             PlaylistsScreen(
                                 inviteDeLAppareil = invite,
@@ -1071,9 +1085,11 @@ private fun WaveFlowRoot(
                         // Sans la permission, un compte ouvert garde sa section : l'invite
                         // ne prend que la place des playlists de l'appareil (PL1). Sans
                         // compte, la porte entière, comme les autres vues.
-                        garde(
-                            { invite -> if (compteDuServeur != null) ecran(invite) else invite() },
-                        ) { ecran(null) }
+                        TirerPourActualiser(actualisation, ensuite = { serveurViewModel.ouvrir(it).joinAll() }) {
+                            garde(
+                                { invite -> if (compteDuServeur != null) ecran(invite) else invite() },
+                            ) { ecran(null) }
+                        }
                     }
 
                     composable(
@@ -1084,51 +1100,54 @@ private fun WaveFlowRoot(
                         val compte = etatDuServeur.compte
                         val vueHorsLigne by horsLigneViewModel.vue.collectAsStateWithLifecycle()
                         val projetee = etatDuServeur.playlists.firstOrNull { it.id == id && !it.enAttente }
-                        if (projetee == null && vueHorsLigne.geste(SorteDeGeste.PLAYLIST, id) != null) {
-                            // Partie du serveur, ou illisible ici : reste ce que garde le téléphone.
-                            CollectionGardeeScreen(
-                                cible = CibleGardee(SorteDeGeste.PLAYLIST, id),
-                                vue = vueHorsLigne,
-                                pochette = horsLigneViewModel.pochette,
+                        TirerPourActualiser(actualisation) {
+                            if (projetee == null && vueHorsLigne.geste(SorteDeGeste.PLAYLIST, id) != null) {
+                                // Partie du serveur, ou illisible ici : reste ce que garde le téléphone.
+                                CollectionGardeeScreen(
+                                    cible = CibleGardee(SorteDeGeste.PLAYLIST, id),
+                                    vue = vueHorsLigne,
+                                    pochette = horsLigneViewModel.pochette,
+                                    nowPlayingMediaId = playerState.track?.mediaId,
+                                    onBack = { navController.popBackStack() },
+                                    onPlayAt = playerViewModel::playRemoteAt,
+                                    onShuffle = playerViewModel::playRemoteShuffled,
+                                    persoDe = persoDesEntites,
+                                )
+                                return@TirerPourActualiser
+                            }
+                            val sansNom = stringResource(R.string.hl_titre_inconnu)
+                            PlaylistDuServeurScreen(
+                                playlist = remember(projetee, vueHorsLigne) {
+                                    projetee?.avecLesFichesGardees(vueHorsLigne, sansNom, horsLigneViewModel.pochette)
+                                },
                                 nowPlayingMediaId = playerState.track?.mediaId,
                                 onBack = { navController.popBackStack() },
-                                onPlayAt = playerViewModel::playRemoteAt,
-                                onShuffle = playerViewModel::playRemoteShuffled,
+                                actions = ActionsDePlaylist(
+                                    onPlayAt = playerViewModel::playRemoteAt,
+                                    onShuffle = playerViewModel::playRemoteShuffled,
+                                    onRenommer = { nom -> compte?.let { serveurViewModel.renommer(it, id, nom) } },
+                                    onSupprimer = {
+                                        compte?.let { serveurViewModel.supprimer(it, id) }
+                                        navController.popBackStack()
+                                    },
+                                    onPartager = {
+                                        val playlist = etatDuServeur.playlists.firstOrNull { it.id == id }
+                                        if (compte != null && playlist != null) {
+                                            val titres = playlist.pistes.map { it.id }
+                                            serveurViewModel.partager(compte, titres, playlist.nom)
+                                        }
+                                    },
+                                    onRetirer = { position, trackId ->
+                                        compte?.let { serveurViewModel.retirer(it, id, position, trackId) }
+                                    },
+                                    onDeplacer = { depuis, vers, trackId ->
+                                        compte?.let { serveurViewModel.deplacer(it, id, depuis, vers, trackId) }
+                                    },
+                                ),
                                 persoDe = persoDesEntites,
+                                sessionFermee = serverState.sessionStatus == SessionStatus.Closed,
                             )
-                            return@composable
                         }
-                        val sansNom = stringResource(R.string.hl_titre_inconnu)
-                        PlaylistDuServeurScreen(
-                            playlist = remember(projetee, vueHorsLigne) {
-                                projetee?.avecLesFichesGardees(vueHorsLigne, sansNom, horsLigneViewModel.pochette)
-                            },
-                            nowPlayingMediaId = playerState.track?.mediaId,
-                            onBack = { navController.popBackStack() },
-                            actions = ActionsDePlaylist(
-                                onPlayAt = playerViewModel::playRemoteAt,
-                                onShuffle = playerViewModel::playRemoteShuffled,
-                                onRenommer = { nom -> compte?.let { serveurViewModel.renommer(it, id, nom) } },
-                                onSupprimer = {
-                                    compte?.let { serveurViewModel.supprimer(it, id) }
-                                    navController.popBackStack()
-                                },
-                                onPartager = {
-                                    val playlist = etatDuServeur.playlists.firstOrNull { it.id == id }
-                                    if (compte != null && playlist != null) {
-                                        serveurViewModel.partager(compte, playlist.pistes.map { it.id }, playlist.nom)
-                                    }
-                                },
-                                onRetirer = { position, trackId ->
-                                    compte?.let { serveurViewModel.retirer(it, id, position, trackId) }
-                                },
-                                onDeplacer = { depuis, vers, trackId ->
-                                    compte?.let { serveurViewModel.deplacer(it, id, depuis, vers, trackId) }
-                                },
-                            ),
-                            persoDe = persoDesEntites,
-                            sessionFermee = serverState.sessionStatus == SessionStatus.Closed,
-                        )
                     }
 
                     composable(
@@ -1185,13 +1204,15 @@ private fun WaveFlowRoot(
                     }
 
                     composable(Routes.KEPT_MUSIC) {
-                        MusiqueGardee(
-                            viewModel = horsLigneViewModel,
-                            nowPlayingMediaId = playerState.track?.mediaId,
-                            onBack = { navController.popBackStack() },
-                            onOuvrir = ouvrirLeGarde,
-                            onLire = playerViewModel::playRemoteAt,
-                        )
+                        TirerPourActualiser(actualisation) {
+                            MusiqueGardee(
+                                viewModel = horsLigneViewModel,
+                                nowPlayingMediaId = playerState.track?.mediaId,
+                                onBack = { navController.popBackStack() },
+                                onOuvrir = ouvrirLeGarde,
+                                onLire = playerViewModel::playRemoteAt,
+                            )
+                        }
                     }
 
                     composable(
