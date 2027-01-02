@@ -46,43 +46,20 @@ internal class FluxDuCatalogueTest : BancDuCatalogue() {
         )
     }
 
-    /** Un titre parti puis revenu a pu sortir d'une playlist entre les deux (HO4 de `docs/hors-ligne.md`). */
+    /** HO3 de `docs/hors-ligne.md` : une relève en panne n'annonce rien. */
     @Test
-    fun `une piste disparue se note avant le curseur, meme revenue depuis`() = eprouver {
-        copierPuis {
-            serveur.annoncer("track", "b1-t00000", "delete")
-            serveur.annoncer("track", "b1-t00000")
-            serveur.annoncer("album", "a-b1", "delete")
-            serveur.annoncer("track", "b1-t00001")
-        }
-        musique.dits.clear()
-        val curseurs = mutableListOf<Long?>()
-        musique.avant = { curseurs += bibliotheque().curseur }
+    fun `le suivi de la musique gardee part des tetes d'une releve aboutie`() = eprouver {
+        copierPuis { serveur.annoncer("track", "b1-t00001") }
+        musique.releves.clear()
 
+        serveur.avant = { if ("events" in it.path.orEmpty()) MockResponse().setResponseCode(500) else null }
         releverParLeFlux()
+        assertEquals(emptyList<String>(), musique.releves)
 
-        assertEquals(listOf("disparues [b1-t00000]"), musique.dits.filter { "disparues" in it })
-        assertEquals(setOf(compte()), musique.comptes)
-        assertEquals(listOf<Long?>(10), curseurs.distinct())
-        assertEquals(14L, bibliotheque().curseur)
-    }
-
-    @Test
-    fun `une disparition qui ne se note pas retient le curseur, et la page se relit`() = eprouver {
-        copierPuis { serveur.annoncer("track", "b1-t00000", "delete") }
-        musique.avantUneDisparition = { if (!reparee) throw IOException("base pleine") }
-
-        val _ = runCatching { releverParLeFlux() }
-        assertEquals(10L, bibliotheque().curseur)
-
-        reparee = true
+        serveur.avant = { null }
         releverParLeFlux()
-        assertEquals(11L, bibliotheque().curseur)
-        assertTrue("disparues [b1-t00000]" in musique.dits)
-        assertEquals(setOf(compte()), musique.comptes)
+        assertEquals(listOf("catalogue {b1=11}"), musique.releves)
     }
-
-    private var reparee = false
 
     /** HO32 de `docs/hors-ligne.md` : ce qui n'est plus dans la liste, avec le nom connu avant elle. */
     @Test

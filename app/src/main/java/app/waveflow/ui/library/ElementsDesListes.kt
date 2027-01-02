@@ -128,6 +128,7 @@ internal fun LigneDuServeur(
         horizontalPadding = horizontalPadding,
         surLeServeur = marque,
         horsLigne = horsLigne.etat,
+        introuvable = horsLigne.introuvable,
     )
 }
 

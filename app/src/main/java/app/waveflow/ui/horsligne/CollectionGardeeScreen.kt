@@ -124,6 +124,7 @@ internal fun CollectionGardeeScreen(
                 coverSeed = titre.album ?: titre.title,
                 showArtwork = cible.sorte != SorteDeGeste.ALBUM,
                 horsLigne = horsLigne.etat,
+                introuvable = horsLigne.introuvable,
                 onClick = { onPlayAt(titres, index) },
                 menu = menuDePiste(persoDe(EntiteDuServeur(SORTE_PISTE, titre.id))) { compte ->
                     notation.ouvrir(compte, titre.id, titre.title)

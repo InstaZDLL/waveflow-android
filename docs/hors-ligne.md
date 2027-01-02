@@ -1,9 +1,9 @@
 # L'écoute hors ligne : garder de la musique du serveur sur le téléphone
 
 Règles arrêtées **avant le code**, comme celles de
-`docs/bibliotheque-unifiee.md`. **HL1, HL2, HL3a et HL3b sont
+`docs/bibliotheque-unifiee.md`. **HL1, HL2, HL3a, HL3b et HL5 sont
 construits** : le magasin et le moteur, la lecture, les téléchargements en
-arrière-plan, puis les écrans et les comptes ; les autres lots ne le sont pas. Voir
+arrière-plan, les écrans et les comptes, puis le suivi ; les autres lots ne le sont pas. Voir
 les sections « Ce que … a construit ». Chaque règle dit ce qu'on doit observer, pour pouvoir s'éprouver, et donne sa raison quand elle ne va pas de
 soi. Une règle qui change se change ici d'abord.
 
@@ -166,13 +166,15 @@ ne la demande.
 **HO3. Un album ou une playlist gardés suivent leur contenu.** (Q2) Une piste
 ajoutée se télécharge ; une piste retirée s'efface si rien d'autre ne la
 demande. Le suivi se fait après les relèves qui existent déjà : un ajout fait
-pendant que l'application est fermée arrive à la relève suivante. Après chaque
-relève, **toutes** les pistes et tous les albums gardés passent aussi par
-`catalog/lookup`, par 500. Un album dont la bibliothèque n'a pas de copie à
-jour se relit par `GET /api/v2/albums/{id}`. *Raison* : la copie du catalogue
-n'a ni les versions non préférées (C2) ni les bibliothèques jamais relevées
-(U14) ; leurs changements passeraient inaperçus. Le contenu d'un album est
-celui de sa page : les versions préférées seulement.
+pendant que l'application est fermée arrive à la relève suivante. Après une
+relève du catalogue, les pistes et les albums gardés passent aussi par
+`catalog/lookup`, par 500. Une bibliothèque dont la tête n'a pas bougé depuis
+n'a rien de neuf : ses pistes ne se redemandent qu'au bout d'un jour, sauf ce
+qui est en suspens (introuvable, départ à confirmer, liste à appliquer). Un
+album qui a l'air d'avoir changé se relit par `GET /api/v2/albums/{id}`.
+*Raison* : la copie du catalogue n'a ni les versions non préférées (C2) ni les
+bibliothèques jamais relevées (U14) ; leurs changements passeraient inaperçus.
+Le contenu d'un album est celui de sa page : les versions préférées seulement.
 
 **HO4. Seul un retrait prouvé efface.** Ne plus voir une piste ne prouve rien :
 le serveur omet d'une playlist relue les titres momentanément indisponibles,
@@ -180,20 +182,16 @@ et la copie du catalogue peut se recréer vide. Dans tous les cas,
 `catalog/lookup` doit **encore rendre la piste** ; sinon elle n'est pas
 retirée, elle est introuvable (HO31). Il faut en plus :
 
-- pour une playlist, que le dernier `track_ids` reçu du journal ne porte plus
-  la piste. Cette liste est celle que le serveur garde, pistes invisibles
-  comprises ; mais la purge d'un fichier manquant l'en retire aussi, d'où le
-  `lookup`, fait **après**. Il ne suffit pas : l'identifiant d'une piste se
-  calcule sur ses étiquettes (`src/library/pid/mod.rs` du serveur), et un
-  fichier purgé puis retrouvé revient sous le même, hors de la playlist. Il
-  faut donc **prouver que la piste n'a pas disparu** depuis qu'on l'a vue dans
-  la playlist : aucun `lookup` ne l'a omise, et le journal de sa bibliothèque,
-  lu sans trou de ce moment jusqu'après le nouveau `track_ids`, n'en porte
-  aucun `delete` (le serveur en écrit un dès que le fichier manque, avant
-  toute purge). Sans cette preuve, elle reste, gardée seule, jusqu'à ce que
-  l'utilisateur la retire ;
+- pour une playlist, que le serveur ait montré la piste dans **cette** playlist,
+  et que le dernier `track_ids` reçu ne la porte plus. Cette liste
+  est celle que le serveur garde, pistes invisibles comprises ; la purge d'un
+  fichier manquant l'en retire aussi, d'où le `lookup`, qui part **après** la
+  réception de cette liste, sous le même compte, et répond en entier. Un
+  résultat lu avant elle, même de peu, ne compte pas. La playlist se relit
+  enfin : si elle porte encore la piste, rien ne s'efface ;
 - pour un album, que la piste ait un autre `album_id`, que l'ancien album soit
-  rendu par le **même** `lookup`, et que la relève suivante le confirme.
+  rendu par le **même** `lookup`, que sa page relue ne la montre plus, et
+  qu'une relève faite un quart d'heure plus tard au moins le confirme.
   L'identifiant d'un album se calcule sur ses étiquettes (`src/config/pid.rs`
   du serveur) : corriger son titre le change, et l'ancien disparaît. HO5
   s'applique alors, rien ne s'efface ;
@@ -210,13 +208,51 @@ le curseur du journal avance**, dès que le geste existe (HL3b). *Raison* : le
 journal ne le redonne pas, et l'application n'en lit aujourd'hui que
 l'identifiant de la playlist (`LectureDuJournal.lirePlaylist`). Un instantané
 n'en porte pas : après un curseur expiré, une piste absente du `track_ids`
-suivant reste, gardée seule. La disparition se note dans la même base.
+suivant reste, gardée seule. La playlist se relit alors une fois, pour ce qui s'y
+est ajouté pendant le trou, et de nouveau quand le catalogue bouge : elle omet un
+titre dont le disque est démonté. Elle ne prouve aucun retrait ; ce qu'elle montre
+compte comme vu pour la liste d'après.
 
-**Une bibliothèque sans copie ne prouve aucun retrait de playlist** : son
-journal n'est pas lu, et une piste purgée puis revenue entre deux relèves ne
-s'y distingue pas d'un retrait. Ses pistes retirées restent donc gardées
-seules. De même quand le curseur de ce journal a expiré ou reculé (C6) : la
-preuve repart de la copie refaite et du `track_ids` reçu ensuite.
+**Le contenu du geste compte aussi comme vu**, pour les pistes que le serveur
+avait déjà rendues dans cette playlist : sinon le premier retrait après
+« Garder » ne se suivrait jamais. Mais ce contenu, comme une playlist relue, peut
+être **en avance** sur le journal. Une absence ne se juge donc que :
+
+- **le journal rattrapé** : une relève partie après le geste, ou après la
+  relecture, l'a lu jusqu'au bout, et le `lookup` vient après elle. Une relève
+  coupée entre deux pages a peut-être laissé la liste où la piste est entrée ;
+- **sans écriture du téléphone en attente sur cette playlist**, ni encore à
+  envoyer, ni reçue par le serveur sans être revenue par la relève. Une écriture
+  quitte la file avec la première page qui relit sa playlist ; si la liste qui la
+  porte est dans une page suivante, c'est la condition précédente qui protège. Un
+  titre que seul le téléphone avait mis dans la playlist ne compte pas comme vu,
+  même si son écriture est ensuite abandonnée.
+
+**L'ordre est la preuve.** L'identifiant d'une piste est tiré au hasard à sa
+création, et ne resert jamais (`src/storage/catalog/apply.rs` du serveur, dans
+`v2.6.0`). Une piste que le `lookup` rend encore après la liste qui ne la porte
+plus n'a donc pas été purgée : quelqu'un l'a retirée. Cette règle disait
+d'abord l'identifiant calculé sur les étiquettes, ce qui n'est vrai que d'un
+album, et demandait en plus de prouver que la piste n'avait pas disparu
+entre-temps. C'était faux : un fichier purgé puis retrouvé revient sous un
+autre identifiant.
+
+**Un identifiant ne revient que d'une sauvegarde du serveur restaurée.** Une
+piste purgée, donc sortie de la playlist, y revient alors, et le `lookup` la
+rend de nouveau : sans autre garde, elle passerait pour retirée. Le journal ne
+dit pas qu'il a reculé, il répond une page vide. Trois choses le montrent : la
+tête d'une bibliothèque plus basse que celle déjà suivie, la playlist relue qui
+porte la piste que sa dernière liste n'a plus, et la playlist relue dont
+l'`updated_at` est plus ancien que celui que la relève avait lu (le serveur
+l'avance à chaque changement, purge comprise). Ce qu'on a vu repart alors à
+zéro, comme après une liste illisible, un curseur expiré ou un instantané : il
+faut que le serveur montre de nouveau la piste, puis une liste sans elle. Une
+piste dont la bibliothèque n'a pas encore de tête retenue ne se juge pas : rien ne
+dirait la restauration.
+
+**Au moment d'écrire, tout se revérifie** sous le verrou du moteur : la session
+relue, le même compte, le même geste toujours là, la même dernière liste. Une
+liste plus récente arrivée entre-temps fait recommencer.
 
 **HO5. Une playlist ou un album disparus du serveur restent gardés**, avec la
 mention « Introuvable sur le serveur », jusqu'à ce que l'utilisateur les
@@ -521,7 +557,8 @@ l'écran le dit.
 | Le téléphone se remplit pendant un transfert | Arrêt, « Plus de place sur le téléphone », ce qui est entier reste |
 | Processus tué à la moitié d'une piste | Original : reprise à l'octet atteint. Transcodé : depuis le début |
 | Disque du serveur démonté, puis remonté | Rien ne s'efface ; « Introuvable sur le serveur » entre les deux |
-| Fichier manquant purgé par le serveur | Il sort des playlists du serveur, il reste sur le téléphone, même s'il revient ensuite (HO4, HO31) |
+| Fichier manquant purgé par le serveur | Il sort des playlists du serveur, il reste sur le téléphone, « Introuvable sur le serveur » (HO4, HO31). Retrouvé ensuite, il revient sous un autre identifiant : c'est une autre piste |
+| Sauvegarde du serveur restaurée | Rien ne s'efface tant que le serveur n'a pas montré de nouveau la piste, puis une liste sans elle (HO4). Une exception rare est dite dans « Ce que HL5 a construit » |
 | Album renommé ou réétiqueté | Rien ne s'efface ; l'ancien album reste gardé, « Introuvable sur le serveur » (HO5) |
 | `hors_ligne.db` illisible | HO11 : les fichiers restent, les fiches se reconstruisent |
 | Index de Media3 illisible | HO11 : tout redevient « à télécharger », et l'application le dit |
@@ -541,15 +578,14 @@ un test JVM qui échoue sans le code.
 | **HL3a** Le moteur en arrière-plan (**construit**) | Service, notification et sa pause, réveil, réseau, limite de place, causes d'arrêt. Sans geste ni écran : livrable, mais invisible | HO15 à HO17 et HO19 pour le moteur, HO20, HO21, HO23 | HL1 | Règles pures (causes, limite) ; Robolectric : le service s'arrête quand le réseau manque, la pause survit au redémarrage, un processus relancé en réseau facturé ne télécharge rien, service et travail ensemble ; durées et quotas sur l'appareil |
 | **HL3b** Les écrans et les comptes (**construit**) | Menus, états, page « Musique gardée », réglages et accords, permission de notifier, déconnexion, accès retiré, `track_ids` rangé | HO1, HO4 pour `track_ids`, HO32, HO34 à HO39, et la part visible de HO15 à HO17 et HO19 | HL2, HL3a | ViewModel en JVM ; page ouverte serveur éteint ; à la déconnexion, les pistes du serveur qui suivent quittent la file ; `MockWebServer` : bibliothèque retirée, réponse en échec |
 | **HL4** Le filtre | « Hors ligne », lignes grisées | HO40 à HO42 | HL3b | Règles pures et ViewModel |
-| **HL5** Le suivi | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3b | `MockWebServer` : disque démonté puis remonté, purge, piste purgée puis revenue (avec et sans copie de la bibliothèque), album réétiqueté, copie recréée vide, `lookup` en erreur |
+| **HL5** Le suivi (**construit**) | Ajouts, retraits, fichiers modifiés, suppressions | HO3 à HO5, HO31, HO33 | HL3b | `MockWebServer` : disque démonté puis remonté, purge, piste purgée puis restaurée pendant le délai de grâce, piste supprimée dont le fichier revient sous un autre identifiant, sauvegarde du serveur restaurée, album réétiqueté, copie recréée vide, `lookup` en erreur |
 | **HL6** La qualité transcodée | Réglage, téléchargeur maison, contrôle de fin | HO10 pour le transcodé, HO13, HO14, HO18, HO26 | HL3b | Flux coupé, flux tronqué terminé proprement |
 | **HL7** Android Auto et la voix | Playlists et albums gardés dans l'arbre, recherche vocale | à écrire dans le lot | HL2, HL3b | `MediaBrowser` réel sous Robolectric |
 
 **La fonction devient visible à HL3b.** Avant lui, HL1 et HL3a ne changent rien
 à l'écran, et HL2 un seul point : sans réseau, un titre injouable est sauté et
-annoncé (HO28), au lieu d'arrêter la file. HL2 et HL3a sont indépendants. **HL5
-doit suivre HL3b de près** : jusque-là, un album ou une playlist gardés sont une
-photo du jour, et l'écran doit le dire. HL4, HL5 et HL6 sont indépendants.
+annoncé (HO28), au lieu d'arrêter la file. HL2 et HL3a sont indépendants. HL4,
+HL5 et HL6 le sont aussi.
 Ensuite, chacun dans son lot : favoris, artiste, podcasts, carte SD.
 
 ## Ce que HL1 a construit
@@ -870,8 +906,6 @@ travail ; régler la limite ou le réseau avant d'avoir rien gardé crée la bas
 - **La cause d'une attente est une seule phrase** (`attenteDe`) : pause, puis
   réseau, puis place, puis serveur. C'est celle que l'utilisateur peut lever
   d'abord.
-- La page d'un album ou d'une playlist gardés dit qu'ils sont ceux du jour du
-  geste, jusqu'à HL5.
 
 **« Musique gardée » (HO39)**
 
@@ -924,17 +958,103 @@ travail ; régler la limite ou le réseau avant d'avoir rien gardé crée la bas
 **Ce que les relèves apprennent (HO4, HO32)**
 
 - `hors_ligne.db` passe en **version 4** : la liste reçue du journal pour chaque
-  playlist gardée, les pistes disparues, les retraits à annoncer, et ce qui s'est
-  fait une fois pour toutes.
-- **Le `track_ids` et les disparitions se rangent avant le curseur.** Une écriture
+  playlist gardée, les pistes disparues (que HL5 a retirées), les retraits à
+  annoncer, et ce qui s'est fait une fois pour toutes.
+- **Le `track_ids` se range avant le curseur.** Une écriture
   refusée arrête la relève, qui relit la même page. Un instantané, ou une copie de
   bibliothèque refaite, efface ce qu'on avait vu : la preuve repart de là.
 - L'avis d'un accès retiré attend dans la base que son compte soit ouvert et
   l'application visible.
 
-**Ce que HL4 et HL5 trouvent prêt** : `VueHorsLigne.piste(id).etat` pour le filtre
-et les lignes grisées ; `listes_du_journal` (la dernière liste, et toutes les pistes
-vues) et `disparitions` pour le suivi. Rien ne s'efface encore d'après elles.
+**Ce que HL4 trouve prêt** : `VueHorsLigne.piste(id).etat` pour le filtre et les
+lignes grisées.
+
+## Ce que HL5 a construit
+
+Un album ou une playlist gardés suivent le serveur. Le suivi (`Suivi`) part à la
+fin d'une relève, sans dépendre d'aucun écran : il lit d'abord, hors du verrou du
+moteur, puis écrit geste par geste, sous ce verrou. Rien de gardé, il ne demande
+rien et ne crée rien.
+
+**Ce qui prouve un effacement**
+
+`preuveDuRetrait` est la seule fonction qui en décide, à partir de ce que le verrou
+vient de relire. Il faut **toutes** les lignes d'une colonne ; une seule qui
+manque, et la piste reste.
+
+| | Retirée d'une playlist | Passée dans un autre album | Devenue une autre version |
+|---|---|---|---|
+| Le serveur la rend encore, dans un `lookup` entier | oui | oui | oui |
+| Ce que le serveur dit du contenu | la dernière liste du journal, lue **avant** ce `lookup`, ne la porte pas | l'ancien album est dans la **même** réponse, et sa page relue après ne la montre pas | de même |
+| Ce qu'on en avait vu | le serveur la montrait dans cette playlist : liste du journal, playlist relue, ou contenu du geste qu'il avait déjà rendu | le même autre album, dans une relève d'au moins un quart d'heure plus tôt | rien |
+| Ce qui contredirait | la playlist relue après ne la porte pas et n'est pas plus ancienne que celle déjà connue, la tête de sa bibliothèque était déjà retenue et n'a pas reculé, et aucune écriture du téléphone n'attend sur cette playlist | | la version préférée est gardée, entière sur le disque |
+| Au moment d'écrire | la même liste est toujours la dernière, et une relève partie après le geste a lu le journal jusqu'au bout | | |
+| Toujours | la session relue, le même compte, le même geste | de même | de même |
+
+La piste quitte alors ce geste. Elle ne s'efface que si aucun autre ne la demande
+(HO2), et ses octets attendent que le lecteur la quitte (HO36).
+
+**Ce qui ne prouve rien** : une réponse en erreur, coupée, ou sans ses deux listes
+(`tracks` et `albums` sont obligatoires) arrête le passage avant toute écriture.
+Une réponse entière et vide ne retire rien : tout se dit introuvable, jusqu'à la
+relève qui le rend.
+
+**Ce qui change dans les règles, et pourquoi**
+
+- **Une tête inchangée évite la relecture** (HO3) : la table `suivis` retient la
+  tête de chaque bibliothèque au dernier passage complet. Des milliers de pistes
+  gardées ne coûtent rien quand rien n'a bougé. Un jour passé, tout se relit.
+- **Un départ d'album attend un quart d'heure** (HO4) : « la relève suivante »
+  pouvait suivre de quelques secondes, au milieu du même scan du serveur.
+- **Un album se compare par son nombre de titres**, que le `lookup` donne, à celui
+  des titres gardés que le serveur y met encore. S'il diffère, sa page se relit : un
+  titre remplacé par un autre se voit donc aussi. La copie du catalogue n'y sert pas.
+- **Après le journal seul**, le suivi n'ajoute que ce qu'une nouvelle liste de
+  playlist apporte. Il n'efface rien : sans les têtes du catalogue, rien ne dirait
+  que le serveur vient d'être restauré. Cette relève part à l'ouverture de
+  l'application, et à l'affichage de la Bibliothèque si la dernière a plus d'un
+  quart d'heure : un retrait peut donc attendre jusque-là.
+- **Le premier passage complet après un geste ne juge aucun retrait de playlist**
+  pour une bibliothèque nouvelle : il en retient la tête. Le suivant juge.
+- **Une playlist sans liste du journal se relit**, une fois après le geste, puis
+  quand une bibliothèque déjà gardée bouge, ou au bout d'un jour, et à chaque relève
+  du catalogue si plus rien n'y est gardé : une requête par playlist. Le contenu que
+  montrait l'écran a pu changer pendant que le geste se confirmait.
+- **Une piste absente que le serveur n'avait jamais montrée dans la playlist reste
+  dans le geste** : titre retiré juste avant le geste, ou pendant un trou du journal.
+
+**Un fichier modifié (HO33)** a deux lignes le temps du remplacement : l'ancienne,
+entière, qui se joue, et la nouvelle, qui attend son réseau et sa place. Il faut
+donc un moment la place des deux ; sans elle, l'ancienne reste. Une piste sans
+aucune copie passe avant un remplacement. Un transfert déjà en route finit d'abord.
+Si la nouvelle copie échoue pour de bon, l'ancienne reste et l'écran n'en dit rien :
+elle repart quand le fichier change encore. Entière, la nouvelle retire l'ancienne
+dans la même écriture, et le démarrage finit ce qu'une mort du processus a laissé.
+Les paroles se redemandent, celles d'avant servent d'ici là, et une réponse
+demandée pour l'ancien fichier ne compte plus. Une fiche qui change
+seule se récrit dans la base et dans l'index de Media3, sans rien télécharger.
+
+**L'accord de données mobiles ne se transmet pas** (HO15) : ce que le suivi ajoute
+ou remplace attend un réseau permis, même si le geste avait eu l'accord.
+
+**À l'écran**, « Copie du moment du geste » a disparu. Un album, une playlist ou un
+titre que le serveur ne rend plus disent « Introuvable sur le serveur » ; la page
+d'un album ou d'une playlist compte ses titres introuvables. Un retrait suivi ne
+s'annonce pas.
+
+`hors_ligne.db` passe en **version 5** : la mention, le départ d'un album et la tête
+suivie ; `disparitions` n'existe plus, l'ordre des lectures la remplace. Ce qu'une
+version 4 avait vu des playlists repart de la dernière liste reçue ; une playlist
+dont le journal n'avait rien dit se relit.
+
+**Une limite connue** : une piste purgée, puis ramenée par une sauvegarde d'avant
+son entrée dans la playlist, peut passer pour retirée. Il faut en plus que la
+playlist ait été modifiée depuis la restauration et avant la relève, et que les
+têtes du serveur aient déjà rejoint celles que le téléphone connaissait.
+
+**L'avertissement de place compte aussi les gestes d'avant** : les tailles pesées
+s'écrivent avec le geste. Une taille que le serveur n'a pas donnée à temps manque
+encore au compte ; la limite, elle, tient toujours.
 
 ## Ce que le Z Flip 8 a montré
 
@@ -975,7 +1095,9 @@ Aucun test JVM ne peut le montrer.
 6. un serveur en réseau local sans Internet (HO42) ;
 7. la consommation de batterie d'un long transfert ;
 8. TalkBack lui-même sur les pages de HL3b, et la fluidité d'une page de plusieurs
-   milliers de titres gardés.
+   milliers de titres gardés ;
+9. la durée d'un passage du suivi sur plusieurs milliers de pistes, avec un vrai
+   serveur et un vrai téléphone.
 
 ## Les décisions du 31/12
 

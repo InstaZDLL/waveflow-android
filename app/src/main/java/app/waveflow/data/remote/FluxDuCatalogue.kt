@@ -82,12 +82,7 @@ internal class FluxDuCatalogue(private val lecture: LectureDuCatalogue) {
             albums = nommes(ALBUM).map { it.id } - lignes.albums.map { it.id }.toSet(),
             artistes = nommes(ARTISTE).map { it.id } - lignes.artistes.map { it.id }.toSet(),
         )
-        // Toutes les actions, et non la dernière de chaque titre : un fichier
-        // parti puis revenu a pu sortir d'une playlist entre les deux (HO4 de
-        // `docs/hors-ligne.md`).
-        val disparus = page.events.filter { it.sorte == TITRE && it.action == RETRAIT }.mapTo(mutableSetOf()) { it.id }
         lecture.ecrire {
-            if (disparus.isNotEmpty()) lecture.musique.noterLesDisparitions(lecture.compte, disparus)
             dao.appliquer(bibliotheque.copy(curseur = page.suivant), lignes, retraits, derniere = !page.encore)
         }
     }

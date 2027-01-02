@@ -10,8 +10,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-/** Une pochette ou des paroles à demander au serveur, sous le compte de la piste qui les veut. */
-internal data class DemandeDeComplement(val compte: String, val sorte: SorteDeComplement, val cible: String)
+/**
+ * Une pochette ou des paroles à demander au serveur, sous le compte de la piste qui les veut.
+ *
+ * @property copie la clé de la copie dont on demande les paroles : elles
+ *   peuvent venir du fichier, et ne valent plus s'il est remplacé entre-temps (HO33).
+ */
+internal data class DemandeDeComplement(
+    val compte: String,
+    val sorte: SorteDeComplement,
+    val cible: String,
+    val copie: String? = null,
+)
 
 /** Ce que le serveur a rendu : rien, s'il a répondu qu'il n'en a pas. */
 internal sealed interface ComplementRecu {
@@ -56,7 +66,7 @@ internal class Complements(private val dao: HorsLigneDao, private val pochettes:
         return premier(accorde, { rang -> dao.sansPochette(compte, PAGE, rang) }) { piste ->
             piste.fiche?.pochette?.let { DemandeDeComplement(compte, SorteDeComplement.POCHETTE, it) }
         } ?: premier(accorde, { rang -> dao.sansParoles(compte, PAGE, rang) }) { piste ->
-            DemandeDeComplement(compte, SorteDeComplement.PAROLES, piste.pisteId)
+            DemandeDeComplement(compte, SorteDeComplement.PAROLES, piste.pisteId, piste.cle)
         }
     }
 
@@ -103,13 +113,15 @@ internal class Complements(private val dao: HorsLigneDao, private val pochettes:
         }
         attendentUnReveil += demande
         if (!voulu(demande)) return
-        val essais = (dao.complement(demande.compte, demande.sorte.name, demande.cible)?.essais ?: 0) + 1
+        val avant = dao.complement(demande.compte, demande.sorte.name, demande.cible)
+        val essais = (avant?.essais ?: 0) + 1
         val etat = if (essais >= RaisonDEchec.ESSAIS_AU_PLUS) {
             EtatDeComplement.ABANDONNE
         } else {
             EtatDeComplement.A_REPRENDRE
         }
-        noter(demande, etat, essais)
+        // Celles d'avant un fichier modifié servent encore (HO33).
+        noter(demande, etat, essais, avant?.contenu)
     }
 
     /** Efface ce que plus aucune piste ne demande. */
@@ -151,14 +163,15 @@ internal class Complements(private val dao: HorsLigneDao, private val pochettes:
     suspend fun paroles(compte: String, piste: String): ParolesGardees? {
         val ligne = dao.complement(compte, SorteDeComplement.PAROLES.name, piste) ?: return null
         return when (ligne.etat) {
-            EtatDeComplement.GARDE.name -> ligne.contenu?.let(::parolesDe)?.let(::ParolesGardees)
             EtatDeComplement.ABSENT.name -> ParolesGardees(paroles = null)
-            else -> null
+            // À redemander, celles d'avant servent encore.
+            else -> ligne.contenu?.let(::parolesDe)?.let(::ParolesGardees)
         }
     }
 
     private suspend fun voulu(demande: DemandeDeComplement): Boolean =
-        dao.complementDemande(demande.compte, demande.sorte.name, demande.cible)
+        dao.complementDemande(demande.compte, demande.sorte.name, demande.cible) &&
+            (demande.copie == null || dao.pistesDe(demande.compte, demande.cible).any { it.cle == demande.copie })
 
     private suspend fun noter(
         demande: DemandeDeComplement,

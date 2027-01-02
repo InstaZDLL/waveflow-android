@@ -18,6 +18,8 @@ import kotlinx.serialization.Serializable
  * @property compte voir `cleDuCompte`.
  * @property sorte le nom d'une [SorteDeGeste].
  * @property cibleId la piste, l'album ou la playlist, sur le serveur.
+ * @property introuvable l'album ou la playlist n'est plus sur le serveur, à sa
+ *   dernière réponse (HO5). Le geste et ses pistes restent.
  */
 @Entity(
     tableName = "gestes",
@@ -35,6 +37,8 @@ data class GesteEntity(
     val pochette: String? = null,
     @ColumnInfo(name = "fait_le")
     val faitLeMs: Long,
+    @ColumnInfo(defaultValue = "0")
+    val introuvable: Boolean = false,
 )
 
 /** Ce qu'un geste garde (HO1). Le nom s'écrit sur le disque : il ne se renomme pas. */
@@ -90,6 +94,8 @@ data class ContenuDeGesteEntity(
  * @property accordMobile l'utilisateur a accepté que cette piste parte sur un
  *   réseau facturé (HO15). L'accord vaut pour ce téléchargement : il tombe si la
  *   piste échoue pour de bon, ou si sa copie est à refaire.
+ * @property introuvable le serveur ne rendait plus la piste, à sa dernière
+ *   réponse (HO31). Sa copie reste, et se joue.
  */
 @Entity(
     tableName = "pistes_gardees",
@@ -115,6 +121,8 @@ data class PisteGardeeEntity(
     val remise: String? = null,
     @ColumnInfo(name = "accord_mobile", defaultValue = "0")
     val accordMobile: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val introuvable: Boolean = false,
     @Embedded(prefix = "fiche_")
     val fiche: FicheGardee? = null,
 )
@@ -234,16 +242,19 @@ data class FicheGardee(
 
 /**
  * Ce que le journal du serveur a dit d'une playlist gardée (HO4). Sans ligne,
- * il n'en a rien dit depuis le geste, et le contenu du geste fait foi.
+ * il n'en a rien dit depuis le geste.
  *
- * Rien ne s'efface d'après elle : c'est au suivi (HL5) de juger d'un retrait.
- * Une piste n'en est un que si elle est dans [vues], hors de [pistes], et sans
- * [DisparitionEntity].
+ * Rien ne s'efface d'après elle seule : voir `preuveDuRetrait`.
  *
  * @property pistes son dernier `track_ids`, séparés par des espaces ; `null`
  *   depuis un trou du journal, ou si le dernier ne se lit pas.
- * @property vues les pistes qu'on y a vues sans trou jusqu'à maintenant, celles
- *   du geste comprises. Une piste absente de là n'a rien qui la dise retirée.
+ * @property vues les pistes que le serveur y a montrées, sans trou du journal
+ *   jusqu'à maintenant. Une piste absente de là n'a rien qui la dise retirée.
+ * @property jugee le suivi a déjà tiré de cette liste ce qu'il pouvait.
+ * @property recue son rang parmi les listes et les trous reçus : deux listes
+ *   pareilles ne se confondent pas, une autre a pu passer entre elles.
+ * @property auBout une relève partie après le geste a lu le journal jusqu'au
+ *   bout depuis cette liste : il n'en a pas de plus récente à donner.
  */
 @Entity(
     tableName = "listes_du_journal",
@@ -262,18 +273,58 @@ data class ListeDuJournalEntity(
     val gesteId: Long,
     val pistes: String?,
     val vues: String,
+    @ColumnInfo(defaultValue = "0")
+    val jugee: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val recue: Long = 0,
+    @ColumnInfo(name = "au_bout", defaultValue = "0")
+    val auBout: Boolean = false,
 )
 
 /**
- * Une piste gardée de [compte] que le serveur a dite disparue, ou qui a pu
- * l'être sans qu'on le voie (HO4) : son absence d'une playlist ne prouve plus
- * que quelqu'un l'en a retirée. Partie avec la dernière ligne de la piste.
+ * Une piste qui a l'air partie d'un album gardé, sans que ce soit encore
+ * prouvé (HO4) : chaque relève la redemande, jusqu'à la preuve ou son retour.
+ *
+ * @property vueLeMs quand le serveur l'a dite pour la première fois dans un
+ *   autre album, le même depuis.
+ * @property album cet autre album ; `null` si elle est devenue une autre
+ *   version d'un titre du même.
  */
-@Entity(tableName = "disparitions", primaryKeys = ["compte", "piste_id"])
-data class DisparitionEntity(
-    val compte: String,
+@Entity(
+    tableName = "departs_d_album",
+    primaryKeys = ["geste_id", "piste_id"],
+    foreignKeys = [
+        ForeignKey(
+            entity = GesteEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["geste_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class DepartDAlbumEntity(
+    @ColumnInfo(name = "geste_id")
+    val gesteId: Long,
     @ColumnInfo(name = "piste_id")
     val pisteId: String,
+    @ColumnInfo(name = "vue_le")
+    val vueLeMs: Long,
+    val album: String?,
+)
+
+/**
+ * Jusqu'où le suivi a relu les pistes gardées d'une bibliothèque (HO3) : tant
+ * que sa tête n'a pas bougé, le serveur n'a rien de neuf à en dire.
+ *
+ * @property tete la tête de son flux d'événements, lue avant les fiches.
+ */
+@Entity(tableName = "suivis", primaryKeys = ["compte", "bibliotheque"])
+data class SuiviEntity(
+    val compte: String,
+    val bibliotheque: String,
+    val tete: Long,
+    @ColumnInfo(name = "fait_le")
+    val faitLeMs: Long,
 )
 
 /**

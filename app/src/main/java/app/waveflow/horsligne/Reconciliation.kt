@@ -24,7 +24,7 @@ internal class Reconciliation(
         if (!dao.marquee(MarqueEntity.RECONSTRUCTION_FINIE)) {
             dao.reconstruire(pistesDe(telechargements), System.currentTimeMillis())
         }
-        val pistes = dao.toutes().map { reprendre(it) }
+        val pistes = oublierLesRemplacees(dao.toutes().map { reprendre(it) })
         reparerLIndex(telechargements, pistes)
         effacerLesOrphelins(telechargements, pistes.mapNotNullTo(mutableSetOf()) { it.cle })
     }
@@ -67,6 +67,23 @@ internal class Reconciliation(
     }
 
     /**
+     * Une nouvelle copie entière remplace l'ancienne (HO33), même si le
+     * processus est mort avant de l'avoir noté. Ses octets partent ensuite avec
+     * les autres orphelins.
+     */
+    private suspend fun oublierLesRemplacees(pistes: List<PisteGardeeEntity>): List<PisteGardeeEntity> {
+        val entieres = pistes.filter { it.etatLu == EtatDePiste.GARDEE }
+            .groupBy { it.compte to it.pisteId }
+            .mapValues { (_, lignes) -> lignes.maxBy { it.id } }
+        val (remplacees, restent) = pistes.partition { ligne ->
+            entieres[ligne.compte to ligne.pisteId]?.let { ligne.id < it.id } == true
+        }
+        remplacees.mapTo(mutableSetOf()) { it.compte to it.pisteId }
+            .forEach { val _ = dao.remplacer(entieres.getValue(it)) }
+        return restent
+    }
+
+    /**
      * Efface ce que plus aucune piste ne demande : un retrait interrompu, ou
      * les restes d'une ancienne version. N'est atteint qu'une fois la
      * reconstruction marquée finie, sans quoi une base recréée vide ferait tout
@@ -83,15 +100,19 @@ internal class Reconciliation(
      *
      * Une piste retirée puis gardée de nouveau a pu laisser un effacement en
      * route, que Media3 reprendrait à sa création ; et une ligne illisible
-     * n'est vue de personne.
+     * n'est vue de personne. Une fiche qui a changé sans que l'index l'ait
+     * appris (HO33) s'y récrit aussi.
      */
     private fun reparerLIndex(telechargements: List<Download>, pistes: List<PisteGardeeEntity>) {
         val justes = telechargements
             .filter { it.state != Download.STATE_REMOVING && it.state != Download.STATE_RESTARTING }
-            .filter { DemandeDeTelechargement.lire(it.request.data)?.cle == it.request.id }
-            .mapTo(mutableSetOf()) { it.request.id }
+            .mapNotNull { DemandeDeTelechargement.lire(it.request.data)?.takeIf { lue -> lue.cle == it.request.id } }
+            .associateBy { it.cle }
         for (piste in pistes) {
-            val cle = piste.cle?.takeIf { it !in justes } ?: continue
+            val cle = piste.cle
+            val juste = justes[cle]
+            val ancienne = piste.etatLu == EtatDePiste.GARDEE && juste?.fiche != piste.fiche
+            if (cle == null || (juste != null && !ancienne)) continue
             val demande = piste.demande(piste.remise.orEmpty())
             if (demande != null) {
                 magasin.consigner(demande, entiere = piste.etatLu == EtatDePiste.GARDEE)

@@ -180,6 +180,7 @@ class ReleveDesDonnees(
         val remisesJusqua = dao.derniereRemise(compte)
         val premier = autorise()?.takeIf { it.compte == compte } ?: return Issue.SansSession
         val cours = Cours(JetonDeReleve(session, premier), compte, effacement, remisesJusqua)
+        musique.journalCommence()
         val depart = dao.curseur(compte)
         // Une panne d'ailleurs que du serveur (une réponse illisible, la base)
         // repart vers l'appelant, mais après l'accusé.
@@ -205,6 +206,10 @@ class ReleveDesDonnees(
         // (D13).
         cours.dernierEcrit?.takeIf { it != depart }?.let { accuser(cours.jeton.courant, it) }
         panne?.let { throw it }
+        if (issue == Issue.AJour) {
+            val _ = ecrire(compte, effacement) { musique.noterLeBout(compte) }
+            musique.journalReleve(compte)
+        }
         return issue
     }
 
@@ -245,7 +250,7 @@ class ReleveDesDonnees(
             val instantane = jeton.appeler { api.instantane(it.serverUrl, it.accessToken) }
             val ecrit = ecrire(compte, effacement) {
                 // Un instantané ne dit pas ce que le journal aurait dit.
-                musique.rompreLeJournal(compte)
+                musique.noterLInstantane(compte, instantane.playlists.mapTo(mutableSetOf()) { it.id })
                 dao.remplacer(compte, instantane.pourLeCompte(compte), remisesJusqua)
             }
             if (!ecrit) return Etape.Fin(Issue.Echec)
@@ -306,6 +311,7 @@ class ReleveDesDonnees(
                 // pas encore.
                 !ecrire(compte, effacement) {
                     if (listes.isNotEmpty()) musique.noterLesListes(compte, listes)
+                    direLesPlaylists(changements)
                     dao.appliquer(
                         compte,
                         page.curseurSuivant,
@@ -324,19 +330,32 @@ class ReleveDesDonnees(
          * Les changements d'une page, dans son ordre : chaque playlist changée
          * relue sur le serveur (`docs/playlists-du-serveur.md`, PL5), une fois
          * par page même si elle y revient, et appliquée une fois, à sa première
-         * place : relue, elle porte déjà ses changements suivants. Un `404` la
-         * retire : elle n'est plus au compte. Toute autre erreur repart vers la
-         * relève.
+         * place : relue, elle porte déjà ses changements suivants, et une
+         * suppression que dit la page est passée. Un `404` la retire : elle
+         * n'est plus au compte. Toute autre erreur repart vers la relève.
          */
         private suspend fun changementsDe(lus: List<LectureDuJournal>): List<ChangementPerso> {
             val relues = mutableSetOf<String>()
-            return lus.mapNotNull { lu ->
+            val changements = lus.mapNotNull { lu ->
                 when (lu) {
                     is LectureDuJournal.Lu -> lu.changement
                     is LectureDuJournal.PlaylistARelire -> if (relues.add(lu.id)) relire(lu.id) else null
                     LectureDuJournal.Ignore, LectureDuJournal.Illisible -> null
                 }
             }
+            val presentes = changements.presentes()
+            return changements.filterNot { it is ChangementPerso.PlaylistSupprimee && it.id in presentes }
+        }
+
+        /** Les playlists que le serveur vient de rendre. */
+        private fun List<ChangementPerso>.presentes(): Set<String> =
+            filterIsInstance<ChangementPerso.PlaylistRemplacee>().mapTo(mutableSetOf()) { it.recue.playlist.id }
+
+        private suspend fun direLesPlaylists(changements: List<ChangementPerso>) {
+            val presentes = changements.presentes()
+            val parties = changements.filterIsInstance<ChangementPerso.PlaylistSupprimee>().map { it.id }.toSet()
+            if (presentes.isEmpty() && parties.isEmpty()) return
+            musique.noterLesPlaylists(compte, presentes, parties)
         }
 
         private suspend fun relire(id: String): ChangementPerso =

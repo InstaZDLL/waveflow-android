@@ -211,6 +211,16 @@ interface EcrituresEnAttenteDao {
     @Query("SELECT * FROM ecritures_en_attente WHERE compte = :compte ORDER BY id")
     fun observer(compte: String): Flow<List<EcritureEnAttenteEntity>>
 
+    /**
+     * Vrai si [compte] a une écriture dont la cible commence par [prefixe], en
+     * attente ou remise sans être encore revenue par la relève (D16).
+     */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM ecritures_en_attente WHERE compte = :compte " +
+            "AND substr(cible, 1, length(:prefixe)) = :prefixe)",
+    )
+    suspend fun aUneEcritureSur(compte: String, prefixe: String): Boolean
+
     /** Toute la file, la plus ancienne d'abord. */
     @Query("SELECT * FROM ecritures_en_attente ORDER BY id")
     suspend fun toutes(): List<EcritureEnAttenteEntity>

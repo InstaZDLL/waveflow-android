@@ -53,6 +53,8 @@ internal data class Avertissement(
     val geste: Geste,
     val pistes: List<String>,
     val manque: Manque,
+    /** Ce que prendra chaque piste nouvelle. */
+    val tailles: Map<String, Long> = emptyMap(),
 )
 
 /**
@@ -194,11 +196,11 @@ internal class HorsLigneViewModel(
         _enPreparation.update { it + cle }
         viewModelScope.launch {
             try {
-                val manque = withTimeoutOrNull(ATTENTE_DE_LA_TAILLE) { manqueAvant(compte, pistes) }
-                if (manque == null) {
-                    retenir(compte, geste, pistes)
+                val pesee = withTimeoutOrNull(ATTENTE_DE_LA_TAILLE) { peserAvant(compte, pistes) } ?: Pesee()
+                if (pesee.manque == null) {
+                    retenir(compte, geste, pistes, pesee.tailles)
                 } else if (compte == compteDesQuestions) {
-                    avertissements.update { it + Avertissement(compte, geste, pistes, manque) }
+                    avertissements.update { it + Avertissement(compte, geste, pistes, pesee.manque, pesee.tailles) }
                 }
             } finally {
                 _enPreparation.update { it - cle }
@@ -206,23 +208,34 @@ internal class HorsLigneViewModel(
         }
     }
 
-    private suspend fun manqueAvant(compte: String, pistes: List<String>): Manque? {
+    /** @property tailles ce que prendra chaque piste nouvelle : gardées avec le geste, le suivant les compte. */
+    private class Pesee(val tailles: Map<String, Long> = emptyMap(), val manque: Manque? = null)
+
+    private suspend fun peserAvant(compte: String, pistes: List<String>): Pesee {
         val dejaLa = vue.first { it.compte == compte && it.etat != EtatHorsLigne.Verification }
         val nouvelles = pistes.toSet() - dejaLa.toutes
         val poids = if (nouvelles.isEmpty()) null else moteur.peser()
-        val voulu = poids?.let { moteur.peserSurLeServeur(compte, nouvelles) }?.values?.sum() ?: return null
-        return manqueDePlace(voulu, poids.aVenir[compte] ?: 0L, poids, moteur.observerLesCommandes().first().limite)
+        val tailles = poids?.let { moteur.peserSurLeServeur(compte, nouvelles) } ?: return Pesee()
+        val limite = moteur.observerLesCommandes().first().limite
+        return Pesee(tailles, manqueDePlace(tailles.values.sum(), poids.aVenir[compte] ?: 0L, poids, limite))
     }
 
     fun garderQuandMeme(avertissement: Avertissement) {
         renoncer(avertissement)
-        viewModelScope.launch { retenir(avertissement.compte, avertissement.geste, avertissement.pistes) }
+        viewModelScope.launch {
+            retenir(avertissement.compte, avertissement.geste, avertissement.pistes, avertissement.tailles)
+        }
     }
 
     fun renoncer(avertissement: Avertissement) = avertissements.update { it - avertissement }
 
-    private suspend fun retenir(compte: String, geste: Geste, pistes: List<String>) {
-        if (dire(moteur.garder(compte, geste, pistes)) && moteur.notificationsADemander()) {
+    private suspend fun retenir(
+        compte: String,
+        geste: Geste,
+        pistes: List<String>,
+        tailles: Map<String, Long> = emptyMap(),
+    ) {
+        if (dire(moteur.garder(compte, geste, pistes, tailles)) && moteur.notificationsADemander()) {
             val _ = permissionADemander.trySend(Unit)
         }
     }

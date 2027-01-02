@@ -337,8 +337,10 @@ class ReleveDuCatalogue internal constructor(
                     activite = ActiviteDuCatalogue.FLUX,
                 )
             }
-            FluxDuCatalogue(lecture).suivre(lecture.lireLesBibliotheques(Transfert()))
+            val tetes = lecture.lireLesBibliotheques(Transfert())
+            FluxDuCatalogue(lecture).suivre(tetes)
             fluxAFaire = false
+            lecture.musique.catalogueReleve(designee.compte, tetes)
         }
 
         /**

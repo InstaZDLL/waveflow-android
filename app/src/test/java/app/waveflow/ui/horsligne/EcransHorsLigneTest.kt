@@ -146,6 +146,7 @@ class EcransHorsLigneTest {
             onClick = {},
             menu = horsLigne.menu,
             horsLigne = horsLigne.etat,
+            introuvable = horsLigne.introuvable,
         )
     }
 
@@ -248,7 +249,7 @@ class EcransHorsLigneTest {
     }
 
     @Test
-    fun `une page partielle dit ses comptes, sa cause et sa photo du jour`() {
+    fun `une page partielle dit ses comptes, et sa cause`() {
         val partielle = vue(
             listOf(jazz),
             gardee("t1"),
@@ -265,11 +266,55 @@ class EcransHorsLigneTest {
         compose.onNodeWithText("1 titre sur 3").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         visible("1 titre en échec")
         visible("Le téléphone n'a pas pu l'enregistrer.")
-        visible("Copie du moment du geste")
+        absent("Copie du moment du geste")
+        absent("ntrouvable")
         compose.onNodeWithText("Continuer sur les données mobiles").performClick()
         compose.onNodeWithText("Réessayer").performClick()
 
         assertEquals(listOf("continuer", "réessayer [t3]"), faits)
+    }
+
+    // Ce que le serveur ne rend plus (HO31)
+
+    @Test
+    fun `un titre introuvable le dit, sans se mettre en echec`() {
+        poser(vue(listOf(jazz), gardee("t1", introuvable = true), gardee("t2"), gardee("t3"))) {
+            BandeauHorsLigne(album, null, listOf("t1", "t2", "t3"), 20.dp)
+            Ligne(piste)
+        }
+
+        visible("Gardé hors ligne")
+        visible("1 titre introuvable sur le serveur")
+        compose.onNodeWithText("Introuvable sur le serveur").assertIsDisplayed()
+
+        vue.value = vue(listOf(jazz), gardee("t1"), gardee("t2"), gardee("t3"))
+        absent("ntrouvable")
+    }
+
+    @Test
+    fun `un album introuvable le dit une fois, sans compter ses titres`() {
+        val disparu = jazz.copy(geste = jazz.geste.copy(introuvable = true))
+        poser(vue(listOf(disparu), *Array(3) { gardee("t${it + 1}", introuvable = true) })) {
+            BandeauHorsLigne(album, null, listOf("t1", "t2", "t3"), 20.dp)
+        }
+
+        compose.onNodeWithText("Introuvable sur le serveur").assertIsDisplayed()
+        absent("titres introuvables")
+        visible("Retirer du téléphone")
+    }
+
+    @Test
+    fun `la page de la musique gardee marque ce qui manque, et le joue toujours`() {
+        val disparu = jazz.copy(geste = jazz.geste.copy(introuvable = true))
+        val vide = route.copy(pistes = emptyList())
+        val pistes = Array(3) { gardee("t${it + 1}") }
+        poserLaPage(vue(listOf(disparu, vide, seule), *pistes, gardee("t9", introuvable = true)))
+
+        compose.onAllNodesWithText("Introuvable sur le serveur").assertCountEquals(2)
+        visible("Aucun titre")
+        compose.onNodeWithText("Titre t9").performClick()
+
+        assertEquals(listOf(listOf("t9") to 0), lectures)
     }
 
     @Test

@@ -267,14 +267,16 @@ internal class EffacementsDuMoteurTest : BancHorsLigne() {
 
         faire {
             moteur.noterLesListes(compte, listOf("p1" to listOf("t1")))
-            moteur.rompreLeJournal(compte)
-            moteur.noterLesDisparitions(compte, setOf("t1"))
-            moteur.rompreLeFlux(compte, "b1")
+            moteur.noterLInstantane(compte, setOf("p1"))
+            moteur.noterLesPlaylists(compte, setOf("p1"), setOf("p2"))
             moteur.garderLesBibliotheques(compte, emptySet(), emptyMap())
             moteur.effacerLeCompte(compte)
         }
+        suivreLeJournal()
+        releverLeCatalogue(tete = 1)
 
         assertFalse(baseDesFiches.exists())
         assertFalse(dossier.exists())
+        assertEquals(emptyList<String>(), serveur.appels.toList())
     }
 }

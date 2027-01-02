@@ -12,7 +12,6 @@ class FausseMusiqueGardee : MusiqueGardee {
     /** Les comptes dont elles ont parlé. */
     val comptes: MutableSet<String> = mutableSetOf()
     var avant: suspend () -> Unit = {}
-    var avantUneDisparition: suspend () -> Unit = {}
 
     private suspend fun noter(compte: String, dit: String) {
         avant()
@@ -25,18 +24,33 @@ class FausseMusiqueGardee : MusiqueGardee {
     override suspend fun noterLesListes(compte: String, listes: List<Pair<String, List<String>?>>) =
         noter(compte, "listes ${listes.joinToString(prefix = "{", postfix = "}") { "${it.first}=${it.second}" }}")
 
-    override suspend fun rompreLeJournal(compte: String) = noter(compte, "trou du journal")
+    override suspend fun noterLInstantane(compte: String, playlists: Set<String>) =
+        noter(compte, "instantané $playlists")
 
-    override suspend fun noterLesDisparitions(compte: String, pistes: Set<String>) {
-        avantUneDisparition()
-        noter(compte, "disparues $pistes")
+    override suspend fun noterLesPlaylists(compte: String, presentes: Set<String>, disparues: Set<String>) =
+        noter(compte, "playlists $presentes, sans $disparues")
+
+    /** Le début de chaque relève du journal, et ceux qui sont allés au bout, parmi [dits]. */
+    val journal: MutableList<String> = mutableListOf()
+
+    override fun journalCommence() {
+        journal += "début"
     }
 
-    override suspend fun rompreLeFlux(compte: String, bibliotheque: String) =
-        noter(
-            compte,
-            "trou du flux $bibliotheque",
-        )
+    override suspend fun noterLeBout(compte: String) {
+        journal += "bout après ${dits.size}"
+    }
+
+    /** Ce que les relèves finies ont annoncé au suivi. */
+    val releves: MutableList<String> = mutableListOf()
+
+    override fun journalReleve(compte: String) {
+        releves += "journal"
+    }
+
+    override fun catalogueReleve(compte: String, tetes: Map<String, Long>) {
+        releves += "catalogue $tetes"
+    }
 
     override suspend fun garderLesBibliotheques(
         compte: String,

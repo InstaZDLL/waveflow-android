@@ -638,10 +638,49 @@ class ReleveDesDonneesTest {
 
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
-        assertEquals(listOf("listes {$PLAYLIST=[$PISTE], $PLAYLIST=[$ALBUM, $PISTE]}"), musique.dits)
+        assertEquals(
+            listOf("listes {$PLAYLIST=[$PISTE], $PLAYLIST=[$ALBUM, $PISTE]}", "playlists [$PLAYLIST], sans []"),
+            musique.dits,
+        )
+        assertEquals(listOf("journal"), musique.releves)
         assertEquals(setOf(compte), musique.comptes)
-        assertEquals(listOf<Long?>(3), curseurs)
+        assertEquals(listOf<Long?>(3, 3), curseurs)
         assertEquals(8L, dao.curseur(compte))
+    }
+
+    /** La playlist se relit après toute la page : ce que le serveur rend alors l'emporte sur une suppression passée. */
+    @Test
+    fun `une playlist supprimee puis recreee dans une page reste presente`() = runTest {
+        val compte = compteDe("admin")
+        val musique = FausseMusiqueGardee()
+        val releve = releve(musique = musique)
+        val supprimee = """{"entity_type":"playlist","entity_id":"$PLAYLIST",""" +
+            """"action":"delete","payload":{},"changed_at":2}"""
+        val pages = listOf(
+            arrayOf(changementDePlaylist(), supprimee, changementDePlaylist()),
+            arrayOf(supprimee, changementDePlaylist()),
+        )
+        for (changements in pages) {
+            // Rien du cas d'avant ne doit passer pour le résultat de celui-ci.
+            dao.effacerLeCompte(compte)
+            musique.dits.clear()
+            assertTrue(base.playlistsDuServeurDao().lire(compte) { emptyList() }.playlists.isEmpty())
+            dao.poserCurseur(app.waveflow.data.local.CurseurDeSynchroEntity(compte, 3))
+            repondre = { _, requete ->
+                when (requete.path) {
+                    "/api/v2/sync/changes?after=3&limit=500" -> json(page(suivant = 8, *changements))
+                    "/api/v2/playlists/$PLAYLIST" -> json(PLAYLIST_RELUE)
+                    else -> null
+                }
+            }
+
+            assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
+
+            assertEquals("playlists [$PLAYLIST], sans []", musique.dits.last())
+            val lue = base.playlistsDuServeurDao().lire(compte) { emptyList() }
+            assertEquals("Route", lue.playlists.single().nom)
+            assertEquals(listOf(PISTE, ALBUM, PISTE), lue.pistes.sortedBy { it.rang }.map { it.trackId })
+        }
     }
 
     @Test
@@ -661,11 +700,12 @@ class ReleveDesDonneesTest {
 
         assertTrue(runCatching { releve.releve() }.isFailure)
         assertEquals(3L, dao.curseur(compte))
+        assertEquals(emptyList<String>(), musique.releves)
 
         musique.avant = {}
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
         assertEquals(8L, dao.curseur(compte))
-        assertEquals(listOf("listes {$PLAYLIST=[$PISTE]}"), musique.dits)
+        assertEquals(listOf("listes {$PLAYLIST=[$PISTE]}", "playlists [$PLAYLIST], sans []"), musique.dits)
         assertEquals(setOf(compte), musique.comptes)
     }
 
@@ -687,7 +727,7 @@ class ReleveDesDonneesTest {
 
             assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
-            assertEquals(List(rang + 1) { "listes {$PLAYLIST=null}" }, musique.dits)
+            assertEquals(List(rang + 1) { "listes {$PLAYLIST=null}" }, musique.dits.filter { "listes" in it })
             assertEquals(setOf(compte), musique.comptes)
         }
         assertTrue("Le journal reste lisible", recues.none { it.path!!.contains("snapshot") })
@@ -704,7 +744,7 @@ class ReleveDesDonneesTest {
 
         assertEquals(ReleveDesDonnees.Issue.AJour, releve.releve())
 
-        assertEquals(listOf("trou du journal"), musique.dits)
+        assertEquals(listOf("instantané [$ALBUM]"), musique.dits)
         assertEquals(setOf(compte), musique.comptes)
         assertEquals(listOf<Long?>(null), curseurs)
     }

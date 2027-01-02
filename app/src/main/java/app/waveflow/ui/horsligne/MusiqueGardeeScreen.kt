@@ -355,6 +355,7 @@ private fun Telechargements(
 internal fun EtatDuTelechargement(bilan: Bilan, attente: Attente?) {
     val colors = WaveFlowTheme.colors
     val phase = when {
+        bilan.total == 0 -> R.string.hl_aucun_titre
         bilan.enAttente == 0 && bilan.enCours == 0 && bilan.echecs > 0 -> R.string.hl_etat_echec
         attente != null -> attente.titre
         bilan.enCours > 0 -> R.string.hl_etat_en_cours
@@ -413,7 +414,11 @@ private fun LazyListScope.collections(
         TrackRow(
             title = geste.geste.titre ?: stringResource(R.string.hl_titre_inconnu),
             subtitle = listOfNotNull(
-                pluralStringResource(R.plurals.hl_titres_sur, bilan.gardees, bilan.gardees, bilan.total),
+                if (bilan.total == 0) {
+                    stringResource(R.string.hl_aucun_titre)
+                } else {
+                    pluralStringResource(R.plurals.hl_titres_sur, bilan.gardees, bilan.gardees, bilan.total)
+                },
                 taille(bilan.octets).takeIf { bilan.octets > 0L },
             ).joinToString(" · "),
             durationMs = 0L,
@@ -421,6 +426,7 @@ private fun LazyListScope.collections(
             current = false,
             artworkUri = vue.pochetteDe(geste, pochette),
             horsLigne = bilan.etat,
+            introuvable = geste.geste.introuvable,
             onClick = { actions.onOuvrir(geste.cible) },
             menu = listOf(
                 RowAction(stringResource(R.string.hl_retirer)) {
@@ -460,6 +466,7 @@ private fun LazyListScope.titres(
             artworkUri = piste.artworkUri,
             coverSeed = piste.album ?: piste.title,
             horsLigne = ligne.etat,
+            introuvable = ligne.introuvable,
             onClick = { actions.onLire(file, index) },
             menu = ligne.avec.map { cible -> RowAction(gardeAvec(cible)) { actions.onOuvrir(cible) } }.ifEmpty {
                 listOf(RowAction(stringResource(R.string.hl_retirer)) { actions.onRetirer(compte, geste.cible) })

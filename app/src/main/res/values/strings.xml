@@ -52,7 +52,12 @@
         <item quantity="one">%1$d titre en échec</item>
         <item quantity="other">%1$d titres en échec</item>
     </plurals>
-    <string name="hl_photo">Copie du moment du geste : les ajouts et les retraits faits depuis ne suivent pas encore.</string>
+    <string name="hl_aucun_titre">Aucun titre</string>
+    <string name="hl_introuvable">Introuvable sur le serveur</string>
+    <plurals name="hl_titres_introuvables">
+        <item quantity="one">%1$d titre introuvable sur le serveur</item>
+        <item quantity="other">%1$d titres introuvables sur le serveur</item>
+    </plurals>
     <string name="hl_sans_serveur">Le serveur n\'a pas rendu cet album : voici ce que garde le téléphone.</string>
     <string name="hl_recharger">Recharger depuis le serveur</string>
     <string name="hl_titre_inconnu">Titre pas encore reçu</string>

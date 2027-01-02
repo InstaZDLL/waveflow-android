@@ -29,10 +29,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ComplementEntity::class,
         CommandeEntity::class,
         ListeDuJournalEntity::class,
-        DisparitionEntity::class,
         RetraitADireEntity::class,
+        DepartDAlbumEntity::class,
+        SuiviEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class HorsLigneDatabase : RoomDatabase() {
@@ -45,7 +46,7 @@ abstract class HorsLigneDatabase : RoomDatabase() {
 
         fun build(context: Context): HorsLigneDatabase =
             Room.databaseBuilder(context.applicationContext, HorsLigneDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
 
         /** Ajoute les pochettes et les paroles gardées avec les pistes (HO27). */
@@ -88,6 +89,40 @@ abstract class HorsLigneDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS `retraits_a_dire` (" +
                         "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `compte` TEXT NOT NULL, " +
                         "`bibliotheque` TEXT, `titres` INTEGER NOT NULL)",
+                )
+            }
+        }
+
+        /**
+         * Ajoute le suivi (HO3 à HO5, HO31), et retire les disparitions : elles
+         * ne prouvaient rien (HO4). Les pistes « vues » comptaient celles du
+         * geste ; elles se réduisent à la dernière liste reçue du journal.
+         */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `disparitions`")
+                db.execSQL("ALTER TABLE `gestes` ADD COLUMN `introuvable` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `pistes_gardees` ADD COLUMN `introuvable` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `listes_du_journal` ADD COLUMN `jugee` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `listes_du_journal` ADD COLUMN `recue` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `listes_du_journal` ADD COLUMN `au_bout` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `listes_du_journal` SET `vues` = COALESCE(`pistes`, '')")
+                // Celles dont le journal n'a encore rien dit se relisent, comme après un trou.
+                db.execSQL(
+                    "INSERT INTO `listes_du_journal` (`geste_id`, `pistes`, `vues`) " +
+                        "SELECT `id`, NULL, '' FROM `gestes` WHERE `sorte` = 'PLAYLIST' " +
+                        "AND `id` NOT IN (SELECT `geste_id` FROM `listes_du_journal`)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `departs_d_album` (" +
+                        "`geste_id` INTEGER NOT NULL, `piste_id` TEXT NOT NULL, `vue_le` INTEGER NOT NULL, " +
+                        "`album` TEXT, PRIMARY KEY(`geste_id`, `piste_id`), " +
+                        "FOREIGN KEY(`geste_id`) REFERENCES `gestes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `suivis` (" +
+                        "`compte` TEXT NOT NULL, `bibliotheque` TEXT NOT NULL, `tete` INTEGER NOT NULL, " +
+                        "`fait_le` INTEGER NOT NULL, PRIMARY KEY(`compte`, `bibliotheque`))",
                 )
             }
         }

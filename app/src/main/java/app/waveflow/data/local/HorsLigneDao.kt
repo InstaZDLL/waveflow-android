@@ -9,6 +9,25 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * Tout ce que garde un compte, à un instant.
+ *
+ * @property contenus les pistes de chaque geste, dans l'ordre, doublons compris.
+ */
+@Suppress("LongParameterList") // Une propriété par table, lues ensemble.
+class PhotoDesGestes(
+    val compte: String,
+    val gestes: List<GesteEntity>,
+    val contenus: Map<Long, List<String>>,
+    val listes: Map<Long, ListeDuJournalEntity>,
+    val departs: List<DepartDAlbumEntity>,
+    val pistes: List<PisteGardeeEntity>,
+    val suivis: Map<String, SuiviEntity>,
+)
+
+/** Les pistes que porte une liste rangée en texte. */
+internal fun String.enPistes(): List<String> = split(' ').filter { it.isNotEmpty() }
+
 /** La pochette ou les paroles de cette ligne de `pistes_gardees` restent à demander (HO27). */
 private const val UN_COMPLEMENT_MANQUE = """(
     (
@@ -37,17 +56,35 @@ interface HorsLigneDao {
      * Retient un geste et ce qu'il demande ; les pistes que rien ne demandait
      * encore entrent en attente. Un geste déjà fait ne change rien.
      *
+     * @param tailles celles que le serveur vient de dire ; la fiche de chaque
+     *   piste les redira avant son téléchargement.
+     * @param montrees pour une playlist, les pistes que le serveur y a montrées :
+     *   celles que le geste en prend comptent comme vues (HO4).
      * @return faux si le geste était déjà fait.
      */
     @Transaction
-    suspend fun garder(geste: GesteEntity, pistes: List<String>, rendu: String): Boolean {
+    suspend fun garder(
+        geste: GesteEntity,
+        pistes: List<String>,
+        rendu: String,
+        tailles: Map<String, Long> = emptyMap(),
+        montrees: Set<String> = emptySet(),
+    ): Boolean {
         val id = insererGeste(geste)
         if (id == DEJA_LA) return false
         insererContenu(pistes.mapIndexed { position, piste -> ContenuDeGesteEntity(id, position, piste) })
         val connues = pistesConnues(geste.compte).toSet()
         insererPistes(
-            (pistes.toSet() - connues).map { PisteGardeeEntity(compte = geste.compte, pisteId = it, rendu = rendu) },
+            (pistes.toSet() - connues).map {
+                PisteGardeeEntity(compte = geste.compte, pisteId = it, rendu = rendu, taille = tailles[it])
+            },
         )
+        // Le contenu du geste a pu être lu bien avant : la prochaine relève le relit.
+        perimerLesSuivis(geste.compte)
+        if (geste.sorte == SorteDeGeste.PLAYLIST.name) {
+            val vues = pistes.toSet() intersect montrees
+            rangerLaListe(ListeDuJournalEntity(id, pistes = null, vues = vues.joinToString(" ")))
+        }
         return true
     }
 
@@ -59,7 +96,7 @@ interface HorsLigneDao {
     @Transaction
     suspend fun retirer(compte: String, sorte: String, cible: String): List<PisteGardeeEntity> {
         retirerGeste(compte, sorte, cible)
-        return pistesSansGeste(compte).also { oublierLesPistes(it) }
+        return pistesSansGeste(compte).also { retirerPistes(it) }
     }
 
     /**
@@ -70,6 +107,7 @@ interface HorsLigneDao {
     @Transaction
     suspend fun effacerLeCompte(compte: String): List<PisteGardeeEntity> {
         oublierLesRetraits(compte)
+        oublierLesSuivis(compte)
         return retirerTout(compte)
     }
 
@@ -81,7 +119,7 @@ interface HorsLigneDao {
     @Transaction
     suspend fun retirerTout(compte: String): List<PisteGardeeEntity> {
         retirerGestes(compte)
-        return pistesDe(compte).also { oublierLesPistes(it) }
+        return pistesDe(compte).also { retirerPistes(it) }
     }
 
     /**
@@ -112,7 +150,7 @@ interface HorsLigneDao {
                 retirerLesGestesVides(gestes)
             }
         }
-        oublierLesPistes(perdues)
+        retirerPistes(perdues)
         perdues.groupBy { it.fiche?.bibliotheque }.forEach { (bibliotheque, pistes) ->
             annoncer(
                 RetraitADireEntity(
@@ -123,11 +161,6 @@ interface HorsLigneDao {
             )
         }
         return perdues
-    }
-
-    private suspend fun oublierLesPistes(pistes: List<PisteGardeeEntity>) {
-        retirerPistes(pistes)
-        oublierLesDisparitionsOrphelines()
     }
 
     @Query(
@@ -204,7 +237,8 @@ interface HorsLigneDao {
     /**
      * Une page de la file d'attente de [compte], dans l'ordre des gestes, puis
      * dans celui de l'album ou de la playlist (HO18). Une piste demandée par
-     * plusieurs gestes prend le rang du premier.
+     * plusieurs gestes prend le rang du premier. La nouvelle version d'un
+     * fichier déjà gardé passe après tout ce qui n'a aucune copie (HO33).
      */
     @Query(
         """
@@ -212,7 +246,10 @@ interface HorsLigneDao {
         JOIN contenus_des_gestes c ON c.piste_id = p.piste_id
         JOIN gestes g ON g.id = c.geste_id AND g.compte = p.compte
         WHERE p.compte = :compte AND p.etat = 'EN_ATTENTE'
-        GROUP BY p.id ORDER BY MIN(c.geste_id * 1000000 + c.position), p.id
+        GROUP BY p.id ORDER BY EXISTS(
+            SELECT 1 FROM pistes_gardees a
+            WHERE a.compte = p.compte AND a.piste_id = p.piste_id AND a.etat = 'GARDEE'
+        ), MIN(c.geste_id * 1000000 + c.position), p.id
         LIMIT :nombre OFFSET :rang
         """,
     )
@@ -312,39 +349,71 @@ interface HorsLigneDao {
         val gestes = playlistsGardees(compte).associateBy { it.cibleId }
         for ((playlist, recue) in listes) {
             val geste = gestes[playlist] ?: continue
-            val avant = liste(geste.id)?.vues?.pistes() ?: contenuDe(geste.id)
+            val precedente = liste(geste.id)
+            val avant = precedente?.vues?.enPistes().orEmpty()
             rangerLaListe(
                 ListeDuJournalEntity(
                     gesteId = geste.id,
                     pistes = recue?.joinToString(" "),
                     vues = recue?.let { (avant + it).toSet().joinToString(" ") }.orEmpty(),
+                    recue = (precedente?.recue ?: 0) + 1,
                 ),
             )
         }
     }
 
+    /** Une relève a lu le journal de [compte] jusqu'au bout ; elle était partie avant les gestes sur [sauf]. */
+    @Transaction
+    suspend fun noterLeBout(compte: String, sauf: Set<String>) = playlistsGardees(compte)
+        .filter { it.cibleId !in sauf }
+        .mapNotNull { liste(it.id) }
+        .filterNot { it.auBout }
+        .forEach { rangerLaListe(it.copy(auBout = true)) }
+
     /** Le journal de [compte] a un trou : aucune de ses playlists gardées n'a plus rien de sûr. */
     @Transaction
-    suspend fun rompreLeJournal(compte: String) = playlistsGardees(compte).forEach {
-        rangerLaListe(ListeDuJournalEntity(it.id, pistes = null, vues = ""))
+    suspend fun rompreLeJournal(compte: String) = playlistsGardees(compte).forEach { oublierCeQuOnAVu(it.id) }
+
+    /**
+     * Le serveur de [compte] vient d'une sauvegarde : le journal n'a plus rien
+     * de sûr, et [suivis] remplace les têtes qui ont reculé, sans quoi chaque
+     * relève suivante le romprait encore.
+     */
+    @Transaction
+    suspend fun repartirDUneSauvegarde(compte: String, suivis: List<SuiviEntity>) {
+        rompreLeJournal(compte)
+        rangerLesSuivis(suivis)
     }
 
-    private fun String.pistes(): List<String> = split(' ').filter { it.isNotEmpty() }
+    /** Rien de ce que le journal a dit de la playlist [geste] n'est plus sûr. */
+    suspend fun oublierCeQuOnAVu(geste: Long) =
+        rangerLaListe(ListeDuJournalEntity(geste, pistes = null, vues = "", recue = (liste(geste)?.recue ?: 0) + 1))
 
-    /** Note celles de [pistes] que [compte] garde. */
+    /**
+     * Le serveur a encore les playlists [presentes], et n'a plus [disparues] :
+     * celles que [compte] garde le disent (HO5).
+     */
     @Transaction
-    suspend fun noterLesDisparitions(compte: String, pistes: Set<String>) =
-        rangerLesDisparitions(pistesConnues(compte).filter { it in pistes }.map { DisparitionEntity(compte, it) })
+    suspend fun noterLesPlaylists(compte: String, presentes: Set<String>, disparues: Set<String>) {
+        for (geste in playlistsGardees(compte)) {
+            val introuvable = when (geste.cibleId) {
+                in presentes -> false
+                in disparues -> true
+                else -> continue
+            }
+            if (geste.introuvable != introuvable) modifierLeGeste(geste.copy(introuvable = introuvable))
+        }
+    }
 
-    /** Toute piste gardée de [bibliotheque] a pu disparaître ; une fiche pas encore lue ne dit pas la sienne. */
-    @Query(
-        """
-        INSERT OR IGNORE INTO disparitions (compte, piste_id)
-        SELECT DISTINCT compte, piste_id FROM pistes_gardees
-        WHERE compte = :compte AND (fiche_bibliotheque IS NULL OR fiche_bibliotheque = :bibliotheque)
-        """,
-    )
-    suspend fun rompreLeFlux(compte: String, bibliotheque: String)
+    /** Un instantané de [compte] n'a que les playlists [presentes] : les autres ont disparu (HO5). */
+    @Transaction
+    suspend fun noterLInstantane(compte: String, presentes: Set<String>) {
+        rompreLeJournal(compte)
+        noterLesPlaylists(compte, presentes, playlistsGardees(compte).map { it.cibleId }.toSet() - presentes)
+    }
+
+    @Update
+    suspend fun modifierLeGeste(geste: GesteEntity)
 
     @Query("SELECT * FROM gestes WHERE compte = :compte AND sorte = 'PLAYLIST'")
     suspend fun playlistsGardees(compte: String): List<GesteEntity>
@@ -358,21 +427,116 @@ interface HorsLigneDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun rangerLaListe(liste: ListeDuJournalEntity)
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun rangerLesDisparitions(disparitions: List<DisparitionEntity>)
+    // Le suivi (HO3 à HO5, HO31, HO33)
 
-    @Query("SELECT piste_id FROM disparitions WHERE compte = :compte")
-    suspend fun disparitions(compte: String): List<String>
+    /** Ce que [compte] garde, lu d'un seul coup ; `null` s'il ne garde rien. */
+    @Transaction
+    suspend fun photo(compte: String): PhotoDesGestes? {
+        val gestes = gestesDe(compte).ifEmpty { return null }
+        return PhotoDesGestes(
+            compte = compte,
+            gestes = gestes,
+            contenus = contenusDe(compte).groupBy({ it.gesteId }, { it.pisteId }),
+            listes = listesDe(compte).associateBy { it.gesteId },
+            departs = departsDe(compte),
+            pistes = pistesDe(compte),
+            suivis = suivisDe(compte).associateBy { it.bibliotheque },
+        )
+    }
+
+    @Query("SELECT * FROM gestes WHERE compte = :compte ORDER BY id")
+    suspend fun gestesDe(compte: String): List<GesteEntity>
+
+    @Query("SELECT * FROM gestes WHERE id = :id")
+    suspend fun geste(id: Long): GesteEntity?
 
     @Query(
         """
-        DELETE FROM disparitions WHERE NOT EXISTS (
-            SELECT 1 FROM pistes_gardees p
-            WHERE p.compte = disparitions.compte AND p.piste_id = disparitions.piste_id
-        )
+        SELECT c.* FROM contenus_des_gestes c JOIN gestes g ON g.id = c.geste_id
+        WHERE g.compte = :compte ORDER BY c.geste_id, c.position
         """,
     )
-    suspend fun oublierLesDisparitionsOrphelines()
+    suspend fun contenusDe(compte: String): List<ContenuDeGesteEntity>
+
+    @Query("SELECT l.* FROM listes_du_journal l JOIN gestes g ON g.id = l.geste_id WHERE g.compte = :compte")
+    suspend fun listesDe(compte: String): List<ListeDuJournalEntity>
+
+    @Query("SELECT d.* FROM departs_d_album d JOIN gestes g ON g.id = d.geste_id WHERE g.compte = :compte")
+    suspend fun departsDe(compte: String): List<DepartDAlbumEntity>
+
+    @Query("SELECT * FROM departs_d_album WHERE geste_id = :geste")
+    suspend fun departsDuGeste(geste: Long): List<DepartDAlbumEntity>
+
+    @Insert
+    suspend fun insererDeparts(departs: List<DepartDAlbumEntity>)
+
+    @Query("DELETE FROM departs_d_album WHERE geste_id = :geste")
+    suspend fun oublierLesDeparts(geste: Long)
+
+    @Query("SELECT * FROM suivis WHERE compte = :compte")
+    suspend fun suivisDe(compte: String): List<SuiviEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun rangerLesSuivis(suivis: List<SuiviEntity>)
+
+    /** Fait tout relire, sans oublier les têtes : elles seules disent un serveur restauré (HO4). */
+    @Query("UPDATE suivis SET fait_le = 0 WHERE compte = :compte")
+    suspend fun perimerLesSuivis(compte: String)
+
+    @Query("DELETE FROM suivis WHERE compte = :compte")
+    suspend fun oublierLesSuivis(compte: String)
+
+    /**
+     * Donne au geste [geste] son nouveau [contenu], dans l'ordre. Les pistes
+     * [nouvelles] que rien ne gardait entrent en attente ; celles de [retirees]
+     * que plus aucun geste ne demande sont oubliées.
+     *
+     * @return les pistes oubliées : leurs octets restent à effacer.
+     */
+    @Transaction
+    suspend fun ajuster(
+        geste: GesteEntity,
+        contenu: List<String>,
+        nouvelles: List<PisteGardeeEntity>,
+        retirees: Set<String>,
+    ): List<PisteGardeeEntity> {
+        viderLeContenu(geste.id)
+        insererContenu(contenu.mapIndexed { position, piste -> ContenuDeGesteEntity(geste.id, position, piste) })
+        if (nouvelles.isNotEmpty()) {
+            val connues = pistesConnues(geste.compte).toSet()
+            insererPistes(nouvelles.filter { it.pisteId !in connues })
+        }
+        if (retirees.isEmpty()) return emptyList()
+        return pistesSansGeste(geste.compte).filter { it.pisteId in retirees }.also { retirerPistes(it) }
+    }
+
+    @Query("DELETE FROM contenus_des_gestes WHERE geste_id = :geste")
+    suspend fun viderLeContenu(geste: Long)
+
+    /**
+     * Écrit [gardee], la nouvelle copie entière d'une piste, et retire dans la
+     * même transaction les lignes d'avant elle : il n'y a jamais un instant sans
+     * copie, ni un processus tué qui en laisse deux (HO33).
+     *
+     * @return les lignes remplacées : leurs octets restent à effacer.
+     */
+    @Transaction
+    suspend fun remplacer(gardee: PisteGardeeEntity): List<PisteGardeeEntity> {
+        modifier(gardee)
+        val anciennes = pistesDe(gardee.compte, gardee.pisteId).filter { it.id < gardee.id }
+        if (anciennes.isNotEmpty()) {
+            retirerPistes(anciennes)
+            redemanderLesParoles(gardee.compte, gardee.pisteId)
+        }
+        return anciennes
+    }
+
+    /** Les paroles de [piste] viennent peut-être de son fichier : elles se relisent, et servent d'ici là. */
+    @Query(
+        "UPDATE complements SET etat = 'A_REPRENDRE', essais = 0 " +
+            "WHERE compte = :compte AND sorte = 'PAROLES' AND cible = :piste",
+    )
+    suspend fun redemanderLesParoles(compte: String, piste: String)
 
     // Les pochettes et les paroles (HO27)
 

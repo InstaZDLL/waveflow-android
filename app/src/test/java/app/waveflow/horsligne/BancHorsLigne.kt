@@ -42,6 +42,7 @@ import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Le moteur entier sur la JVM : vrai `DownloadManager`, vrai cache, vraies
@@ -65,6 +66,10 @@ internal abstract class BancHorsLigne {
     /** Ce que le téléphone a de libre. */
     @Volatile
     protected var libres = 100_000_000_000L
+
+    /** L'heure du suivi, qu'un test avance. */
+    @Volatile
+    protected var heure = 1_800_000_000_000L
     private var boucle: Job? = null
 
     protected val compte: String get() = cleDuCompte(serveur.adresse, "alice")
@@ -110,10 +115,12 @@ internal abstract class BancHorsLigne {
             context = context,
             http = http,
             session = session,
+            playlists = playlists,
             droit = droit,
             principal = Handler(Looper.getMainLooper()).asCoroutineDispatcher(),
             relances = relances,
             octetsLibres = { libres },
+            horloge = { heure },
         )
         portee = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         boucle = portee.launch { moteur.tourner() }
@@ -183,6 +190,100 @@ internal abstract class BancHorsLigne {
         cible: String = "a1",
         compte: String = this.compte,
     ): SuiteDuGeste = faire { moteur.garder(compte, Geste(sorte, cible, titre = "Album"), pistes.toList()) }
+
+    /** Ce que la projection et la file des écritures diraient. */
+    protected class PlaylistsDuTest : EtatDesPlaylists {
+        val montrees = ConcurrentHashMap<String, Set<String>>()
+
+        /** Celle de p1, comme le faux serveur la donne. */
+        @Volatile
+        var date: Long? = 1
+
+        @Volatile
+        var enAttente = false
+
+        override suspend fun montrees(compte: String, playlist: String) = montrees[playlist].orEmpty()
+
+        override suspend fun dateConnue(compte: String, playlist: String) = date
+
+        override suspend fun ecritureEnAttente(compte: String, playlist: String) = enAttente
+    }
+
+    protected val playlists = PlaylistsDuTest()
+
+    /** Une playlist gardée, entière, que le journal a déjà montrée telle quelle. */
+    protected fun garderLaPlaylist(vararg pistes: String) {
+        pistes.forEach { serveur.poser(it) }
+        serveur.playlists["p1"] = pistes.toList()
+        demarrer()
+        garder(*pistes, sorte = SorteDeGeste.PLAYLIST, cible = "p1")
+        attendreGardees(*pistes)
+        releverLeJournal("p1", pistes.toList())
+        // La tête, retenue, dira une restauration : sans elle, aucun retrait ne se juge.
+        releverLeCatalogue()
+        serveur.appels.clear()
+    }
+
+    protected fun garderLAlbum(vararg pistes: String) {
+        pistes.forEach { serveur.poser(it) }
+        demarrer()
+        garder(*pistes)
+        attendreGardees(*pistes)
+        releverLeCatalogue(tete = 1)
+        serveur.appels.clear()
+    }
+
+    protected fun toutesLa(vararg pistes: String) {
+        assertEquals(pistes.toSet(), pistes().map { it.pisteId }.toSet())
+        assertEquals(pistes.size, moteur.cache!!.keys.size)
+    }
+
+    private var tete = 1L
+
+    /** Une relève du catalogue vient de finir, et le suivi après elle. */
+    protected fun releverLeCatalogue(
+        tete: Long = this.tete,
+        compte: String = this.compte,
+        autres: Map<String, Long> = emptyMap(),
+    ) {
+        this.tete = tete
+        val avant = moteur.passages.value
+        moteur.catalogueReleve(compte, mapOf("b1" to tete) + autres)
+        attendre("la fin du suivi") { moteur.passages.value > avant }
+    }
+
+    /** Le journal vient de dire [listes] de la playlist [cible], et le suivi est passé. */
+    protected fun releverLeJournal(cible: String, vararg listes: List<String>?) {
+        recevoirLeJournal(cible, *listes)
+        suivreLeJournal()
+    }
+
+    /** Toute une relève du journal, avant que le suivi passe. */
+    protected fun recevoirLeJournal(cible: String, vararg listes: List<String>?) {
+        moteur.journalCommence()
+        faire {
+            moteur.noterLesListes(compte, listes.map { cible to it })
+            moteur.noterLeBout(compte)
+        }
+    }
+
+    /** Les deux relèves d'une synchronisation : [releverLeJournal], puis le catalogue, qui n'a pas bougé. */
+    protected fun synchroniser(cible: String, vararg listes: List<String>?) {
+        releverLeJournal(cible, *listes)
+        releverLeCatalogue()
+    }
+
+    protected fun suivreLeJournal() {
+        val avant = moteur.passages.value
+        moteur.journalReleve(compte)
+        attendre("la fin du suivi") { moteur.passages.value > avant }
+    }
+
+    /** Les pistes du geste sur [cible], dans l'ordre. */
+    protected fun contenu(cible: String): List<String> = geste(cible).pistes
+
+    protected fun geste(cible: String): GesteGarde =
+        (etat() as EtatHorsLigne.Pret).gestes.single { it.geste.cibleId == cible }
 
     protected fun retirer(sorte: SorteDeGeste = SorteDeGeste.ALBUM, cible: String = "a1") =
         faire { moteur.retirer(compte, sorte, cible) }
