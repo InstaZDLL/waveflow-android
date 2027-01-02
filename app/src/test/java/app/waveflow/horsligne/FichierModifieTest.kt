@@ -59,8 +59,18 @@ internal class FichierModifieTest : BancHorsLigne() {
         assertEquals(ancienne.cle, copieLue().cle)
         assertArrayEquals(avant, octetsGardes(ancienne.cle!!))
 
+        val retenu = CountDownLatch(1)
+        serveur.surLeFlux = { _, reponse ->
+            val _ = retenu.await(30, TimeUnit.SECONDS)
+            reponse
+        }
         droit.regle = { true }
         faire { moteur.reveillerEtAttendre() }
+        attendre("le transfert") { lignes().last().etatLu == EtatDePiste.EN_COURS && serveur.flux.size == 2 }
+        assertEquals(ancienne.cle, copieLue().cle)
+        assertArrayEquals(avant, octetsGardes(ancienne.cle!!))
+
+        retenu.countDown()
         attendreLaNouvelle("neuf")
         verifierLaCopie("t1", apres)
         attendre("l'ancienne effacée") { ancienne.cle !in moteur.cache!!.keys }
